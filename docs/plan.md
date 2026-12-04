@@ -1,5 +1,22 @@
 # Delivery plan and acceptance criteria
 
+D528 is implemented locally on `crude-parcels-and-measurement` (migration
+`0479_crude_parcels_and_measurement.sql`, pending review/merge; not deployed):
+independent physical crude and liquids parcels across six marine and landborne
+modes, monotonic stage scheduling, parent-to-child splitting, multi-role
+custody measurements (`direct_certified_nsv_v1` and API MPMS Ch. 11.1-2004 Ad2 /
+ASTM D1250 observed-to-60°F conversion), ship/shore and load/discharge
+discrepancy assessment, independent supply/disposition governing quantity bases
+with explicit stale detection, complete-replacement many-to-many trade and
+owned-inventory allocations conserving combined trade capacity with legacy
+crude receipts, `CrudeParcelDeliveryBehavior` (`crude_parcel_movement_v1`), and
+the presentation-only **Scheduling → Crude → Receipts & dispatches → Parcels &
+movements** workspace. See [crude parcels and measurement](crude-parcels-and-measurement.md).
+Remaining follow-on slices: marine charterparties/voyages/port calls/laytime/demurrage,
+pipeline carrier cycle calendars/apportionment/linefill/tariffs, parcel
+landed-cost/COGS accounting, multi-grade tank blending, and automatic invoice
+generation from parcel allocations.
+
 D524/D525 are implemented locally on `codex/lifecycle-eod`, pending review: fair
 lifecycle traversal, expiry independent of financial execution permissions, scoped
 waiting reasons and a visual [end-of-day status page](end-of-day.md). Remaining:

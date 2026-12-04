@@ -75,6 +75,30 @@ owned booked schedules and the existing accounting-policy boundary remain in for
 
 ## Decision and contract record
 
+D528 (**implemented locally on branch `crude-parcels-and-measurement`**,
+pending review/merge; migration `0479_crude_parcels_and_measurement.sql`) adds
+Slice 1 of physical crude and liquids scheduling and custody measurement:
+independent physical parcel identity across six marine and landborne transport
+modes (`marine_vessel`, `inland_barge`, `pipeline`, `rail`, `truck`,
+`tank_transfer`), monotonic stage revisions, parent-to-child splitting with
+conservation, multi-role custody measurement tickets (`load_shore`,
+`load_vessel`, `discharge_vessel`, `discharge_shore`, `in_tank_gauge`) using
+`direct_certified_nsv_v1` or clean-room API MPMS Ch. 11.1-2004 (Addendum 2,
+2019) / ASTM D1250 observed-to-60°F volume conversion (`PetroleumMeasurement`),
+exact-rational ship/shore and load/discharge discrepancy assessment,
+independent supply/disposition governing quantity basis selections with explicit
+stale detection, complete-replacement many-to-many trade (`supply`/`sale`) and
+`owned_inventory` allocations conserving combined trade capacity across parcels
+and legacy `trading.crude_receipts` / `trading.crude_inventory_allocations`,
+reusable `CrudeParcelDeliveryBehavior` (`crude_parcel_movement_v1`), and the
+presentation-only shared-table **Scheduling → Crude → Receipts & dispatches →
+Parcels & movements** workspace. Existing per-trade crude lifecycle operations
+remain unchanged; marine voyages/charters/laytime/demurrage, pipeline carrier
+apportionment/linefill/tariffs, landed-cost/COGS accounting, and multi-grade
+blending remain follow-on slices. See
+[D528](decisions.md#d528--physical-crude-and-liquids-parcels-api-mpms-111-custody-measurement-splits-and-many-to-many-trade-allocations)
+and [crude parcels and measurement](crude-parcels-and-measurement.md).
+
 D527 (**implemented on branch `exchange-intake-workspace`**,
 pending PR #471; migration `0478_exchange_intake.sql`) adds
 immutable private PostgreSQL staging for exchange settlement revisions,

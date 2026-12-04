@@ -11,7 +11,16 @@ Crude has receipt-owned quantity lots, title acceptance, explicit reservations
 and allocation to sales, dispatch, invoices and payments. Indexed purchases add
 receipt-based provisional/final pricing and corrections. Receipt totals cannot
 exceed the booked zero-tolerance quantity; partial delivery does not extinguish
-the remainder. This is not a complete parcel or landed-cost ledger.
+the remainder. On local branch `crude-parcels-and-measurement` (D528, pending
+review/merge; see [crude parcels and measurement](crude-parcels-and-measurement.md)),
+Slice 1 adds independent physical parcel identity across marine and landborne
+modes, monotonic scheduling stages, parent-to-child splits, multi-role custody
+measurements (direct certified NSV and clean-room API MPMS Ch. 11.1-2004 Ad2 /
+ASTM D1250 observed-to-60°F conversion), ship/shore and load/discharge
+discrepancy tracking, independent supply/disposition governing quantity bases,
+and many-to-many trade and owned-inventory allocations conserving combined
+trade capacity with legacy receipts. This is not yet a landed-cost, COGS,
+voyage, or blending ledger.
 
 LNG has separate load/discharge custody certificates and fixed certified-energy
 cash, independent freight/handling, documents, payment allocations and credits.
@@ -22,7 +31,8 @@ NGLs have no qualified booking, processing, fractionation or settlement consumer
 The `ngl_placeholder_v1` publication explicitly refuses execution. Generic units,
 cash and physical-lifecycle responsibilities are future building blocks.
 
-See [crude operations](physical-crude-operations.md),
+See [crude parcels and measurement](crude-parcels-and-measurement.md),
+[crude operations](physical-crude-operations.md),
 [indexed crude cash](indexed-crude-cash.md), [LNG certified cash](lng-certified-cash.md)
 and [physical-lifecycle extension rules](physical-lifecycle-extension-guide.md).
 
@@ -36,10 +46,10 @@ combining quantities must preserve source lineage and explicit ownership.
 
 | Practitioner area | Required explicit facts and decisions | Current boundary |
 | --- | --- | --- |
-| Liftings and cargo allocation | Lifting/parcel identity, grade, owner, laycan/loading window, bill of lading, splits, combinations and allocations to purchases/sales | Receipt-to-sale allocation exists; independent parcel/lifting and voyage allocation do not |
-| Measurement and quality | Shore/ship or meter certificates; gross/net standard volume, temperature/density basis, water/sediment, quality differentials and permitted tolerances | Certified standard barrels at the selected basis; no general observed-to-standard calculation, assay model or inferred tolerance |
-| Custody, title and inventory | Physical location versus legal owner, title/risk event, tank stock, inventory in transit, pipeline linefill, third-party custody and opening/closing stock | Bounded receipt title and owned lots; no complete tank/transit/linefill accounting |
-| Movement reconciliation | Receipts, transfers, dispatches, returns, measured gain/loss, shortages/overages and source corrections | Qualified receipts/dispatches; broader transfer/return/loss contracts remain open |
+| Liftings and cargo allocation | Lifting/parcel identity, grade, owner, laycan/loading window, bill of lading, splits, combinations and allocations to purchases/sales | Receipt-to-sale allocation on `master`; Slice 1 independent parcel identity, parent-to-child splits, and many-to-many supply/sale/owned-inventory allocations implemented locally on branch `crude-parcels-and-measurement` (D528). Parcel combinations and voyage allocation remain open |
+| Measurement and quality | Shore/ship or meter certificates; gross/net standard volume, temperature/density basis, water/sediment, quality differentials and permitted tolerances | Certified standard barrels on `master`; Slice 1 multi-role custody tickets, API MPMS Ch. 11.1-2004 Ad2 / ASTM D1250 observed-to-60°F VCF/GSV/NSV calculation, explicit discrepancy tolerance checks, and independent governing quantity bases implemented locally on branch `crude-parcels-and-measurement` (D528). Assay models and quality differentials remain open |
+| Custody, title and inventory | Physical location versus legal owner, title/risk event, tank stock, inventory in transit, pipeline linefill, third-party custody and opening/closing stock | Bounded receipt title and owned lots on `master`, plus explicit parcel `owned_inventory` allocations and `in_tank_gauge` stock measures on local branch `crude-parcels-and-measurement` (D528); full tank/in-transit/linefill accounting remains open |
+| Movement reconciliation | Receipts, transfers, dispatches, returns, measured gain/loss, shortages/overages and source corrections | Qualified receipts/dispatches on `master`; Slice 1 ship/shore and load/discharge variance tracking and immutable ticket revisions on local branch `crude-parcels-and-measurement` (D528); loss attribution, returns and carrier-statement matching remain open |
 | Blending and commingling | Source parcels/components, input/output quantities, quality evidence, retained ownership and cost allocations | No qualified cross-trade blending or transformation consumer |
 | Pricing and invoice true-up | Pricing period, assessment/differential, provisional invoice, final price, quantity/quality adjustments, debit/credit notes and payment matching | Monthly assessment provisional/final cash exists; event-related pricing and unrestricted quantity/quality revisions do not |
 | Landed cost and cargo P&L | Purchase cost, freight, pipeline/terminal/storage, inspection, handling, insurance, port/agency charges, duties and delay claims where contracted | Cash facts exist for selected components; no qualified landed-cost allocation or complete parcel P&L |

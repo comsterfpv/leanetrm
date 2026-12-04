@@ -11724,3 +11724,96 @@ quote units; creating phantom `trading.publications` or batch rows on duplicate
 D238 imports; silently self-comparing clearing statement positions without
 explicit opt-in; or exposing synthetic loopback import/margin proxy controls in
 hosted mode.
+
+## D528 · Physical crude and liquids parcels, API MPMS 11.1 custody measurement, splits and many-to-many trade allocations
+
+Status: implemented locally on branch `crude-parcels-and-measurement`
+(migration `0479_crude_parcels_and_measurement.sql`, pending review and merge;
+not deployed).
+
+Context. Physical crude trades previously supported per-trade receipt lots,
+title acceptance, reservations, dispatch to sales, and fixed/indexed cash
+workflows (`physical-crude-operations.md`, `indexed-crude-cash.md`), where
+every receipt belonged to a single purchase trade and could only carry
+pre-certified 60°F standard volumes. Marine and landborne physical scheduling
+requires independent parcel identities spanning six transport modes, multi-stage
+operational lifecycles, parent-to-child splitting, observed-to-standard
+petroleum measurement under API MPMS Ch. 11.1-2004 / ASTM D1250, ship/shore and
+load/discharge discrepancy reconciliation, explicit FOB/DES governing quantity
+basis selection, and many-to-many allocation across purchases, sales, and owned
+inventory without breaking existing per-trade crude lifecycle contracts.
+
+Decision. Implement Slice 1 as an additive physical parcel and measurement layer
+([crude parcels and measurement](crude-parcels-and-measurement.md)):
+
+- **Independent parcel identity, monotonic stages, and parent-to-child splits.**
+  `trading.crude_parcels` records an immutable physical parcel across six
+  explicit modes (`marine_vessel`, `inland_barge`, `pipeline`, `rail`, `truck`,
+  `tank_transfer`), one owner legal entity revision, one `ref_data.crude_grades`
+  60°F standard-volume specification, and explicit `origin` and `destination`
+  foreign keys to `ref_data.crude_delivery_points`. `trading.crude_parcel_stages`
+  records monotonic forward-effective revisions (`planned` → `nominated` →
+  `scheduled` → `in_transit` → `actualized`, or terminal `cancelled` only with
+  zero splits and zero active allocations). `trading.crude_parcel_splits` carves
+  positive volume into an independent child parcel (`parent_parcel_id`,
+  `parent_split_id`), deducting split-out volume from parent net allocatable
+  capacity without mutating parent history.
+- **Clean-room API MPMS Ch. 11.1-2004 (Addendum 2, 2019) / ASTM D1250 and direct measurement.**
+  `OpenEtrm.MarketData.Crude.PetroleumMeasurement` implements both
+  `direct_certified_nsv_v1` (nullable `grossStandardVolume`, explicit BSW/GSV
+  consistency, zero fabricated VCF) and `api_mpms_11_1_2004_ad2_v1` (crude oil,
+  four refined-product density bands including the transition zone, lubricating
+  oils; exact decimal bounds on `[-58, 302]°F` and `[0, 1500] psig`; per-band
+  bracketed Newton-Raphson + bisection §11.1.6.2 inversion for observed
+  density/API; atmospheric-only explicit glass hydrometer correction `HYC`;
+  separate auditable OBQ/ROB evidence; exact `BigInteger` ties-to-even GSV/NSV
+  rounding). Missing, ambiguous, or out-of-range inputs fail closed with zero
+  silent defaults.
+- **Custody discrepancies, governing quantity bases, and DeliveryBehavior reuse.**
+  `CrudeParcelLedger.Assess` tracks immutable ticket revision chains across
+  `load_shore`, `load_vessel`, `discharge_vessel`, `discharge_shore`, and
+  `in_tank_gauge`, evaluates four standard ship/shore and load/discharge
+  comparisons using exact `BigInteger` rational tolerance checks (explicit stage
+  `discrepancyTolerancePercent` or `unassessed` with no invented threshold), and
+  pins `supply` and `disposition` governing bases independently to
+  `planned_schedule` or an exact measurement ticket revision (flagging stale
+  governing bases rather than silently switching on ticket revision).
+  `CrudeParcelDeliveryBehavior` (`crude_parcel_movement_v1`) maps lifting
+  windows to `DeliveryIntervalGeometry`, load/discharge custody tickets to
+  discrete `DeliveryTransferGeometry`, `in_tank_gauge` to stock measure
+  `in_tank_gauge_total`, and discrepancies to uniform `%` constraints with exact
+  rational residuals.
+- **Many-to-many allocations and bidirectional legacy trade capacity conservation.**
+  `trading.crude_parcel_allocation_plans` and `trading.crude_parcel_allocations`
+  record complete-replacement allocations (`supply`, `sale`, `owned_inventory`)
+  and explicit releases (refusing double release), conserving both parcel net
+  capacity and combined booked trade contract capacity across all parcels and
+  legacy `trading.crude_receipts` / `trading.crude_inventory_allocations`.
+  Bidirectional triggers on legacy crude receipt/allocation tables enforce
+  combined capacity and refuse backdated legacy inserts when any parcel
+  referencing the trade holds a later plan or release.
+- **Private RLS storage, D375 bitemporal visibility, D238 idempotency, and presentation-only UI.**
+  Migration `0479_crude_parcels_and_measurement.sql` owns all eight
+  `trading.crude_parcel*` tables under `openetrm_security_owner` with `FORCE ROW
+  LEVEL SECURITY` (`owner_access` only) and `guard_knowledge_receipt()`
+  immutability triggers. `security.read_crude_parcel(catalog, parcel)` exposes
+  only committed facts; `security.crude_parcel_status` returns `{found: false}`
+  for both absent and cross-actor operation IDs (zero existence oracle) while
+  re-checking parcel and linked-trade reference/setup access; writes isolate
+  temporary context binding inside rolled-back `PZ343` subtransactions, enforce
+  closed JSON key schemas, SQL-level measurement integrity fences, active-head-only
+  semantic no-ops, and non-leaking D375 historical `hasFutureHeads`. The UI
+  adds **Scheduling → Crude → Receipts & dispatches → Parcels & movements**
+  (`crude-parcels`) using shared `renderDataGrid`, live backend preview, and
+  zero client business math. `crude_parcels` is prompt-page admitted and
+  explicitly `Unsupported` in `PageReports`.
+
+Rejected. Replacing or mutating existing per-trade `crude_receipts` /
+`crude_inventory_allocations` ledgers; inventing default temperatures, pressures,
+meter factors, VCF/volume precision, or discrepancy tolerances; computing
+API MPMS 11.1 conversions or allocation totals in TypeScript; silently switching
+a governing quantity basis when a custody ticket is revised; reusing superseded
+revisions for semantic no-op matching; exposing `include_current_xact` on public
+read RPCs; inferring marine voyage, pipeline tariff, blending, or landed-cost /
+COGS accounting policies inside Slice 1.
+

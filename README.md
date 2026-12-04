@@ -325,9 +325,17 @@ are included in the implemented inventory.
   receipt/invoicing does not waive the remainder. Monthly
   assessment-indexed purchases add provisional/final receipt pricing, correction
   documents, allocated payments, refunds and reviewed same-component credits;
-  see [indexed crude cash](docs/indexed-crude-cash.md). See
-  [the contract](docs/physical-crude.md) and [operations](docs/physical-crude-operations.md).
-  Inventory costing, COGS and cost-based realised margins remain open.
+  see [indexed crude cash](docs/indexed-crude-cash.md). On local branch
+  `crude-parcels-and-measurement` (D528, pending review/merge), Slice 1 adds
+  independent marine and landborne parcels, monotonic scheduling stages,
+  parent-to-child splits, multi-role API MPMS Ch. 11.1-2004 (Ad2) / ASTM D1250
+  and direct 60°F custody measurement, discrepancy reconciliation, independent
+  FOB/DES governing quantity bases, and many-to-many trade and owned-inventory
+  allocations under **Scheduling → Crude → Receipts & dispatches → Parcels &
+  movements**; see [crude parcels and measurement](docs/crude-parcels-and-measurement.md).
+  See [the contract](docs/physical-crude.md) and [operations](docs/physical-crude-operations.md).
+  Marine voyages/laytime/demurrage, pipeline apportionment/linefill, tank
+  blending, inventory costing, COGS and cost-based realised margins remain open.
 - **Physical LNG:** future cargo booking with separate loading/discharge terms,
   explicit discharge-energy quantity or retained mass-to-energy conversion,
   Incoterms and fixed consideration. Retained trading views and interactive/queued
@@ -701,10 +709,14 @@ handoffs. Importing an official amount, independently calculating it and matchin
 cash are separate capabilities; none is established by an LMP feed alone.
 
 **Crude parcel and LNG cargo accounting:** receipt lots and certified cash are
-implemented foundations. Parcel/lifting splits, in-transit and terminal inventory,
-landed costs, voyage/charter charges, laytime/demurrage, LNG heel/boil-off and
-inventory-to-sales cost allocation remain open. See
-[parcel and cargo accounting](docs/parcel-cargo-accounting.md).
+implemented foundations on `master`; Slice 1 independent crude/liquids parcels,
+splits, API MPMS 11.1 custody measurement and many-to-many trade allocations
+are implemented locally on branch `crude-parcels-and-measurement` (D528,
+pending review/merge; see [crude parcels and measurement](docs/crude-parcels-and-measurement.md)).
+Parcel combinations, full in-transit/terminal inventory, pipeline apportionment
+and linefill, tank blending, landed costs, voyage/charter charges,
+laytime/demurrage, LNG heel/boil-off and inventory-to-sales cost allocation
+remain open. See [parcel and cargo accounting](docs/parcel-cargo-accounting.md).
 
 **NGLs:** no qualified NGL booking, operating or settlement workflow is implemented.
 The publication placeholder is non-executable. Y-grade and purity-product trading,
@@ -884,7 +896,7 @@ automatically enrolled or ready to net.
 - [Heat-rate call options](docs/heat-rate-call-option.md) and [commercial gas storage](docs/gas-storage-contract.md)
 - [Structured power operating rights, hedges and REC inventory](docs/structured-power-trading.md)
 - [Physical gas booking and quantities](docs/physical-gas-side.md) and [Transport rights](docs/gas-transport-financial.md)
-- [Physical crude booking](docs/physical-crude.md) and [delivery-to-cash operations](docs/physical-crude-operations.md)
+- [Physical crude booking](docs/physical-crude.md), [delivery-to-cash operations](docs/physical-crude-operations.md) and [parcels, scheduling & API MPMS 11.1 measurement](docs/crude-parcels-and-measurement.md)
 - [Physical LNG cargo booking and valuation](docs/physical-lng.md)
 - [Native curve definition authoring and publication](docs/curve-definitions.md)
 - [Market dashboard and saved risk runs](docs/market-dashboard.md)

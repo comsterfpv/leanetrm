@@ -11183,3 +11183,71 @@ PostgreSQL 19.0 and Chrome for Testing 158.0.8127.88 with disposable synthetic d
 Hosted activation, live exchange qualification and production financial sign-off
 were not performed. Existing implementation limits in the connector and margin
 contracts remain in force.
+
+## Crude and liquids parcels, scheduling and API MPMS 11.1 measurement (D528, local)
+
+On 4 December 2026, qualified Slice 1 on local branch
+`crude-parcels-and-measurement` (migration `0479_crude_parcels_and_measurement.sql`,
+unmerged, not deployed) on Ubuntu 24.04 Linux with .NET SDK `10.0.402`, Node
+`v24.22.0`, Python `3.12.16`, stock PostgreSQL `19.0`, and Google Chrome
+`158.0.8127.36` using disposable databases and explicitly synthetic data:
+
+- `.NET` builds (`src/OpenEtrm.Api/OpenEtrm.Api.csproj` in Debug and Release):
+  passed with 0 warnings and 0 errors.
+- Managed checks (`-c Release`):
+  - `OpenEtrm.MarketData.Checks --petroleum-measurement` (`PM01–PM07`, plus
+    per-band bracketed §11.1.6.2 inversion across the Refined Products
+    transition zone and density breakpoints, nullable direct GSV / BSW
+    consistency, atmospheric-only `HYC`, and exact decimal temperature/density
+    bounds): passed.
+  - `OpenEtrm.MarketData.Checks --crude-parcels` (`PM08–PM14`, plus exact
+    `BigInteger` tolerance cross-multiplication, double-release refusal,
+    `observedAt <= effectiveAt`, cross-entity effective-time ordering,
+    `InTankGauge` stock measure separation, and exact rational sub-4dp /
+    sub-6dp breach residuals): passed.
+  - `OpenEtrm.MarketData.Checks --delivery-behaviors` and
+    `--crude-inventory-sales`: passed.
+  - `OpenEtrm.Api.Checks --crude-parcels` (closed-schema command normalization,
+    nullable direct GSV, 500-char evidence bound, `PageReports` `Unsupported`
+    status): passed.
+- Frontend build (`npm --prefix web run build`) and focused web/Chrome browser
+  suite (`crude-parcels`, `facilities-views`, `facilities-views-browser`,
+  `facilities-workspace-browser`, `assistant-pages`, `assistant-browser-catalog`,
+  `pending-command`, `scheduling-desks`, `scheduling-desks-browser`,
+  `scheduling-roadmap-browser`, `delivery-workbench-browser`): `110/110` tests
+  passed.
+- Disposable PostgreSQL 19.0 + live API + Google Chrome qualification:
+  - `tools/check_crude_parcels.py` (all 479 migrations, `0479` helper-drift
+    upgrade guard on `assistant.is_prompt_page(text)`, native crude booking, UI
+    create/API MPMS 11.1 live preview `0.98866 / 9898.46 / 9873.71`, lost-reply
+    status recovery, `relative_density_60f` preview, discrepancies, governing
+    staleness, splitting, many-to-many allocations, combined parcel + legacy
+    trade capacity, active-head-only semantic no-op, double-release refusal,
+    backdated legacy receipt guard, `observedAt <= effectiveAt`, D375
+    non-leaking historical `hasFutureHeads`, literal search, cross-actor
+    zero-oracle status lookup, desktop + 390px mobile fit, and direct PG19
+    checks on RLS, immutability, 2-arg `read_crude_parcel`, private snapshot
+    helper, closed JSON keys, precision overflow bounds before `power()`, and
+    revoked-grant refusal): passed (exit 0).
+  - `tools/check_delivery_workbench_http.py`: passed (exit 0).
+  - `tools/run_preview.py --crude-lifecycle-check` (legacy crude lifecycle,
+    half-cent corrections, inventory sales, multi-lot sales, allocation
+    concurrency, and mixed crude/futures/gas queued risk worker parity): passed
+    (exit 0).
+- Repository Python unit suite (`python3 -m unittest discover -s tests -q`):
+  `288/288` passed. `tools/check_standalone.py`: passed. `uv run --locked ruff
+  check`, `ruff format --check`, and `ty check --output-format concise` on
+  `tools/check_crude_parcels.py` (plus definition/block-scoped checks on edited
+  lines in `tools/check_all.py` and `tests/test_check_all.py`): 0 findings.
+- Independent adversarial security, temporal, concurrency, and numerical review
+  (four passes) identified 19 Pass-1 findings (3 Critical, 7 High, 5 Medium,
+  4 Low), 4 Pass-2 follow-up items, and 1 Pass-3 SQL `relative_density_60f`
+  omission; all were resolved and verified closed in Pass 4 with zero remaining
+  actionable findings.
+
+The full 20-group CI matrix, full frontend test matrix, hosted deployment, and
+production financial sign-off were not run locally and remain integration gates.
+Follow-on slices (marine charterparties/voyages/laytime/demurrage, pipeline
+cycle calendars/apportionment/linefill/tariffs, landed-cost/COGS accounting,
+and multi-grade blending) remain unimplemented.
+
