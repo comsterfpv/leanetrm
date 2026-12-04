@@ -757,38 +757,75 @@ api.MapPost("/time/inspect",(HttpContext c,LocalTimeRequest body)=>Locked(c,sess
 PinnedContext Pin(PreviewSession session,Guid? frame=null)
 {
     if(frame is {} live&&session.LivePin(live) is {} retained)return retained;
-    var selected=frame is {} id?Frame(session,id):null;
+    var selected=frame is {} id?HeaderFrame(session,id):null;
     return session.MarketContext is {} context?PinnedContext.Retained(context,selected):PinnedContext.Current(selected);
 }
 // An identity that could not discover the session's closes holds no market inputs: an unknown frame is then a denial (D334).
-InputFrame PpaFrame(PreviewSession session,Guid id)=>session.Frames.GetValueOrDefault(id) is {} frame||session.HasDiscoveredFrames
+InputFrame HeaderPpaFrame(PreviewSession session,Guid id)=>session.Frames.GetValueOrDefault(id) is {} frame||session.HasDiscoveredFrames
     ?Pin(session).Require(session.Frames.GetValueOrDefault(id)):throw new PreviewDeniedException();
-InputFrame Frame(PreviewSession session,Guid id)
+InputFrame HeaderFrame(PreviewSession session,Guid id)
 {
-    var frame=PpaFrame(session,id);
+    var frame=HeaderPpaFrame(session,id);
     return frame.PpaBundle is null?frame:throw new MarketDataException("snapshot_inputs","This exact bundle frame belongs to the bounded PPA consumer.");
 }
-LifecycleEndpoints.Map(api,database,Locked,Profile,Frame);
-PointTraderMarkEndpoints.Map(api,database,Locked,Profile);
+Task<InputFrame> Hydrate(NpgsqlConnection connection,PreviewSession session,InputFrame frame,CancellationToken ct)=>
+    MarketCloses.Hydrate(connection,database.Manifest.CatalogId,frame,ct);
+Task<InputFrame> HydrateFrame(NpgsqlConnection connection,PreviewSession session,Guid id,CancellationToken ct)=>
+    Hydrate(connection,session,HeaderFrame(session,id),ct);
+Task<PinnedContext> HydratePin(NpgsqlConnection connection,PreviewSession session,PinnedContext pin,CancellationToken ct)=>
+    MarketCloses.Hydrate(connection,database.Manifest.CatalogId,pin,ct);
+async Task<TradingView> HydrateView(NpgsqlConnection connection,TradingView view,CancellationToken ct)
+{
+    if(!view.Frame.RequiresPartsHydration)return view;
+    await view.Bind(connection,database.Manifest.CatalogId,ct);
+    var hydrated=await MarketCloses.Hydrate(connection,database.Manifest.CatalogId,view.CalculationFrame,ct);
+    return view.WithFrame(hydrated with{ContextId=view.Frame.ContextId});
+}
+async Task<InputFrame> FrameAsync(PreviewSession session,Guid id,CancellationToken ct)
+{
+    var frame=HeaderFrame(session,id);
+    if(!frame.RequiresPartsHydration)return frame;
+    var (hydrated,parts)=await database.WithIdentity(Profile(session),"ReadMarketData",async(connection,t)=>
+    {
+        await Pin(session).Bind(connection,database.Manifest.CatalogId,t);
+        return await MarketCloses.HydrateWithParts(connection,database.Manifest.CatalogId,frame,t);
+    },ct);
+    session.HydrateFrame(database.Manifest.CatalogId,hydrated,parts);
+    return hydrated;
+}
+async Task<InputFrame> PpaFrameAsync(PreviewSession session,Guid id,CancellationToken ct)
+{
+    var frame=HeaderPpaFrame(session,id);
+    if(!frame.RequiresPartsHydration)return frame;
+    var (hydrated,parts)=await database.WithIdentity(Profile(session),"ReadMarketData",async(connection,t)=>
+    {
+        await Pin(session).Bind(connection,database.Manifest.CatalogId,t);
+        return await MarketCloses.HydrateWithParts(connection,database.Manifest.CatalogId,frame,t);
+    },ct);
+    session.HydrateFrame(database.Manifest.CatalogId,hydrated,parts);
+    return hydrated;
+}
+LifecycleEndpoints.Map(api,database,Locked,Profile,HeaderFrame);
+PointTraderMarkEndpoints.Map(api,database,Locked,Profile,FrameAsync);
 CurveMarkEditorEndpoints.Map(api,database,Locked,Profile);
-CurveShockDefaultStore.Map(api,database,Locked,Profile,Frame);
+CurveShockDefaultStore.Map(api,database,Locked,Profile,HeaderFrame);
 VolSurfaceDefinitionStore.Map(api,database,Locked,Profile);
-VolSurfaceShockDefaultStore.Map(api,database,Locked,Profile,Frame);
-VolSurfaceBindingStore.Map(api,database,Locked,Profile,Frame);
-async Task<SessionFramePlan> DiscoverFrames(NpgsqlConnection connection,PreviewSession session,CancellationToken ct,bool reuseRecordedInputs=false)
+VolSurfaceShockDefaultStore.Map(api,database,Locked,Profile,HeaderFrame);
+VolSurfaceBindingStore.Map(api,database,Locked,Profile,HeaderFrame);
+async Task<SessionFramePlan> DiscoverFrames(NpgsqlConnection connection,PreviewSession session,CancellationToken ct,bool reuseRecordedInputs=false,bool loadParts=true)
 {
     if(session.Live is not null)return new([],session.FrameCatalog);
     var aliases=session.ContextAliases(session.MarketContext);
     var stored=await MarketCloses.Frames(connection,database.Manifest.CatalogId,session.MarketContext?.ContextId,ct,session.DurableLimit(aliases),
-        reuseRecordedInputs?session.RecordedInputs:null);
+        reuseRecordedInputs?session.RecordedInputs:null,loadParts:loadParts);
     return session.PlanFrames(stored,session.MarketContext,aliases);
 }
-async Task RefreshFrames(PreviewSession session,CancellationToken ct,bool reuseRecordedInputs=false)
+async Task RefreshFrames(PreviewSession session,CancellationToken ct,bool reuseRecordedInputs=false,bool loadParts=true)
 {
     var plan=await database.WithIdentity(Profile(session),"ReadMarketData",async(connection,cancellation)=>
     {
         await Pin(session).Bind(connection,database.Manifest.CatalogId,cancellation);
-        return await DiscoverFrames(connection,session,cancellation,reuseRecordedInputs);
+        return await DiscoverFrames(connection,session,cancellation,reuseRecordedInputs,loadParts);
     },ct);
     session.ApplyFrames(plan);
 }
@@ -798,7 +835,7 @@ api.MapMarketDates(database,async(c,closeSession,customCalendar,work)=>
     {
         // Discovery assigns session state. Only this capture and application of
         // its plan hold the gate; qualification runs on immutable selections.
-        await RefreshFrames(session,c.RequestAborted,reuseRecordedInputs:true);
+        await RefreshFrames(session,c.RequestAborted,reuseRecordedInputs:true,loadParts:true);
         var pin=Pin(session);var frames=session.VisibleFrames;var catalog=session.FrameCatalog;
         var profile=Profile(session);var digest=hosted is null?null:session.Digest;
         return new(new("market.calendar.v1",new AsyncReadEmpty(),null,["ReadMarketData"]),async ct=>
@@ -851,10 +888,10 @@ api.MapPost("/market/closes/history",(HttpContext c,MarketCloseHistoryRequest bo
 },c.RequestAborted)));
 api.MapPost("/market/closes/register",(HttpContext c,MarketCloseRegister body)=>Locked(c,session=>
     database.WithIdentity(Profile(session),"PublishMarketData",async(connection,ct)=>
-        Results.Ok(await MarketCloses.Register(database,connection,Pin(session),id=>Frame(session,id),body,ct)),c.RequestAborted)));
+        Results.Ok(await MarketCloses.Register(database,connection,Pin(session),id=>HeaderFrame(session,id),body,ct)),c.RequestAborted)));
 api.MapPost("/market/closes/capture-live",(HttpContext c,MarketCloseRegister body)=>Locked(c,session=>
     database.WithIdentity(Profile(session),"PublishMarketData",async(connection,ct)=>
-        Results.Ok(await MarketCloses.CaptureLive(database,connection,Pin(session),id=>Frame(session,id),body,ct)),c.RequestAborted)));
+        Results.Ok(await MarketCloses.CaptureLive(database,connection,Pin(session),id=>HeaderFrame(session,id),body,ct)),c.RequestAborted)));
 api.MapPost("/jobs/close-book-risk/create",(HttpContext c,CloseBookRiskCreate body)=>Locked(c,session=>database.WithIdentity(Profile(session),"RunJobs",async(connection,ct)=>
 {
     if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Admit existing-close jobs in the current workspace.");
@@ -889,6 +926,7 @@ CustomCurveOperation CurrentMarketOperation(string code,string message)=>(c,perm
         if(replay is not null&&await replay(connection,ct) is {} accepted)return accepted;
         var pin=Pin(session,snapshotId);
         await pin.Bind(connection,database.Manifest.CatalogId,ct);
+        pin=await HydratePin(connection,session,pin,ct);
         return await work(connection,pin,ct);
     },c.RequestAborted));
 api.MapCustomCurves(database,CurrentMarketOperation("custom_curve_historical","Author and publish curves in the current workspace."));
@@ -907,7 +945,7 @@ api.MapPost("/profile",(HttpContext c,ProfileRequest body)=>Locked(c,async sessi
     turnStreams.EndSession(session.Digest,left);
     turnWorker.EndSession(session.Digest);
     // Closes are the identity's own discovery (D334): one that can read market data holds them at once; one that cannot holds none.
-    try{await RefreshFrames(session,c.RequestAborted);}catch(PreviewDeniedException){}
+    try{await RefreshFrames(session,c.RequestAborted,loadParts:false);}catch(PreviewDeniedException){}
     return Results.Ok(new {profile=session.Profile});
 }));
 PreviewSequenceCoverage ScheduleSource(string? code) => (database.Manifest.Schedules ?? []).SingleOrDefault(s=>s.Curve==code)
@@ -934,9 +972,11 @@ Task<IResult> PhysicalPowerSessionOperation(HttpContext c,PreviewSession session
     {
         if(!await PreviewDatabase.HasPermission(connection,"ReadPhysical",ct)||!await PreviewDatabase.HasPermission(connection,"ReadMarketData",ct))
             throw new PreviewDeniedException();
-        var pin=Pin(session,snapshotId);var frame=pin.RequireFrame();var current=pin.Context is null;
+        var pin=Pin(session,snapshotId);var current=pin.Context is null;
         ScheduleContext? context=null;
         await pin.Bind(connection,database.Manifest.CatalogId,ct);
+        pin=await HydratePin(connection,session,pin,ct);
+        var frame=pin.RequireFrame();
         if(authoring)
         {
             if(pin.Context is not null)throw new MarketDataException("historical_read_only","Return to working data before changing operating facilities.");
@@ -1015,7 +1055,7 @@ api.MapPost("/physical/power-trades/book",(HttpContext c,StructuredPowerBookRequ
         if(prior is not null)return (Receipt:prior,Plan:(StructuredPowerBookingPrepared?)null,Frame:(InputFrame?)null);
         var pin=Pin(session,(body.Plan??throw new MarketDataException("operating_booking","Supply a complete operating plan.")).SnapshotId);
         if(pin.Context is not null)throw new MarketDataException("historical_read_only","Book from the selected working financial snapshot.");
-        var frame=pin.RequireFrame();
+        var frame=await Hydrate(connection,session,pin.RequireFrame(),ct);
         var view=await TradingView.Capture(connection,new KnowledgeResolver(database.Manifest.CatalogId),frame,ct);
         await view.Bind(connection,database.Manifest.CatalogId,ct);
         var selected=view.CalculationFrame;
@@ -1088,17 +1128,18 @@ Task<IResult> PowerOperation(HttpContext c,string permission,Func<PreviewSession
 api.MapGet("/curve-names",(Func<HttpContext,Task<IResult>>)(c=>Locked(c,session=>database.WithIdentity(Profile(session),"ReadMarketData",async(connection,ct)=>
     Results.Ok(await marketReads.CurveNames(connection,Pin(session),ct)),c.RequestAborted))));
 api.MapPost("/power/catalog",(HttpContext c,PowerCatalogRequest body)=>PowerOperation(c,"ReadMarketData",async(session,connection,ct)=>
-    Results.Ok(await scheduleReads.PowerCatalog(connection,Pin(session,body.SnapshotId),ct))));
+    Results.Ok(await scheduleReads.PowerCatalog(connection,await HydratePin(connection,session,Pin(session,body.SnapshotId),ct),ct))));
 api.MapPost("/power/preview",(HttpContext c,PowerPreviewRequest body)=>PowerOperation(c,"ReadMarketData",async(session,connection,ct)=>
 {
     var products=await scheduleReads.PublishedProducts(connection,Pin(session),ct);
     var product=PowerPreview.SelectProduct(products,body.Product,body.ProductVersion);
-    var data=await database.Read(connection,ct,observationIds:Frame(session,body.SnapshotId).ObservationIds);
+    var frame=await HydrateFrame(connection,session,body.SnapshotId,ct);
+    var data=await database.Read(connection,ct,observationIds:frame.ObservationIds);
     data=await SideCalendarPolicies.PrepareReferences(connection,data,[product.Calendar],ct);
-    return Results.Ok(PowerPreview.Calculate(data,Frame(session,body.SnapshotId),body,products));
+    return Results.Ok(PowerPreview.Calculate(data,frame,body,products));
 }));
 api.MapPost("/power/settlement",(HttpContext c,PowerActualSettlementRequest body)=>PowerOperation(c,"ReadMarketData",async(session,connection,ct)=>
-    Results.Ok(await PowerActualSettlement.Calculate(connection,await PowerActualSettlement.ReadData(database,connection,ct),Frame(session,body.SnapshotId),body,await scheduleReads.PublishedProducts(connection,Pin(session),ct),ct))));
+    Results.Ok(await PowerActualSettlement.Calculate(connection,await PowerActualSettlement.ReadData(database,connection,ct),await HydrateFrame(connection,session,body.SnapshotId,ct),body,await scheduleReads.PublishedProducts(connection,Pin(session),ct),ct))));
 api.MapGet("/tou-products",(Func<HttpContext,Task<IResult>>)(c=>PowerOperation(c,"ReadMarketData",async(session,connection,ct)=>
     Results.Ok(await scheduleReads.TouProducts(connection,Pin(session),ct)))));
 api.MapPost("/tou-products/save",(HttpContext c,TouProductSaveRequest body)=>PowerOperation(c,"WriteMarketDefinitions",async(session,connection,ct)=>
@@ -1130,7 +1171,7 @@ Task<IResult> IntervalCurveRead(HttpContext c,Guid snapshot,Func<NpgsqlConnectio
         throw new MarketDataException("interval_curve_historical","Return to working data to read interval curves; their delivery inputs are current definitions.");
     var profile=Profile(session);
     var pin=Pin(session,snapshot);
-    return database.WithIdentity(profile,"ReadMarketData",async(connection,ct)=>Results.Ok(await work(connection,pin,ct)),c.RequestAborted);
+    return database.WithIdentity(profile,"ReadMarketData",async(connection,ct)=>Results.Ok(await work(connection,await HydratePin(connection,session,pin,ct),ct)),c.RequestAborted);
 });
 api.MapPost("/interval-curves/catalog",(HttpContext c,IntervalCurveCatalogRequest body)=>IntervalCurveRead(c,body.SnapshotId,intervalCurves.Catalog));
 api.MapPost("/interval-curves/values",(HttpContext c,IntervalCurveValuesRequest body)=>IntervalCurveRead(c,body.SnapshotId,(connection,pin,ct)=>intervalCurves.Values(connection,pin,body,ct)));
@@ -1140,9 +1181,10 @@ var settlementPreview=new SettlementPreview(database,ppaStore);
 Task<IResult> SettlementOperation(HttpContext c,Guid snapshot,Func<NpgsqlConnection,InputFrame,CancellationToken,Task<(object Value,Guid Trade)>> work)=>Locked(c,session=>
 {
     if(session.MarketContext is not null)throw new MarketDataException("settlement_context","Use an explicit preview knowledge cutoff from current working data.");
-    var frame=PpaFrame(session,snapshot);
+    var raw=HeaderPpaFrame(session,snapshot);
     return database.WithIdentity(Profile(session),SettlementPreview.Permission,async(connection,ct)=>
     {
+        var frame=await Hydrate(connection,session,raw,ct);
         var result=await work(connection,frame,ct);ct.ThrowIfCancellationRequested();
         var bytes=PpaStore.Response(result.Value,SettlementPreview.JsonOptions,SettlementPreview.MaximumResponseBytes);ct.ThrowIfCancellationRequested();
         await settlementPreview.Recheck(connection,result.Trade,ct);
@@ -1156,10 +1198,11 @@ api.MapPost("/settlement/ppa/preview",(HttpContext c,SettlementPreviewRequest bo
 Task<IResult> PpaOperation(HttpContext c,Guid? snapshot,string permission,Func<NpgsqlConnection,InputFrame?,CancellationToken,Task<object>> work,Func<NpgsqlConnection,InputFrame?,CancellationToken,Task>? recheck=null)=>Locked(c,session=>
 {
     if(session.MarketContext is not null)throw new MarketDataException("ppa_historical","Return to current working data; PPA history uses an explicit known-at cutoff.");
-    var frame=snapshot is {} id?PpaFrame(session,id):null;
+    var raw=snapshot is {} id?HeaderPpaFrame(session,id):null;
     return database.WithIdentity(Profile(session),permission,async(connection,ct)=>
     {
         if(!await PreviewDatabase.HasPermission(connection,"ReadTrades",ct) || !await PreviewDatabase.HasPermission(connection,"ReadMarketData",ct))throw new PreviewDeniedException();
+        var frame=raw is null?null:await Hydrate(connection,session,raw,ct);
         var value=await work(connection,frame,ct);ct.ThrowIfCancellationRequested();
         var bytes=PpaStore.Response(value);ct.ThrowIfCancellationRequested();
         if(!await PreviewDatabase.HasPermission(connection,"ReadTrades",ct) || !await PreviewDatabase.HasPermission(connection,"ReadMarketData",ct))throw new PreviewDeniedException();
@@ -1172,7 +1215,8 @@ Task<IResult> PpaOperation(HttpContext c,Guid? snapshot,string permission,Func<N
 api.MapGet("/ppa/frames",(Func<HttpContext,Task<IResult>>)(c=>Locked(c,session=>database.WithIdentity(Profile(session),"ReadTrades",async(connection,ct)=>
 {
     if(session.MarketContext is not null)throw new MarketDataException("ppa_historical","PPA frames use explicit current-session bundle selection.");
-    var frames=await ppaStore.FramesRead(connection,session.Frames.Values.Where(f=>f.ContextId is null).OrderBy(f=>f.At).ThenBy(f=>f.Id),ct);
+    var candidates=await MarketCloses.HydrateVisible(connection,database.Manifest.CatalogId,[..session.Frames.Values.Where(f=>f.ContextId is null).OrderBy(f=>f.At).ThenBy(f=>f.Id)],null,ct);
+    var frames=await ppaStore.FramesRead(connection,candidates,ct);
     var bytes=PpaStore.Response(PpaStore.FrameChoices(frames));
     await ppaStore.Recheck(connection,null,ct);
     foreach(var frame in frames)await ppaStore.Recheck(connection,frame,ct);
@@ -1189,10 +1233,11 @@ api.MapPost("/ppa/pnl",(HttpContext c,PpaContractChangeRequest body)=>Locked(c,s
 {
     if(session.MarketContext is not null)throw new MarketDataException("ppa_historical","PPA close comparisons require explicit known-at cutoffs in working mode.");
     if(body.Opening is null||body.Closing is null)throw PpaCompiler.Error("ppa_pnl_scope","Supply both exact close contexts.");
-    var opening=PpaFrame(session,body.Opening.SnapshotId);var closing=PpaFrame(session,body.Closing.SnapshotId);
+    var rawOpening=HeaderPpaFrame(session,body.Opening.SnapshotId);var rawClosing=HeaderPpaFrame(session,body.Closing.SnapshotId);
     return database.WithIdentity(Profile(session),"ReadTrades",async(connection,ct)=>
     {
         if(!await PreviewDatabase.HasPermission(connection,"ReadTrades",ct)||!await PreviewDatabase.HasPermission(connection,"ReadMarketData",ct))throw new PreviewDeniedException();
+        var opening=await Hydrate(connection,session,rawOpening,ct);var closing=await Hydrate(connection,session,rawClosing,ct);
         var value=await ppaStore.ContractChange(connection,opening,closing,body,ct);
         if(!await PreviewDatabase.HasPermission(connection,"ReadTrades",ct)||!await PreviewDatabase.HasPermission(connection,"ReadMarketData",ct))throw new PreviewDeniedException();
         var bytes=PpaStore.Response(value);ct.ThrowIfCancellationRequested();
@@ -1207,7 +1252,7 @@ api.MapPost("/ppa/pnl",(HttpContext c,PpaContractChangeRequest body)=>Locked(c,s
 Task<IResult> SavePpa(HttpContext c,PpaWriteRequest body,string action)=>Locked(c,async session=>
 {
     if(session.MarketContext is not null)throw new MarketDataException("ppa_historical","Return to current working data to book or amend.");
-    var frame=PpaFrame(session,body.SnapshotId);var profile=Profile(session);var permission=action=="booked"?"BookTrade":"AmendTrade";
+    var frame=await PpaFrameAsync(session,body.SnapshotId,c.RequestAborted);var profile=Profile(session);var permission=action=="booked"?"BookTrade":"AmendTrade";
     var retained=new RetainedScheduleStore(database);var staged=false;
     if(action!="terminated")
     {
@@ -1487,6 +1532,7 @@ async Task<(object Preview,ScheduleContext Context,ReferenceRevision Reference)>
     if(edit is not null&&edit.Id!=window.MappingId)throw new MarketDataException("curve_definition","Edit the rows of the mapping this curve names.");
     var pin=Pin(session,snapshotId);
     await pin.Bind(connection,database.Manifest.CatalogId,ct);
+    pin=await HydratePin(connection,session,pin,ct);
     if(authoring&&pin.Context is not null)throw new MarketDataException("curve_definition_historical","Author and publish curve definitions in the current workspace.");
     var context=authoring?await SelectedClose.Capture(connection,database,pin.RequireFrame(),ct):(pin=await SelectedClose.Pin(connection,database,pin,ct)).Context!;
     var data=await database.Read(connection,ct,observationIds:[],referenceScope:ReferenceReadScope.AllVisible);
@@ -1545,14 +1591,15 @@ async Task<IResult> SelectContext(HttpContext c,PreviewSession session,string? s
     if(selection!="latest_correction")throw new MarketDataException("selection_policy","Choose the explicit latest-known correction policy.");
     if(framePolicy is not null&&framePolicy!=PreviewSession.ContextFramePolicy||selectedSnapshot is not null&&framePolicy is null)
         throw new MarketDataException("selection_policy","Select the installed contextual frame-identity policy explicitly.");
-    var previous=selectedSnapshot is {} selected?Frame(session,selected):null;
+    var previous=selectedSnapshot is {} selected?HeaderFrame(session,selected):null;
     var snapshot=await database.WithIdentity(Profile(session),"ReadMarketData",async(connection,ct)=>
     {
         var captured=await resolve(connection,ct);
         await MarketContextStore.Bind(connection,database.Manifest.CatalogId,captured.Context,ct);
         var data=await database.Read(connection,ct,observationIds:[..session.InitialFrames.SelectMany(id=>session.Frames[id].ObservationIds).Distinct()]);
         var aliases=session.SelectContextAliases(data,captured.Context);
-        var stored=await MarketCloses.Frames(connection,database.Manifest.CatalogId,captured.Context.ContextId,ct,session.DurableLimit(aliases));
+        var stored=await MarketCloses.Frames(connection,database.Manifest.CatalogId,captured.Context.ContextId,ct,session.DurableLimit(aliases),
+            session.RecordedInputs,loadParts:false);
         return (captured,plan:session.PlanFrames(stored,captured.Context,aliases));
     },c.RequestAborted);
     session.StopLive();session.ApplyFrames(snapshot.plan);
@@ -1577,12 +1624,12 @@ api.MapPost("/market/current",(Func<HttpContext,Task<IResult>>)(c=>Locked(c,asyn
 {
     await database.WithIdentity(Profile(session),"ReadMarketData",(_,_)=>Task.FromResult(true),c.RequestAborted);
     session.StopLive();session.ForgetDiscoveredFrames();session.MarketContext=null;session.Knowledge.Applied=null;
-    await RefreshFrames(session,c.RequestAborted);
+    await RefreshFrames(session,c.RequestAborted,loadParts:false);
     return Results.Ok(new {mode="explicit_input_pins"});
 })));
 api.MapPost("/market/live",(HttpContext c,LiveSelectRequest body)=>Locked(c,async session=>
 {
-    var seed=Frame(session,body.SnapshotId);
+    var seed=await FrameAsync(session,body.SnapshotId,c.RequestAborted);
     var resolved=await liveContexts.Resolve(Profile(session),LiveSelection.Start(seed,body.Policy),c.RequestAborted);
     session.SelectLive(resolved);
     return Results.Ok(new{live=resolved.Summary(),context=resolved.Context,frame=new NavigationFrame(resolved.Frame!.Id,resolved.Frame.Name,resolved.Frame.At,resolved.Frame.BusinessDate)});
@@ -1599,19 +1646,20 @@ api.MapPost("/market/live/pause",(HttpContext c,LivePauseRequest body)=>Locked(c
     },c.RequestAborted);
     session.PauseLive(pin);return Results.Ok(new{context=pin.Context,frame=new NavigationFrame(pin.RequireFrame().Id,pin.RequireFrame().Name,pin.RequireFrame().At,pin.RequireFrame().BusinessDate)});
 }));
-Func<WorkspaceRead,bool,object> CaptureWorkspaceProjection(PreviewSession session,PinnedContext? exact=null,bool frameSummaries=false)
+Func<WorkspaceRead,bool,ImmutableArray<InputFrame>?,object> CaptureWorkspaceProjection(PreviewSession session,PinnedContext? exact=null,bool frameSummaries=false)
 {
 
     var context=exact is null?session.MarketContext:exact.Context;
     var prior=exact?.Frame is {} selected&&selected.ContextId!=session.MarketContext?.ContextId?selected:null;
     var profile=session.Profile;var frames=prior is null?session.VisibleFrames:[prior];
     var frameCatalog=session.FrameCatalog;var initialFrameIds=prior is not null?[prior.Id]:session.InitialFrameIds.ToArray();
-    return (read,catalogOnly)=>
+    return (read,catalogOnly,hydratedFrames)=>
     {
         var data=read.Data;var referenceSources=read.ReferenceSources;var references=read.References(catalogOnly);
+        var projectedFrames=hydratedFrames??frames;
     return new {referenceSources,unitCatalog=read.Units,unitCatalogError=read.Units is null?"unit_catalog":null,referenceDisplay=read.ReferenceDisplay,unitReferenceDisplay=read.UnitReferenceDisplay,context,profile,example=database.Manifest.Example,futuresConvention=database.Manifest.FuturesConvention,curveNames=read.CurveNames,powerCurveCodes=PowerPreview.CurveCodes(data),definitions=data.Definitions,references,referenceScope=catalogOnly?"definition_closure":"all_visible",observations=catalogOnly?ImmutableArray<JsonElement>.Empty:data.Observations,observationScope=catalogOnly?"on_demand":"all_visible",
         // Each offered frame names its recorded close; one without a close is a working snapshot (D334).
-        frames=frameSummaries?(object)frames.Select(f=>new NavigationFrame(f.Id,f.Name,f.At,f.BusinessDate,f.OriginCloseId,f.Close)).ToArray():frames,
+        frames=frameSummaries?(object)projectedFrames.Select(f=>new NavigationFrame(f.Id,f.Name,f.At,f.BusinessDate,f.OriginCloseId,f.Close)).ToArray():projectedFrames,
         frameCatalog,initialFrameIds};
     };
 }
@@ -1624,10 +1672,10 @@ Task<IResult> Workspace(HttpContext c,bool catalogOnly)=>Locked(c,async session=
     var read=await database.WithIdentity(Profile(session),"ReadMarketData",async(connection,ct)=>
     {
         var workspace=await marketReads.Workspace(connection,Pin(session,ContextVersions.SnapshotId(c.Request.Query)),catalogOnly,ct,c.Request.Query["curve"].FirstOrDefault());
-        return(workspace,plan:await DiscoverFrames(connection,session,ct));
+        return(workspace,plan:await DiscoverFrames(connection,session,ct,reuseRecordedInputs:frameSummaries,loadParts:!frameSummaries));
     },c.RequestAborted);
     session.ApplyFrames(read.plan);
-    return Results.Ok(CaptureWorkspaceProjection(session,frameSummaries:frameSummaries)(read.workspace,catalogOnly));
+    return Results.Ok(CaptureWorkspaceProjection(session,frameSummaries:frameSummaries)(read.workspace,catalogOnly,null));
 });
 api.MapGet("/workspace",(Func<HttpContext,Task<IResult>>)(c=>Workspace(c,false)));
 api.MapGet("/workspace/catalog",(Func<HttpContext,Task<IResult>>)(c=>Workspace(c,true)));
@@ -1638,7 +1686,7 @@ api.MapGet("/workspace/navigation",(Func<HttpContext,Task<IResult>>)(c=>Locked(c
         var navigation=await marketReads.Navigation(connection,Pin(session,ContextVersions.CatalogueSnapshot(c.Request.Query)),ct);
         // Keep inspection available when authoring is unavailable, with the exact reason.
         var configurations=navigation.Configurations;
-        return(navigation,configurations,plan:await DiscoverFrames(connection,session,ct,reuseRecordedInputs:true));
+        return(navigation,configurations,plan:await DiscoverFrames(connection,session,ct,reuseRecordedInputs:true,loadParts:false));
     },c.RequestAborted);
     session.ApplyFrames(read.plan);var frames=session.VisibleFrames;
     return Results.Ok(new MarketNavigation(Profile(session),session.MarketContext,read.navigation.DefinitionRevision,read.navigation.ReferenceRevision,
@@ -1718,13 +1766,14 @@ api.MapPost("/crude-setup/preview",(HttpContext c,CrudeSetupPreviewRequest body)
   var view=await PartyView(connection,session,body.SnapshotId,ct);
   if(body.KnowledgeMode=="retained"&&(session.MarketContext is null||body.ContextId!=session.MarketContext.ContextId)||body.KnowledgeMode=="context"&&body.ContextId is not null)throw PinnedContext.Missing();
   await view.Bind(connection,database.Manifest.CatalogId,ct);
+  view=await HydrateView(connection,view,ct);
   if(!(await CrudeSetupEditor.CurrentSetups(connection,database.Manifest.CatalogId,ct)).Contains(body.SetupId))
    throw new MarketDataException("crude_setup_context","Choose the published delivery binding resolved by the header context.");
   return Results.Ok(await crudeSetupEditor.Preview(connection,view.CalculationFrame,body,ct));
  }
  var pin=Pin(session,body.SnapshotId);
  if(body.KnowledgeMode!="current"||pin.Context is not null||body.ContextId is not null)throw new MarketDataException("crude_setup_input","Choose current working knowledge for delivery-mark preview.");
- var frame=pin.RequireFrame();
+ var frame=await Hydrate(connection,session,pin.RequireFrame(),ct);
  var context=(await knowledgeStore.Capture(connection,new(frame.Time.Date.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture),null,"current"),ct)).Context;
  await PinnedContext.BindExact(connection,database.Manifest.CatalogId,context,ct);
  return Results.Ok(await crudeSetupEditor.Preview(connection,frame with{ContextId=context.ContextId},body,ct));
@@ -1755,7 +1804,7 @@ api.MapGet("/analytics/overlays",(Func<HttpContext,Task<IResult>>)(c=>Locked(c,s
 api.MapPost("/corrections",(HttpContext c,CorrectionRequest body)=>Locked(c,async session=>
 {
     if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Return to current input editing before changing observations.");
-    var frame=Frame(session,body.SnapshotId);
+    var frame=await FrameAsync(session,body.SnapshotId,c.RequestAborted);
     // The correction replaces the pin in whichever bundle of this snapshot holds it (D172).
     var held=frame.ObservationIds.Contains(body.ObservationId)?[]:(database.Manifest.InputMarkets??[])
         .Select(m=>(m.RevisionId,Pins:database.InputMarketPins(frame,m)??[])).Where(m=>m.Pins.Contains(body.ObservationId)).ToArray();
@@ -1789,7 +1838,7 @@ static Guid SameFact(PreviewData data,ImmutableArray<Guid> pins,Guid chosenId)
 api.MapPost("/select-observation",(HttpContext c,SelectionRequest body)=>Locked(c,async session=>
 {
     if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Return to current input editing before changing selected revisions.");
-    var frame=Frame(session,body.SnapshotId);
+    var frame=await FrameAsync(session,body.SnapshotId,c.RequestAborted);
     var updated=await database.WithIdentity(Profile(session),"ReadMarketData",async (connection,ct)=>
     {
         // The chosen revision replaces the pin of the same source fact in the bundle that holds it (D172).
@@ -1816,7 +1865,7 @@ async Task<TradingView> PartyView(NpgsqlConnection connection,PreviewSession ses
 }
 async Task BindDeskRead(NpgsqlConnection connection,PreviewSession session,Guid snapshot,CancellationToken ct)
 {
-    var frame=Frame(session,snapshot);
+    var frame=HeaderFrame(session,snapshot);
     if(session.MarketContext is not null){
         var view=await PartyView(connection,session,frame.Id,ct);
         await view.Bind(connection,database.Manifest.CatalogId,ct);
@@ -2037,7 +2086,7 @@ Task<(object Result,TradingView View)> ExecuteTrading(string profile,Func<Tradin
     },async(connection,selection,currentHead,resolve,ct)=>
     {
         var working=selection.Working;
-        var view=await resolve();
+        var view=await HydrateView(connection,await resolve(),ct);
         var value=await read(connection,view,ct);
         if(scenario && !await PreviewDatabase.HasPermission(connection,"RunScenario",ct)||dealRisk && !await PreviewDatabase.HasPermission(connection,"RunDealRisk",ct))throw new PreviewDeniedException();
         var response=System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(value,tradingJson))!.AsObject();
@@ -2099,7 +2148,7 @@ async Task<T> TradingTransaction<T>(string profile,Func<TradingReadSelection> ca
         read(connection,selection!,first.Head,()=>selection!.Captured(connection,knowledgeStore,knowledge,ct),ct),cancellation,hostedDigest:hostedDigest);
 }
 TradingReadSelection Capture(PreviewSession session,FuturesReadRequest body)=>TradingReadSelection.Capture(session,body,
-    session.LivePin(body.SnapshotId)?.RequireFrame()??Frame(session,body.SnapshotId));
+    session.LivePin(body.SnapshotId)?.RequireFrame()??HeaderFrame(session,body.SnapshotId));
 void RequireConvention(FuturesReadRequest body,string? expected)
 {
     if(expected==PhysicalLngStore.Convention){if(body.Convention!=expected)throw new MarketDataException("lng_context","Select the explicit supported LNG cargo valuation convention.");}
@@ -2223,7 +2272,8 @@ api.MapPost("/rec/trades/book",(HttpContext c,RecForwardBookRequest body)=>Locke
         if(body.Context is null||body.Context.KnowledgeMode!="current")throw new MarketDataException("historical_read_only","Book from an explicitly selected working financial snapshot.");
         var pin=Pin(session,body.Context.SnapshotId);
         if(pin.Context is not null)throw new MarketDataException("historical_read_only","Book from the selected working financial snapshot.");
-        var view=await TradingView.Capture(connection,new KnowledgeResolver(database.Manifest.CatalogId),pin.RequireFrame(),ct);
+        var hydrated=await Hydrate(connection,session,pin.RequireFrame(),ct);
+        var view=await TradingView.Capture(connection,new KnowledgeResolver(database.Manifest.CatalogId),hydrated,ct);
         await view.Bind(connection,database.Manifest.CatalogId,ct);
         var frame=view.CalculationFrame;await TradingContext.Bind(connection,database.Manifest.CatalogId,frame,view.Context,ct);
         using var visibility=new AsyncReadVisibility();
@@ -2260,7 +2310,8 @@ async Task<T> HeatRateCallWrite<TPrepared,T>(HttpContext c,PreviewSession sessio
         var pin=Pin(session,context.SnapshotId);
         if(pin.Context is not null)throw new MarketDataException("historical_read_only","Use the selected working financial snapshot.");
         if(beforeBind is not null)await beforeBind(connection,ct);
-        var view=await TradingView.Capture(connection,new KnowledgeResolver(database.Manifest.CatalogId),pin.RequireFrame(),ct);
+        var hydrated=await Hydrate(connection,session,pin.RequireFrame(),ct);
+        var view=await TradingView.Capture(connection,new KnowledgeResolver(database.Manifest.CatalogId),hydrated,ct);
         await view.Bind(connection,database.Manifest.CatalogId,ct);
         var frame=view.CalculationFrame;await TradingContext.Bind(connection,database.Manifest.CatalogId,frame,view.Context,ct);
         using var visibility=new AsyncReadVisibility();
@@ -2288,7 +2339,7 @@ api.MapPost("/heat-rate-calls/status",(HttpContext c,HeatRateCallStatusRequest b
 api.MapPost("/spread-marks/record",(HttpContext c,SpreadMarksRecordRequest body)=>Locked(c,async session=>
 {
     if(Pin(session).Context is not null||body.Context is null)throw new MarketDataException("historical_read_only","Return to working data before marking.");
-    var frame=Pin(session,body.Context.SnapshotId).RequireFrame();
+    var frame=await FrameAsync(session,body.Context.SnapshotId,c.RequestAborted);
     return Results.Ok(await database.WithIdentity(Profile(session),null,(connection,ct)=>heatRateCalls.RecordMarks(connection,frame,body,ct),c.RequestAborted));
 }));
 var curveMarks=new CurveMarkStore(database.Manifest.CatalogId);
@@ -2297,7 +2348,7 @@ Task<IResult> RecordCurveMarks(HttpContext c,FuturesReadRequest context,Func<Npg
         if(context is null||Pin(session).Context is not null||context.KnowledgeMode!="current"||context.ContextId is not null)
             throw new MarketDataException("historical_read_only","Return to working data before marking.");
         if(context.Convention!=PhysicalGasStore.Convention)throw new MarketDataException("curve_mark_input","Select the gas valuation context.");
-        var frame=Pin(session,context.SnapshotId).RequireFrame();
+        var frame=await FrameAsync(session,context.SnapshotId,c.RequestAborted);
         return Results.Ok(await database.WithIdentity(Profile(session),null,(connection,ct)=>write(connection,frame,ct),c.RequestAborted));
     });
 api.MapPost("/volatility-marks/record",(HttpContext c,VolatilityMarksRecordRequest body)=>RecordCurveMarks(c,body.Context,
@@ -2372,7 +2423,7 @@ api.MapPost("/futures/amend",(HttpContext c,FuturesAmendRequest body)=>Locked(c,
     return await database.WithIdentity(Profile(session),"AmendTrade",async(connection,ct)=>
     {
         if(!await PreviewDatabase.HasPermission(connection,"ReadTrades",ct)||!await PreviewDatabase.HasPermission(connection,"ReadMarketData",ct))throw new PreviewDeniedException();
-        return Results.Ok(await futuresStore.Amend(connection,await MarketInputSelection.ReadTerms(database,connection,body.DefinitionRevisionId,ct),Frame(session,body.SnapshotId),body,ct));
+        return Results.Ok(await futuresStore.Amend(connection,await MarketInputSelection.ReadTerms(database,connection,body.DefinitionRevisionId,ct),await HydrateFrame(connection,session,body.SnapshotId,ct),body,ct));
     },c.RequestAborted);
 }));
 api.MapPost("/futures/blotter",(HttpContext c,FuturesBlotterRequest body)=>FuturesRead(c,body.Context??throw new MarketDataException("blotter_view","Supply the selected context."),(connection,data,frame,ct)=>futuresStore.Blotter(connection,data,frame,body.View,ct)));
@@ -2398,7 +2449,7 @@ api.MapPost("/lng/status",(HttpContext c,FuturesStatusRequest body)=>Locked(c,se
 api.MapPost("/lng/book",(HttpContext c,PhysicalLngWriteRequest body)=>Locked(c,async session=>
 {
  if(session.MarketContext is not null||body.KnowledgeMode!="current")throw new MarketDataException("historical_read_only","Return to working data to book.");
- var profile=Profile(session);var frame=Frame(session,body.SnapshotId);var retained=new RetainedScheduleStore(database);
+ var profile=Profile(session);var frame=await FrameAsync(session,body.SnapshotId,c.RequestAborted);var retained=new RetainedScheduleStore(database);
  var terms=await database.WithIdentity(profile,"BookTrade",async(connection,ct)=>{
   var status=await lngStore.Status(connection,body.OperationId,ct);
   return status.TryGetProperty("tradeId",out _)?null:await lngStore.Prepare(connection,frame,body,ct);
@@ -2435,7 +2486,7 @@ api.MapPost("/crude/status",(HttpContext c,FuturesStatusRequest body)=>Locked(c,
 api.MapPost("/crude/book",(HttpContext c,PhysicalCrudeWriteRequest body)=>Locked(c,async session=>
 {
  if(session.MarketContext is not null||body.KnowledgeMode!="current")throw new MarketDataException("historical_read_only","Return to working data to book.");
- var profile=Profile(session);var frame=Frame(session,body.SnapshotId);var retained=new RetainedScheduleStore(database);
+ var profile=Profile(session);var frame=await FrameAsync(session,body.SnapshotId,c.RequestAborted);var retained=new RetainedScheduleStore(database);
  var terms=await database.WithIdentity(profile,"BookTrade",async(connection,ct)=>{
   var status=await crudeStore.Status(connection,body.OperationId,ct);
   return status.TryGetProperty("tradeId",out _)?null:await crudeStore.Prepare(connection,frame,body,ct);
@@ -2500,7 +2551,7 @@ foreach(var operation in new[]{("receipt","receipt"),("allocation","allocation")
  api.MapPost("/crude/operations/"+operation.Item1,(HttpContext c,JsonElement body)=>Locked(c,session=>database.WithIdentity(Profile(session),"AmendTrade",async(connection,ct)=>{
   if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Return to working data before recording operational facts.");
   var context=CrudeLifecycleStore.Context(body,kind);
-  return Results.Ok(await crudeLifecycle.Save(connection,Frame(session,context.SnapshotId),body,kind,ct));
+  return Results.Ok(await crudeLifecycle.Save(connection,await HydrateFrame(connection,session,context.SnapshotId,ct),body,kind,ct));
  },c.RequestAborted)));
 }
 
@@ -2546,7 +2597,7 @@ api.MapPost("/gas/billing/preview",(HttpContext c,GasBillingPreviewRequest body)
 api.MapPost("/gas/billing/status",(HttpContext c,FuturesStatusRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"AmendTrade",async(connection,ct)=>Results.Ok(await gasBilling.Status(connection,body.OperationId,ct)),c.RequestAborted)));
 api.MapPost("/gas/billing/determine",(HttpContext c,GasBillingDetermineRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"AmendTrade",async(connection,ct)=>{
  if(!TradingReadSelection.IsWorking(session,GasCashBillingStore.RequirePreview(body).Context))throw new MarketDataException("historical_read_only","Return to working data before determining billing.");
- return Results.Ok(await gasBilling.Determine(connection,Frame(session,body.Preview.Context.SnapshotId),body,ct));
+ return Results.Ok(await gasBilling.Determine(connection,await HydrateFrame(connection,session,body.Preview.Context.SnapshotId,ct),body,ct));
 },c.RequestAborted)));
 var crossNetting = new CrossTradeNettingStore(database);
 api.MapPost("/swaps/netting/read", (HttpContext c, CrossNetReadRequest body) => TradingRead(c, body.Context ?? throw new MarketDataException("netting_context","Select an explicit swap context."),
@@ -2555,7 +2606,7 @@ api.MapPost("/swaps/netting/preview", (HttpContext c, CrossNetPreviewRequest bod
  (connection, view, ct) => tradeReads.ReadBound(connection, view, () => crossNetting.Preview(connection, view.CalculationFrame, body, ct), ct), expectedConvention: SwapStore.Convention));
 api.MapPost("/swaps/netting/record", (HttpContext c, CrossNetCommand body) => Locked(c, session => database.WithIdentity(Profile(session), "AmendTrade", async (connection, ct) => {
  if (body.Preview?.Context is not {} selected || !TradingReadSelection.IsWorking(session, selected)) throw new MarketDataException("historical_read_only", "Return to working data before recording netting.");
- return Results.Ok(await crossNetting.Record(connection, Frame(session, selected.SnapshotId), body, ct));
+ return Results.Ok(await crossNetting.Record(connection, await HydrateFrame(connection, session, selected.SnapshotId, ct), body, ct));
 }, c.RequestAborted)));
 api.MapPost("/swaps/netting/status", (HttpContext c, FuturesStatusRequest body) => Locked(c, session => database.WithIdentity(Profile(session), "ReadTrades",
  async (connection, ct) => Results.Ok(await crossNetting.Status(connection, body.OperationId, ct)), c.RequestAborted)));
@@ -2567,7 +2618,7 @@ api.MapPost("/gas/bills/preview",(HttpContext c,GasBillPreviewRequest body)=>Tra
 api.MapPost("/gas/bills/status",(HttpContext c,FuturesStatusRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"AmendTrade",async(connection,ct)=>Results.Ok(await gasBills.Status(connection,body.OperationId,ct)),c.RequestAborted)));
 api.MapPost("/gas/bills/issue",(HttpContext c,GasBillIssueRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"AmendTrade",async(connection,ct)=>{
  if(body.Preview?.Context is not {} selected||!TradingReadSelection.IsWorking(session,selected))throw new MarketDataException("historical_read_only","Return to working data before issuing a bill.");
- return Results.Ok(await gasBills.Issue(connection,Frame(session,selected.SnapshotId),body,ct));
+ return Results.Ok(await gasBills.Issue(connection,await HydrateFrame(connection,session,selected.SnapshotId,ct),body,ct));
 },c.RequestAborted)));
 var settlementStatements=new SettlementStatementStore(database,gasBills);
 api.MapPost("/settlements/statements/read",(HttpContext c,SettlementStatementReadRequest body)=>TradingRead(c,body.Context??throw new MarketDataException("settlement_statement_context","Supply the selected statement context."),
@@ -2588,7 +2639,7 @@ api.MapPost("/settlements/documents/read",(HttpContext c,SettlementDocumentReadR
 api.MapPost("/settlements/documents/issue",(HttpContext c,SettlementDocumentIssueRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"IssueSettlementDocuments",async(connection,ct)=>{
  if(body.Preview?.Context is not {} selected||!TradingReadSelection.IsWorking(session,selected))throw new MarketDataException("historical_read_only","Return to working data before issuing a document.");
  await DeskAdmission.Capture(database,connection,"IssueSettlementDocuments",ct);
- return Results.Ok(await settlementDocuments.Issue(connection,Frame(session,selected.SnapshotId),body,ct));
+ return Results.Ok(await settlementDocuments.Issue(connection,await HydrateFrame(connection,session,selected.SnapshotId,ct),body,ct));
 },c.RequestAborted)));
 var gasOperations=new GasDeliveryOperationsStore(database);
 api.MapPost("/gas/operations/read",(HttpContext c,GasOperationsReadRequest body)=>TradingRead(c,body.Context??throw new MarketDataException("gas_operations_context","Supply the header context."),
@@ -2600,7 +2651,7 @@ foreach(var configureGasService in new[]{true,false}){
  var configure=configureGasService;
  api.MapPost(configure?"/gas/operations/configure":"/gas/operations/record",(HttpContext c,GasOperationCommand body)=>Locked(c,session=>database.WithIdentity(Profile(session),configure?"ConfigureGasServices":"RecordGasOperations",async(connection,ct)=>{
   if(body.Preview?.Context is not {} selected||!TradingReadSelection.IsWorking(session,selected))throw new MarketDataException("historical_read_only","Return to working data before recording gas operations.");
-  return Results.Ok(await gasOperations.Record(connection,Frame(session,selected.SnapshotId),body,configure,ct));
+  return Results.Ok(await gasOperations.Record(connection,await HydrateFrame(connection,session,selected.SnapshotId,ct),body,configure,ct));
  },c.RequestAborted)));
 }
 var gasDaily=new GasDailyQuantities(database);
@@ -2626,13 +2677,13 @@ api.MapPost("/delivery/workbench/gas-transport/nominations/preview",(HttpContext
  database.WithIdentity(Profile(session),"ReadGasOperations",async(connection,ct)=>
  {
   if(body.Input?.Context is not {} context||!TradingReadSelection.IsWorking(session,context))throw new MarketDataException("historical_read_only","Return to working data before reviewing nominations.");
-  return Results.Ok(await deliveryNominations.Preview(connection,Frame(session,context.SnapshotId),body,ct));
+  return Results.Ok(await deliveryNominations.Preview(connection,await HydrateFrame(connection,session,context.SnapshotId,ct),body,ct));
  },c.RequestAborted)));
 api.MapPost("/delivery/workbench/gas-transport/nominations/record",(HttpContext c,DeliveryNominationBatchRecordRequest body)=>Locked(c,session=>
  database.WithIdentity(Profile(session),"RecordGasOperations",async(connection,ct)=>
  {
   if(body.Input?.Context is not {} context||!TradingReadSelection.IsWorking(session,context))throw new MarketDataException("historical_read_only","Return to working data before recording nominations.");
-  return Results.Ok(await deliveryNominations.Record(connection,Frame(session,context.SnapshotId),body,ct));
+  return Results.Ok(await deliveryNominations.Record(connection,await HydrateFrame(connection,session,context.SnapshotId,ct),body,ct));
  },c.RequestAborted)));
 api.MapPost("/delivery/workbench/gas-transport/nominations/status",(HttpContext c,FacilityStatusRequest body)=>Locked(c,session=>
  database.WithIdentity(Profile(session),"ReadGasOperations",async(connection,ct)=>Results.Ok(await deliveryNominations.Status(connection,body,ct)),c.RequestAborted)));
@@ -2724,7 +2775,7 @@ api.MapPost("/gas/quantities/history",(HttpContext c,PhysicalGasEditorRequest bo
 api.MapPost("/gas/quantities/status",(HttpContext c,FuturesStatusRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"AmendTrade",async(connection,ct)=>Results.Ok(await gasDaily.Status(connection,body.OperationId,ct)),c.RequestAborted)));
 api.MapPost("/gas/quantities/record",(HttpContext c,GasDailyWriteRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"AmendTrade",async(connection,ct)=>{
  if(await gasDaily.RecordRefusal(connection,TradingReadSelection.IsWorking(session,body.Context),ct) is {} refused)throw refused;
- return Results.Ok(await gasDaily.Save(connection,Frame(session,body.Context.SnapshotId),body,ct));
+ return Results.Ok(await gasDaily.Save(connection,await HydrateFrame(connection,session,body.Context.SnapshotId,ct),body,ct));
 },c.RequestAborted)));
 var gasPayments=new GasPaymentStore(database);
 api.MapPost("/gas/payments/read",(HttpContext c,GasPaymentReadRequest body)=>TradingRead(c,body.Context??throw new MarketDataException("gas_payment_context","Supply the selected payment context."),
@@ -2737,7 +2788,7 @@ api.MapPost("/gas/payments/status",(HttpContext c,FuturesStatusRequest body)=>Lo
 api.MapPost("/gas/payments/record",(HttpContext c,GasPaymentRecordRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"AmendTrade",async(connection,ct)=>{
  if(body.Context is null)throw new MarketDataException("gas_payment_context","Supply the selected payment context.");
  if(await gasDaily.RecordRefusal(connection,TradingReadSelection.IsWorking(session,body.Context),ct) is {} refused)throw refused;
- return Results.Ok(await gasPayments.Record(connection,Frame(session,body.Context.SnapshotId),body,ct));
+ return Results.Ok(await gasPayments.Record(connection,await HydrateFrame(connection,session,body.Context.SnapshotId,ct),body,ct));
 },c.RequestAborted)));
 
 api.MapPost("/gas/swing/read",(HttpContext c,JsonElement request)=>
@@ -2775,8 +2826,8 @@ api.MapPost("/gas/swing/record",(HttpContext c,JsonElement request)=>
  {
   if(!TradingReadSelection.IsWorking(session,body.Context))throw new MarketDataException("historical_read_only","Return to working data before recording swing elections.");
   RequireConvention(body.Context,PhysicalGasStore.Convention);
-  var frame=Frame(session,body.Context.SnapshotId);
-  return database.WithIdentity(Profile(session),"AmendTrade",async(connection,ct)=>Results.Ok(await GasSwingStore.Record(connection,database,body,frame,ct)),c.RequestAborted);
+  var raw=HeaderFrame(session,body.Context.SnapshotId);
+  return database.WithIdentity(Profile(session),"AmendTrade",async(connection,ct)=>Results.Ok(await GasSwingStore.Record(connection,database,body,await Hydrate(connection,session,raw,ct),ct)),c.RequestAborted);
  });
 });
 
@@ -2794,8 +2845,8 @@ api.MapPost("/gas/exercise/record",(HttpContext c,GasExerciseRecordRequest body)
 {
  if(!TradingReadSelection.IsWorking(session,body.Context))throw new MarketDataException("historical_read_only","Return to working data before recording exercise elections.");
  RequireConvention(body.Context,PhysicalGasStore.Convention);
- var frame=Frame(session,body.Context.SnapshotId);
- return database.WithIdentity(Profile(session),"AmendTrade",async(connection,ct)=>Results.Ok(await GasExerciseStore.Record(connection,database.Manifest.CatalogId,body,frame,ct)),c.RequestAborted);
+ var raw=HeaderFrame(session,body.Context.SnapshotId);
+ return database.WithIdentity(Profile(session),"AmendTrade",async(connection,ct)=>Results.Ok(await GasExerciseStore.Record(connection,database.Manifest.CatalogId,body,await Hydrate(connection,session,raw,ct),ct)),c.RequestAborted);
 }));
 
 var gasComposition=new GasCompositionStore(database);
@@ -2828,7 +2879,7 @@ void RequireGasBooking(PreviewSession session,string? knowledgeMode,Guid? contex
 async Task<IResult> BookGasComposition(HttpContext c,PreviewSession session,GasCompositionRequest body)
 {
  RequireGasBooking(session,body.KnowledgeMode);
- return Results.Ok(await gasComposition.Book(Profile(session),Frame(session,body.SnapshotId),body,false,c.RequestAborted,session.Ends));
+ return Results.Ok(await gasComposition.Book(Profile(session),await FrameAsync(session,body.SnapshotId,c.RequestAborted),body,false,c.RequestAborted,session.Ends));
 }
 
 // The deal ticket (docs/deal-ticket.md) runs the gas operations it delegates to, with their permissions and context handling.
@@ -2846,13 +2897,13 @@ GasCompositionRequest TicketRequest(TicketDraft draft,FuturesReadRequest context
 var gasLocations=new GasLocationBookingStore(database,gasComposition);
 api.MapPost("/tickets/gas-locations/book",(HttpContext c,GasLocationBooking body)=>Locked(c,async session=>{
  var context=TicketContext(body.Context);RequireGasBooking(session,context.KnowledgeMode,context.ContextId);RequireConvention(context,PhysicalGasStore.Convention);
- return Results.Ok(await gasLocations.Book(Profile(session),Frame(session,context.SnapshotId),body,c.RequestAborted));
+ return Results.Ok(await gasLocations.Book(Profile(session),await FrameAsync(session,context.SnapshotId,c.RequestAborted),body,c.RequestAborted));
 }));
 api.MapPost("/tickets/gas-locations/status",(HttpContext c,PhysicalPowerStatusRequest body)=>Locked(c,session=>
  database.WithIdentity(Profile(session),"ReadTrades",async(connection,ct)=>Results.Ok<object?>((object?)await gasLocations.Read(connection,body.RequestId,null,ct)??new{found=false}),c.RequestAborted)));
 api.MapPost("/tickets/gas-locations/start",(HttpContext c,GasLocationStart body)=>Locked(c,session=>{
  var context=TicketContext(body.Context);RequireGasBooking(session,context.KnowledgeMode,context.ContextId);RequireConvention(context,PhysicalGasStore.Convention);
- _=Frame(session,context.SnapshotId);
+ _=HeaderFrame(session,context.SnapshotId);
  return database.WithIdentity(Profile(session),"ReadTrades",(_,_)=>Task.FromResult(Results.Ok(GasLocationEntry.Start(body.Agreements,body.PurchasePrice,body.SalePrice))),c.RequestAborted);
 }));
 api.MapPost("/tickets/description",(HttpContext c,TicketDescriptionRequest body)=>body.Product==GasTransportFinancialTicket.Product?
@@ -2867,7 +2918,7 @@ api.MapPost("/tickets/lookup",(HttpContext c,TicketFieldRequest body)=>TicketDra
  gasReferenceChoices:TicketDraft.Require(body.Draft).Product is GasParkLoanTicket.Product or GasParkCustodyTicket.Product||!GasTicket.RequiresMarketInputs(body.Draft,body.Side,body.Field)));
 api.MapPost("/tickets/preview",(HttpContext c,TicketPreviewRequest body)=>TicketDraft.Require(body.Draft).Product==GasTransportFinancialTicket.Product?Locked(c,async session=>{
  var context=TicketContext(body.Context);RequireGasBooking(session,context.KnowledgeMode,context.ContextId);RequireConvention(context,PhysicalGasStore.Convention);
- return Results.Ok(await transportTicket.Preview(Profile(session),Frame(session,context.SnapshotId),body,c.RequestAborted));
+ return Results.Ok(await transportTicket.Preview(Profile(session),await FrameAsync(session,context.SnapshotId,c.RequestAborted),body,c.RequestAborted));
 }):FuturesRead(c,TicketContext(body.Context),
  (connection,data,frame,ct)=>GasParkCustodyTicket.IsSelected(body.Draft)?parkCustodyTicket.Preview(connection,data,frame,body,ct):TicketDraft.Require(body.Draft).Product==GasParkLoanTicket.Product?parkLoanTicket.Preview(connection,data,frame,body,ct):gasComposition.TicketPreview(connection,data,frame,TicketRequest(body.Draft,body.Context,Guid.Empty,data.DefinitionRevision.RevisionId),ct),expectedConvention:PhysicalGasStore.Convention));
 // A booked trade offers day entries by the record operation's own rule, on the read's working or historical selection.
@@ -2940,13 +2991,13 @@ api.MapPost("/tickets/book",(HttpContext c,TicketBookRequest body)=>Locked(c,asy
 }));
 
 async Task<IResult> BookParkLoan(HttpContext c,PreviewSession session,TicketBookRequest body)=>
- Results.Ok(await parkLoanTicket.Book(Profile(session),Frame(session,body.Context.SnapshotId),body,c.RequestAborted));
+ Results.Ok(await parkLoanTicket.Book(Profile(session),await FrameAsync(session,body.Context.SnapshotId,c.RequestAborted),body,c.RequestAborted));
 
 async Task<IResult> BookParkCustody(HttpContext c,PreviewSession session,TicketBookRequest body)=>
- Results.Ok(await parkCustodyTicket.Book(Profile(session),Frame(session,body.Context.SnapshotId),body,c.RequestAborted));
+ Results.Ok(await parkCustodyTicket.Book(Profile(session),await FrameAsync(session,body.Context.SnapshotId,c.RequestAborted),body,c.RequestAborted));
 
 async Task<IResult> BookTransport(HttpContext c,PreviewSession session,TicketBookRequest body)=>
- Results.Ok(await transportTicket.Book(Profile(session),Frame(session,body.Context.SnapshotId),body,c.RequestAborted));
+ Results.Ok(await transportTicket.Book(Profile(session),await FrameAsync(session,body.Context.SnapshotId,c.RequestAborted),body,c.RequestAborted));
 
 api.MapPost("/gas/transport/financial/preview",(HttpContext c,GasTransportFinancialWriteRequest body)=>Locked(c,async session=>{
  if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Return to working data before reviewing a financial change.");
@@ -3054,7 +3105,7 @@ api.MapPost("/trading/workspace/stream",async(HttpContext c,TradingWorkspaceStre
    await database.RequireSignedIn(connection,ct);
    selection.RequireSession(session);
   }
-  var view=await resolve();
+  var view=await HydrateView(connection,await resolve(),ct);
   var value=await tradeReads.WorkspaceRun(connection,view,body.View,body.Summaries.IsDefault?[]:body.Summaries,body.BookingCatalog=="directory",async run=>
   {
    positions=run.Positions;
@@ -3090,7 +3141,7 @@ api.MapPost("/swaps/settlement/pnl",(HttpContext c,SwapPnlRequest body)=>Locked(
 {
  if(body.Opening is null||body.Closing is null||body.Opening.Convention!=SwapStore.Convention||body.Closing.Convention!=SwapStore.Convention)
   throw new MarketDataException("settlement_context","Supply both explicit swap contexts.");
- var openingFrame=Frame(session,body.Opening.SnapshotId);var closingFrame=Frame(session,body.Closing.SnapshotId);
+ var openingFrame=HeaderFrame(session,body.Opening.SnapshotId);var closingFrame=HeaderFrame(session,body.Closing.SnapshotId);
  if(openingFrame.At>closingFrame.At)throw new MarketDataException("settlement_bridge","The closing instant must not precede the opening instant.");
  var opening=await TradeView(connection,session,body.Opening,openingFrame,ct);var closing=await TradeView(connection,session,body.Closing,closingFrame,ct);
  return Results.Ok(await new SwapSettlementOperations(database).Reconcile(connection,opening,closing,body,ct));
@@ -3101,7 +3152,7 @@ api.MapPost("/swaps/settlement/determine",(HttpContext c,SwapSettlementDetermine
  if(body.Preview?.Context is not {} context||context.Convention!=SwapStore.Convention)throw new MarketDataException("settlement_context","Supply the supported swap calculation context.");
  c.Items["swap_attempted"]=true;
  await using(var gate=ScheduleStore.Command(connection,"SELECT pg_advisory_xact_lock(730849102)"))await gate.ExecuteNonQueryAsync(ct);
- return Results.Ok(await swapStore.DetermineSettlement(connection,Frame(session,context.SnapshotId),body,ct));
+ return Results.Ok(await swapStore.DetermineSettlement(connection,await HydrateFrame(connection,session,context.SnapshotId,ct),body,ct));
 },c.RequestAborted)));
 api.MapPost("/swaps/settlement/net-preview",(HttpContext c,SwapNetPreviewRequest body)=>FuturesRead(c,body.Context??throw new MarketDataException("settlement_context","Supply the selected certified context."),
  (connection,data,frame,ct)=>swapStore.PreviewSwapNet(connection,data,frame,body,ct),expectedConvention:SwapStore.Convention));
@@ -3111,7 +3162,7 @@ api.MapPost("/swaps/settlement/net",(HttpContext c,SwapNetRecordRequest body)=>L
  if(body.Preview?.Context is not {} context)throw new MarketDataException("settlement_context","Supply the selected recording context.");
  c.Items["swap_attempted"]=true;
  await using(var gate=ScheduleStore.Command(connection,"SELECT pg_advisory_xact_lock(730849102)"))await gate.ExecuteNonQueryAsync(ct);
- return Results.Ok(await swapStore.RecordSwapNet(connection,Frame(session,context.SnapshotId),body,ct));
+ return Results.Ok(await swapStore.RecordSwapNet(connection,await HydrateFrame(connection,session,context.SnapshotId,ct),body,ct));
 },c.RequestAborted)));
 api.MapPost("/swaps/settlement/payment",(HttpContext c,SwapCashRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"AmendTrade",async(connection,ct)=>
 {
@@ -3119,7 +3170,7 @@ api.MapPost("/swaps/settlement/payment",(HttpContext c,SwapCashRequest body)=>Lo
  if(body.Context is null)throw new MarketDataException("settlement_context","Supply the selected recording context.");
  c.Items["swap_attempted"]=true;
  await using(var gate=ScheduleStore.Command(connection,"SELECT pg_advisory_xact_lock(730849102)"))await gate.ExecuteNonQueryAsync(ct);
- return Results.Ok(await swapStore.RecordSwapCash(connection,Frame(session,body.Context.SnapshotId),body,ct));
+ return Results.Ok(await swapStore.RecordSwapCash(connection,await HydrateFrame(connection,session,body.Context.SnapshotId,ct),body,ct));
 },c.RequestAborted)));
 api.MapPost("/swaps/settlement/status",(HttpContext c,FuturesStatusRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"ReadTrades",async(connection,ct)=>
 {
@@ -3145,7 +3196,7 @@ Task<IResult> SaveSwap(HttpContext c,SwapWriteRequest body,bool amend)=>Locked(c
  if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Return to working data to book or amend.");
  if(amend!=(body.TradeId is not null))throw new MarketDataException("swap_input","Choose booking or latest-head amendment explicitly.");
  c.Items["swap_attempted"]=true;
- var profile=Profile(session);var frame=Frame(session,body.SnapshotId);
+ var profile=Profile(session);var frame=await FrameAsync(session,body.SnapshotId,c.RequestAborted);
  return Results.Ok(await new SwapBookingOperations(database).Save(profile,frame,body,amend,c.RequestAborted));
 });
 api.MapPost("/swaps/book",(HttpContext c,SwapWriteRequest body)=>SaveSwap(c,body,false));
@@ -3172,7 +3223,7 @@ api.MapPost("/portfolio/pnl/run",(HttpContext c,TradingPnlRequest body)=>Locked(
             throw new MarketDataException("pnl_context","Supply both explicit trading frames and their selected knowledge view.");
         var cutoffs=PnlKnowledge.Resolve(body);
         var owner=await PnlReportArtifacts.Owner(connection,ct);
-        var opening=Frame(session,body.Opening.SnapshotId);var closing=Frame(session,body.Closing.SnapshotId);
+        var opening=HeaderFrame(session,body.Opening.SnapshotId);var closing=HeaderFrame(session,body.Closing.SnapshotId);
         TradingPnlReport.Admit(body,opening,closing);
         async Task<ScheduleContext> Capture(InputFrame frame,DateTimeOffset cutoff)=>
             (await knowledgeStore.Capture(connection,new(frame.BusinessDate.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture),
@@ -3312,7 +3363,7 @@ api.MapPost("/futures/book",(HttpContext c,FuturesBookRequest body)=>Locked(c,as
     return await database.WithIdentity(Profile(session),"BookTrade",async(connection,ct)=>
     {
         if(!await PreviewDatabase.HasPermission(connection,"ReadTrades",ct))throw new PreviewDeniedException();
-        return Results.Ok(await futuresStore.Book(connection,await MarketInputSelection.ReadTerms(database,connection,body.DefinitionRevisionId,ct),Frame(session,body.SnapshotId),body,ct));
+        return Results.Ok(await futuresStore.Book(connection,await MarketInputSelection.ReadTerms(database,connection,body.DefinitionRevisionId,ct),await HydrateFrame(connection,session,body.SnapshotId,ct),body,ct));
     },c.RequestAborted);
 }));
 api.MapPost("/futures/status",(HttpContext c,FuturesStatusRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"ReadTrades",async(connection,ct)=>
@@ -3322,7 +3373,7 @@ api.MapPost("/cash-payments/record",(HttpContext c,RecordCashPaymentRequest body
 {
     if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Return to working data before recording a payment.");
     return await database.WithIdentity(Profile(session),"AmendTrade",async(connection,ct)=>
-        Results.Ok(await CashPaymentStore.Record(connection,database.Manifest.CatalogId,Frame(session,body.SnapshotId),body,ct)),c.RequestAborted);
+        Results.Ok(await CashPaymentStore.Record(connection,database.Manifest.CatalogId,await HydrateFrame(connection,session,body.SnapshotId,ct),body,ct)),c.RequestAborted);
 }));
 api.MapPost("/cash-payments/status",(HttpContext c,RecordCashPaymentRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"AmendTrade",
     async(connection,ct)=>Results.Ok(await CashPaymentStore.Status(connection,database,body,ct)),c.RequestAborted)));
@@ -3354,7 +3405,7 @@ Task<IResult> OptionWrite(HttpContext c,Guid snapshot,Func<NpgsqlConnection,Inpu
     return await database.WithIdentity(Profile(session),"BookTrade",async(connection,ct)=>
     {
         if(!await PreviewDatabase.HasPermission(connection,"ReadTrades",ct))throw new PreviewDeniedException();
-        return Results.Ok(await write(connection,Frame(session,snapshot),ct));
+        return Results.Ok(await write(connection,await HydrateFrame(connection,session,snapshot,ct),ct));
     },c.RequestAborted);
 });
 api.MapPost("/options/book",(HttpContext c,FuturesOptionBookRequest body)=>OptionWrite(c,body.SnapshotId,(connection,frame,ct)=>optionStore.Book(connection,frame,body,ct)));
@@ -3384,7 +3435,7 @@ api.MapPost("/vol-surfaces/fit",(HttpContext c,VolSurfaceFitRequest body)=>Locke
     return await database.WithIdentity(Profile(session),"PublishMarketData",async(connection,ct)=>
     {
         if(!await PreviewDatabase.HasPermission(connection,"ReadTrades",ct))throw new PreviewDeniedException();
-        var view=await TradingView.Capture(connection,knowledgeStore,Frame(session,body.SnapshotId),ct);
+        var view=await TradingView.Capture(connection,knowledgeStore,await HydrateFrame(connection,session,body.SnapshotId,ct),ct);
         return Results.Ok(await tradeReads.ReadBound(connection,view,()=>VolSurfaceStore.Submit(connection,database,view,body,ct),ct));
     },c.RequestAborted);
 }));
@@ -3552,7 +3603,7 @@ api.MapPost("/assistant/grants/revoke",(HttpContext c,RevokeRequest body)=>Grant
 // is selected, a retained context only when it is the selected one, and a frame only of the session's current market
 // context. Requested financial reads capture the frame's date; facility questions name an independent operating date.
 var agentTurns=new AgentTurns(database,turnScope,agentWorker,turnWorker,new AgentTools(database,marketReads,scheduleReads,partyReads,tradeReads,app.Logger){Workspace=assistantWorkspace});
-(string Mode,Guid? Retained,InputFrame? Frame) Knowledge(PreviewSession session,AskKnowledge? knowledge,JsonElement report)
+async Task<(string Mode,Guid? Retained,InputFrame? Frame)> KnowledgeAsync(PreviewSession session,AskKnowledge? knowledge,JsonElement report,CancellationToken ct)
 {
     var page=report.GetProperty("page").GetString()!;
     var businessDate=PageReports.BusinessDate(report);
@@ -3563,21 +3614,22 @@ var agentTurns=new AgentTurns(database,turnScope,agentWorker,turnWorker,new Agen
         {Mode:"retained",ContextId:{} id} when id==selected=>("retained",id),
         _=>throw new MarketDataException("context_required","Ask over the knowledge the page shows: current knowledge, or the selected historical view.")
     };
-    var frame=knowledge.FrameId is {} chosen?Frame(session,chosen):null;
-    if(frame is not null&&frame.ContextId!=retained)throw PinnedContext.Missing();
+    var header=knowledge.FrameId is {} chosen?HeaderFrame(session,chosen):null;
+    if(header is not null&&header.ContextId!=retained)throw PinnedContext.Missing();
     if(page=="facility_quantities")
     {
-        if(frame is not null||businessDate is null||mode=="retained"&&session.MarketContext!.EffectiveOn!=businessDate.Value.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture))throw PinnedContext.Missing();
+        if(header is not null||businessDate is null||mode=="retained"&&session.MarketContext!.EffectiveOn!=businessDate.Value.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture))throw PinnedContext.Missing();
         return(mode,retained,null);
     }
+    var frame=header is null?null:await FrameAsync(session,header.Id,ct);
     return mode=="current"&&frame is null&&PageReports.Operational(page)?("operational",null,null):(mode,retained,frame);
 }
-api.MapPost("/assistant/turns/ask",(HttpContext c,AskRequest body)=>Locked(c,session=>
+api.MapPost("/assistant/turns/ask",(HttpContext c,AskRequest body)=>Locked(c,async session=>
 {
     PageReports.Require(body.PageReport);
-    var (mode,retained,frame)=Knowledge(session,body.Knowledge,body.PageReport);
+    var (mode,retained,frame)=await KnowledgeAsync(session,body.Knowledge,body.PageReport,c.RequestAborted);
     c.Items["turn_attempted"]=true;
-    return agentTurns.Ask(session,Profile(session),body,mode,retained,frame,c.RequestAborted,id=>assistantWorkspace.Register(id,session,c.User));
+    return await agentTurns.Ask(session,Profile(session),body,mode,retained,frame,c.RequestAborted,id=>assistantWorkspace.Register(id,session,c.User));
 }));
 api.MapPost("/assistant/actions/review",(HttpContext c,CurveProposalRequest body)=>Locked(c,session=>
     database.WithIdentity(Profile(session),AssistantOperations.Permission,async(connection,ct)=>
@@ -3640,11 +3692,15 @@ ReadPlan Plan(PreviewSession session,ReadInput input)
     if(input.Body is BuildRequest curve)
     {
         var pin=Pin(session,curve.SnapshotId);var workspace=CaptureWorkspaceProjection(session,pin);
+        var prior=pin.Frame is {} selected&&selected.ContextId!=session.MarketContext?.ContextId?selected:null;
+        ImmutableArray<InputFrame> workspaceFrames=prior is null?session.VisibleFrames:[prior];
         return new(input,ct=>AsReader("ReadMarketData",async(connection,t)=>
         {
             var read=await marketReads.Evaluate(connection,pin,curve.Curve,t,curve.IncludeWorkspace,curve.ContractDisplay,curve.SourceScope==AsyncReadProjections.CurveLineage,
                 curve.DefinitionScope==AsyncReadContract.CurveDependencies);
-            var result=AsyncReadProjections.Curve(read,pin,curve,curve.IncludeWorkspace?workspace(read.Workspace??throw new InvalidOperationException("The requested workspace projection is missing."),true):null);
+            ImmutableArray<InputFrame>? projectedFrames=curve.IncludeWorkspace&&workspaceFrames.Any(f=>f.RequiresPartsHydration)
+                ?await MarketCloses.HydrateVisible(connection,database.Manifest.CatalogId,workspaceFrames,pin.Context?.ContextId,t):null;
+            var result=AsyncReadProjections.Curve(read,pin,curve,curve.IncludeWorkspace?workspace(read.Workspace??throw new InvalidOperationException("The requested workspace projection is missing."),true,projectedFrames):null);
             var source=read.InputSelection.Source;var observations=read.InputSelection.ObservationIds;
             return new ReadOutcome(result,async(publication,cancellation)=>
             {
@@ -3658,7 +3714,7 @@ ReadPlan Plan(PreviewSession session,ReadInput input)
     {
         if(!session.HasDiscoveredFrames)throw new AsyncReadException(409,"async_workspace_not_ready","Load workspace navigation before requesting asynchronous history.");
         var policy=HistoryRevisionPolicy.Require(history.RevisionPolicy);var pin=Pin(session,history.SnapshotId);
-        var offered=session.MarketContext is null?session.InitialFrames.Select(id=>Frame(session,id)).Where(frame=>frame.PpaBundle is null).Concat(session.VisibleFrames.Where(frame=>frame.OriginCloseId is not null)):session.VisibleFrames;
+        var offered=session.MarketContext is null?session.InitialFrames.Select(id=>HeaderFrame(session,id)).Where(frame=>frame.PpaBundle is null).Concat(session.VisibleFrames.Where(frame=>frame.OriginCloseId is not null)):session.VisibleFrames;
         ImmutableArray<InputFrame> frames=[..pin.Frame?.Close is {} pinned?offered.Where(frame=>frame.Close is null||frame.Close.Session==pinned.Session):offered];
         var aliases=session.Live is null?null:session.CaptureContextAliases(pin.Context!);
         ImmutableArray<Guid>? anchors=session.Live is null?null:[..session.InitialFrames.SelectMany(id=>session.Frames[id].ObservationIds).Distinct()];
@@ -3785,7 +3841,7 @@ api.MapPost("/market/curve-shapes",(HttpContext c,CurveShapesRequest body)=>Serv
 api.MapPost("/history",(HttpContext c,HistoryRequest body)=>ServeRead(c,"curve.history.v1",body,async(session,ct)=>
 {
     HistoryRevisionPolicy.Require(body.RevisionPolicy);
-    if(!session.HasDiscoveredFrames)await RefreshFrames(session,ct);
+    if(!session.HasDiscoveredFrames)await RefreshFrames(session,ct,reuseRecordedInputs:true,loadParts:false);
 }));
 api.MapPost("/trading/freshness",(HttpContext c,FuturesReadRequest body)=>ServeRead(c,"trading.freshness.v1",body));
 api.MapPost("/trading/directory",(HttpContext c,FuturesReadRequest body)=>ServeRead(c,"trading.directory.v1",body));
