@@ -75,7 +75,29 @@ owned booked schedules and the existing accounting-policy boundary remain in for
 
 ## Decision and contract record
 
-D529 (**implemented on branch `exchange-stp-intake`**; migration
+D530 (**implemented on local branch `exchange-hosted-importer-margin-ui`**;
+migration `0481_exchange_contract_mappings_read.sql`) makes exchange file
+intake, clearing reconciliation and live futures margin analytics operational
+in both hosted (`hosted-pilot`) and local preview modes without exposing
+synthetic loopback proxies: adds hosted-safe `POST /api/exchange-intake/import/{settlements,
+clearing-statements,executions}` routes (`OperatorRetainedFile`, 4 MiB
+Kestrel/Nginx body limits covering 1 MiB UTF-8 documents, strict parser
+completeness and DB-aligned bounds) with a drag-and-drop / raw-payload importer
+panel in `Markets → Exchange intake`; adds `Mode = "InternalBooks"` clearing
+reconciliation backed by `FuturesStore.ReadValuedPositions`, unbounded latest
+contract mappings (`market_data.read_latest_exchange_contract_mappings`) and
+dual ECharts comparison charts; and adds the dedicated `Risk → Margin`
+workbench (`POST /api/margin/catalog`, `POST /api/margin/evaluate`,
+`web/src/margin-workbench.ts`) evaluating real booked native futures across
+`NativeScenarioScan`, `LocalSpanRiskArray` and `BcbsIoscoSchedule` under
+`ReadMarketData + ReadTrades + RunScenario`, exact certified D375 `known_from`
+receipts, exact `Quote.Multiplier` notionals, zero silent parameter defaults and
+deterministic SHA-256 receipts (`MarginResultKind.InternalEstimate`). See
+[D530](decisions.md#d530--hosted-safe-retained-file-exchange-importer-live-internal-book-clearing-reconciliation-and-risk--margin-analytics-workbench),
+[exchange connectors](exchange-connectors.md) and
+[margin adapters](margin-adapters.md).
+
+D529 (**merged on master in PR #477**; migration
 `0480_exchange_stp_intake.sql`) extends `Markets → Exchange intake` with
 immutable private PostgreSQL staging for trade-capture (STP) execution
 revisions (CME FIXML, ICE FIX 4.4 and Broker drop-copy JSON), explicit
@@ -86,9 +108,8 @@ directory filtering, and reviewed atomic native futures booking through
 `FuturesStore.Book` (`security.book_futures_with_brokers` +
 `CommissionDeterminations.Determine`) with `publication_xid` freshness
 enforcement and D238 replay across rotated snapshots. Reviewed STP booking for
-options/swaps, post-booking STP amendment workflows, live internal
-book-position clearing reconciliation, margin calls, collateral operations and
-live venue qualification remain planned work. See
+options/swaps, post-booking STP amendment workflows, margin calls, collateral
+operations and live venue qualification remain planned work. See
 [D529](decisions.md#d529--persisted-trade-capture-stp-intake-external-account-to-book-mappings-and-reviewed-atomic-native-futures-booking)
 and [exchange connectors](exchange-connectors.md).
 

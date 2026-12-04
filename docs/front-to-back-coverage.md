@@ -82,9 +82,11 @@ determinants, formulas, versions and source rights differ by market and method.
   workspace are merged in PR #471 (D527). Persisted trade-capture STP staging
   (`0480_exchange_stp_intake.sql`), explicit external account-to-book mappings,
   strict role separation and reviewed atomic native futures booking via
-  `FuturesStore.Book` are implemented on branch `exchange-stp-intake` (D529).
-  STP booking for options/swaps, live internal-book clearing reconciliation and
-  live exchange qualification remain planned.
+  `FuturesStore.Book` are merged in PR #477 (D529). Hosted-safe retained-file
+  import (`OperatorRetainedFile`) and live `InternalBooks` clearing-statement
+  reconciliation (`0481_exchange_contract_mappings_read.sql`) are implemented on
+  local branch `exchange-hosted-importer-margin-ui` (D530). STP booking for
+  options/swaps and live exchange qualification remain planned.
 - [ISO settlement modules](iso-settlement-charges.md): statements, charge codes,
   billing determinants, supported estimates, resettlement, disputes and cash
   reconciliation. Imported amounts and independently calculated amounts retain
@@ -96,10 +98,13 @@ determinants, formulas, versions and source rights differ by market and method.
   and offline `tools/OpenEtrm.ExchangeDemo`), clean-room local SPAN risk-array /
   BCBS–IOSCO schedule / SIMM evaluators and CME SPAN 2, ICE IRM 1/2 and external
   SIMM HTTP proxy clients with synthetic loopback proxies are merged in PR #468
-  (D519), and D527 (merged in PR #471) exposes local synthetic CME SPAN 2 / ICE
+  (D519); D527 (merged in PR #471) exposes local synthetic CME SPAN 2 / ICE
   IRM 2 clearing-statement reconciliation inside `Markets → Exchange intake`
-  (disabled in hosted mode). Persisted margin calls, collateral and official
-  clearing conformance remain planned.
+  (disabled in hosted mode); D530 (local branch
+  `exchange-hosted-importer-margin-ui`) adds the hosted-safe `Risk → Margin`
+  analytics workbench across `NativeScenarioScan`, `LocalSpanRiskArray` and
+  `BcbsIoscoSchedule`. Persisted margin calls, collateral and official clearing
+  conformance remain planned.
 - [Parcel and cost consumers](parcel-cargo-accounting.md): reuse ownership,
   quantities and documented cash where their contracts fit, then qualify the
   selected movement, costing and accounting policies independently.

@@ -81,14 +81,30 @@ public sealed record ReconcileRequirementInput(
     string? ProgramCode);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record ImportRetainedSettlementsRequest(
+    [property: JsonRequired] Guid RequestId,
+    [property: JsonRequired] string ProviderCode,
+    [property: JsonRequired] string FileName,
+    [property: JsonRequired] string RawPayload);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record ImportRetainedClearingStatementsRequest(
+    [property: JsonRequired] Guid RequestId,
+    [property: JsonRequired] string ProviderCode,
+    [property: JsonRequired] string FileName,
+    [property: JsonRequired] string RawPayload);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ReconcileClearingStatementRequest(
     [property: JsonRequired] Guid SnapshotId,
     [property: JsonRequired] Guid StatementRecordId,
     [property: JsonRequired] string Mode,
-    ImmutableArray<ReconcilePositionInput>? BookPositions,
-    ImmutableArray<ReconcileRequirementInput>? AssessedRequirements,
-    string? AssessedVariationMargin,
-    bool UseStatementPositionsForMarginProxy = false);
+    ImmutableArray<ReconcilePositionInput>? BookPositions = null,
+    ImmutableArray<ReconcileRequirementInput>? AssessedRequirements = null,
+    string? AssessedVariationMargin = null,
+    bool UseStatementPositionsForMarginProxy = false,
+    ImmutableArray<Guid>? BookIds = null,
+    string? ScenarioShockFraction = null);
 
 public sealed record ExchangeTargetSeriesChoice(
     Guid DefinitionRevisionId,
@@ -235,7 +251,8 @@ public sealed record ExchangeIntakeWorkspace(
     ImmutableArray<ExchangeTargetSourceChoice> SourceChoices,
     ImmutableArray<ExchangeAccountMappingView> AccountMappings,
     ImmutableArray<ExchangeStagedExecutionView> Executions,
-    ExchangeBookingDirectoryView? BookingDirectory);
+    ExchangeBookingDirectoryView? BookingDirectory,
+    bool CanRunScenario = false);
 
 public sealed record ExchangeMarginProxySummary(
     string AdapterId,
@@ -286,7 +303,9 @@ public sealed record ExchangeClearingReconciliationResult(
     string Status,
     ExchangeMarginProxySummary? MarginProxySummary,
     ImmutableArray<ExchangePositionDifferenceView> PositionDifferences,
-    ImmutableArray<ExchangeMarginDifferenceView> MarginDifferences);
+    ImmutableArray<ExchangeMarginDifferenceView> MarginDifferences,
+    int UnvaluedBookPositions = 0,
+    string? BookScopeLabel = null);
 
 internal sealed partial class ExchangeIntakeStore(PreviewDatabase database, FuturesStore futuresStore, bool syntheticImportEnabled)
 {
@@ -410,6 +429,7 @@ internal sealed partial class ExchangeIntakeStore(PreviewDatabase database, Futu
             throw new PreviewDeniedException();
         if ((raw.CanEdit || (stp.CanReadStp && !stp.CanReadTrades)) && !await PreviewDatabase.HasPermission(connection, "ImportObservations", ct))
             throw new PreviewDeniedException();
+        var canRunScenario = stp.CanReadTrades && await PreviewDatabase.HasPermission(connection, "RunScenario", ct);
         var builtSettlements = settlements.ToImmutable();
         var builtExecutions = executions.ToImmutable();
         var baseCounts = raw.Counts ?? new ExchangeIntakeSummary(
@@ -445,7 +465,8 @@ internal sealed partial class ExchangeIntakeStore(PreviewDatabase database, Futu
             sourceChoices,
             stp.AccountMappings,
             builtExecutions,
-            bookingDirectory);
+            bookingDirectory,
+            canRunScenario);
     }
 
     internal async Task<JsonElement> SaveMapping(NpgsqlConnection connection, ExchangeContractMappingSaveRequest request, CancellationToken ct)
@@ -525,6 +546,37 @@ internal sealed partial class ExchangeIntakeStore(PreviewDatabase database, Futu
             throw new MarketDataException("exchange_intake_input", "Synthetic settlement intake supports venue CME or ICE.");
         }
 
+        return await PersistSettlementBatch(connection, request.RequestId, batch, ct);
+    }
+
+    internal async Task<JsonElement> ImportRetainedSettlements(
+        NpgsqlConnection connection, ImportRetainedSettlementsRequest request, CancellationToken ct)
+    {
+        if (request is null || request.RequestId == Guid.Empty || !IsIntakeCode(request.ProviderCode) || request.ProviderCode.Length > 44)
+            throw new MarketDataException("exchange_intake_input", "Supply a valid requestId, providerCode (1-44 characters without '/'), fileName and rawPayload.");
+        var connectorId = request.ProviderCode switch
+        {
+            "CME" => "cme_settlement_prices",
+            "ICE" => "ice_settlement_prices",
+            _ => $"operator_settlement_{request.ProviderCode.ToLowerInvariant()}"
+        };
+        var batch = ExchangeSettlementFeedClient.ParseRetainedDocument(
+            request.RequestId, request.ProviderCode, connectorId, request.FileName, request.RawPayload);
+        return await PersistSettlementBatch(connection, request.RequestId, batch, ct);
+    }
+
+    private async Task<JsonElement> PersistSettlementBatch(
+        NpgsqlConnection connection, Guid requestId, SettlementPriceBatch batch, CancellationToken ct)
+    {
+        if (!IsIntakeCode(batch.Receipt.ConnectorId) || !IsIntakeCode(batch.Receipt.ProviderCode))
+            throw new MarketDataException("connector_response", "Settlement batch connectorId and providerCode must be 1-64 intake code characters.");
+        foreach (var p in batch.Prices)
+        {
+            if (!IsIntakeCode(p.ProviderCode) || !IsIntakeCode(p.ExchangeCode) || !IsIntakeCode(p.ProductCode) ||
+                !IsIntakeCode(p.ContractCode) || !IsIntakeCode(p.QuoteUnitCode) ||
+                !IsIntakeDate(p.BusinessDate) || p.RevisionNumber is < 1 or > 10000)
+                throw new MarketDataException("connector_response", "Staged settlement row violates intake code (1-64 chars without '/'), date (1970-2100) or revision (1-10000) bounds.");
+        }
         var body = JsonSerializer.Serialize(new
         {
             receipt = SerializeReceipt(batch.Receipt),
@@ -554,7 +606,7 @@ internal sealed partial class ExchangeIntakeStore(PreviewDatabase database, Futu
 
         await using var command = ScheduleStore.Command(connection,
             "SELECT market_data.record_exchange_settlement_batch($1,$2,$3::jsonb)::text",
-            database.Manifest.CatalogId, request.RequestId, body);
+            database.Manifest.CatalogId, requestId, body);
         using var doc = JsonDocument.Parse((string)(await command.ExecuteScalarAsync(ct))!);
         return doc.RootElement.Clone();
     }
@@ -610,6 +662,38 @@ internal sealed partial class ExchangeIntakeStore(PreviewDatabase database, Futu
             throw new MarketDataException("exchange_intake_input", "Synthetic clearing statement intake supports venue CME or ICE.");
         }
 
+        return await PersistClearingStatementBatch(connection, request.RequestId, batch, ct);
+    }
+
+    internal async Task<JsonElement> ImportRetainedClearingStatements(
+        NpgsqlConnection connection, ImportRetainedClearingStatementsRequest request, CancellationToken ct)
+    {
+        if (request is null || request.RequestId == Guid.Empty || !IsIntakeCode(request.ProviderCode) || request.ProviderCode.Length > 44)
+            throw new MarketDataException("exchange_intake_input", "Supply a valid requestId, providerCode (1-44 characters without '/'), fileName and rawPayload.");
+        var connectorId = request.ProviderCode switch
+        {
+            "CME" => "cme_clearing_statements",
+            "ICE" => "ice_clearing_statements",
+            _ => $"operator_clearing_{request.ProviderCode.ToLowerInvariant()}"
+        };
+        var batch = ClearingStatementFeedClient.ParseRetainedDocument(
+            request.RequestId, request.ProviderCode, connectorId, request.FileName, request.RawPayload);
+        return await PersistClearingStatementBatch(connection, request.RequestId, batch, ct);
+    }
+
+    private async Task<JsonElement> PersistClearingStatementBatch(
+        NpgsqlConnection connection, Guid requestId, ClearingStatementBatch batch, CancellationToken ct)
+    {
+        if (!IsIntakeCode(batch.Receipt.ConnectorId) || !IsIntakeCode(batch.Receipt.ProviderCode))
+            throw new MarketDataException("connector_response", "Clearing statement batch connectorId and providerCode must be 1-64 intake code characters.");
+        foreach (var s in batch.Statements)
+        {
+            if (s.StatementId.Length is < 1 or > 128 || !IsIntakeCode(s.ClearingHouseCode) ||
+                !IsIntakeCode(s.ClearingFirmCode) || !IsIntakeCode(s.AccountCode) ||
+                !IsIntakeDate(s.BusinessDate) || s.RevisionNumber is < 1 or > 10000 ||
+                s.Positions.Length > 500 || s.Requirements.Length > 64)
+                throw new MarketDataException("connector_response", "Staged clearing statement violates intake code, date (1970-2100), revision (1-10000) or line-count (positions <= 500, requirements <= 64) bounds.");
+        }
         var body = JsonSerializer.Serialize(new
         {
             receipt = SerializeReceipt(batch.Receipt),
@@ -654,17 +738,287 @@ internal sealed partial class ExchangeIntakeStore(PreviewDatabase database, Futu
 
         await using var command = ScheduleStore.Command(connection,
             "SELECT market_data.record_exchange_clearing_statement_batch($1,$2,$3::jsonb)::text",
-            database.Manifest.CatalogId, request.RequestId, body);
+            database.Manifest.CatalogId, requestId, body);
         using var doc = JsonDocument.Parse((string)(await command.ExecuteScalarAsync(ct))!);
         return doc.RootElement.Clone();
     }
+
+    internal async Task<ExchangeClearingReconciliationResult> ReconcileClearingStatementWithInternalBooks(
+        NpgsqlConnection connection,
+        PreviewData data,
+        InputFrame frame,
+        ScheduleContext exactContext,
+        ReconcileClearingStatementRequest request,
+        CancellationToken ct)
+    {
+        if (request is null || request.StatementRecordId == Guid.Empty || request.Mode != "InternalBooks")
+            throw new MarketDataException("exchange_reconcile_input", "Select a visible clearing statement and InternalBooks reconciliation mode.");
+        if (request.BookPositions is not null || request.UseStatementPositionsForMarginProxy)
+            throw new MarketDataException("exchange_reconcile_input", "InternalBooks mode extracts positions directly from internal books and does not accept bookPositions or synthetic proxy flags.");
+        if (request.AssessedRequirements is { Length: > 64 })
+            throw new MarketDataException("exchange_reconcile_input", "Reconciliation supports at most 64 assessed requirement lines.");
+
+        ExactDecimal? shockFraction = string.IsNullOrWhiteSpace(request.ScenarioShockFraction)
+            ? null
+            : MarginAnalyticsStore.ParseBoundedFraction(request.ScenarioShockFraction, "ScenarioShockFraction", allowZero: false, maxInclusive: "1");
+
+        if (request.AssessedRequirements is { Length: > 0 } && shockFraction is not null)
+            throw new MarketDataException("exchange_reconcile_input", "Supply either explicit assessedRequirements or scenarioShockFraction in InternalBooks mode, not both.");
+
+        var row = await ReadClearingStatement(connection, request.StatementRecordId, ct)
+            ?? throw new MarketDataException("exchange_statement_missing", "The selected clearing statement is not visible in this context.");
+        var statement = ReconstructStatement(row);
+
+        var requestedBooks = request.BookIds ?? ImmutableArray<Guid>.Empty;
+        var snap = await futuresStore.ReadValuedPositions(connection, data, frame, requestedBooks, [], ct);
+
+        var seriesIds = snap.Positions
+            .Where(p => p.ObservationSeriesId is not null)
+            .Select(p => p.ObservationSeriesId!.Value)
+            .Distinct()
+            .ToArray();
+        var latestMappings = await ReadLatestContractMappings(connection, seriesIds, ct);
+
+        // Index latest visible contract mappings per (definitionRevisionId, seriesId) without the 500-row UI cap.
+        var statementKeys = statement.Positions
+            .Select(p => (p.ExchangeCode, p.ProductCode, p.ContractCode, p.MaturityPeriod))
+            .ToHashSet();
+        var latestMappingsBySeries = latestMappings
+            .Where(m => m.InstrumentKind == "Future")
+            .GroupBy(m => (m.DefinitionRevisionId, m.SeriesId))
+            .ToDictionary(g => g.Key, g => g.ToArray());
+
+        var unvaluedIds = snap.Positions
+            .Where(p => p.Holding is null)
+            .Select(p => (p.TradeId, p.BindingId))
+            .ToHashSet();
+        var valued = snap.Positions.Where(p => p.Holding is not null).ToArray();
+
+        // Project each valued internal future onto its explicit mapped statement coordinates or exact verbatim native coordinates.
+        var projected = new List<(string Exchange, string Product, string Contract, string Maturity, string Currency, ExactDecimal SignedLots, ExactDecimal MarkPrice, ExactDecimal ExecPnl)>();
+        foreach (var p in valued)
+        {
+            var isoCurrency = ConnectorValidation.IsIsoCurrency(p.CurrencyDisplayCode)
+                ? p.CurrencyDisplayCode
+                : p.CurrencyCode.ToUpperInvariant();
+            if (!ConnectorValidation.IsIsoCurrency(isoCurrency))
+                throw new MarketDataException("exchange_reconcile_input", $"Booked position currency '{p.CurrencyDisplayCode}' is not a supported 3-letter ISO currency code.");
+
+            var nativeMat = p.DeliveryFrom.ToString("yyyy-MM", CultureInfo.InvariantCulture);
+            var exch = p.ExchangeCode;
+            var prod = p.ProductCode;
+            var cont = p.FuturesSeriesCode;
+            var mat = nativeMat;
+
+            if (p.ObservationSeriesId is { } sid &&
+                latestMappingsBySeries.TryGetValue((p.DefinitionRevisionId, sid), out var candidates) &&
+                candidates.Length > 0)
+            {
+                var matchedToStmt = candidates.FirstOrDefault(m =>
+                    statementKeys.Contains((m.ExchangeCode, m.ProductCode, m.ContractCode, m.MaturityPeriod)));
+                var chosen = matchedToStmt ?? (candidates.Length == 1 ? candidates[0] : null);
+                if (chosen is not null)
+                {
+                    exch = chosen.ExchangeCode;
+                    prod = chosen.ProductCode;
+                    cont = chosen.ContractCode;
+                    mat = chosen.MaturityPeriod;
+                }
+            }
+
+            projected.Add((
+                exch, prod, cont, mat, isoCurrency,
+                p.SignedLots, p.Holding!.Mark.Value,
+                ExactDecimal.Parse(p.Holding.ExecutionPnl.Amount.ToString())));
+        }
+
+        var bookPositionsBuilder = ImmutableArray.CreateBuilder<ClearingStatementPosition>();
+        foreach (var g in projected
+            .GroupBy(x => (x.Exchange, x.Product, x.Contract, x.Maturity))
+            .OrderBy(g => g.Key.Exchange, StringComparer.Ordinal)
+            .ThenBy(g => g.Key.Product, StringComparer.Ordinal)
+            .ThenBy(g => g.Key.Contract, StringComparer.Ordinal)
+            .ThenBy(g => g.Key.Maturity, StringComparer.Ordinal))
+        {
+            var items = g.ToArray();
+            var currencies = items.Select(x => x.Currency).Distinct(StringComparer.Ordinal).ToArray();
+            if (currencies.Length != 1)
+                throw new MarketDataException("exchange_reconcile_input",
+                    $"Internal books map multiple currencies ({string.Join(", ", currencies)}) onto clearing contract {g.Key.Exchange}/{g.Key.Product}/{g.Key.Contract}/{g.Key.Maturity}.");
+            var marks = items.Select(x => x.MarkPrice).Distinct().ToArray();
+            if (marks.Length != 1)
+                throw new MarketDataException("exchange_reconcile_input",
+                    $"Internal books hold conflicting mark prices on clearing contract {g.Key.Exchange}/{g.Key.Product}/{g.Key.Contract}/{g.Key.Maturity}; filter to a single book or curve scope.");
+            var longSum = items.Where(x => x.SignedLots.CompareTo(default) > 0).Aggregate(ExactDecimal.Parse("0"), (a, x) => a + x.SignedLots);
+            var shortSum = items.Where(x => x.SignedLots.CompareTo(default) < 0).Aggregate(ExactDecimal.Parse("0"), (a, x) => a + (-x.SignedLots));
+            var vmSum = items.Aggregate(ExactDecimal.Parse("0"), (a, x) => a + x.ExecPnl);
+            bookPositionsBuilder.Add(new ClearingStatementPosition(
+                g.Key.Exchange, g.Key.Product, g.Key.Contract, g.Key.Maturity,
+                ExecutionInstrumentKind.Future, null, null,
+                longSum, shortSum, marks[0], currencies[0], vmSum));
+        }
+        var bookPositions = bookPositionsBuilder.ToImmutable();
+
+        var reqBuilder = ImmutableArray.CreateBuilder<ClearingMarginRequirementLine>();
+        var seenReqKeys = new HashSet<(ClearingMarginComponent Component, string Currency)>();
+        void AddRequirement(ClearingMarginRequirementLine line)
+        {
+            if (!seenReqKeys.Add((line.Component, line.CurrencyCode)))
+                throw new MarketDataException("exchange_reconcile_input",
+                    $"Duplicate assessed requirement for ({line.Component}, {line.CurrencyCode}).");
+            reqBuilder.Add(line);
+        }
+
+        ExchangeMarginProxySummary? marginSummary = null;
+        string provenanceKind = "InternalEstimate";
+
+        if (request.AssessedRequirements is { Length: > 0 } suppliedReqs)
+        {
+            foreach (var r in ParseRequirements(suppliedReqs)) AddRequirement(r);
+            provenanceKind = "OperatorSuppliedInputs";
+        }
+
+        var statementCurrencies = statement.Requirements.Select(r => r.CurrencyCode)
+            .Concat(statement.Positions.Select(p => p.CurrencyCode))
+            .Distinct(StringComparer.Ordinal)
+            .ToHashSet(StringComparer.Ordinal);
+
+        if (shockFraction is { } sf)
+        {
+            var marginStore = new MarginAnalyticsStore(database, futuresStore);
+            var (summaries, _, scanExcluded) = await marginStore.EvaluateNativeScanCore(
+                connection, snap, frame, exactContext, sf, maintenanceRatio: null, grossPositionMargined: false, ct);
+            foreach (var ex in scanExcluded)
+                unvaluedIds.Add((ex.TradeId, ex.BindingId));
+
+            var scopedSummaries = statementCurrencies.Count > 0
+                ? summaries.Where(s => statementCurrencies.Contains(NormalizeIsoCurrency(s.CurrencyDisplayCode, s.CurrencyCode))).ToArray()
+                : summaries.ToArray();
+
+            foreach (var s in scopedSummaries)
+            {
+                var iso = NormalizeIsoCurrency(s.CurrencyDisplayCode, s.CurrencyCode);
+                if (!ConnectorValidation.IsIsoCurrency(iso))
+                    throw new MarketDataException("exchange_reconcile_input", $"Margin currency '{s.CurrencyDisplayCode}' is not a supported 3-letter ISO currency code.");
+                AddRequirement(new(
+                    ClearingMarginComponent.InitialMargin,
+                    iso,
+                    ExactDecimal.Parse(s.PortfolioInitialMargin),
+                    NativeScenarioScanMarginAdapter.MethodVersion,
+                    $"NATIVE_SCAN_{sf}"));
+            }
+
+            var primaryImCurrency = statement.Requirements
+                .FirstOrDefault(r => r.Component == ClearingMarginComponent.InitialMargin)?.CurrencyCode
+                ?? statement.Positions.FirstOrDefault()?.CurrencyCode;
+            var primarySummary = primaryImCurrency is not null
+                ? scopedSummaries.FirstOrDefault(s => NormalizeIsoCurrency(s.CurrencyDisplayCode, s.CurrencyCode) == primaryImCurrency)
+                : scopedSummaries.Length == 1 ? scopedSummaries[0] : null;
+            if (primarySummary is { } ps)
+            {
+                marginSummary = new(
+                    "native_futures_pv_scenario_scan",
+                    MarginMethodFamily.InternalScenarioScan.ToString(),
+                    NativeScenarioScanMarginAdapter.MethodVersion,
+                    MarginResultKind.InternalEstimate.ToString(),
+                    NormalizeIsoCurrency(ps.CurrencyDisplayCode, ps.CurrencyCode),
+                    ps.PortfolioInitialMargin,
+                    ps.MaintenanceMargin ?? "0",
+                    "0",
+                    ps.PortfolioInitialMargin,
+                    ps.InputSha256,
+                    ps.OutputSha256);
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.AssessedVariationMargin))
+        {
+            var vm = ParseDecimal(request.AssessedVariationMargin, "exchange_reconcile_input");
+            var vmCurrencies = statement.Requirements
+                .Where(r => r.Component == ClearingMarginComponent.VariationMargin)
+                .Select(r => r.CurrencyCode)
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+            if (vmCurrencies.Length == 0)
+                vmCurrencies = statement.Positions.Select(p => p.CurrencyCode).Distinct(StringComparer.Ordinal).ToArray();
+            if (vmCurrencies.Length != 1)
+                throw new MarketDataException("exchange_reconcile_input",
+                    "Cannot infer an unambiguous Variation Margin currency from this clearing statement; supply explicit assessedRequirements with currency codes.");
+            AddRequirement(new(ClearingMarginComponent.VariationMargin, vmCurrencies[0], vm, "operator_vm", null));
+        }
+        else if (!seenReqKeys.Any(k => k.Component == ClearingMarginComponent.VariationMargin) && !bookPositions.IsEmpty)
+        {
+            foreach (var g in bookPositions.GroupBy(p => p.CurrencyCode, StringComparer.Ordinal))
+            {
+                if (statementCurrencies.Count > 0 && !statementCurrencies.Contains(g.Key)) continue;
+                var vmTotal = g.Where(p => p.VariationMarginAmount is not null)
+                    .Aggregate(ExactDecimal.Parse("0"), (a, p) => a + p.VariationMarginAmount!.Value);
+                AddRequirement(new(ClearingMarginComponent.VariationMargin, g.Key, vmTotal, "native_futures_execution_pnl", null));
+            }
+        }
+
+        var report = ClearingStatementReconciler.Reconcile(
+            statement,
+            statement.ClearingHouseCode,
+            statement.ClearingFirmCode,
+            statement.AccountCode,
+            statement.AccountClass,
+            statement.BusinessDate,
+            bookPositions,
+            reqBuilder.ToImmutable());
+
+        var scopeLabel = requestedBooks.IsEmpty
+            ? $"All visible books ({snap.Books.Length})"
+            : string.Join(", ", snap.Books.Where(b => requestedBooks.Contains(b.Id("id"))).Select(b => b.Text("name")).OrderBy(n => n, StringComparer.Ordinal));
+
+        return new(
+            row.Id,
+            report.StatementId,
+            report.RevisionNumber,
+            report.ClearingHouseCode,
+            report.ClearingFirmCode,
+            report.AccountCode,
+            report.AccountClass.ToString(),
+            report.BusinessDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            request.Mode,
+            provenanceKind,
+            "InternalFuturesBooks",
+            report.Status.ToString(),
+            marginSummary,
+            [.. report.PositionDifferences.Select(p => new ExchangePositionDifferenceView(
+                p.ContractKey,
+                p.Status.ToString(),
+                p.StatementLongLots?.ToString(),
+                p.StatementShortLots?.ToString(),
+                p.BookLongLots?.ToString(),
+                p.BookShortLots?.ToString(),
+                p.StatementPrice?.ToString(),
+                p.BookPrice?.ToString(),
+                p.StatementVariationMargin?.ToString(),
+                p.BookVariationMargin?.ToString()))],
+            [.. report.MarginDifferences.Select(m => new ExchangeMarginDifferenceView(
+                m.Component.ToString(),
+                m.CurrencyCode,
+                m.StatedAmount?.ToString(),
+                m.AssessedAmount?.ToString(),
+                m.Variance?.ToString(),
+                m.Matched,
+                m.CoverageComplete))],
+            unvaluedIds.Count,
+            scopeLabel);
+    }
+
+    private static string NormalizeIsoCurrency(string displayCode, string code) =>
+        ConnectorValidation.IsIsoCurrency(displayCode) ? displayCode : code.ToUpperInvariant();
 
     internal async Task<ExchangeClearingReconciliationResult> ReconcileClearingStatement(
         NpgsqlConnection connection, PinnedContext pin, ReconcileClearingStatementRequest request, CancellationToken ct)
     {
         if (request is null || request.StatementRecordId == Guid.Empty ||
             request.Mode is not ("ExplicitInputs" or "SyntheticMarginProxy"))
-            throw new MarketDataException("exchange_reconcile_input", "Select a visible clearing statement and explicit mode (ExplicitInputs or SyntheticMarginProxy).");
+            throw new MarketDataException("exchange_reconcile_input", "Select a visible clearing statement and explicit mode (ExplicitInputs, InternalBooks or SyntheticMarginProxy).");
+        if (request.BookIds is { Length: > 0 } || !string.IsNullOrWhiteSpace(request.ScenarioShockFraction))
+            throw new MarketDataException("exchange_reconcile_input", "BookIds and ScenarioShockFraction are supported only in InternalBooks reconciliation mode.");
 
         if (request.BookPositions is { Length: > 500 })
             throw new MarketDataException("exchange_reconcile_input", "Reconciliation supports at most 500 book positions.");
@@ -878,6 +1232,16 @@ internal sealed partial class ExchangeIntakeStore(PreviewDatabase database, Futu
         var scalar = await command.ExecuteScalarAsync(ct);
         if (scalar is null or DBNull) return null;
         return JsonSerializer.Deserialize<ExchangeClearingStatementView>((string)scalar, Json);
+    }
+
+    private async Task<ImmutableArray<ExchangeContractMappingView>> ReadLatestContractMappings(
+        NpgsqlConnection connection, Guid[] seriesIds, CancellationToken ct)
+    {
+        if (seriesIds.Length == 0) return ImmutableArray<ExchangeContractMappingView>.Empty;
+        await using var command = ScheduleStore.Command(connection,
+            "SELECT market_data.read_latest_exchange_contract_mappings($1,$2::uuid[])::text", database.Manifest.CatalogId, seriesIds);
+        var payload = (string)(await command.ExecuteScalarAsync(ct))!;
+        return JsonSerializer.Deserialize<ImmutableArray<ExchangeContractMappingView>>(payload, Json);
     }
 
     private static ImmutableArray<ExchangeTargetSeriesChoice> BuildSeriesChoices(PreviewData data)

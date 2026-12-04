@@ -11301,3 +11301,58 @@ PostgreSQL 19.0 and Chrome for Testing 158.0.8127.88 with disposable synthetic d
 Hosted activation, live exchange qualification and production financial sign-off
 were not performed. Existing implementation limits in the connector and margin
 contracts remain in force.
+
+## Hosted-safe retained-file exchange importer, live InternalBooks reconciliation and Risk → Margin analytics workbench (D530)
+
+On 4 December 2026, verified branch `exchange-hosted-importer-margin-ui` (rebased
+onto `origin/master` after PR #477 / D529, migration
+`0481_exchange_contract_mappings_read.sql`)
+after resolving all independent adversarial review findings (6 High, 3 Medium,
+5 Low: exact D375 `known_from` receipts and zero forward cutoff clamping, 4 MiB
+Kestrel/Nginx request body caps for 1 MiB UTF-8 retained imports,
+`Quote.Multiplier` notional scaling, SPAN standalone/initial parity and
+deduplicated components, unbounded latest contract mapping lookup, explicit
+`InitialToMaintenanceRatio` with zero silent defaults, BCBS–IOSCO rounding and
+null scenario PV fields, parser completeness/DB-bound alignment, and frontend
+async/page-leave lifecycle guards), plus user-timezone display, explicit `Use
+current time` cut-time controls and human-friendly GUI presentation.
+
+Checks ran on Linux Ubuntu 24.04 x86_64 with .NET SDK 10.0.402, Node v22.23.5,
+Python 3.12.16, stock PostgreSQL 19.0 (`19.0-2.pgdg24.04+1`) and Google Chrome
+158.0.8127.36 against isolated disposable databases and synthetic data:
+
+- Frontend build (`npm run build --prefix web`): passed cleanly.
+- Managed builds (`OpenEtrm.Api` Debug, `OpenEtrm.Worker` Debug,
+  `OpenEtrm.Api.Checks` Release, `OpenEtrm.MarketData.Checks` Release): all
+  passed with 0 warnings and 0 errors.
+- Managed verification checks (`OpenEtrm.Api.Checks --exchange-connectors`,
+  `--margin-proxies`; `OpenEtrm.MarketData.Checks --exchange-connectors`,
+  `--margin-adapters`): all 4 passed, including retained-file parser checks
+  (settlements JSON, clearing statements JSON, CME FIXML, ICE FIX 4.4, broker
+  drop-copy JSON) and adversarial refusals (path traversal, >1 MiB, XXE,
+  incomplete/paginated files, leading-zero FIXML revisions, numeric enum
+  coercion, lone UTF-16 surrogates).
+- Focused frontend and headless Chrome component suites (`navigation-groups`,
+  `account-read-refresh`, `theme`, `display-labels`, `user-time`,
+  `exchange-intake-browser`, `margin-workbench-browser`): 65/65 passed, 0 failed,
+  0 skipped, zero page errors.
+- Uncontested live PostgreSQL 19.0 + API + headless Chrome end-to-end suite
+  (`tools/run_preview.py --no-build --exchange-intake-check --browser-check`):
+  all 481 contiguous migrations, all 17 PostgreSQL/API checks (including >42 KiB
+  retained upload above the 32 KiB default body limit, SHA-256 provenance, D238
+  dedup/replay, live `InternalBooks` reconciliation with multi-mapping
+  disambiguation via `0481`, RBAC split between `trader` and `risk`, all 3
+  `Risk → Margin` methodologies verified by independent exact decimal math,
+  high-precision `parameterSetVersion` bounds, omitted-parameter refusals and
+  D375 cutoff isolation) and all 19 owned Chrome browser E2E checks passed;
+  cleanup removed the disposable preview database.
+- Repository hygiene and Python suites (`tools/check_standalone.py`,
+  `tools/check_deployment.py`, `python3 -m unittest discover -s tests -p
+  'test_*.py'`): standalone boundary passed, rendered Swarm/deployment checks
+  passed (including `deploy/nginx.conf.template`), and 288/288 Python unit tests
+  passed.
+
+Remaining gaps: live nginx gateway execution (`nginx` binary is not installed in
+this container; `tools/check_public_routes.py` runs in Linux CI), full 20-group
+CI matrix, hosted pilot activation, official clearing-house margin conformance
+and live exchange sandbox qualification were not executed here.

@@ -416,7 +416,7 @@ statement reconciliation and financial-accounting work for each.
   and assisted external lookup remain separate work. See
   [reference data](docs/reference-data.md) and
   [workspace scope](docs/reference-data-workspace.md).
-- **Exchange connectors, persisted intake workspace and margin adapters (D519 merged PR #468; D527 merged PR #471; D529 branch `exchange-stp-intake`):**
+- **Exchange connectors, persisted intake workspace and margin analytics (D519 merged PR #468; D527 merged PR #471; D529 merged PR #477; D530 local branch `exchange-hosted-importer-margin-ui`):**
   unified managed interfaces, centralized contract-enforcement facades
   (`ExchangeConnectors`, `MarginAssessment`) and clean-room wire adapters for CME
   STP (FIXML), ICE Trade Capture (FIX 4.4), generic broker drop-copy, CME/ICE
@@ -432,15 +432,21 @@ statement reconciliation and financial-accounting work for each.
   with D375 temporal visibility, D238 idempotency, explicit contract mappings,
   atomic reviewed promotion into native `market_data.observations` (with linked
   `corrects_id` chains) and clearing-statement reconciliation (synthetic proxy
-  routes gated off in hosted mode). On branch `exchange-stp-intake` (D529),
-  migration `0480_exchange_stp_intake.sql` adds private RLS persistence for STP
+  routes gated off in hosted mode). Merged in PR #477 (D529), migration
+  `0480_exchange_stp_intake.sql` adds private RLS persistence for STP
   trade-capture executions (CME FIXML, ICE FIX 4.4, broker JSON), explicit
   external account-to-book mappings with exact party/broker revisions, strict
   role separation (`viewer`/`editor`/`risk`/`trader`) and reviewed atomic
-  native futures booking via `FuturesStore.Book`. STP booking for
-  options/swaps, live internal-book clearing reconciliation, margin
-  calls/collateral and live exchange/clearing qualification remain planned. See
-  [exchange connectors](docs/exchange-connectors.md) and
+  native futures booking via `FuturesStore.Book`. On local branch
+  `exchange-hosted-importer-margin-ui` (D530), hosted-safe retained-file /
+  payload import (`OperatorRetainedFile` with 4 MiB route caps and drag-and-drop
+  UI), live `InternalBooks` clearing reconciliation
+  (`0481_exchange_contract_mappings_read.sql` + ECharts comparison charts), and
+  the dedicated **`Risk → Margin`** workbench (`NativeScenarioScan`,
+  `LocalSpanRiskArray`, `BcbsIoscoSchedule`) operate in both hosted and local
+  modes without synthetic loopback proxies. STP booking for options/swaps,
+  persisted margin calls/collateral and live exchange/clearing qualification
+  remain planned. See [exchange connectors](docs/exchange-connectors.md) and
   [margin adapters](docs/margin-adapters.md).
 
 ### P&L, scenarios and portfolio risk

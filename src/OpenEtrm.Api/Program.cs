@@ -233,7 +233,8 @@ const string malformed="The request is incomplete or malformed.";
         => (403,p.MessageText,"This publication operation requires current authorization and an editable working context."),
     Exception when context.Items.ContainsKey("exchange_intake_attempted") && e is (NpgsqlException and not PostgresException) or OperationCanceledException
         => (503,"exchange_intake_outcome_unknown","The exchange intake operation outcome is unknown. Retry the unchanged original request ID or reload the workspace to reconcile."),
-    MarketDataException m when m.Code=="exchange_synthetic_forbidden" => (403,m.Code,m.Message),
+    MarketDataException m when m.Code is "exchange_synthetic_forbidden" or "margin_proxy_not_permitted" => (403,m.Code,m.Message),
+    MarketDataException m when m.Code=="connector_execution_conflict" => (409,m.Code,m.Message),
     PostgresException p when apiPath.StartsWithSegments("/api/exchange-intake") && p.SqlState=="42501"
         => (403,p.MessageText.StartsWith("exchange_",StringComparison.Ordinal)?p.MessageText:"exchange_denied",ExchangeIntakeStore.Refusal("exchange_denied")),
     PostgresException p when apiPath.StartsWithSegments("/api/exchange-intake") && p.SqlState is "40001" or "23505"
@@ -585,9 +586,18 @@ app.Use(async (context,next)=>
 app.Use((context,next)=>
 {
     var size=context.Features.Get<IHttpMaxRequestBodySizeFeature>();
+    var path=context.Request.Path.Value??"";
     if(size is {IsReadOnly:false}&&context.Request.Path.Equals("/api/interval-series/revise",StringComparison.Ordinal))size.MaxRequestBodySize=processLimits.IntervalRevisionBytes;
     if(size is {IsReadOnly:false}&&context.Request.Path.Equals("/api/gas/swing/record",StringComparison.Ordinal))size.MaxRequestBodySize=GasSwingStore.ElectionCommandBytes;
     if(size is {IsReadOnly:false}&&context.Request.Path.Equals("/api/desk/agreement",StringComparison.Ordinal))size.MaxRequestBodySize=12*1024*1024;
+    if(size is {IsReadOnly:false}&&(
+        path.Equals("/api/exchange-intake/import/settlements",StringComparison.Ordinal)||
+        path.Equals("/api/exchange-intake/import/clearing-statements",StringComparison.Ordinal)||
+        path.Equals("/api/exchange-intake/import/executions",StringComparison.Ordinal)||
+        path.Equals("/examples/exchange/api/exchange-intake/import/settlements",StringComparison.Ordinal)||
+        path.Equals("/examples/exchange/api/exchange-intake/import/clearing-statements",StringComparison.Ordinal)||
+        path.Equals("/examples/exchange/api/exchange-intake/import/executions",StringComparison.Ordinal)))
+        size.MaxRequestBodySize=4*1024*1024;
     return next(context);
 });
 
@@ -1939,7 +1949,6 @@ api.MapGet("/dashboard/layout",(Func<HttpContext,Task<IResult>>)(c=>Locked(c,ses
 api.MapPost("/dashboard/layout",(HttpContext c,SaveDashboardLayout body)=>Locked(c,session=>
     database.WithIdentity(Profile(session),"ReadMarketData",async(connection,ct)=>Results.Ok(await DashboardLayouts.Save(connection,body,ct)),c.RequestAborted)));
 var futuresStore=new FuturesStore(database);
-api.MapExchangeIntake(database,futuresStore,CurrentMarketOperation("exchange_intake_historical","Return to working data to import exchange data, save mappings, promote observations or book STP executions."),hosted is null && database.Manifest.Mode=="local-synthetic-preview");
 var lngStore=new PhysicalLngStore(database);
 // Trading pages name their knowledge: current knowledge, captured now at the working frame's date;
 // a context captured earlier, re-read over a working frame; or the selected historical view's own.
@@ -1947,6 +1956,19 @@ Task<TradingView> TradeView(NpgsqlConnection connection,PreviewSession session,F
     =>TradingReadSelection.Capture(session,body,frame).Resolve(connection,knowledgeStore,body,ct);
 // How trading reads publish their results: camel-case members, exact decimals as exact text.
 var tradingJson=new JsonSerializerOptions{PropertyNamingPolicy=JsonNamingPolicy.CamelCase,Converters={new ExactDecimalJsonConverter()}};
+SessionFuturesOperation sessionFuturesOp=(c,snapshotId,run,requireScenario)=>Locked(c,async session=>{
+    var ctx=session.LivePin(snapshotId)?.Context??session.MarketContext;
+    var readReq=new FuturesReadRequest(snapshotId,database.Manifest.FuturesConvention,ctx is null?"current":"retained",ctx?.ContextId);
+    var completed=await ExecuteTrading(Profile(session),()=>Capture(session,readReq),readReq,
+        (connection,view,ct)=>tradeReads.Read(connection,view,data=>run(connection,data,view.CalculationFrame,view,ct),ct),
+        c.RequestAborted,scenario:requireScenario);
+    return Results.Ok(completed.Result);
+});
+MarginTradingOperation marginTradingOp=(c,readReq,run,requireScenario)=>TradingRead(c,readReq,
+    (connection,view,ct)=>tradeReads.Read(connection,view,data=>run(connection,data,view.CalculationFrame,view,ct),ct),
+    scenario:requireScenario);
+api.MapExchangeIntake(database,futuresStore,CurrentMarketOperation("exchange_intake_historical","Return to working data to import exchange data, save mappings, promote observations or book STP executions."),sessionFuturesOp,hosted is null && database.Manifest.Mode=="local-synthetic-preview");
+api.MapMarginAnalytics(database,futuresStore,marginTradingOp);
 api.MapPost("/physical/power-trades/get",(HttpContext c,StructuredPowerTradeReadRequest body)=>
 {
     if(body.Selected)

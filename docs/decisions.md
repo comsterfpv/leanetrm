@@ -11897,3 +11897,96 @@ allowing superseded execution or account-mapping revisions to book; exposing
 STP executions or account mappings to `ReadMarketData`-only viewers; or
 attaching a booking receipt to a pre-existing trade committed in an earlier
 transaction.
+
+## D530 — Hosted-safe retained-file exchange importer, live internal-book clearing reconciliation and Risk → Margin analytics workbench
+
+Context. In hosted deployments (`hosted-pilot`), all synthetic loopback intake
+routes (`/api/exchange-intake/synthetic/*` and `SyntheticMarginProxy`
+reconciliation) are intentionally disabled (`403 exchange_synthetic_forbidden`)
+and hidden from the UI so synthetic test fixtures cannot enter a live workspace.
+Operators and private seeders still need hosted-safe document import routes and
+GUI upload panels for real retained exchange files, live internal-book clearing
+reconciliation against booked futures holdings, and an interactive `Risk →
+Margin` analytics workbench operating on live booked native futures across
+project-owned margin evaluators without silent defaults or external vendor
+dependencies.
+
+Decision.
+- **Hosted-safe retained-document import (`OperatorRetainedFile`).**
+  Adds `POST /api/exchange-intake/import/settlements`,
+  `POST /api/exchange-intake/import/clearing-statements` and
+  `POST /api/exchange-intake/import/executions` (`CmeFixml`, `IceFix44`,
+  `BrokerDropCopyJson`), enabled in **both hosted and local preview** modes for
+  `ImportObservations` editors in working contexts (`422
+  exchange_intake_historical` in historical mode). All three routes raise the
+  Kestrel and Nginx (`deploy/nginx.conf.template`) request body limit to `4 MiB`
+  so UTF-8 retained files up to `1 MiB` (validated by
+  `ConnectorHttpGuard.ValidateRetainedDocument` with strict UTF-8 encoding,
+  ASCII filename allowlist without traversal, and SHA-256 digesting) are never
+  blocked by the default `32 KiB` API body cap. Retained parsers share the core
+  wire parsers, stamp `ConnectorProvenanceKind.OperatorRetainedFile`
+  (`operator-file://...`, `TradingEnabled = false`), refuse incomplete or
+  paginated files (`Complete="false"` / `"complete": false` / `NextCursor`),
+  reject numeric enum coercion and leading-zero FIXML revisions, align field
+  bounds with PostgreSQL constraints, and preserve D238 exact replay, conflict
+  (`409`) and no-phantom-batch deduplication.
+- **Live internal-book clearing reconciliation (`Mode = "InternalBooks"`).**
+  Extends `POST /api/exchange-intake/clearing-statements/reconcile` with
+  `Mode = "InternalBooks"` (enabled in both hosted and local modes via
+  `SessionFuturesOperation` under `ReadTrades`, plus `RunScenario` when an
+  explicit `ScenarioShockFraction` is supplied). Extracts live valued internal
+  futures via `FuturesStore.ReadValuedPositions` (resolving exact
+  `SettlementSource.ObservationSeries.Id`), maps contracts through unbounded
+  D375-visible latest contract mappings
+  (`db/migrations/0481_exchange_contract_mappings_read.sql`:
+  `market_data.read_latest_exchange_contract_mappings`) or verbatim native
+  coordinates, refuses conflicting currencies, mark prices or overlapping
+  requirement lines, never defaults missing Variation Margin currency to `"USD"`,
+  counts direct-scan exclusions in `unvaluedBookPositions`, and runs
+  `ClearingStatementReconciler.Reconcile` (`positionBasis =
+  "InternalFuturesBooks"`).
+- **Dedicated `Risk → Margin` analytics workbench (`MarginAnalyticsStore`,
+  `MarginAnalyticsRoutes`, `web/src/margin-workbench.ts`).**
+  Adds `POST /api/margin/catalog` and `POST /api/margin/evaluate` (gated by
+  `ReadMarketData + ReadTrades + RunScenario` via `TradingRead` in both hosted
+  and local modes), evaluating booked native futures across three explicit
+  methodologies with zero silent defaults:
+  1. `NativeScenarioScan` (`native_futures_pv_scenario_scan`): reprices real
+     booked `FuturesContract` holdings once per parallel `±shockFraction`
+     scenario via `RiskEngine.Prepare` and `RiskEngine.CalculateExact` with
+     optional explicit `MaintenanceRatio`, reading exact certified `known_from`
+     receipts from `market_data.knowledge_events` /
+     `market_data.market_knowledge_receipts` under `PinnedContext.Exact` without
+     silently clamping `knowledgeCutoffUtc` forward.
+  2. `LocalSpanRiskArray` (`span_clean_room_local`): derives 4-decimal exact
+     per-lot scan ranges from `RiskEngine`, builds 16-scenario clean-room SPAN
+     risk arrays with explicit `PriceScanFraction`, `IntraCommoditySpreadRate`,
+     `ExtremeMoveMultiplier`, `ExtremeMoveCoverFraction` and
+     `InitialToMaintenanceRatio` (no silent default), scales standalone IM
+     consistently on initial-margin basis, and emits non-duplicated component
+     breakdowns.
+  3. `BcbsIoscoSchedule` (`bilateral_standardized_schedule`): computes exact
+     unrounded `|mark| × Quote.Multiplier × LotSize × |netLots|` notionals,
+     requires netted scope (`grossPositionMargined = false`) with explicit
+     `Direction` (`Posted`/`Received`), `CommodityAddOnRate` and
+     `NetToGrossRatio`, and leaves scenario PV fields explicitly null.
+  All responses stamp `MarginResultKind.InternalEstimate`,
+  `isOfficialClearingStatement = false`, bounded `<= 64`-char
+  `parameterSetVersion`, unique curve-qualified `contractKey`s, separated
+  currency summaries, and deterministic SHA-256 input/output digests.
+- **Presentation-only UI (`web/src/exchange-intake.ts`,
+  `web/src/margin-workbench.ts`, `web/src/navigation-groups.ts`).**
+  Adds a hosted-safe drag-and-drop / file-picker / raw-payload importer panel
+  and live `InternalBooks` reconciliation controls with dual ECharts comparison
+  charts (`renderChart`) to `Markets → Exchange intake`, and adds `Risk → Margin`
+  (`#nav-margin`, `#margin-page`) with provenance banner, scope/parameter form,
+  multi-currency switcher, executive KPI cards, dual ECharts canvases,
+  Tabulator attribution/component/excluded grids (`renderDataGrid`), contract
+  detail inspector, deterministic SHA-256 audit receipt, and clean `leave()` /
+  `reset()` disposal.
+
+Rejected. Exposing synthetic loopback proxies in hosted mode; silently clamping
+D375 knowledge cutoffs forward or falling back to `UtcNow`; defaulting
+`InitialToMaintenanceRatio` or Variation Margin currency; omitting
+`Quote.Multiplier` from notional calculations; accepting incomplete/paginated
+retained files as complete; or computing margin formulas in TypeScript.

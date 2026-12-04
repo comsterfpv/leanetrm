@@ -53,6 +53,65 @@ public sealed class CmeStpTradeCaptureAdapter : IExchangeTradeCaptureConnector
             "connector_authentication", "connector_entitlement", "connector_rate_limit",
             "connector_unavailable", "connector_limit", "connector_proxy_not_permitted", ct);
 
+        var (executions, nextCursor, complete) = ParseFixmlDocument(bytes, sha256, query.MaximumRecords, query);
+
+        var completed = ConnectorValidation.UtcNowMicros();
+        var doc = new ConnectorEvidenceDocument(queryUri.AbsoluteUri, receivedAt, sha256, "application/xml",
+            settings.AllowSyntheticLoopback ? "synthetic_loopback_http" : "http_response", bytes.Length);
+        var inputSha = ConnectorValidation.CanonicalJsonSha256(new
+        {
+            query.RequestId, query.ExchangeCode, query.AccountCode,
+            fromUtc = ConnectorValidation.FormatUtc(query.FromUtc),
+            throughUtc = ConnectorValidation.FormatUtc(query.ThroughUtc),
+            query.Cursor, query.MaximumRecords
+        });
+        var outputSha = ConnectorValidation.CanonicalJsonSha256(executions.Select(e => e.EconomicPayloadSha256));
+        var receipt = new ConnectorBatchReceipt(
+            ConnectorBatchReceipt.IntakeSchema, Descriptor.ConnectorId, Descriptor.ProviderCode,
+            Descriptor.ProvenanceKind, query.RequestId, started, completed, inputSha, outputSha, [doc], tradingEnabled: false);
+
+        return new(receipt, executions, nextCursor, complete);
+    }
+
+    public static TradeCaptureBatch ParseRetainedDocument(
+        Guid requestId,
+        string fileName,
+        string rawPayload,
+        string connectorId = "cme_stp_fixml",
+        int maximumRecords = 500)
+    {
+        if (requestId == Guid.Empty)
+            throw new MarketDataException("exchange_intake_input", "Supply a non-empty requestId.");
+        if (!ConnectorValidation.IsCode(connectorId))
+            throw new MarketDataException("exchange_intake_input", "Supply a valid connectorId code.");
+        var started = ConnectorValidation.UtcNowMicros();
+        var (safeFile, sourceUri, bytes, sha256) = ConnectorHttpGuard.ValidateRetainedDocument(fileName, rawPayload);
+        var receivedAt = ConnectorValidation.UtcNowMicros();
+        var (executions, nextCursor, complete) = ParseFixmlDocument(bytes, sha256, maximumRecords, scopeQuery: null);
+        if (!complete || nextCursor is not null)
+            throw ResponseError("Retained CME FIXML file must be complete (Complete='true' without NextCursor); partial paginated batches are refused.");
+        if (executions.IsEmpty)
+            throw ResponseError("FIXML file must contain at least one TrdCaptRpt execution.");
+        _ = TradeCaptureReconciler.Classify(executions, []);
+        var completed = ConnectorValidation.UtcNowMicros();
+        var doc = new ConnectorEvidenceDocument(sourceUri, receivedAt, sha256, "application/xml", "operator_retained_file", bytes.Length);
+        var inputSha = ConnectorValidation.CanonicalJsonSha256(new
+        {
+            requestId, providerCode = "CME", connectorId, fileName = safeFile, documentSha256 = sha256, maximumRecords
+        });
+        var outputSha = ConnectorValidation.CanonicalJsonSha256(executions.Select(e => e.EconomicPayloadSha256));
+        var receipt = new ConnectorBatchReceipt(
+            ConnectorBatchReceipt.IntakeSchema, connectorId, "CME",
+            ConnectorProvenanceKind.OperatorRetainedFile, requestId, started, completed, inputSha, outputSha, [doc], tradingEnabled: false);
+        return new(receipt, executions, nextCursor, complete);
+    }
+
+    private static (ImmutableArray<CapturedTradeExecution> Executions, string? NextCursor, bool Complete) ParseFixmlDocument(
+        byte[] bytes,
+        string sha256,
+        int maximumRecords,
+        TradeCaptureQuery? scopeQuery)
+    {
         var xml = ConnectorHttpGuard.ParseSafeXml(bytes, "connector_response");
         var root = xml.Root;
         if (root is null || root.Name.LocalName != "FIXML")
@@ -92,38 +151,24 @@ public sealed class CmeStpTradeCaptureAdapter : IExchangeTradeCaptureConnector
         var executions = ImmutableArray.CreateBuilder<CapturedTradeExecution>();
         foreach (var rpt in reportElements)
         {
-            if (executions.Count >= query.MaximumRecords)
+            if (executions.Count >= maximumRecords)
                 throw new MarketDataException("connector_limit", "CME STP response exceeded the requested record bound.");
             var exec = ParseReport(rpt, sha256);
-            if (exec.ExchangeCode != query.ExchangeCode || exec.AccountCode != query.AccountCode ||
-                exec.ExecutedAtUtc < query.FromUtc || exec.ExecutedAtUtc > query.ThroughUtc)
+            if (scopeQuery is not null && (exec.ExchangeCode != scopeQuery.ExchangeCode || exec.AccountCode != scopeQuery.AccountCode ||
+                exec.ExecutedAtUtc < scopeQuery.FromUtc || exec.ExecutedAtUtc > scopeQuery.ThroughUtc))
                 throw ResponseError("CME STP execution lies outside the requested exchange, account or UTC window.");
             executions.Add(exec);
         }
 
-        var completed = ConnectorValidation.UtcNowMicros();
-        var doc = new ConnectorEvidenceDocument(queryUri.AbsoluteUri, receivedAt, sha256, "application/xml",
-            settings.AllowSyntheticLoopback ? "synthetic_loopback_http" : "http_response", bytes.Length);
-        var inputSha = ConnectorValidation.CanonicalJsonSha256(new
-        {
-            query.RequestId, query.ExchangeCode, query.AccountCode,
-            fromUtc = ConnectorValidation.FormatUtc(query.FromUtc),
-            throughUtc = ConnectorValidation.FormatUtc(query.ThroughUtc),
-            query.Cursor, query.MaximumRecords
-        });
-        var outputSha = ConnectorValidation.CanonicalJsonSha256(executions.Select(e => e.EconomicPayloadSha256));
-        var receipt = new ConnectorBatchReceipt(
-            ConnectorBatchReceipt.IntakeSchema, Descriptor.ConnectorId, Descriptor.ProviderCode,
-            Descriptor.ProvenanceKind, query.RequestId, started, completed, inputSha, outputSha, [doc], tradingEnabled: false);
-
-        return new(receipt, executions.ToImmutable(), nextCursor, complete);
+        return (executions.ToImmutable(), nextCursor, complete);
     }
 
     private static CapturedTradeExecution ParseReport(XElement rpt, string docSha)
     {
         var execId = Attr(rpt, "ExecID");
         var revisionText = Attr(rpt, "Rev");
-        if (!int.TryParse(revisionText, NumberStyles.None, CultureInfo.InvariantCulture, out var rev) || rev < 1)
+        if (revisionText.Length == 0 || revisionText[0] == '0' ||
+            !int.TryParse(revisionText, NumberStyles.None, CultureInfo.InvariantCulture, out var rev) || rev < 1)
             throw ResponseError("Invalid FIXML execution revision.");
         var supersedes = rpt.Attribute("OrigExecID")?.Value;
         if (supersedes is "") supersedes = null;
