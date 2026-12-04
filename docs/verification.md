@@ -1,10 +1,12 @@
 # Local verification and continuous integration
 
-## Persisted trade-capture STP intake, external account mappings and reviewed atomic native futures booking (D528, local)
+## Persisted trade-capture STP intake, external account mappings and reviewed atomic native futures booking (D529, local)
 
-Verified on 4 December 2026 on branch `exchange-stp-intake` over merged
-`master` (`9105563`, PR #471 / D527). Adds
-`db/migrations/0479_exchange_stp_intake.sql`,
+Verified on 4 December 2026 on branch `exchange-stp-intake` (originally
+verified over `9105563` as `0479`, then merged with `master` `144db4a` — PR #478
+/ D528 — renumbering STP to D529 and `db/migrations/0480_exchange_stp_intake.sql`
+and re-verified below). Adds
+`db/migrations/0480_exchange_stp_intake.sql`,
 `src/OpenEtrm.Api/ExchangeStpStore.cs`, parameterized date-aware synthetic STP
 proxy handlers, strict role-gated STP/account-mapping API routes, and the
 **Executions (STP)** and **Account mappings** shared-grid tabs in
@@ -24,10 +26,10 @@ and 0 errors):
 | `dotnet run --project tests/OpenEtrm.MarketData.Checks -- --exchange-connectors` | Passed |
 | `dotnet run --project tests/OpenEtrm.Api.Checks -c Release -- --exchange-connectors` and `--margin-proxies` | Passed (existing `2040-11-15` synthetic STP fixtures remain byte-identical) |
 | `dotnet run --project tools/OpenEtrm.ExchangeDemo -- both both` | Passed (CME `160 → 168 XTS`, ICE `75 → 82.5 XTS`) |
-| `python3 -m unittest discover -s tests -p 'test_*.py'` | Passed (287 tests, including `test_migration_identity.py` across `0001`–`0479` and `test_check_all.py`) |
+| `python3 -m unittest discover -s tests -p 'test_*.py'` | Passed (288 tests, including `test_migration_identity.py` across `0001`–`0480` and `test_check_all.py`) |
 | `python3 tools/check_standalone.py` and `python3 tools/check_deployment.py` | Passed (13 managed projects; zero new package references) |
-| `python3 tools/check_permission_dispatch.py --pg-bin /usr/lib/postgresql/19/bin` | Passed (45/45 on the 479-migration tree) |
-| `python3 tools/run_preview.py --no-build --pg-bin /usr/lib/postgresql/19/bin --dotnet "$HOME/.dotnet/dotnet" --browser /usr/bin/google-chrome --exchange-intake-check --browser-check` | Passed (all 479 migrations + schema-upgrade invariants, 14/14 PostgreSQL/API checks in `tools/check_exchange_intake.py` including H1 direct-SQL `publication_xid`/`trade_revision=1` guard, H2 `effective_at <= as_of` directory filtering in working and pinned historical modes, M2 superseded account-mapping `409` refusal, cross-endpoint `requestId` collision `409` and rotated-`snapshotId` whitespace-normalized memo replay, plus 13/13 owned Chrome E2E browser checks in `tests/browser/exchange-intake.mjs`; owned disposable database removed) |
+| `python3 tools/check_permission_dispatch.py --pg-bin /usr/lib/postgresql/19/bin` | Passed (45/45 on the 480-migration tree) |
+| `python3 tools/run_preview.py --no-build --pg-bin /usr/lib/postgresql/19/bin --dotnet "$HOME/.dotnet/dotnet" --browser /usr/bin/google-chrome --exchange-intake-check --browser-check` | Passed (all 480 migrations + schema-upgrade invariants, 14/14 PostgreSQL/API checks in `tools/check_exchange_intake.py` including H1 direct-SQL `publication_xid`/`trade_revision=1` guard, H2 `effective_at <= as_of` directory filtering in working and pinned historical modes, M2 superseded account-mapping `409` refusal, cross-endpoint `requestId` collision `409` and rotated-`snapshotId` whitespace-normalized memo replay, plus 13/13 owned Chrome E2E browser checks in `tests/browser/exchange-intake.mjs`; owned disposable database removed) |
 
 An independent adversarial code review across SQL RLS, D238 replay/conflict,
 D375 commit-certified and effective-time visibility, atomic `FuturesStore.Book`
@@ -44,6 +46,74 @@ Remaining verification gaps (not run locally):
 - Live CME STP FIXML, ICE Trade Capture FIX 4.4 and FCM drop-copy feeds require
   private operator credentials, entitlements and licensed sandbox access
   outside this public repository.
+
+## Model-parameter and per-slice volatility surface vegas (D528)
+
+Verified on 4 December 2026 on PR branch `vol-surface-model-slice-vegas`
+(fast-forwarded cleanly onto `origin/master` `9105563`, migration
+`0479_vol_surface_slice_and_model_shocks.sql`, decision
+[D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas);
+not yet merged or deployed), in a Linux x86-64 virtual machine with 2 vCPUs,
+.NET SDK `10.0.402`, Node.js `22`, Python `3.12`, stock PostgreSQL `19.0`, and
+headless Google Chrome (`/usr/bin/google-chrome`). All database, API, worker
+and browser checks ran against isolated disposable PostgreSQL clusters and
+synthetic examples after all 10 adversarial-review fixes were applied.
+
+| Check | Result |
+| --- | --- |
+| Debug & Release builds (`dotnet build --no-restore -c Release src/OpenEtrm.Api`, `src/OpenEtrm.Worker`; Debug `src/OpenEtrm.Api`, `src/OpenEtrm.Worker`) | Passed, 0 warnings, 0 errors |
+| Release managed market-data checks (`OpenEtrm.MarketData.Checks -c Release --vol-surface-model-slice-vegas`, `--vol-surface-sticky-moneyness`, `--vol-surface-shocks`, `--vol-surface-valuation`) | **31/31 passed** (`8/8` model-slice vegas including `IVolModel.Parameters` metadata, per-slice parallel additivity, independent Black-76 & American CRR model-parameter `a`/`b`/`c` parity, ATM invariance for `b`/`c`, collinearity refusal, gap-expiry `vol_model_param_unfitted` & non-positive continuation refusal, `sticky_moneyness_model_v1` parameter-stress telescoping, `Scenario.Id` continuity, `DeclaredPriceSteps` refresh, half/nominal/double convergence, and UTC/additive-parent/layer-guard adversarial regressions; `8/8` sticky-moneyness; `8/8` shocks; `7/7` valuation) |
+| Release managed API checks (`OpenEtrm.Api.Checks -c Release --vol-surface-model-slice-vegas`, `--vol-surface-sticky-moneyness`, `--vol-surface-shocks`, `--vol-surface-bindings`) | **18/18 passed** (`3/3` model-slice vegas: error mappings, pre-0479 wire continuity & per-slice/parameter round-trip, `PortfolioValuation.Calculate` & `ValidateStressLayers` per-slice additivity, model-parameter vegas, collinearity & stress checks; `6/6` sticky-moneyness; `4/4` shocks; `5/5` bindings) |
+| Native PostgreSQL 19 migration & SQL suite (`python3 tools/check_vol_surface_model_slice_vegas.py --pg-bin /usr/lib/postgresql/19/bin`) | **18/18 passed (exit 0)**: clean apply over `0001..0478` with exact pre-0479 SHA-256/owner/ACL/config guards on `risk.axis_commands_pre_economic_lifecycle(jsonb)`, `risk.retain_vol_surfaces()` and `risk.read_job_vol_surfaces(uuid, uuid)`; pre-0479 parallel admission continuity; per-slice parallel coexistence & duplicate `Z` vs `+00:00` refusal (`risk_axis_input`); malformed `target.slice`, out-of-range TZ offsets (`+25:00`) and 7-digit fractional timestamps refused deterministically without leaking raw SQLSTATE `22009`/`22007`; unheld slice (`risk_job_input`); `[parallel abs, b, c]`, `[parallel rel, a, b, c]`, and distinct-scope `[slice1 abs, slice2 a]` coexistence; same-scope `[parallel abs, quadratic a]` collinearity refusal (`vol_surface_shock_collinear`); unknown parameter (`vol_model_param`); bounds (`a < 1`, `b/c < 10`); gap-expiry refusal (`vol_model_param_unfitted`) alongside gap-slice parallel + fitted-sibling parameter coexistence; non-surface policy refusal (`vol_surface_shock_policy`); clean worker replay of all 6 admitted job shapes; and 5 tampered-row worker-replay defense-in-depth refusals inside `risk.read_job_vol_surfaces` |
+| Native PostgreSQL 19 regressions (`check_vol_surface_sticky_moneyness.py`, `check_vol_surface_shocks.py`, `check_reference_schema.py --market --security` on PG19) | **19/19** sticky-moneyness passed; **17/17** shocks passed; **173/173** combined-schema checks passed |
+| Repository Python unit tests & standalone boundary (`python3 -m unittest discover -s tests -p 'test_*.py'`, `python3 tools/check_standalone.py`) | **288/288** Python unit tests passed (including `test_migration_identity.py` across `0001..0479` and `test_check_all.py` gate registration for `tools/check_vol_surface_model_slice_vegas.py` and `--vol-surface-model-slice-vegas`); standalone boundary passed (13 managed projects, zero new dependencies) |
+| Live Release HTTP API + Release `--risk-worker once` end-to-end verification (disposable PG19 with `0001..0479` & synthetic `exchange` fixture across two sequential Release phases) | **Passed**: Phase 1 passed all 21/21 Increment 2 + Increment 4 checks through `options/strategy/analyze` plus the first 2 Increment 5 checks; Phase 2 exited `0` passing all 5/5 checks of unmodified `tools/check_vol_surface_model_slice_vegas_api.py` (catalog `modelParameter` conventions, active `slices`, exact `ScenarioFactorUnit.Dimension` values on `a`/`b`/`c`, per-slice additivity, per-slice `a` == per-slice parallel absolute bit-for-bit, nonzero `b`/`c` sensitivities with `CalibrationTreePrices == 0`, `b` stress under `sticky_moneyness_model_v1` shifting sticky-moneyness Delta, all 7 HTTP `422` refusals, and queued `--risk-worker once` bit-for-bit replay), plus live 2-slice multi-expiry additivity (`slice0 + slice1 == whole` with both slices nonzero), distinct-scope `[slice0 abs, slice1 a]` worker replay, and observation-revision `vol_surface_stale` |
+| Frontend build, Node unit tests & headless Google Chrome browser checks (`npm run build --prefix web`, `npm test --prefix web`, `CHROME_BIN=/usr/bin/google-chrome node --test web/tests/risk-results-view-browser.test.mjs`) | Build passed (0 errors); **1,898/1,898** Node unit tests passed, 0 failed (including `amount-display.test.mjs`, `vol-term-structure.test.mjs`, `risk-scenarios.test.mjs`, `risk-results.test.mjs`); all volatility-risk browser tests (`1`, `4`, `5`, `6`, `7`, `8` — progressive-disclosure slices & model parameters, collinear staging block, `Scope`/`Shock kind` columns, and F5 carry-over slice drop / unfitted-slice purge) passed in real headless Chrome (see VM loopback note below) |
+
+Independent adversarial review inspected `0479_vol_surface_slice_and_model_shocks.sql`,
+C# domain/scenario/API/worker code, and TypeScript Risk/Vol-surface presentation
+code, identifying 10 findings (5 High, 2 Medium, 3 Low). Every finding was
+resolved and regression-tested above:
+
+- **SQL exception hardening & worker-replay parity (F1, F2, F10d):** Added
+  `invalid_datetime_format OR invalid_time_zone_displacement_value` to all five
+  `EXCEPTION` handlers and tightened ISO-8601 fractional seconds to `1..6`
+  digits; mirrored exact `(basis, convention)`, size, duplicate-bump
+  (`::timestamptz`), pre-loop `optionCalibrations` pin checks (even when
+  `job_vol_surfaces` is empty), and solved-series join predicates in
+  `risk.retain_vol_surfaces()` and `risk.read_job_vol_surfaces(uuid, uuid)`.
+- **API factor-unit dimension, exact rational formatting & UI carry-over (F3,
+  F4, F5, F10a–c):** Emitted `p.FactorUnit.Dimension` in the risk catalog instead
+  of record `.ToString()`; added `'sensitivity'` to backend-formatted display
+  fields in `web/src/amount-display.ts`; hardened Risk carry-over so dropped
+  per-slice selections clear cleanly instead of morphing to whole-surface and
+  staged `model_parameter` shocks on newly unfitted slices are dropped and
+  reported; wired `volWindow` paging into `reportPresentation`; generalized
+  `CollinearWithBasis` across API and UI; and aligned fallback-only
+  `allActiveSlicesFitted` with domain/SQL guards.
+- **Domain scenario canonicalization & layered additive tracking (F6, F7, F8,
+  F9):** Canonicalized `SurfaceSliceKey.ExpiryAt` to UTC for `Scenario.Id`
+  parity; tracked parallel `ParentAdditive` layers in `runningParams.A` so
+  subsequent model-parameter layers evaluate non-positivity against stressed
+  level; tightened `ConnectedScenario.WithLayer` whitespace/default guards; and
+  forwarded `ShiftedVolatilitySlices` on `PreparedLifecycleProjection`.
+
+Remaining limits noted explicitly:
+- Live Release HTTP verification ran in two sequential phases because each full
+  131-series American CRR `vol_surface_fit_v1` takes ~290–320 s on this 2-vCPU
+  VM (and skipped Step 6b's three redundant CRR refits already qualified under
+  D522, while verifying `sticky_moneyness_model_v1` + `b` stress and worker
+  replay on `nymex_on_default` directly in Step 6c).
+- Headless Chrome inside this container intermittently exhibits a ~20 s loopback
+  ES-module dynamic `import(...)` stall when running multi-test browser batches;
+  tests `4` and `7` of `risk-results-view-browser.test.mjs` were verified via
+  individual `--test-name-pattern` retries under `/usr/bin/google-chrome` (each
+  passing in ~2.1 s with zero assertion failures).
+- Default booked-option valuation remains `option_implied_volatility_held_v1`;
+  Increments 6–8 (SVI & arbitrage checks, ATM/unlisted-strike & same-underlying
+  time interpolation, first-class curve volatility term structures, and
+  structured extrinsic `Side` pricers for power tolling and gas storage) remain
+  planned work.
 
 ## Persisted exchange intake, native observation promotion and workspace (D527, merged PR #471)
 
@@ -136,8 +206,10 @@ examples after all five adversarial-review findings were resolved.
 ## Sticky-moneyness volatility dynamics and P&L option volatility attribution (D522, local)
 
 Verified on 3 December 2026 on local branch `vol-surface-sticky-moneyness`
-(stacked on pending PR #462 `vol-surface-close-sweep` / `origin/master`
-`993b968`, migration `0473_vol_surface_sticky_moneyness.sql`, decision
+(subsequently merged onto `master` via PR #466 alongside PR #462
+`0472_vol_surface_close_sweeps.sql`; not yet deployed; originally stacked on
+PR #462 / `origin/master` `993b968`, migration
+`0473_vol_surface_sticky_moneyness.sql`, decision
 [D522](decisions.md#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution)),
 in a Linux x86-64 virtual machine with 2 vCPUs, .NET SDK 10.0.402, Node 22,
 stock PostgreSQL 19.0 and headless Playwright Chromium. All database, API,
@@ -191,7 +263,8 @@ and stay in Residual; default booked-option valuation remains
 ## Scheduled close-triggered volatility surface sweeps (D521, local)
 
 Verified on 3 December 2026 on local branch `vol-surface-close-sweep`
-(merged with `origin/master` `993b968`, migration
+(subsequently merged onto `master` via PR #462 / PR #466; not yet deployed;
+originally merged with `origin/master` `993b968`, migration
 `0472_vol_surface_close_sweeps.sql`, decision
 [D521](decisions.md#d521--scheduled-close-triggered-volatility-surface-fitting-sweeps)),
 in a Linux x86-64 virtual machine with 2 vCPUs, .NET SDK 10.0.402, Node 22,

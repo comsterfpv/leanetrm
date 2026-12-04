@@ -75,8 +75,8 @@ owned booked schedules and the existing accounting-policy boundary remain in for
 
 ## Decision and contract record
 
-D528 (**implemented on branch `exchange-stp-intake`**; migration
-`0479_exchange_stp_intake.sql`) extends `Markets → Exchange intake` with
+D529 (**implemented on branch `exchange-stp-intake`**; migration
+`0480_exchange_stp_intake.sql`) extends `Markets → Exchange intake` with
 immutable private PostgreSQL staging for trade-capture (STP) execution
 revisions (CME FIXML, ICE FIX 4.4 and Broker drop-copy JSON), explicit
 external account-to-book mappings referencing exact party and broker
@@ -89,7 +89,7 @@ enforcement and D238 replay across rotated snapshots. Reviewed STP booking for
 options/swaps, post-booking STP amendment workflows, live internal
 book-position clearing reconciliation, margin calls, collateral operations and
 live venue qualification remain planned work. See
-[D528](decisions.md#d528--persisted-trade-capture-stp-intake-external-account-to-book-mappings-and-reviewed-atomic-native-futures-booking)
+[D529](decisions.md#d529--persisted-trade-capture-stp-intake-external-account-to-book-mappings-and-reviewed-atomic-native-futures-booking)
 and [exchange connectors](exchange-connectors.md).
 
 D527 (**merged on master in PR #471**; migration `0478_exchange_intake.sql`)
@@ -236,8 +236,24 @@ with PR #448 integrated; not yet deployed):
   fixed-strike versus fixed-moneyness option volatility P&L attribution
   (`opening_central_greeks_with_volatility_v1`) with saved-report bound-surface
   reauthorization.
+- Increment 5 — model-parameter and per-slice volatility surface vegas
+  (**implemented on PR branch `vol-surface-model-slice-vegas`**,
+  [D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas),
+  migration `0479_vol_surface_slice_and_model_shocks.sql`; pending review and
+  merge; not yet deployed): UTC-canonicalized `SurfaceSliceKey` (`target.slice`)
+  per-slice parallel shocks with slice-isolated unit repricing and exact
+  additivity, `IVolModel.Parameters`-declared smile-parameter shocks and stress
+  layers (`a` level `vegaLevel`, `b` slope/skew `vegaSlope`, `c` curvature
+  `vegaCurvature`) with residual-preserving `Δσ̂(k_eval)` transport telescoping
+  under `sticky_moneyness_model_v1`, `ParentAdditive` `runningParams.A`
+  tracking, model-parameter `DeclaredPriceSteps` refresh, model-aware
+  collinearity (`vol_surface_shock_collinear`) and gap-expiry
+  (`vol_model_param_unfitted`) enforcement across domain, API, SQL admission,
+  worker replay and Workbench UI (keeping `FuturesOptionInstrument`
+  surface-unaware and keeping domain contracts instrument-agnostic for
+  Increment 8 structured extrinsic consumers).
 Default booked-option valuation remains `option_implied_volatility_held_v1`;
-Increments 5–8 remain planned work. See
+Increments 6–8 remain planned work. See
 [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects),
 [volatility surfaces](vol-surfaces.md) and
 [automation](automation.md#close-triggered-volatility-surface-sweeps-d521).

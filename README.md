@@ -416,7 +416,7 @@ statement reconciliation and financial-accounting work for each.
   and assisted external lookup remain separate work. See
   [reference data](docs/reference-data.md) and
   [workspace scope](docs/reference-data-workspace.md).
-- **Exchange connectors, persisted intake workspace and margin adapters (D519 merged PR #468; D527 merged PR #471; D528 branch `exchange-stp-intake`):**
+- **Exchange connectors, persisted intake workspace and margin adapters (D519 merged PR #468; D527 merged PR #471; D529 branch `exchange-stp-intake`):**
   unified managed interfaces, centralized contract-enforcement facades
   (`ExchangeConnectors`, `MarginAssessment`) and clean-room wire adapters for CME
   STP (FIXML), ICE Trade Capture (FIX 4.4), generic broker drop-copy, CME/ICE
@@ -432,8 +432,8 @@ statement reconciliation and financial-accounting work for each.
   with D375 temporal visibility, D238 idempotency, explicit contract mappings,
   atomic reviewed promotion into native `market_data.observations` (with linked
   `corrects_id` chains) and clearing-statement reconciliation (synthetic proxy
-  routes gated off in hosted mode). On branch `exchange-stp-intake` (D528),
-  migration `0479_exchange_stp_intake.sql` adds private RLS persistence for STP
+  routes gated off in hosted mode). On branch `exchange-stp-intake` (D529),
+  migration `0480_exchange_stp_intake.sql` adds private RLS persistence for STP
   trade-capture executions (CME FIXML, ICE FIX 4.4, broker JSON), explicit
   external account-to-book mappings with exact party/broker revisions, strict
   role separation (`viewer`/`editor`/`risk`/`trader`) and reviewed atomic
@@ -528,16 +528,16 @@ statement reconciliation and financial-accounting work for each.
   `vol_surface_bound_v1` portfolio Risk admits parallel `absolute` (`vega`,
   `CCY / vol pt`) and `relative` (`relativeVega`, `CCY / 1% vol`) surface shocks
   and sequential additive/multiplicative volatility stress layers with
-  volatility-layered `PriceSteps` refresh. Merged on `master` via PR #466
-  ([D521](docs/decisions.md#d521--scheduled-close-triggered-volatility-surface-fitting-sweeps),
-  Phase B, not yet deployed),
+  volatility-layered `PriceSteps` refresh.  Under
+  [D521](docs/decisions.md#d521--scheduled-close-triggered-volatility-surface-fitting-sweeps)
+  (merged on `master` via PR #462 / PR #466, Phase B, not yet deployed),
   **Jobs → Volatility surface close sweep** (`vol_surface_close_sweep_v1`) adds
   explicit per-session close-triggered fitting enrollments that dispatch
   standard `vol_surface_fit_v1` jobs into `risk.jobs` under minimal
   surface-fitting authority (no `AmendTrade`/`BookTrade`; no agents) while
-  unconfigured sessions fit nothing. On `master` (PR #466)
-  ([D522](docs/decisions.md#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution),
-  Increment 3, including PR #462; not yet deployed),
+  unconfigured sessions fit nothing. Under
+  [D522](docs/decisions.md#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution)
+  (merged on `master` via PR #466, Increment 3; not yet deployed),
   surface definitions add an explicit nullable `transport_wing_rule`
   (`model_continuation_v1` or `refuse`, zero backfill), opt-in
   `vol_surface_bound_v1` portfolio Risk (sensitivity, joint
@@ -546,7 +546,16 @@ statement reconciliation and financial-accounting work for each.
   smooth-model smile transport, curve-stress `PriceSteps` refresh and
   dynamics-named Delta/Gamma/Cross-gamma measures, and Trading P&L offers
   explicit opt-in fixed-strike versus fixed-moneyness option volatility
-  attribution (`opening_central_greeks_with_volatility_v1`). The option strategy
+  attribution (`opening_central_greeks_with_volatility_v1`). On PR branch
+  `vol-surface-model-slice-vegas`
+  ([D528](docs/decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas),
+  Increment 5, migration `0479_vol_surface_slice_and_model_shocks.sql`; pending
+  review and merge; not yet deployed), opt-in `vol_surface_bound_v1` portfolio
+  Risk adds per-expiry-slice parallel shocks (`target.slice`) and model-declared
+  smile-parameter vegas and stress layers (`a` level, `b` slope/skew, `c`
+  curvature) with collinearity refusal (`vol_surface_shock_collinear`),
+  gap-expiry refusal (`vol_model_param_unfitted`), worker replay parity and
+  progressive-disclosure Workbench controls. The option strategy
   view combines legs on one expiry/underlying and accepts an explicit volatility
   shift. See [volatility surfaces](docs/vol-surfaces.md) and
   [listed options](docs/futures-options.md).
@@ -735,9 +744,14 @@ not yet deployed), and smooth-model sticky-moneyness dynamics plus
 explicit opt-in first-order fixed-strike / fixed-moneyness option volatility P&L
 attribution (Increment 3) are merged on `master` via PR #466
 ([D522](docs/decisions.md#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution),
-not yet deployed). Model-parameter/per-slice vegas, SVI/OTC/structured
-bindings, and fuller vomma, skew-slope, correlation and rate effects in P&L
-explain remain planned increments in
+not yet deployed), and per-slice parallel shocks plus model-parameter (`a`, `b`,
+`c`) vegas and stress layers (Increment 5) are implemented on PR branch
+`vol-surface-model-slice-vegas`
+([D528](docs/decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas),
+pending review and merge; not yet deployed). SVI/arbitrage checks, OTC
+coordinates, first-class curve volatility / structured-extrinsic bindings
+(power tolling, gas storage, HRCO, gas rights), and fuller vomma, skew-slope,
+correlation and rate effects in P&L explain remain planned increments in
 [D512](docs/decisions.md#d512--volatility-surfaces-as-priced-market-objects).
 See [currency scope](docs/currency-and-price-units.md),
 [volatility surfaces](docs/vol-surfaces.md) and

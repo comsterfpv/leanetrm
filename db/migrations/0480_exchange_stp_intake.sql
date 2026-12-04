@@ -1,5 +1,5 @@
 -- Persisted exchange trade-capture (STP) intake, explicit external account-to-book
--- mappings, and atomic reviewed booking into native trading.trades (D528).
+-- mappings, and atomic reviewed booking into native trading.trades (D529).
 -- Raw STP intake stays staged and never books trades automatically.
 BEGIN;
 SET LOCAL search_path=pg_catalog;

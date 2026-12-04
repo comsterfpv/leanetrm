@@ -12,9 +12,9 @@ Status:
   PR #471** (D527).
 - Persisted PostgreSQL trade-capture (STP) staging, external account-to-book
   mappings and reviewed atomic native futures booking
-  (`db/migrations/0479_exchange_stp_intake.sql`, `ExchangeStpStore`,
+  (`db/migrations/0480_exchange_stp_intake.sql`, `ExchangeStpStore`,
   **Executions (STP)** and **Account mappings** tabs in `Markets → Exchange
-  intake`) are **implemented on branch `exchange-stp-intake`** (D528), verified
+  intake`) are **implemented on branch `exchange-stp-intake`** (D529), verified
   against stock PostgreSQL 19.0 and headless Chrome.
 - Live book-position clearing reconciliation, reviewed STP booking for
   futures options and cleared swaps, persistent FIX sessions, scheduled
@@ -192,15 +192,15 @@ the `Markets → Exchange intake` workspace:
   `pin.Context.KnownAt` when pinned.
 - **Shared-table workspace (`Markets → Exchange intake`):** uses the shared
   `renderDataGrid` component across **Settlements**, **Contract mappings**,
-  role-gated **Executions (STP)** and **Account mappings** (D528), **Clearing
+  role-gated **Executions (STP)** and **Account mappings** (D529), **Clearing
   statements** and **Intake batches**, keeping revision deltas (`SignedRatio` /
   `HalfEven18`), totals, validation and reconciliation in the managed backend
   while passing raw numeric values alongside formatted `displayRows` for clean
   numeric sorting and filtering.
 
-## Persisted trade-capture STP intake, account mappings and reviewed futures booking (D528, branch `exchange-stp-intake`)
+## Persisted trade-capture STP intake, account mappings and reviewed futures booking (D529, branch `exchange-stp-intake`)
 
-Migration [`0479_exchange_stp_intake.sql`](../db/migrations/0479_exchange_stp_intake.sql),
+Migration [`0480_exchange_stp_intake.sql`](../db/migrations/0480_exchange_stp_intake.sql),
 [`ExchangeStpStore`](../src/OpenEtrm.Api/ExchangeStpStore.cs),
 [`ExchangeIntakeRoutes`](../src/OpenEtrm.Api/ExchangeIntakeRoutes.cs) and
 [`web/src/exchange-intake.ts`](../web/src/exchange-intake.ts) extend the
@@ -246,7 +246,7 @@ mappings and reviewed atomic booking into the native futures ledger:
   D238 replay runs before frame pinning so retries with identical
   whitespace-normalized memos succeed across rotated `snapshotId` values.
 
-### API routes (D527, D528)
+### API routes (D527, D529)
 
 | Method & route | Required authority | Purpose |
 | --- | --- | --- |
@@ -276,7 +276,7 @@ mappings and reviewed atomic booking into the native futures ledger:
 - **New clearing house:** implement `IClearingStatementConnector` and reconcile
   explicitly with `ClearingStatementReconciler.Reconcile`.
 
-## Remaining work (not implemented by D519 / D527 / D528)
+## Remaining work (not implemented by D519 / D527 / D529)
 
 - Reviewed STP booking workflows for `FuturesOption` and `ClearedSwap`
   executions and explicit post-booking amendment workflows for later STP

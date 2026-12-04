@@ -80,9 +80,9 @@ determinants, formulas, versions and source rights differ by market and method.
   promotion into native `market_data.observations`, clearing-statement
   reconciliation endpoints and the `Markets → Exchange intake` shared-table
   workspace are merged in PR #471 (D527). Persisted trade-capture STP staging
-  (`0479_exchange_stp_intake.sql`), explicit external account-to-book mappings,
+  (`0480_exchange_stp_intake.sql`), explicit external account-to-book mappings,
   strict role separation and reviewed atomic native futures booking via
-  `FuturesStore.Book` are implemented on branch `exchange-stp-intake` (D528).
+  `FuturesStore.Book` are implemented on branch `exchange-stp-intake` (D529).
   STP booking for options/swaps, live internal-book clearing reconciliation and
   live exchange qualification remain planned.
 - [ISO settlement modules](iso-settlement-charges.md): statements, charge codes,

@@ -1,4 +1,4 @@
-"""End-to-end PostgreSQL + API verification for persisted exchange intake (D527) and STP booking (D528).
+"""End-to-end PostgreSQL + API verification for persisted exchange intake (D527) and STP booking (D529).
 
 Verifies:
 - RLS private_storage refusal and immutability triggers on all 9 exchange intake and STP tables.
@@ -392,7 +392,7 @@ def run_checks(url, query, manifest):
     assert promo_leftover == '0', promo_leftover
     print('PASS exchange intake native guard: valid USD/bbl promotes cleanly and same-unit clearing-increment violation (71.405 vs 0.01) is refused (422) with zero partial promotion', flush=True)
 
-    # 9. D528 Trade-capture STP intake: role separation, CME FIXML / ICE FIX 4.4 / Broker JSON, D238 zero-phantom-batch idempotency, predecessor gate
+    # 9. D529 Trade-capture STP intake: role separation, CME FIXML / ICE FIX 4.4 / Broker JSON, D238 zero-phantom-batch idempotency, predecessor gate
     trader = PreviewClient(url)
     trader.bootstrap()
     trader.call('profile', {'profile': 'trader'})
@@ -461,15 +461,15 @@ def run_checks(url, query, manifest):
     e_stp_check = editor.call(f'exchange-intake?snapshotId={snap_id}')
     assert e_stp_check['canReadStp'] is True and e_stp_check['canReadTrades'] is False and e_stp_check['canBookTrades'] is False
     assert len(e_stp_check['executions']) == 7 and e_stp_check['accountMappings'] == [] and e_stp_check['bookingDirectory'] is None
-    print('PASS D528 STP intake: CME/ICE/Broker persisted with D238 dedup, zero phantom batches, predecessor gate and viewer/editor privacy', flush=True)
+    print('PASS D529 STP intake: CME/ICE/Broker persisted with D238 dedup, zero phantom batches, predecessor gate and viewer/editor privacy', flush=True)
 
-    # 10. RLS private_storage & immutability triggers on all 3 D528 STP tables
+    # 10. RLS private_storage & immutability triggers on all 3 D529 STP tables
     for table in ('exchange_account_mappings', 'exchange_execution_revisions', 'exchange_execution_bookings'):
         visible_direct = query(f"SET ROLE openetrm_runtime; SELECT count(*) FROM market_data.{table}; RESET ROLE;").strip().splitlines()[-1]
         assert visible_direct == '0', f'Expected RLS private_storage=0 on {table}, got {visible_direct}'
     _run_sql_expect_error(query, "DELETE FROM market_data.exchange_execution_revisions;", "immutable")
     _run_sql_expect_error(query, "UPDATE market_data.exchange_execution_revisions SET execution_price = 9.99;", "immutable")
-    print('PASS D528 STP storage: RLS private_storage blocks direct runtime SELECT and triggers block UPDATE/DELETE on all 3 tables', flush=True)
+    print('PASS D529 STP storage: RLS private_storage blocks direct runtime SELECT and triggers block UPDATE/DELETE on all 3 tables', flush=True)
 
     # 11. External account-to-book mappings: BookTrade authority, optimistic concurrency, D238 replay, and D375 cutoff BEFORE Rev 2 & booking
     t_state_1 = trader.call(f'exchange-intake?snapshotId={t_snap}')
@@ -634,7 +634,7 @@ def run_checks(url, query, manifest):
     assert e_after['canReadTrades'] is False and e_after['accountMappings'] == [] and all(e['booking'] is None for e in e_after['executions'])
     v_after = viewer.call(f'exchange-intake?snapshotId={v_snap}')
     assert v_after['canReadStp'] is False and v_after['executions'] == [] and all(b['intakeKind'] != 'trade_executions' for b in v_after['batches'])
-    print('PASS D528 native futures booking: Buy +10 Open & Sell -4 Close booked atomically, verified in trading.trades/execution_brokers/Blotter, all guards & role privacy verified', flush=True)
+    print('PASS D529 native futures booking: Buy +10 Open & Sell -4 Close booked atomically, verified in trading.trades/execution_brokers/Blotter, all guards & role privacy verified', flush=True)
 
     # 13. D375 historical cutoff isolation for STP revisions & bookings + historical write refusal + cross-workspace isolation
     trader.call('market/context', {
@@ -656,7 +656,7 @@ def run_checks(url, query, manifest):
     # Separate exchange workspace catalog sees 0 STP records
     ex_stp_iso = ex.call(f'exchange-intake?snapshotId={ex_snap}')
     assert ex_stp_iso['summary']['executionCount'] == 0 and ex_stp_iso['summary']['bookedExecutionCount'] == 0 and ex_stp_iso['summary']['accountMappingCount'] == 0
-    print('PASS D528 D375 & catalog isolation: earlier cutoff hides Rev 2 and bookings, blocks historical BookTrade writes, and separate catalog sees 0 STP records', flush=True)
+    print('PASS D529 D375 & catalog isolation: earlier cutoff hides Rev 2 and bookings, blocks historical BookTrade writes, and separate catalog sees 0 STP records', flush=True)
 
     # 14. Adversarial regression checks (H1, H2, M2, cross-endpoint requestId collision, rotated-snapshotId whitespace-normalized replay)
     # 14a. Whitespace-normalized memo D238 replay across a rotated/retired snapshotId succeeds identically.
@@ -777,6 +777,6 @@ def run_checks(url, query, manifest):
     assert future_cp_id not in p_cps, f'Future-effective counterparty leaked into pinned historical directory: {p_cps.get(future_cp_id)}'
     assert cpty['id'] in p_cps and p_cps[cpty['id']]['revision'] == cpty['revision'], f'Pinned historical Rev 1 broken by future Rev 2: {p_cps.get(cpty["id"])}'
     trader.call('market/current', {})
-    print('PASS D528 adversarial regressions: H1 (publication_xid/rev=1), H2 (effective_at filtering), M2 (superseded account mapping 409), cross-endpoint requestId collision (409) & rotated-snapshotId whitespace-normalized replay', flush=True)
+    print('PASS D529 adversarial regressions: H1 (publication_xid/rev=1), H2 (effective_at filtering), M2 (superseded account mapping 409), cross-endpoint requestId collision (409) & rotated-snapshotId whitespace-normalized replay', flush=True)
 
 

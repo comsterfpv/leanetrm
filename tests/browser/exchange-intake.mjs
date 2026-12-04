@@ -83,7 +83,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,shot,id
  await check('Persisted exchange intake state survives full browser reload',
   "Number(document.querySelector('[data-exchange-tile=\"promoted\"] strong').textContent)>=2&&Number(document.querySelector('[data-exchange-tile=\"statements\"] strong').textContent)>=1&&document.querySelector('#error').hidden");
 
- // D528: Editor imports synthetic CME STP Rev 1 + Rev 2; sees Executions (STP) staging view only and never Account mappings
+ // D529: Editor imports synthetic CME STP Rev 1 + Rev 2; sees Executions (STP) staging view only and never Account mappings
  const beforeExecs1=await evaluate("Number(document.querySelector('[data-exchange-tile=\"executions\"] strong')?.textContent||0)");
  await click('[data-exchange="import-stp-cme-1"]');
  await wait(`Number(document.querySelector('[data-exchange-tile="executions"] strong')?.textContent||0)>${beforeExecs1}&&document.querySelector('[data-exchange="message"]')?.textContent.includes('CME STP Rev 1 imported')&&`+idle,20000);

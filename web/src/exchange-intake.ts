@@ -161,7 +161,7 @@ const newRequestId=()=>{
 };
 const labelOf=(map:Record<string,string>,value:string)=>map[value]??value;
 
-/** Persisted exchange settlement, STP trade-capture and clearing-statement intake, explicit mappings, native observation promotion and reviewed futures booking (D527, D528). */
+/** Persisted exchange settlement, STP trade-capture and clearing-statement intake, explicit mappings, native observation promotion and reviewed futures booking (D527, D529). */
 export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>string;zone:()=>string;busy:()=>boolean}){
  let epoch=0,actionToken=0,activeTab:TabName='settlements',workspace:ExchangeIntakeWorkspace|undefined;
  let selectedSettlementId:string|undefined,selectedStatementId:string|undefined,selectedExecutionId:string|undefined;

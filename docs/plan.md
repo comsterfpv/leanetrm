@@ -117,7 +117,7 @@ explicit. Planned delivery areas include:
   statements/determinants, bounded charge estimates, corrections, disputes and
   cash reconciliation before broader charge coverage.
 - [Exchange and clearing connectors](exchange-connectors.md) (D519, merged in
-  PR #468; D527, merged in PR #471; D528 implemented on branch
+  PR #468; D527, merged in PR #471; D529 implemented on branch
   `exchange-stp-intake`):
   D519 provides managed interfaces, clean-room wire adapters and synthetic
   loopback proxies for trade capture STP (CME FIXML, ICE FIX 4.4, generic
@@ -127,8 +127,8 @@ explicit. Planned delivery areas include:
   settlements, contract mappings, promotions and clearing statements), atomic
   reviewed promotion into native `market_data.observations` with `corrects_id`
   revision chains, clearing-statement reconciliation routes and the
-  `Markets → Exchange intake` shared-table workspace. D528 adds migration
-  `0479_exchange_stp_intake.sql` (private RLS staging for STP executions,
+  `Markets → Exchange intake` shared-table workspace. D529 adds migration
+  `0480_exchange_stp_intake.sql` (private RLS staging for STP executions,
   external account-to-book mappings and booking receipts), strict role privacy,
   reviewed atomic native futures booking via `FuturesStore.Book`, and
   role-gated **Executions (STP)** and **Account mappings** tabs. Reviewed STP
@@ -3368,14 +3368,30 @@ curves that have none. Remaining, each its own increment with its own checks:
      (`opening_central_greeks_with_volatility_v1`) with saved-report
      bound-surface reauthorization, and Workbench controls on Surface
      definitions, Risk and Trading P&L.
-   - **Increments 5–8 (planned):** model-parameter and per-slice
-     vegas; SVI with discrete and continuous butterfly checks and
-     same-underlying calendar checks; over-the-counter coordinates with
-     same-underlying time interpolation; and curve volatility marks plus
+   - **Increment 5 (implemented on PR branch `vol-surface-model-slice-vegas`,
+     [D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas),
+     migration `0479_vol_surface_slice_and_model_shocks.sql`; not yet merged or
+     deployed):** explicit per-slice (`SurfaceSliceKey`) parallel absolute and
+     relative volatility shocks (`vega` / `relativeVega`) and model-declared
+     parameter shocks (`a`, `b`, `c` on `smile_quadratic_log_moneyness_v1`,
+     emitting `vegaLevel` / `vegaSlope` / `vegaCurvature` with distinct
+     `ScenarioFactorUnit` dimensions) across `ConnectedScenario`, interactive
+     and queued `POST /api/portfolio/risk*`, `PortfolioJointRisk` parent
+     stresses, worker replay (`risk.retain_vol_surfaces` /
+     `risk.read_job_vol_surfaces`), and Risk / Vol-surfaces Workbench views,
+     with strict unfitted-slice refusal (`vol_model_param_unfitted`), exact
+     same-scope `absolute` vs level-parameter collinearity refusal
+     (`vol_surface_shock_collinear`), and `FuturesOptionInstrument` remaining
+     surface-unaware.
+   - **Increments 6–8 (planned):** SVI with discrete and continuous butterfly
+     checks and same-underlying calendar checks (Increment 6); over-the-counter
+     coordinates with ATM (`k = 0`) and same-underlying time interpolation
+     (Increment 7); and first-class curve volatility term structures plus
      explicit structured-transaction extrinsic bindings (gas exercise/swing,
-     heat-rate calls, storage and toll extrinsic) sharing
-     `PricingInputs.Volatility` so structured extrinsic positions and
-     listed-option hedges reprice together under one surface shock.
+     heat-rate calls, power tolling and gas storage extrinsic `Side` pricers
+     with separate explicit correlation and mean-reversion/Samuelson inputs)
+     sharing `PricingInputs.Volatility` so structured extrinsic positions and
+     listed-option hedges reprice together under one surface shock (Increment 8).
    Parallel rate risk remains a separate increment.
 3. **Other consumers.** Saved risk run definitions, the trading P&L report's
    opening Greeks and the joint-risk editor's derivative axes keep request-level
