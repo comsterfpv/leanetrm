@@ -416,7 +416,7 @@ statement reconciliation and financial-accounting work for each.
   and assisted external lookup remain separate work. See
   [reference data](docs/reference-data.md) and
   [workspace scope](docs/reference-data-workspace.md).
-- **Exchange connectors, persisted intake workspace and margin adapters (D519 merged PR #468; D527 pending PR #471):**
+- **Exchange connectors, persisted intake workspace and margin adapters (D519 merged PR #468; D527 merged PR #471; D528 branch `exchange-stp-intake`):**
   unified managed interfaces, centralized contract-enforcement facades
   (`ExchangeConnectors`, `MarginAssessment`) and clean-room wire adapters for CME
   STP (FIXML), ICE Trade Capture (FIX 4.4), generic broker drop-copy, CME/ICE
@@ -426,16 +426,21 @@ statement reconciliation and financial-accounting work for each.
   legacy SPAN risk arrays, CME SPAN 2, ICE IRM 1/2, ISDA SIMM and BCBS–IOSCO
   standardized schedule—each paired with explicitly labelled synthetic loopback
   proxies (`SyntheticProxy`), an offline CLI demo (`tools/OpenEtrm.ExchangeDemo`),
-  and zero proprietary SDKs or parameter files. On branch
-  `exchange-intake-workspace` (D527, PR #471), `Markets → Exchange intake` and
-  migration `0478_exchange_intake.sql` persist CME/ICE settlement revisions and
-  clearing statements in private RLS tables with D375 temporal visibility, D238
-  idempotency, explicit contract mappings, atomic reviewed promotion into native
-  `market_data.observations` (with linked `corrects_id` chains) and
-  clearing-statement reconciliation (synthetic proxy routes gated off in hosted
-  mode). Persisted trade-capture STP booking, live internal-book reconciliation,
-  margin calls/collateral and live exchange/clearing qualification remain
-  planned. See [exchange connectors](docs/exchange-connectors.md) and
+  and zero proprietary SDKs or parameter files. Merged in PR #471 (D527),
+  `Markets → Exchange intake` and migration `0478_exchange_intake.sql` persist
+  CME/ICE settlement revisions and clearing statements in private RLS tables
+  with D375 temporal visibility, D238 idempotency, explicit contract mappings,
+  atomic reviewed promotion into native `market_data.observations` (with linked
+  `corrects_id` chains) and clearing-statement reconciliation (synthetic proxy
+  routes gated off in hosted mode). On branch `exchange-stp-intake` (D528),
+  migration `0479_exchange_stp_intake.sql` adds private RLS persistence for STP
+  trade-capture executions (CME FIXML, ICE FIX 4.4, broker JSON), explicit
+  external account-to-book mappings with exact party/broker revisions, strict
+  role separation (`viewer`/`editor`/`risk`/`trader`) and reviewed atomic
+  native futures booking via `FuturesStore.Book`. STP booking for
+  options/swaps, live internal-book clearing reconciliation, margin
+  calls/collateral and live exchange/clearing qualification remain planned. See
+  [exchange connectors](docs/exchange-connectors.md) and
   [margin adapters](docs/margin-adapters.md).
 
 ### P&L, scenarios and portfolio risk
