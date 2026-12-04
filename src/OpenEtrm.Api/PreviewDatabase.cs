@@ -355,6 +355,83 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
         }
     }
 
+    // Verifies a presented bearer token's SHA-256 digest through the isolated authenticator login.
+    internal async Task<ProgrammaticIdentity?> LookupApiToken(string digest, CancellationToken ct)
+    {
+        if (authenticator is null) throw new InvalidOperationException("This direct reader has no identity-issuing capability.");
+        if (!ProgrammaticAccess.IsHexDigest(digest)) return null;
+        await using var command = authenticator.CreateCommand(
+            "SELECT token_id,principal_id,principal_kind,login_kind,issuer,subject,login,name,tenant_id,workspace_id,token_name,token_prefix,scopes,expires_at FROM security.api_token_info($1,$2,$3,$4)");
+        command.Parameters.AddWithValue(digest);
+        command.Parameters.AddWithValue(Manifest.IdentityIssuer);
+        command.Parameters.AddWithValue(Manifest.TenantId);
+        command.Parameters.AddWithValue(Manifest.WorkspaceId);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct)) return null;
+        var issuer = reader.GetString(4);
+        var tenant = reader.GetGuid(8);
+        var workspace = reader.GetGuid(9);
+        if (issuer != Manifest.IdentityIssuer || tenant != Manifest.TenantId || workspace != Manifest.WorkspaceId) return null;
+        return new ProgrammaticIdentity(
+            reader.GetGuid(0),
+            reader.GetGuid(1),
+            reader.GetString(2),
+            reader.GetString(3),
+            issuer,
+            reader.GetString(5),
+            reader.GetString(6),
+            reader.GetString(7),
+            tenant,
+            workspace,
+            reader.GetString(10),
+            reader.GetString(11),
+            [.. reader.GetFieldValue<string[]>(12)],
+            reader.GetFieldValue<DateTimeOffset>(13),
+            digest);
+    }
+
+    // Runs a stateless programmatic API operation in one READ COMMITTED transaction bound to an
+    // API-token request context, checking token liveness and every required permission before and after.
+    public Task<T> WithApiToken<T>(string tokenDigest, string? permission, Func<NpgsqlConnection, CancellationToken, Task<T>> operation,
+        CancellationToken ct, int leaseSeconds = 60) =>
+        WithApiToken(tokenDigest, permission is null ? ImmutableArray<string>.Empty : [permission], operation, ct, leaseSeconds);
+
+    public async Task<T> WithApiToken<T>(string tokenDigest, ImmutableArray<string> permissions, Func<NpgsqlConnection, CancellationToken, Task<T>> operation,
+        CancellationToken ct, int leaseSeconds = 60)
+    {
+        if (authenticator is null) throw new InvalidOperationException("This direct reader has no identity-issuing capability.");
+        if (!ProgrammaticAccess.IsHexDigest(tokenDigest))
+            throw new ApiTokenUnauthorizedException("api_token_invalid", ProgrammaticAccess.Refusal("api_token_invalid"));
+        await using var issue = authenticator.CreateCommand("SELECT security.issue_api_token_context($1,$2,$3,$4,$5::name,$6)");
+        issue.Parameters.AddWithValue(tokenDigest);
+        issue.Parameters.AddWithValue(Manifest.IdentityIssuer);
+        issue.Parameters.AddWithValue(Manifest.TenantId);
+        issue.Parameters.AddWithValue(Manifest.WorkspaceId);
+        issue.Parameters.AddWithValue(runtimeLogin);
+        issue.Parameters.AddWithValue(leaseSeconds);
+        Guid token;
+        try { token = (Guid)(await issue.ExecuteScalarAsync(ct) ?? throw new ApiTokenUnauthorizedException("api_token_invalid", ProgrammaticAccess.Refusal("api_token_invalid"))); }
+        catch (PostgresException e) when (e.SqlState == "42501") { throw new ApiTokenUnauthorizedException("api_token_invalid", ProgrammaticAccess.Refusal("api_token_invalid")); }
+        return await Bound(runtime, token, false, null, "SELECT security.use_context($1)", async (connection, innerCt) =>
+        {
+            await RequireApiToken(connection, innerCt);
+            if (!permissions.IsDefaultOrEmpty)
+                foreach (var permission in permissions) await Hold(connection, permission, innerCt);
+            var result = await operation(connection, innerCt);
+            await RequireApiToken(connection, innerCt);
+            if (!permissions.IsDefaultOrEmpty)
+                foreach (var permission in permissions) await Hold(connection, permission, innerCt);
+            return result;
+        }, ct);
+    }
+
+    private static async Task RequireApiToken(NpgsqlConnection connection, CancellationToken ct)
+    {
+        await using var check = new NpgsqlCommand("SELECT security.require_api_token()", connection);
+        try { await check.ExecuteNonQueryAsync(ct); }
+        catch (PostgresException e) when (e.SqlState == "42501") { throw new ApiTokenUnauthorizedException("api_token_invalid", ProgrammaticAccess.Refusal("api_token_invalid")); }
+    }
+
     // A hosted request's bound context is still held by its verified sign-in session, which may have ended or been revoked
     // since the bind without touching the epoch row (docs/ai-assistant.md §11). A local preview has no sign-in session.
     public Task RequireSignedIn(NpgsqlConnection connection,CancellationToken ct)=>hostedSession is null?Task.CompletedTask:SignedIn(connection,ct);

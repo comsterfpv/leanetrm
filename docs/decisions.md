@@ -11897,3 +11897,79 @@ allowing superseded execution or account-mapping revisions to book; exposing
 STP executions or account mappings to `ReadMarketData`-only viewers; or
 attaching a booking receipt to a pre-existing trade committed in an earlier
 transaction.
+
+## D530 — Scoped programmatic API tokens, stateless temporal read/risk surface and OpenAPI 3.1 contract
+
+- **Status:** Implemented on local branch `programmatic-api-v1` (pending review
+  and merge; not deployed). Migration `0481_programmatic_api_tokens.sql`.
+- **Token custody, authority clamping and risk-job fencing.**
+  Adds `security.api_tokens` and append-only `security.api_token_audit` owned by
+  `openetrm_security_owner` with forced RLS and zero direct table privileges for
+  `openetrm_runtime`, `openetrm_authenticator` or `PUBLIC`, plus a
+  `guard_control_change` trigger on `security.api_tokens`, control-character
+  prohibition on token names/reasons, and an immutability trigger on
+  `security.api_token_audit`. Tokens carry explicit `identity_issuer` and
+  `identity_subject` foreign keys to `security.identity_bindings(issuer,
+  subject)` and store only a prefix (`oet_<8 hex>`) and SHA-256 hex digest of
+  the ASCII bearer token. `security.api_token_info` (`VOLATILE`) and
+  `security.issue_api_token_context` run on `openetrm_authenticator` under
+  `security.epoch FOR SHARE`, clamp context expiry to the token's expiry and
+  bind `security.request_contexts.api_token_id` mutually exclusively with
+  `hosted_session_digest`. Exact post-`0480` SHA-256 + metadata + ACL upgrade
+  guards protect all 8 replaced `security.*` and `risk.*` functions. Single-pass
+  `security.has_permission(text)` (preserving single `checked_at :=
+  clock_timestamp();`) and `security.authority_until(text)` enforce the live
+  intersection of `security.principal_has_permission(...)`, explicit token
+  scopes, the exact 3-scope consumed v1 read/risk allowlist (`ReadMarketData`,
+  `ReadTrades`, `RunScenario`), non-revoked status and expiry (with
+  `authority_until` returning `'-infinity'` for out-of-scope permissions and
+  clamping to `token.expires_at`). `risk.jobs.api_token_id` (mutually exclusive
+  with `delegation_id`) fences queued/running token-submitted jobs in
+  `risk.authorized`, `risk.bind` and `risk.replay_submission`, and `risk.owner`
+  / `risk.list` enforce `security.has_permission('ReadGasOwnedHoldings')` and
+  `security.has_permission('ReadGasOperations')` so gas-holdings and
+  gas-operations risk jobs are never exposed or cancellable via API tokens.
+  Triggers on `security.principals` and `security.workspace_memberships`
+  automatically revoke active tokens with an immutable `disabled` audit entry
+  when disabled.
+- **Administration routes and hosted service principals.**
+  Browser-only `/api/admin/tokens` (`GET` up to 512 tokens / 100 audit rows;
+  `POST`) and `/api/admin/tokens/{id}/revoke` (`POST`) require
+  `ManageIdentities` and `ManageAccess`, exclusive `Admission.Administration`,
+  D238 `operationId` idempotency (`replayed: true, token: null` on replay; `409
+  api_token_conflict` on changed payload) and reject bearer tokens
+  (`c.api_token_id IS NULL`). Hosted `POST /api/admin/create` continues to
+  refuse `kind: "human"` (`403`) while admitting non-admin `kind: "service"`
+  bound to `hosted.IdentityIssuer`; both hosted `/api/admin/create` and
+  `/api/admin/update` refuse assigning `access_administrator` to `service`
+  principals (`422 admin_input`).
+- **Stateless cookie-free `/api/v1/*` surface and OpenAPI 3.1 schema.**
+  Dedicated `/api/v1` bearer middleware runs before hosted cookie
+  authentication, skips `UseAuthentication()` on `/api/v1/*` (zero cookie DB
+  lookups or `Set-Cookie` side effects), rejects missing/invalid bearer headers
+  (`401 api_token_required` / `api_token_invalid` + `WWW-Authenticate: Bearer
+  realm="OpenETRM"`), skips browser CSRF/mandatory `Origin` while rejecting
+  mismatched `Origin`/host/scheme with JSON `403 origin_denied`, sets
+  `Cache-Control: no-store`, and applies a hosted IPv6-`/64`-normalized
+  fail-closed sliding-window failed-bearer rate limiter (`429 rate_limited`,
+  4096-key overflow bucket and global ceiling). All 20 `/api/v1/*` routes
+  (`whoami`, `schema`, `contexts/resolve`, `closes`, `closes/history`,
+  `market/navigation`, `curves/{evaluate,shapes,history}`,
+  `trading/{directory,positions,blotter,swaps/read,futures/read}`,
+  `risk/{catalog,calculate,jobs,jobs/{id},jobs/{id}/result/{digest}/{index},jobs/{id}/cancel}`)
+  resolve explicit temporal coordinates (`current`, `at`, `end_of_day`) per
+  request without `PreviewSession`, reject JSON `null` on required
+  objects/arrays (`422`), filter `/api/v1/closes` and `/api/v1/curves/history`
+  to D375 in-force closes, strictly require pinned historical `mode: "at"` on
+  durable risk jobs (`422 risk_job_context` for `current` and `end_of_day`), and
+  publish an OpenAPI 3.1.0 contract at `GET /api/v1/schema` with
+  `additionalProperties: false` and `x-required-permissions`.
+
+Rejected. Accepting browser session cookies on `/api/v1/*` or bearer tokens on
+browser/admin/write routes; shipping a separate thin SDK package ahead of a
+stable server API contract; storing plaintext tokens or echoing secrets on
+replay; permitting unconsumed, write, admin or booking scopes in v1; allowing
+hosted service accounts to hold `access_administrator`; permitting sliding
+`end_of_day` or `current` contexts on durable risk jobs; silently defaulting
+context modes, limits, null arrays or expiry timestamps; or relying on in-memory
+`PreviewSession` state for programmatic requests.

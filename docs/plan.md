@@ -1,5 +1,13 @@
 # Delivery plan and acceptance criteria
 
+D530 is implemented locally on `programmatic-api-v1` (pending review and merge;
+not deployed): admin-issued scoped bearer tokens for `human` and `service`
+principals (`0481_programmatic_api_tokens.sql`), cookie-isolated `/api/v1/*`
+stateless read/risk endpoints and machine-readable OpenAPI 3.1.0 schema
+([programmatic API](programmatic-api.md)). Remaining: dedicated `Users & access`
+token UI, `security.access_audit` export union, external OIDC/OAuth workload
+federation, and any future explicitly scoped programmatic write endpoints.
+
 D524/D525 are implemented locally on `codex/lifecycle-eod`, pending review: fair
 lifecycle traversal, expiry independent of financial execution permissions, scoped
 waiting reasons and a visual [end-of-day status page](end-of-day.md). Remaining:

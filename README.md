@@ -618,6 +618,14 @@ statement reconciliation and financial-accounting work for each.
   see [coverage and limits](docs/async-reads.md)
 - **Access control:** roles enforced by PostgreSQL row-level security, with people
   and AI agents as separate principals; agent actions require an explicit delegation
+- **Programmatic API (v1, D530, branch `programmatic-api-v1`, pending merge):**
+  admin-issued, SHA-256-hashed, expiring, revocable scoped bearer tokens for
+  `human` and `service` principals (live scope-and-role intersection; no write
+  or admin scopes), cookie-isolated stateless `/api/v1/*` endpoints for context
+  resolution, market closes, curve evaluation/shapes/history, trading
+  directory/positions/blotter/trade reads, portfolio risk and durable risk jobs,
+  plus a live OpenAPI 3.1.0 schema at `GET /api/v1/schema`; see
+  [programmatic API (v1)](docs/programmatic-api.md)
 
 ### Assistants and administration
 
