@@ -1,5 +1,52 @@
 # Local verification and continuous integration
 
+## Persisted trade-capture STP intake, external account mappings and reviewed atomic native futures booking (D529, local)
+
+Verified on 4 December 2026 on branch `exchange-stp-intake` (originally
+verified over `9105563` as `0479`, then merged with `master` `144db4a` — PR #478
+/ D528 — renumbering STP to D529 and `db/migrations/0480_exchange_stp_intake.sql`
+and re-verified below). Adds
+`db/migrations/0480_exchange_stp_intake.sql`,
+`src/OpenEtrm.Api/ExchangeStpStore.cs`, parameterized date-aware synthetic STP
+proxy handlers, strict role-gated STP/account-mapping API routes, and the
+**Executions (STP)** and **Account mappings** shared-grid tabs in
+`web/src/exchange-intake.ts`. Runs used a Linux x86-64 container (Ubuntu 24.04)
+with stock PostgreSQL `19.0`, .NET SDK `10.0.402`, Node.js `22`, Python `3.12`,
+and headless Google Chrome on fresh owned disposable preview databases with
+synthetic offline fixtures.
+
+Checks run after the final code and test edits (all passed with 0 build warnings
+and 0 errors):
+
+| Check | Result |
+| --- | --- |
+| `npm run build --prefix web` (`tsc && node build.mjs`) | Passed |
+| `CHROME_BIN=/usr/bin/google-chrome node --test web/tests/account-read-refresh.test.mjs web/tests/navigation-groups.test.mjs web/tests/exchange-intake-browser.test.mjs` | Passed (39/39 tests, 0 skips; covers STP role separation, explicit blank contract/book selectors, profile-switch `reset()` tab hiding (M3) and strict non-negative integer `expectedRevision` refusal of blank input (L1)) |
+| `dotnet build src/OpenEtrm.Api` (Debug) and `dotnet build -c Release src/OpenEtrm.Api` (Release) | Passed (0 warnings, 0 errors) |
+| `dotnet run --project tests/OpenEtrm.MarketData.Checks -- --exchange-connectors` | Passed |
+| `dotnet run --project tests/OpenEtrm.Api.Checks -c Release -- --exchange-connectors` and `--margin-proxies` | Passed (existing `2040-11-15` synthetic STP fixtures remain byte-identical) |
+| `dotnet run --project tools/OpenEtrm.ExchangeDemo -- both both` | Passed (CME `160 → 168 XTS`, ICE `75 → 82.5 XTS`) |
+| `python3 -m unittest discover -s tests -p 'test_*.py'` | Passed (288 tests, including `test_migration_identity.py` across `0001`–`0480` and `test_check_all.py`) |
+| `python3 tools/check_standalone.py` and `python3 tools/check_deployment.py` | Passed (13 managed projects; zero new package references) |
+| `python3 tools/check_permission_dispatch.py --pg-bin /usr/lib/postgresql/19/bin` | Passed (45/45 on the 480-migration tree) |
+| `python3 tools/run_preview.py --no-build --pg-bin /usr/lib/postgresql/19/bin --dotnet "$HOME/.dotnet/dotnet" --browser /usr/bin/google-chrome --exchange-intake-check --browser-check` | Passed (all 480 migrations + schema-upgrade invariants, 14/14 PostgreSQL/API checks in `tools/check_exchange_intake.py` including H1 direct-SQL `publication_xid`/`trade_revision=1` guard, H2 `effective_at <= as_of` directory filtering in working and pinned historical modes, M2 superseded account-mapping `409` refusal, cross-endpoint `requestId` collision `409` and rotated-`snapshotId` whitespace-normalized memo replay, plus 13/13 owned Chrome E2E browser checks in `tests/browser/exchange-intake.mjs`; owned disposable database removed) |
+
+An independent adversarial code review across SQL RLS, D238 replay/conflict,
+D375 commit-certified and effective-time visibility, atomic `FuturesStore.Book`
+integration, wall-clock permission rechecks and presentation-only UI state
+reported 0 Critical, 2 High (H1–H2), 3 Medium (M1–M3) and 2 Low (L1–L2)
+findings. All 7 findings were resolved and re-verified with the full suite
+above.
+
+Remaining verification gaps (not run locally):
+- Hosted-mode (`--hosted-check`) end-to-end run against the new
+  `/api/exchange-intake/synthetic/executions` route was verified by code review
+  (`RequireSyntheticMode()` matching D527's hosted gate) rather than a separate
+  `--hosted-check` execution.
+- Live CME STP FIXML, ICE Trade Capture FIX 4.4 and FCM drop-copy feeds require
+  private operator credentials, entitlements and licensed sandbox access
+  outside this public repository.
+
 ## Model-parameter and per-slice volatility surface vegas (D528)
 
 Verified on 4 December 2026 on PR branch `vol-surface-model-slice-vegas`
@@ -68,7 +115,7 @@ Remaining limits noted explicitly:
   structured extrinsic `Side` pricers for power tolling and gas storage) remain
   planned work.
 
-## Persisted exchange intake, native observation promotion and workspace (D527, local)
+## Persisted exchange intake, native observation promotion and workspace (D527, merged PR #471)
 
 Verified on 3 December 2026 on branch `exchange-intake-workspace` over
 PR #468 (`e796c04`, D519; initially numbered `0472_exchange_intake.sql` / D520,

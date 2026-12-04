@@ -11646,10 +11646,9 @@ financial sign-off remain separate work.
 
 ## D527 — Persisted exchange settlement and clearing-statement intake, reviewed native observation promotion and shared-table workspace
 
-Date: 2026-12-03. Status: implemented on branch `exchange-intake-workspace`
-(pending PR #471; over merged `master` `ba89382` including PR #468 / D519,
-PR #462 / D521, PR #466 / D522, PR #463 / D523, PR #476 / `0475`, and
-PR #469 / D524–D526).
+Date: 2026-12-03. Status: merged on master in PR #471 (over merged `master`
+`ba89382` including PR #468 / D519, PR #462 / D521, PR #466 / D522,
+PR #463 / D523, PR #476 / `0475`, and PR #469 / D524–D526).
 
 Context. D519 introduced managed exchange/clearing connector contracts, clean-room
 wire adapters, clearing-statement reconciliation and margin methodology proxies,
@@ -11808,3 +11807,93 @@ same scope; silently falling back to parallel shifts on unfitted expiries;
 sizing model-parameter shocks from parallel surface defaults; silently morphing
 dropped per-slice carry-over selections into whole-surface shocks; or adding
 surface/slice/parameter awareness into `FuturesOptionInstrument`.
+
+## D529 — Persisted trade-capture (STP) intake, external account-to-book mappings and reviewed atomic native futures booking
+
+Date: 2026-12-04. Status: implemented on branch `exchange-stp-intake` (merged
+with `master` `144db4a`, including PR #468 / D519, PR #471 / D527 and PR #478 /
+D528).
+
+Context. D519 implemented clean-room trade-capture STP wire adapters (CME STP
+FIXML, ICE Trade Capture FIX 4.4 and generic broker drop-copy JSON) and D527
+added persisted PostgreSQL staging for settlements and clearing statements in
+`Markets → Exchange intake`, but trade-capture STP executions remained
+unpersisted and unlinked to internal trading books. Operations teams need a
+persisted, immutable STP staging boundary with strict role privacy, explicit
+external-account-to-book mappings referencing exact party/broker revisions, and
+reviewed atomic booking of staged exchange futures into the native
+`FuturesStore` / `trading.trades` ledger without bypassing native tick,
+eligibility, commission or D375 temporal rules.
+
+Decision.
+- **Immutable private STP staging and account-mapping tables (`db/migrations/0480_exchange_stp_intake.sql`).**
+  Extends `exchange_intake_batches` (`intake_kind = 'trade_executions'`) and
+  `exchange_intake_requests` (`kind IN ('executions', 'account_mapping', 'execution_book')`)
+  and adds three append-only tables in `market_data` (`exchange_account_mappings`,
+  `exchange_execution_revisions`, `exchange_execution_bookings`) protected by
+  `ROW LEVEL SECURITY` (`private_storage`) and immutability triggers forbidding
+  `UPDATE`/`DELETE`. All reads and writes go through `SECURITY DEFINER`
+  functions owned by `openetrm_security_owner` (`read_exchange_stp`,
+  `save_exchange_account_mapping`, `record_exchange_execution_batch`,
+  `replay_exchange_execution_booking`, `prepare_exchange_execution_booking`,
+  `complete_exchange_execution_booking`) under `security.epoch FOR SHARE`,
+  transaction-scoped advisory locking (`730849102`) and exit-side permission
+  rechecks.
+- **Strict role separation and temporal visibility (D375).**
+  `ReadMarketData`-only viewers see zero STP executions, zero `trade_executions`
+  batches (filtered inside `read_exchange_intake`), zero account mappings and no
+  booking directory. `ImportObservations` editors without `ReadTrades` can stage
+  STP execution batches and inspect staged execution rows, but see no external
+  account mappings, booking receipts or booking directory. `ReadTrades` users
+  without `BookTrade` (`risk`) inspect executions, account mappings, booking
+  receipts and directory read-only (`403` on writes). `BookTrade` users
+  (`trader`) save/revise external account mappings and perform reviewed booking
+  in working mode only (`422 exchange_intake_historical` in historical mode).
+  `read_exchange_intake` captures a working `publication_order` ceiling passed
+  to `read_exchange_stp` so paired working reads see a consistent snapshot, and
+  `read_exchange_stp` filters `trading.books`, `trading.portfolios`,
+  `trading.legal_entities` and `trading.counterparties` by both D375
+  commit-certified knowledge and `effective_at <= as_of`.
+- **Explicit external account-to-book mappings and optimistic concurrency.**
+  `save_exchange_account_mapping` binds `(providerCode, exchangeCode,
+  clearingHouseCode, clearingFirmCode, accountCode)` to an internal `bookId` and
+  exact-version `(legalEntityId, legalEntityRevision)`, `(counterpartyId,
+  counterpartyRevision)`, `(clearingBrokerId, clearingBrokerRevision)` and
+  optional `(executingBrokerId, executingBrokerRevision)` with optimistic
+  concurrency (`expectedRevision`). Only the latest mapping revision is active
+  for booking; booking with a superseded mapping revision fails with `409
+  exchange_account_mapping_stale`.
+- **Reviewed atomic native futures booking (`ExchangeStpStore.BookExecution`).**
+  Runs `prepare_exchange_execution_booking`, native `FuturesStore.Book`
+  (`security.book_futures_with_brokers` + `CommissionDeterminations.Determine`),
+  and `complete_exchange_execution_booking` in a single PostgreSQL transaction
+  so any native tick, eligibility, party or commission failure leaves zero
+  orphan trades or booking receipts. Refuses non-`Future` kinds (`422
+  exchange_stp_unsupported_kind`), `Cancelled`/`Bust` rows (`422
+  exchange_stp_cancelled`), superseded execution revisions (`409
+  exchange_execution_superseded`), already-booked execution streams (`409
+  exchange_execution_already_booked`, enforced by `UNIQUE(catalog_id,
+  provider_code, exchange_code, execution_id)`), cross-endpoint `requestId`
+  reuse against `trading.trades` / `trading.trade_revisions` (`409
+  exchange_request_conflict`), and mismatched currency or quote unit
+  (`multiplier = 1`). `complete_exchange_execution_booking` requires
+  `trade_revision = 1`, `event_kind = 'booked'`, exact economic/memo/broker
+  parity and `trading.publications.publication_xid = pg_current_xact_id()`,
+  reusing the native trade's `publication_order` so trade and booking receipt
+  share an atomic D375 visibility instant. D238 replay executes prior to frame
+  pinning so retries with identical whitespace-normalized payloads succeed
+  across rotated `snapshotId` values.
+- **Presentation-only shared-table UI (`web/src/exchange-intake.ts`).**
+  Adds role-gated **Executions (STP)** and **Account mappings** tabs built on
+  `renderDataGrid`, explicit blank default selectors (never silently picking a
+  book, party or native futures contract), strict non-negative integer
+  validation for `expectedRevision`, and immediate tab-state reset on profile
+  change or read error.
+
+Rejected. Auto-booking raw STP executions into `trading.trades` without
+explicit external account mapping and operator review; bypassing `FuturesStore`
+or `security.book_futures_with_brokers` with a parallel trade-insert path;
+allowing superseded execution or account-mapping revisions to book; exposing
+STP executions or account mappings to `ReadMarketData`-only viewers; or
+attaching a booking receipt to a pre-existing trade committed in an earlier
+transaction.

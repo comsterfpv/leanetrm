@@ -75,19 +75,32 @@ owned booked schedules and the existing accounting-policy boundary remain in for
 
 ## Decision and contract record
 
-D527 (**implemented on branch `exchange-intake-workspace`**,
-pending PR #471; migration `0478_exchange_intake.sql`) adds
-immutable private PostgreSQL staging for exchange settlement revisions,
+D529 (**implemented on branch `exchange-stp-intake`**; migration
+`0480_exchange_stp_intake.sql`) extends `Markets → Exchange intake` with
+immutable private PostgreSQL staging for trade-capture (STP) execution
+revisions (CME FIXML, ICE FIX 4.4 and Broker drop-copy JSON), explicit
+external account-to-book mappings referencing exact party and broker
+revisions, strict role separation (`ReadMarketData` vs `ImportObservations` vs
+`ReadTrades` vs `BookTrade`), effective-time and D375 commit-certified
+directory filtering, and reviewed atomic native futures booking through
+`FuturesStore.Book` (`security.book_futures_with_brokers` +
+`CommissionDeterminations.Determine`) with `publication_xid` freshness
+enforcement and D238 replay across rotated snapshots. Reviewed STP booking for
+options/swaps, post-booking STP amendment workflows, live internal
+book-position clearing reconciliation, margin calls, collateral operations and
+live venue qualification remain planned work. See
+[D529](decisions.md#d529--persisted-trade-capture-stp-intake-external-account-to-book-mappings-and-reviewed-atomic-native-futures-booking)
+and [exchange connectors](exchange-connectors.md).
+
+D527 (**merged on master in PR #471**; migration `0478_exchange_intake.sql`)
+adds immutable private PostgreSQL staging for exchange settlement revisions,
 explicit exchange-contract-to-native-series mappings, atomic reviewed promotion
 into native `market_data.observations` (with linked `corrects_id` chains,
 currency/unit/date-proximity checks and native `guard_observation()` clearing
 increment enforcement), persisted clearing-statement intake and reconciliation
 (`ExplicitInputs` and local-only `SyntheticMarginProxy` gated out of hosted
 mode), D375 commit-certified visibility, D238 no-phantom-batch idempotency, and
-the presentation-only shared-table `Markets → Exchange intake` workspace.
-Persisted trade-capture STP staging/booking, live internal book-position
-clearing reconciliation, margin calls, collateral operations and live venue
-qualification remain planned work. See
+the presentation-only shared-table `Markets → Exchange intake` workspace. See
 [D527](decisions.md#d527--persisted-exchange-settlement-and-clearing-statement-intake-reviewed-native-observation-promotion-and-shared-table-workspace)
 and [exchange connectors](exchange-connectors.md).
 
