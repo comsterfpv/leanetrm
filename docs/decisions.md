@@ -11724,3 +11724,87 @@ quote units; creating phantom `trading.publications` or batch rows on duplicate
 D238 imports; silently self-comparing clearing statement positions without
 explicit opt-in; or exposing synthetic loopback import/margin proxy controls in
 hosted mode.
+
+## D528 — Model-parameter and per-slice volatility surface vegas
+
+Status: implemented on branch `vol-surface-model-slice-vegas` (2026-12-04,
+Increment 5 of [D512](#d512--volatility-surfaces-as-priced-market-objects),
+migration `0479_vol_surface_slice_and_model_shocks.sql`; pending review and
+merge; not yet deployed).
+
+Extends opt-in `vol_surface_bound_v1` portfolio Risk (interactive and queued,
+sensitivity and stress layers) and the Volatility surfaces / Risk workbench to
+support per-expiry-slice parallel shocks and model-declared smile-parameter
+vegas while keeping `FuturesOptionInstrument` completely surface-unaware
+(Principle 1) and keeping all domain contracts instrument-agnostic for future
+structured extrinsic consumers (Increment 8):
+
+- **Canonical slice identity and per-slice parallel shocks.** Adds
+  `SurfaceSliceKey(ExpiryAt, UnderlyingCode)` (canonicalized to UTC) on
+  `SurfaceSliceTransport` and optional `target.slice` (`{expiryAt, underlyingCode}`)
+  on volatility bumps and stress layers. Per-slice shocks reprice only options
+  on that slice (`BookValuation.PV` skips unaffected slices via
+  `ShiftedVolatilitySlices`), preserving unit reuse across slices and exact
+  additivity (`sum(per-slice parallel absolute) == whole-surface parallel absolute`).
+  Omitted `target.slice` and `parameter` stay absent from JSON and scenario
+  digests, keeping pre-0479 `Scenario.Id`, `PortfolioVolSurfaceTarget.Id`, and
+  retained job hashes byte-identical.
+- **Model-declared shockable parameters (`IVolModel.Parameters`).** Each vol
+  model explicitly declares its shockable parameters (`VolModelParameterSpec`)
+  with identifier, label, measure/unit (`ScenarioFactorUnit`), display unit
+  suffix, scale (`PerUnit = 0.01`), upper bump bound (`MaxBumpSize`), and
+  collinearity declaration (`CollinearWithBasis`). For
+  `smile_quadratic_log_moneyness_v1` (`σ̂(k) = a + b·k + c·k²`), this declares:
+  - `a` (level): `vegaLevel`, `annualized_decimal_volatility` (`CCY / vol pt`),
+    `MaxBumpSize = 1`, `CollinearWithBasis = "absolute"`, domain `a' > 0`;
+  - `b` (slope/skew): `vegaSlope`, `annualized_decimal_volatility_per_log_moneyness`
+    (`CCY / 0.01 slope`), `MaxBumpSize = 10`, `CollinearWithBasis = null`;
+  - `c` (curvature): `vegaCurvature`, `annualized_decimal_volatility_per_log_moneyness_sq`
+    (`CCY / 0.01 curvature`), `MaxBumpSize = 10`, `CollinearWithBasis = null`.
+  Surface default shocks (`VolSurfaceShockDefault`) remain strictly `absolute`
+  or `relative` and size whole-surface and per-slice parallel shocks only—never
+  model-parameter bumps.
+- **Exact residual-preserving parameter transport and layer folding.** A
+  `ModelParameterAdditive` shift (`model_parameter_volatility_parent_additive_v1`
+  / `model_parameter_volatility_symmetric_v1`) moves each anchor by
+  `Δσ̂(k_eval) = σ̂(k_eval; p') − σ̂(k_eval; p)` in exact `SignedRatio`
+  (preserving market-minus-fit residuals): at `k_0 = ln(K/F_0)` under
+  `sticky_strike_v1` and at `k' = ln(K/F')` under `sticky_moneyness_model_v1`
+  (telescoping cleanly to `σ' = σ_base + σ̂(k'; p') − σ̂(k_0; p_0)` so futures
+  bumps slide along the stressed smile `p'`). Parallel `ParentAdditive` layers
+  advance `runningParams.A` so stacked parallel + model-parameter stresses
+  enforce positivity against the true stressed smile. `RiskEngine.WithLayer`
+  re-resolves `DeclaredPriceSteps` under model-parameter stress layers as well.
+- **Collinearity, unfitted-expiry, and SQL replay hardening.** Combining a
+  parallel shock with a model parameter collinear with that basis (such as
+  parallel `absolute` + quadratic `a`) on the same `(surface, slice)` scope is
+  refused (`vol_surface_shock_collinear`) across domain, API, SQL admission
+  (`risk.retain_vol_surfaces`), worker replay (`risk.read_job_vol_surfaces`),
+  and UI; combining them across distinct scopes (e.g., whole-surface parallel
+  plus slice-1 `a`) or pairing parallel `relative` with `a` remains valid.
+  Model-parameter shocks targeting an unfitted/gap expiry refuse with
+  `vol_model_param_unfitted` (while per-slice parallel shocks on a gap expiry
+  and per-slice model-parameter shocks on fitted sibling slices remain allowed).
+  Unknown parameters refuse with `vol_model_param`. Migration `0479` adds zero
+  new tables or columns, guards exact pre-0479 SHA-256 digests and attributes on
+  all three replaced SQL functions, enforces strict 6-digit fractional ISO-8601
+  UTC/offset parsing (`invalid_datetime_format` / `invalid_time_zone_displacement_value`
+  mapped deterministically to `risk_axis_input`), enforces exact `(basis, convention)`
+  pairs, duplicate checks, and `series.outcome = 'solved'` predicates at both
+  submission and worker replay.
+- **Presentation-only Workbench UX.** **Vol surfaces** adds `Curvature (c)` on
+  fitted expiry cards and term-structure tooltips. **Risk** adds progressive-disclosure
+  **Scope / Expiry slice** and backend-driven **Shock kind** selectors (hiding
+  **Use active default** on model parameters, blocking collinear staging, and
+  clearing dropped slices/disabled model modes on carry-over without silently
+  morphing per-slice shocks into whole-surface shocks), renders `Scope` and
+  `Shock kind` columns with backend money formatting for exact rational
+  `sensitivity` values, and groups volatility charts strictly by
+  `(measure, currencyReference, unit, basis, volMeasure, modelParameter)` paged
+  to the active display window.
+
+Rejected. Summing quadratic level `a` with a parallel absolute shift on the
+same scope; silently falling back to parallel shifts on unfitted expiries;
+sizing model-parameter shocks from parallel surface defaults; silently morphing
+dropped per-slice carry-over selections into whole-surface shocks; or adding
+surface/slice/parameter awareness into `FuturesOptionInstrument`.

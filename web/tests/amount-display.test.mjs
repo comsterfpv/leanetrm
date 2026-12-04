@@ -129,3 +129,11 @@ test('option cash figures use managed money formatting and sensitivities retain 
  assert.equal(requests.find(r=>r.value==='9.125').trimTrailingZeros,true);
  assert.equal(amountText('1.234567','money'),'managed:1.234567');
 });
+
+test('model-parameter volatility sensitivity rationals use backend money formatting',async()=>{
+ selectDisplayPrecision(initialDisplayPrecision());const requests=[];
+ const report={volatilityFactors:[{totals:[{values:{base:'500',upPnl:'10',downPnl:'-10',sensitivity:'987654321/10000000'}}]}]};
+ await prepareAmountDisplay(report,async body=>{requests.push(...body);return body.map(r=>r.value==='987654321/10000000'?'98.765':'ok');});
+ assert.ok(requests.some(r=>r.value==='987654321/10000000'&&r.trimTrailingZeros===false));
+ assert.equal(amountText('987654321/10000000','money'),'98.765');
+});

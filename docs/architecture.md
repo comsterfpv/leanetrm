@@ -223,8 +223,24 @@ with PR #448 integrated; not yet deployed):
   fixed-strike versus fixed-moneyness option volatility P&L attribution
   (`opening_central_greeks_with_volatility_v1`) with saved-report bound-surface
   reauthorization.
+- Increment 5 — model-parameter and per-slice volatility surface vegas
+  (**implemented on PR branch `vol-surface-model-slice-vegas`**,
+  [D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas),
+  migration `0479_vol_surface_slice_and_model_shocks.sql`; pending review and
+  merge; not yet deployed): UTC-canonicalized `SurfaceSliceKey` (`target.slice`)
+  per-slice parallel shocks with slice-isolated unit repricing and exact
+  additivity, `IVolModel.Parameters`-declared smile-parameter shocks and stress
+  layers (`a` level `vegaLevel`, `b` slope/skew `vegaSlope`, `c` curvature
+  `vegaCurvature`) with residual-preserving `Δσ̂(k_eval)` transport telescoping
+  under `sticky_moneyness_model_v1`, `ParentAdditive` `runningParams.A`
+  tracking, model-parameter `DeclaredPriceSteps` refresh, model-aware
+  collinearity (`vol_surface_shock_collinear`) and gap-expiry
+  (`vol_model_param_unfitted`) enforcement across domain, API, SQL admission,
+  worker replay and Workbench UI (keeping `FuturesOptionInstrument`
+  surface-unaware and keeping domain contracts instrument-agnostic for
+  Increment 8 structured extrinsic consumers).
 Default booked-option valuation remains `option_implied_volatility_held_v1`;
-Increments 5–8 remain planned work. See
+Increments 6–8 remain planned work. See
 [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects),
 [volatility surfaces](vol-surfaces.md) and
 [automation](automation.md#close-triggered-volatility-surface-sweeps-d521).
