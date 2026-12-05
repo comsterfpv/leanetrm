@@ -11822,9 +11822,11 @@ reuse boundary for the existing fixed-price receipt/title/reservation/dispatch
 and invoicing flow. The fulfillment retains its source receipt and participates
 in bitemporal reads, parcel versioning and commit authority checks. Active parcel
 capacity plus native capacity subtracts only explicitly fulfilled overlap.
-Whole native events are supported; partial links, cross-parcel reassignment and
-corrections of adopted receipts require a further qualified contract. A sale
-fulfillment must trace to a supply receipt linked to the same parcel.
+Whole native events are supported. Replacements must retain every historically
+fulfilled event/role and its exact source receipt, trade revision and quantity;
+release is refused after any native fulfillment. Partial links, cross-parcel
+reassignment and corrections of adopted receipts require a further qualified
+contract. A sale fulfillment must trace to a supply receipt linked to the same parcel.
 
 A split child's initial stage retains the original carved entitlement; schedule
 or governing revisions cannot enlarge it. Unselected measurement overages remain

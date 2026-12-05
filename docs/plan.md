@@ -5,7 +5,8 @@ so parcel allocations and native physical events share capacity without duplicat
 stock or cash records. Split children cannot exceed their carved entitlement;
 direct certified BS&W/GSV/NSV must reconcile exactly; repeated historical facts
 return their original identity without reactivation. Whole-event fulfillment is
-supported; partial links and correction of adopted receipts remain unsupported.
+supported; fulfilled sources must remain in replacement plans and cannot be
+released. Partial links and correction of adopted receipts remain unsupported.
 The PR is pending merge and is not deployed. See
 [the owning contract](crude-parcels-and-measurement.md#native-receipt-and-sales-fulfillment).
 

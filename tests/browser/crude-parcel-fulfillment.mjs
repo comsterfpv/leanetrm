@@ -104,6 +104,44 @@ export async function checkParcelFulfillment({api, bookCrude, business, crudeCtx
   assert.equal((await readParcel(parcel)).balances.supplyAllocated,'10000');
   await allocate(parcel,[line('supply',receiptFirst,'100',accepted.eventId),line('owned_inventory',null,'100')],8,422);
   assert.equal((await readParcel(parcel)).balances.supplyAllocated,'10000','Rejected cross-parcel event reuse preserves the current plan');
+  // Preview must enforce the same native receipt lineage as commit, and roll back all proposed facts.
+  const sourceA=(await bookCrude(1,'100')).tradeId;
+  const sourceB=(await bookCrude(1,'100')).tradeId;
+  const saleB=(await bookCrude(-1,'100')).tradeId;
+  const receiptA=await native(sourceA,'receipt',{...receiptFields,quantity:'100'},8);
+  const receiptB=await native(sourceB,'receipt',{...receiptFields,quantity:'100'},8);
+  const reservationB=await native(sourceB,'allocation',{receiptId:receiptB.eventId,quantity:'100',saleTradeId:saleB,saleRevision:1},9);
+  const previewParcel=await create('FULFILLMENT-PREVIEW-LINEAGE','100',9);
+  const beforePreview=await readParcel(previewParcel);
+  const mismatchedLines=[line('supply',sourceA,'100',receiptA.eventId),line('sale',saleB,'100',reservationB.eventId)];
+  await api('crude/parcels/preview',{context:business,ownerId,operationId:id(),effectiveAt:at(10),
+    command:{kind:'allocate',parcelId:previewParcel,expectedStateVersion:beforePreview.stateVersion,
+      expectedAllocationPlanId:beforePreview.currentAllocationPlanId,lines:mismatchedLines,evidence:'Synthetic mismatched preview'}},422);
+  await allocate(previewParcel,mismatchedLines,10,422);
+  const afterPreview=await readParcel(previewParcel);
+  assert.equal(afterPreview.stateVersion,beforePreview.stateVersion);
+  assert.deepEqual(afterPreview.allocationPlans,beforePreview.allocationPlans);
+  await api('crude/parcels/preview',{context:business,ownerId,operationId:id(),effectiveAt:at(10),
+    command:{kind:'allocate',parcelId:previewParcel,expectedStateVersion:beforePreview.stateVersion,
+      expectedAllocationPlanId:beforePreview.currentAllocationPlanId,
+      lines:[line('supply',sourceB,'100',receiptB.eventId),line('sale',saleB,'100',reservationB.eventId)],
+      evidence:'Synthetic matching preview'}});
+  assert.equal((await readParcel(previewParcel)).stateVersion,beforePreview.stateVersion,'Valid preview also leaves no durable facts');
+
+  // Fulfilled physical sources cannot be discarded to receive a second cargo under one parcel.
+  const replacementPurchase=(await bookCrude(1,'10000')).tradeId;
+  await allocate(parcel,[line('supply',replacementPurchase,'10000'),line('owned_inventory',null,'10000')],11,422);
+  const fulfilled=await readParcel(parcel);
+  await write({kind:'release',parcelId:parcel,expectedStateVersion:fulfilled.stateVersion,
+    expectedAllocationPlanId:fulfilled.currentAllocationPlanId,evidence:'Synthetic fulfilled release'},11,422);
+  assert.equal((await readParcel(parcel)).currentAllocationPlanId,fulfilled.currentAllocationPlanId);
+  const fulfilledStage=fulfilled.stages.at(-1);
+  await write({kind:'stage',parcelId:parcel,expectedStateVersion:fulfilled.stateVersion,
+    expectedStageRevision:fulfilledStage.revision,stage:fulfilledStage.stage,
+    liftingFrom:fulfilledStage.liftingFrom,liftingTo:fulfilledStage.liftingTo,quantity:'9999',
+    carrierReference:fulfilledStage.carrierReference,discrepancyTolerancePercent:null,
+    evidence:'Synthetic shrink below fulfilled quantity'},11,422);
+
   console.log('PASS parcel-first and receipt-first native fulfillment, title, reservations, dispatch, invoices and non-duplication');
   return {parcel,adopted,receiptId:receipt.eventId,reservationId:reservation.eventId};
 }

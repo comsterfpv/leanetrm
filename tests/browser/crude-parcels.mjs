@@ -486,6 +486,20 @@ async function run(a) {
   console.log('PASS authorization, H4 historical non-leakage, H7 literal search, & H2 cross-actor status privacy');
 
   await persona('trader');
+  // A future plan/trade cannot suppress a parcel choice visible at an earlier knowledge cutoff.
+  const oldParcelChoices=await readNow();
+  const oldNativeChoices=await api('crude/operations/read',{context:crudeCtx,tradeId:purchaseTrade.tradeId});
+  assert.ok(oldNativeChoices.parcelAllocations.some(l=>l.planId===oldParcelChoices.currentAllocationPlanId));
+  const laterPurchase=await bookCrude(1,'10000');
+  await writeParcel({...allocCmd,expectedStateVersion:oldParcelChoices.stateVersion,
+    expectedAllocationPlanId:oldParcelChoices.currentAllocationPlanId,
+    lines:allocCmd.lines.map(l=>l.role==='supply'?{...l,tradeId:laterPurchase.tradeId}:l),
+    evidence:'Synthetic later purchase allocation'},`${f.day}T07:56:00Z`);
+  const nativeHistory=await api('market/context',{effectiveOn:f.day,knownAt:oldNativeChoices.context.knownAt,mode:'at',selection:'latest_correction',snapshotId:opFrameId,frameSelectionPolicy:'preserve_origin_or_unique_asof_frame_v1'});
+  const oldNativeAgain=await api('crude/operations/read',{context:{...crudeCtx,snapshotId:nativeHistory.snapshotId,knowledgeMode:'retained',contextId:nativeHistory.context.contextId},tradeId:purchaseTrade.tradeId});
+  assert.deepEqual(oldNativeAgain.parcelAllocations,oldNativeChoices.parcelAllocations,'Later allocations must not alter retained native choices');
+  await api('market/current',{});
+  console.log('PASS native parcel choices retain their original knowledge cutoff after future trade/plan publication');
   const fulfillment = await checkParcelFulfillment({api,bookCrude,business,crudeCtx,ownerId,day:f.day,template:(await readNow()).parcel});
   await writeFile(f.reportPath, JSON.stringify({
     fulfillment,

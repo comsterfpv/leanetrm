@@ -181,7 +181,7 @@ def main() -> None:
             query(
                 f"SELECT count(*) FROM trading.crude_parcels WHERE catalog_id='{catalog}';"
             )
-            == "4"
+            == "5"
         )
         assert (
             query(

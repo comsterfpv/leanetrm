@@ -11291,9 +11291,18 @@ Node 24.22.0 and Python 3.13.18. No hosted deployment or production data was use
   allocation, multi-lot sales, reservation concurrency, retained history and
   current authority. The final queued worker checks passed the crude and mixed
   crude/futures/gas PV, factor, shock, stress and replay parity assertions.
+- Independent adversarial review identified three follow-up gaps: future plans
+  suppressing retained native choices, preview bypassing deferred receipt-lineage
+  checks, and fulfilled-source replacement/release reusing parcel capacity.
+  Each was reproduced by a failing behavior check, fixed, and re-reviewed with
+  no remaining actionable findings. The final parcel PostgreSQL/API/Chrome run
+  passed (exit 0), including valid and invalid preview rollback, retained choices
+  after a later trade/plan, preserved native-source replacement, and refusal to
+  release, retarget or shrink below fulfilled quantities.
 - Locked Ruff lint/format and ty checks passed for the changed Python harness.
 
 This follow-up does not qualify partial native-event fulfillment, cross-parcel
-receipt reassignment, adopted-receipt correction, landed costs, freight true-ups,
+receipt reassignment, release or retargeting of fulfilled sources, adopted-receipt
+correction, landed costs, freight true-ups,
 COGS or accounting postings. The full CI and frontend matrices, deployment and
 production financial sign-off remain outside this local verification.

@@ -80,7 +80,8 @@ so parcel allocations and native physical events share capacity without duplicat
 stock or cash records. Split children cannot exceed their carved entitlement;
 direct certified BS&W/GSV/NSV must reconcile exactly; repeated historical facts
 return their original identity without reactivation. Whole-event fulfillment is
-supported; partial links and correction of adopted receipts remain unsupported.
+supported; fulfilled sources must remain in replacement plans and cannot be
+released. Partial links and correction of adopted receipts remain unsupported.
 The PR is pending merge and is not deployed. See
 [the owning contract](crude-parcels-and-measurement.md#native-receipt-and-sales-fulfillment).
 
@@ -101,8 +102,9 @@ stale detection, complete-replacement many-to-many trade (`supply`/`sale`) and
 and legacy `trading.crude_receipts` / `trading.crude_inventory_allocations`,
 reusable `CrudeParcelDeliveryBehavior` (`crude_parcel_movement_v1`), and the
 presentation-only shared-table **Scheduling → Crude → Receipts & dispatches →
-Parcels & movements** workspace. Existing per-trade crude lifecycle operations
-remain unchanged; marine voyages/charters/laytime/demurrage, pipeline carrier
+Parcels & movements** workspace. Native receipt, title, stock and cash ledgers
+remain authoritative through the explicit fulfillment boundary above. Marine
+voyages/charters/laytime/demurrage, pipeline carrier
 apportionment/linefill/tariffs, landed-cost/COGS accounting, and multi-grade
 blending remain follow-on slices. See
 [D528](decisions.md#d528--physical-crude-and-liquids-parcels-api-mpms-111-custody-measurement-splits-and-many-to-many-trade-allocations)

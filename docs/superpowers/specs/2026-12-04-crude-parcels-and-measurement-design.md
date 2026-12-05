@@ -131,6 +131,8 @@ Implementation clarification (PR #485): native receipts and sales reservations
 fulfill exact parcel plan lines through immutable event/source-receipt foreign
 keys, using the bounded whole-event rules in the
 [owning contract](../../crude-parcels-and-measurement.md#native-receipt-and-sales-fulfillment).
+Fulfilled sources must remain in replacement plans and cannot be released.
+Preview and commit both check native receipt lineage.
 A split child cannot increase its original carved entitlement through a stage
 or governing revision. Direct-certified tickets require exact NSV/GSV/BS&W
 consistency. Semantic reimports return visible historical facts without changing

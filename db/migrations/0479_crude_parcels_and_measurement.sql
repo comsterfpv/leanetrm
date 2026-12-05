@@ -694,6 +694,21 @@ BEGIN
  END LOOP;
 END$$;
 
+-- Called after all plan links exist, including in previews, then rechecked at commit.
+CREATE FUNCTION trading.crude_parcel_require_fulfillment_lineage(catalog uuid,plan uuid) RETURNS void
+LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog AS $$
+BEGIN
+ IF EXISTS(
+  SELECT 1 FROM trading.crude_parcel_fulfillments f
+  JOIN trading.crude_parcel_allocations a ON(a.catalog_id,a.plan_id,a.ordinal)=(f.catalog_id,f.plan_id,f.ordinal)
+  WHERE(f.catalog_id,f.plan_id,a.allocation_role)=(catalog,plan,'sale') AND NOT EXISTS(
+   SELECT 1 FROM trading.crude_parcel_fulfillments supply
+   JOIN trading.crude_parcel_allocations source ON(source.catalog_id,source.plan_id,source.ordinal)=(supply.catalog_id,supply.plan_id,supply.ordinal)
+   WHERE(source.catalog_id,source.parcel_id,source.allocation_role,supply.native_event_id)=(catalog,a.parcel_id,'supply',f.source_receipt_id)
+  )
+ ) THEN RAISE EXCEPTION 'crude_parcel_fulfillment';END IF;
+END$$;
+
 CREATE FUNCTION trading.crude_parcel_fulfillment_commit() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE a trading.crude_parcel_allocations;p trading.crude_parcels;linked_trade uuid;
@@ -708,11 +723,7 @@ BEGIN
  FOR linked_trade IN SELECT DISTINCT l.trade_id FROM trading.crude_parcel_allocations l
   WHERE(l.catalog_id,l.parcel_id)=(a.catalog_id,a.parcel_id) AND l.trade_id IS NOT NULL
  LOOP PERFORM security.require_crude_lifecycle(a.catalog_id,linked_trade,false);END LOOP;
- IF a.allocation_role='sale' AND NOT EXISTS(
-  SELECT 1 FROM trading.crude_parcel_fulfillments f JOIN trading.crude_parcel_allocations l
-   ON(l.catalog_id,l.plan_id,l.ordinal)=(f.catalog_id,f.plan_id,f.ordinal)
-  WHERE(l.catalog_id,l.parcel_id,l.allocation_role,f.native_event_id)=(a.catalog_id,a.parcel_id,'supply',NEW.source_receipt_id)
- ) THEN RAISE EXCEPTION 'crude_parcel_fulfillment';END IF;
+ PERFORM trading.crude_parcel_require_fulfillment_lineage(NEW.catalog_id,NEW.plan_id);
  RETURN NULL;
 END$$;
 CREATE CONSTRAINT TRIGGER crude_parcel_fulfillment_commit AFTER INSERT ON trading.crude_parcel_fulfillments
@@ -847,8 +858,12 @@ BEGIN
   AND security.reference_version_visible(p.delivery_reference_catalog_id,p.delivery_reference_revision_id) IS TRUE
   AND NOT EXISTS(SELECT 1 FROM trading.crude_parcel_fulfillments f WHERE(f.catalog_id,f.plan_id,f.ordinal)=(a.catalog_id,a.plan_id,a.ordinal)
    AND trading.crude_parcel_known(catalog,f.publication_order,bound.market_context_id,false) AND f.effective_at<=bound.trading_as_of)
-  AND NOT EXISTS(SELECT 1 FROM trading.crude_parcel_allocations l WHERE(l.catalog_id,l.parcel_id)=(catalog,a.parcel_id) AND l.trade_id IS NOT NULL
-   AND NOT EXISTS(SELECT 1 FROM trading.crude_parcel_trade_visible(catalog,l.trade_id,l.trade_revision,bound.market_context_id,bound.trading_as_of)));
+  AND NOT EXISTS(SELECT 1 FROM trading.crude_parcel_allocations l
+   JOIN trading.crude_parcel_allocation_plans history ON(history.catalog_id,history.id)=(l.catalog_id,l.plan_id)
+   WHERE(l.catalog_id,l.parcel_id)=(catalog,a.parcel_id) AND l.trade_id IS NOT NULL
+    AND trading.crude_parcel_known(catalog,history.publication_order,bound.market_context_id,false)
+    AND history.effective_at<=bound.trading_as_of
+    AND NOT EXISTS(SELECT 1 FROM trading.crude_parcel_trade_visible(catalog,l.trade_id,l.trade_revision,bound.market_context_id,bound.trading_as_of)));
  PERFORM security.require_crude_parcel_commit(catalog,false,deadline);
  RETURN result;
 END$$;
@@ -1674,6 +1689,11 @@ BEGIN
   IF gq.allocation_plan_id IS NULL OR gq.allocation_plan_id IS DISTINCT FROM (body->>'expectedAllocationPlanId')::uuid
   THEN RAISE EXCEPTION 'crude_parcel_stale';END IF;
   IF gq.allocation_kind IS DISTINCT FROM 'allocate' THEN RAISE EXCEPTION 'crude_parcel_allocation';END IF;
+  IF EXISTS(
+   SELECT 1 FROM trading.crude_parcel_fulfillments f
+   JOIN trading.crude_parcel_allocations a ON(a.catalog_id,a.plan_id,a.ordinal)=(f.catalog_id,f.plan_id,f.ordinal)
+   WHERE(a.catalog_id,a.parcel_id)=(catalog,v_parcel_id)
+  ) THEN RAISE EXCEPTION 'crude_parcel_fulfillment';END IF;
   v_plan_id=operation;
   INSERT INTO trading.crude_parcel_allocation_plans VALUES(
    catalog,v_plan_id,v_parcel_id,gq.allocation_revision+1,gq.allocation_plan_id,'release',body->>'evidence',context,actor,publication,requested_at);
@@ -1698,6 +1718,20 @@ BEGIN
     IF line_role='supply' THEN sum_supply=sum_supply+line_qty;ELSE sum_disp=sum_disp+line_qty;END IF;
    END IF;
   END LOOP;
+
+  -- Replacing planning rows cannot discard actual native quantities or reuse a parcel.
+  IF EXISTS(
+   SELECT 1 FROM trading.crude_parcel_fulfillments old_fulfillment
+   JOIN trading.crude_parcel_allocations old_line ON(old_line.catalog_id,old_line.plan_id,old_line.ordinal)=(old_fulfillment.catalog_id,old_fulfillment.plan_id,old_fulfillment.ordinal)
+   WHERE(old_line.catalog_id,old_line.parcel_id)=(catalog,v_parcel_id) AND NOT EXISTS(
+    SELECT 1 FROM trading.crude_parcel_fulfillments retained
+    JOIN trading.crude_parcel_allocations new_line ON(new_line.catalog_id,new_line.plan_id,new_line.ordinal)=(retained.catalog_id,retained.plan_id,retained.ordinal)
+    WHERE(retained.catalog_id,retained.plan_id,retained.native_event_id,retained.source_receipt_id)=(catalog,v_plan_id,old_fulfillment.native_event_id,old_fulfillment.source_receipt_id)
+     AND(new_line.allocation_role,new_line.trade_id,new_line.trade_revision,new_line.quantity)=(old_line.allocation_role,old_line.trade_id,old_line.trade_revision,old_line.quantity)
+   )
+  ) THEN RAISE EXCEPTION 'crude_parcel_fulfillment';END IF;
+
+  PERFORM trading.crude_parcel_require_fulfillment_lineage(catalog,v_plan_id);
 
   IF sum_supply>(gq.supply_qty-gq.split_out) OR sum_disp>(gq.disposition_qty-gq.split_out)
   THEN RAISE EXCEPTION 'crude_parcel_conservation';END IF;

@@ -6,7 +6,7 @@ This document defines the implemented Slice 1 contract for independent physical 
 
 ## 1. Boundary and relationship to existing crude workflows
 
-Existing per-trade crude lifecycle workflows ([physical crude booking](physical-crude.md), [delivery-to-cash operations](physical-crude-operations.md), and [indexed crude cash](indexed-crude-cash.md)) retain their original receipt lots, title acceptance, dispatches, and cash ledgers unchanged.
+Existing per-trade crude lifecycle workflows ([physical crude booking](physical-crude.md), [delivery-to-cash operations](physical-crude-operations.md), and [indexed crude cash](indexed-crude-cash.md)) retain their authoritative receipt lots, title acceptance, dispatches, and cash ledgers. Optional fixed-price receipt and reservation fulfillment links are described below.
 
 Slice 1 adds an independent physical movement layer under **Scheduling → Crude → Receipts & dispatches → Parcels & movements** (`facilities-crude`, second tab `crude-parcels`, profile `crude_parcel_movement_v1`):
 
@@ -39,20 +39,23 @@ append-only evidence, not a second title, inventory or cash ledger.
   whole parcel line quantity, with the same trade revision and compatible owner,
   grade, quantity specification and custody point. Partial fulfillment, splitting
   one receipt among parcels, and moving a fulfilled source to another parcel are
-  unsupported. Replacement plans explicitly carry forward native source links.
+  unsupported. Every replacement plan must retain all historically fulfilled
+  event/role links, with the same source receipt, trade revision and quantity.
 - Combined trade use is active parcel allocations plus native quantities minus
   explicitly fulfilled overlap, counted once per role. Unlinked quantities
-  continue to consume independent capacity. Releasing a plan does not erase its
-  receipt, reservation, title, invoice or historical fulfillment.
-- An adopted receipt cannot be corrected in place, including after plan release.
+  continue to consume independent capacity. Unfulfilled plans may be released;
+  a parcel with native fulfillment cannot release its plan. Fulfilled quantities
+  therefore remain within the active plan's stage, governing and split limits.
+- An adopted receipt cannot be corrected in place.
   A further qualified correction workflow is required; no automatic unlinking or
   reinterpretation is inferred. Invoicing and dispatch use the native commands.
 - The existing receipt/reservation form offers authorized parcel lines. The
   parcel allocation form offers authorized existing native receipts/reservations
   and shows fulfillment status. Choices and overlap follow effective time and
   certified knowledge cutoff; link creation advances parcel state/version and
-  refuses stale or backdated changes. Commit admission rechecks authority and
-  receipt lineage under the shared physical-operation lock.
+  refuses stale or backdated changes. Preview checks receipt lineage after all
+  proposed links are present. Commit admission rechecks authority and lineage
+  under the shared physical-operation lock.
 
 For example, a 10,000-barrel purchase allocated to a parcel can accept its linked
 10,000-barrel receipt and issue its native invoice without claiming 20,000 barrels.
@@ -119,5 +122,5 @@ Security and data integrity guarantees:
 - Pipeline carrier cycle calendars, apportionment/proration, linefill ownership, and tariff tolls.
 - Parcel landed-cost accounting, freight accrual true-ups, COGS withdrawals, and financial ledger postings.
 - Multi-grade physical blending, tank commingling, and quality-bank differential adjustments.
-- Partial native-event fulfillment, cross-parcel receipt splitting/reassignment, and correction of adopted receipts.
+- Partial native-event fulfillment, cross-parcel receipt splitting/reassignment, release or retargeting of fulfilled sources, and correction of adopted receipts.
 - Automatic generation of cash invoices from parcel allocations (cash continues through native trade cash contracts).
