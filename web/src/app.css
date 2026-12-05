@@ -3653,13 +3653,13 @@ header>div:first-child{flex:1 1 160px}
 .crude-lineage-children{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
 .crude-capacity-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px}
 .crude-capacity-card{display:grid;gap:8px;padding:12px 14px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface-2);min-width:0}
-.crude-capacity-card.is-overallocated{border-color:var(--danger-border,var(--danger,#da6075))}
+.crude-capacity-card.is-overallocated{border-color:var(--danger-border)}
 .crude-capacity-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:6px;font-size:13px}
 .crude-capacity-track{display:flex;height:10px;border-radius:999px;overflow:hidden;background:var(--surface);border:1px solid var(--border)}
 .crude-capacity-seg{height:100%;flex:0 0 auto}
 .crude-capacity-seg.seg-supply,.crude-capacity-dot.seg-supply{background:var(--accent)}
-.crude-capacity-seg.seg-sale,.crude-capacity-dot.seg-sale{background:var(--gain-ink,#159b80)}
-.crude-capacity-seg.seg-stock,.crude-capacity-dot.seg-stock{background:var(--warn,#d9a044)}
+.crude-capacity-seg.seg-sale,.crude-capacity-dot.seg-sale{background:var(--gain-ink)}
+.crude-capacity-seg.seg-stock,.crude-capacity-dot.seg-stock{background:var(--warn)}
 .crude-capacity-seg.seg-open,.crude-capacity-dot.seg-open{background:var(--border-strong)}
 .crude-capacity-legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--text-2);font-variant-numeric:tabular-nums}
 .crude-capacity-key{display:inline-flex;align-items:center;gap:6px}
@@ -3667,9 +3667,9 @@ header>div:first-child{flex:1 1 160px}
 .crude-custody-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:14px;min-width:0}
 .crude-discrepancy-cards{display:grid;gap:8px;align-content:start}
 .crude-discrepancy-card{display:grid;gap:4px;padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-2)}
-.crude-discrepancy-card.tone-good{border-left:3px solid var(--gain-ink,#159b80)}
-.crude-discrepancy-card.tone-warn{border-left:3px solid var(--warn,#d9a044)}
-.crude-discrepancy-card.tone-bad{border-left:3px solid var(--danger,#da6075)}
+.crude-discrepancy-card.tone-good{border-left:3px solid var(--gain-ink)}
+.crude-discrepancy-card.tone-warn{border-left:3px solid var(--warn)}
+.crude-discrepancy-card.tone-bad{border-left:3px solid var(--danger)}
 .crude-discrepancy-top{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;align-items:center;font-size:12.5px}
 .crude-discrepancy-state{font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--surface);border:1px solid var(--border)}
 .crude-discrepancy-figure{font-size:16px;font-weight:650;font-variant-numeric:tabular-nums}
