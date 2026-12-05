@@ -22,8 +22,10 @@ Never include real trading, customer or credential data in a report.
 
 ## What to expect
 
-- We acknowledge a report within 3 business days.
-- We give an initial assessment within 10 business days, including whether we
+These are best-effort targets, not guarantees.
+
+- We aim to acknowledge a report within 3 business days.
+- We aim to give an initial assessment within 10 business days, including whether we
   accept the report and how severe we judge it.
 - We work with you on a fix and a disclosure date. We aim to release a fix within
   90 days of the report, sooner for severe issues.
