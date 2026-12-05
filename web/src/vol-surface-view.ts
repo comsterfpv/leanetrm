@@ -69,6 +69,22 @@ export function decimalText(value:string,{shift=0,places,signed=false}:{shift?:n
  const text=scaled.toString().padStart(places+1,'0');
  return (scaled===0n?'':minus?'-':signed?'+':'')+(places?text.slice(0,-places)+'.'+text.slice(-places):text);
 }
+/**
+ * Exact decimal text kept to `digits` significant figures, rounding half to even. Display only: sensitivities span several
+ * orders of magnitude across products, so a fixed number of decimals would hide the small ones.
+ */
+export function significantText(value:string,digits:number):string{
+ const match=/^-?(\d+)(?:\.(\d+))?$/.exec(value);
+ if(!match)throw Error('The surface returned a value that is not exact decimal text.');
+ const whole=match[1].replace(/^0+/,''),fraction=match[2]??'';
+ if(!whole&&!/[1-9]/.test(fraction))return '0';
+ const places=whole?Math.max(0,digits-whole.length):fraction.search(/[1-9]/)+digits;
+ const text=decimalText(value,{places});
+ // Rounding can carry into a new leading digit (0.99995 to 1.0000): one decimal fewer keeps the figure count.
+ return places>0&&text.replace(/^-/,'').replace('.','').replace(/^0+/,'').length>digits?decimalText(text,{places:places-1}):text;
+}
+/** A sensitivity as a selected series' readout shows it: six significant figures, without trailing zeros. The chain's grid keeps four. */
+export const readoutFigure=(value:string)=>{const text=significantText(value,6);return text.includes('.')?text.replace(/0+$/,'').replace(/\.$/,''):text;};
 const points=(value:string,signed=false)=>decimalText(value,{shift:2,places:2,signed});
 /** A rich/cheap value as the views name it: rich or cheap by its signed volatility points, or exactly on the smile. Display only. */
 export function richCheapText(value:string):string{
@@ -808,8 +824,8 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
   row('Fitted',s.fitted===null?'—':`${points(s.fitted)} vol pts`);
   row('Rich / cheap',s.richCheap===null?'—':`${points(s.richCheap,true)} vol pts`);
   if(s.analytics){
-   row('Vega (per vol pt)',s.analytics.vega.value??'—');
-   if(s.analytics.relativeVega)row('Relative vega (per 1% vol)',s.analytics.relativeVega.value??'—');
+   row('Vega (per vol pt)',s.analytics.vega.value==null?'—':readoutFigure(s.analytics.vega.value));
+   if(s.analytics.relativeVega)row('Relative vega (per 1% vol)',s.analytics.relativeVega.value==null?'—':readoutFigure(s.analytics.relativeVega.value));
   }
   // The series' row in its expiry's chain, on Options.
   const chain=button('secondary','Open chain','vol-open-chain');chain.onclick=()=>o.chain(product,s.series.expiryAt,s.series.code,requireDefinition());
