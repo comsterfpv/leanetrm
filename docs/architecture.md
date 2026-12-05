@@ -3136,7 +3136,7 @@ Saved calculations retain immutable input manifests, result schemas and operator
 versions. Historical replay runs only while the recorded implementation version
 is the current one; otherwise it reports that exact replay is unavailable.
 Earlier implementations are not kept for replay
-([D541](decisions.md#d541--no-bloat-and-no-legacy-support-one-current-state-on-every-installation)).
+([D541](decisions.md#d541--no-bloat-and-no-legacy-support-one-current-state-for-every-installation)).
 Revaluation under a newer model is a separately identified result, never a
 rewrite of the old receipt.
 

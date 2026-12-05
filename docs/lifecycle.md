@@ -237,10 +237,11 @@ accepted historical event as if it were a new command, dispatch payments, send
 notifications or recalculate event facts using current models. Access to replayed
 state/results still uses current permissions.
 
-A change to the event representation migrates the stored events forward with an
-explicit tested migration in the same release. Earlier event schemas and
+A change to the event representation replaces the earlier one. Stored events are
+moved to the current representation before the release runs, by an explicit
+tested migration or by the installer. Earlier event schemas and
 handler/projection versions are not kept
-([D541](decisions.md#d541--no-bloat-and-no-legacy-support-one-current-state-on-every-installation)).
+([D541](decisions.md#d541--no-bloat-and-no-legacy-support-one-current-state-for-every-installation)).
 Do not silently run historical events through incompatible current handlers. If
 no tested migration covers an event, report that reconstruction is unsupported
 rather than fabricate a state.

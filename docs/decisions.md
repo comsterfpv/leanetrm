@@ -517,7 +517,7 @@ remaining bounds are recorded with the executable consumers in the linked contra
 | D417 | Use explicit independent Sides for every non-exchange Instrument, including one-Side cash, holdings and service rights | Owner requirement, 2026-11-16. Futures and futures options are the only exceptions. Side owns valuation and schedule behavior; Instrument owns memberships and composition. UI booking, review and saved-trade inspection show those actual memberships. [Details](#d417--explicit-sides-for-every-non-exchange-instrument). Implementation and qualification remain separate. |
 
 | D418 | Publish ordinary final point TraderMarks independently of trade adoption | Exact source/point, business and knowledge coordinates, explicit signed values and predecessor controls. Genuine observations and native receipts implement D238; optional input reconstruction cannot prevent or undo publication. [Contract](point-trader-marks.md). The combined facility, certificate and financial Transport baseline passes native, managed, populated-upgrade and actual browser checks. Subsequent Side alignment and release remain open. |
-| D541 | No bloat and no legacy support: one current state on every installation | Owner requirement, 2026-12-05. Every installation runs the current release, and nothing supports an earlier one. A change removes what it replaces in the same change: its migration drops obsolete tables and columns, and superseded code is deleted. No compatibility wrappers, dual-format readers, fallbacks or deprecated endpoints. Retained data is converted forward, or refused until an operator clears, archives or rebooks it. Business history, receipts and applied migrations are kept. [Details](#d541--no-bloat-and-no-legacy-support-one-current-state-on-every-installation) |
+| D541 | No bloat and no legacy support: one current state for every installation | Owner requirement, 2026-12-05. The repository holds only the current state, and nothing in it supports an earlier release. Installers move to the latest head at their own pace, working with AI; the repository does not keep that baggage, and earlier releases get no backported fixes. A change removes what it replaces in the same change: its migration drops obsolete tables and columns, and superseded code is deleted. No compatibility wrappers, dual-format readers, fallbacks or deprecated endpoints. A migration need not convert earlier data; it refuses until the installer has migrated or cleared what stands in its way. Business history, receipts and applied migrations are kept. [Details](#d541--no-bloat-and-no-legacy-support-one-current-state-for-every-installation) |
 
 ### Nested custom-curve previews (D193 and D302)
 
@@ -1568,7 +1568,7 @@ denied read clears the detail rather than substituting current data.
 - How existing trades move to the new definitions. The economic identities of the
   sides change, so stored swaps and PPAs are rebooked under new definition versions
   (no migration shims, per the repository's no-backwards-compatibility rule, since
-  recorded as [D541](#d541--no-bloat-and-no-legacy-support-one-current-state-on-every-installation)). On the
+  recorded as [D541](#d541--no-bloat-and-no-legacy-support-one-current-state-for-every-installation)). On the
   hosted pilot this is a reseed.
 - Futures are unchanged: `FuturesContract` stays a leaf instrument (D110), and
   `ForwardContract` composes the new sides.
@@ -12727,16 +12727,18 @@ Consequences and limits.
   qualification (`tools/check_release_docker.py`), a published release or an
   installed host.
 
-## D541 — No bloat and no legacy support: one current state on every installation
+## D541 — No bloat and no legacy support: one current state for every installation
 
 **Status:** owner requirement, 2026-12-05. It records the standing rule that
 D175, D176, D186, D253, migration 0212 and the
 [regional close cutover](regional-closes.md#existing-data) already apply.
 
-**Requirement.** The application carries no bloat and no legacy support. At any
-time there is one current state, and every installation runs it: one schema, one
-code path, one API and one stored format for each thing. Nothing supports an
-earlier release, schema, API shape, stored format or client.
+**Requirement.** The application carries no bloat and no legacy support. The
+repository holds one current state for every installation: one schema, one
+code path, one API and one stored format for each thing. Nothing in it supports
+an earlier release, schema, API shape, stored format or client. An installation
+that is behind moves to the current state at its installer's own pace, working
+with AI; the repository does not keep that baggage.
 
 **Decision.**
 - A change that replaces something removes what it replaced in the same change.
@@ -12746,10 +12748,11 @@ earlier release, schema, API shape, stored format or client.
   names, fallbacks to old definitions, flags that keep earlier behavior,
   deprecated endpoints or fields kept for old clients. Nothing is marked
   deprecated and left in place.
-- The migration converts retained data to the current form. Where it cannot, it
-  refuses until an operator has cleared, archived or rebooked that data, as
-  migrations 0080, 0081 and 0212 do. Missing financial terms are never invented
-  to keep an old record usable (D31, D253).
+- A migration need not convert data written under an earlier release. Where
+  that data stands in its way, the migration refuses until the installer has
+  migrated, archived or cleared it, as migrations 0080, 0081 and 0212 do. Its
+  refusal names what stands in the way. Missing financial terms are never
+  invented to keep an old record usable (D31, D253).
 - Saved presentation state follows the current release. An earlier layout or
   preference is reset or refused, not translated: D175 and D176 reset theirs,
   and saved Blotter layouts accept only the current layout version.
@@ -12760,16 +12763,18 @@ earlier release, schema, API shape, stored format or client.
 **What it keeps.**
 - Business history is data, not legacy. Bitemporal facts, revisions, audit
   records, first-outcome receipts (D238) and retained calculation receipts keep
-  their meaning. A table is not dropped while it holds facts the application
-  must still answer for: the migration moves them into the current structure,
-  or the cutover takes D253's explicit archive-and-rebook boundary.
+  their meaning. A migration never silently discards facts an installation must
+  still answer for; it refuses until the installer has migrated or archived
+  them, for example through D253's archive-and-rebook boundary.
 - Applied migrations remain the immutable schema record (D253). A table is
   removed by a new migration that drops it, never by editing or deleting an
-  applied migration.
-- The upgrade path. Migrations and the installed release updater bring each
-  installation from the release it runs to the current one; an updater change
-  follows its operator step (D538). Once there, nothing reads, runs or accepts
-  the earlier form.
+  applied migration. The chain is what lets an installation that is releases
+  behind move to the latest head when its installer is ready.
+- Earlier releases stay in history. Every published release keeps its
+  `deploy-<commit>` tag and GitHub release, so an installation can stay on the
+  release it runs until its installer moves it. Earlier releases are not
+  maintained: fixes, security fixes included, land only on the latest head, and
+  an installation receives them by moving to it.
 - A saved result keeps the implementation version that produced it. Exact replay
   runs only while that version is current; afterwards the result stands as
   recorded and replay reports that exact replay is unavailable. Earlier

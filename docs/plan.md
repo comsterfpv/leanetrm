@@ -2964,7 +2964,7 @@ Architecture notes are living contracts. Update them when implementation evidenc
 changes a proposal, and retain the compatibility consequences of the decision.
 
 There is no legacy support
-([D541](decisions.md#d541--no-bloat-and-no-legacy-support-one-current-state-on-every-installation)):
+([D541](decisions.md#d541--no-bloat-and-no-legacy-support-one-current-state-for-every-installation)):
 a change removes what it replaces, including obsolete tables and superseded
 code. Guides still describe compatibility paths written before D541: the deal
 ticket's reconstruction of fields absent from a retained predecessor command
