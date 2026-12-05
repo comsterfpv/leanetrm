@@ -82,25 +82,35 @@ public sealed record InputFrame(Guid Id, string Name, DateTimeOffset At,
     // Set only on frames a certified context resolves under its explicit latest-correction policy (D172).
     [System.Text.Json.Serialization.JsonIgnore]
     public bool ResolvesLatestCorrection{get;init;}
+    // True only for header-only recorded close frames discovered before single-close parts hydration.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool RequiresPartsHydration{get;init;}
     public InputFrame ForMarketSource(ImmutableArray<Guid> pins,ImmutableDictionary<string,ImmutableArray<Guid>> contracts,ImmutableArray<Guid> frozen)
     {
         if(pins.IsDefault||frozen.IsDefault||frozen.Distinct().Count()!=frozen.Length||frozen.Any(id=>!pins.Contains(id)))
             throw new MarketDataException("snapshot_inputs","Each source requires its own explicit frozen observations within its selected pins.");
-        return this with{Name="Selected market inputs",ObservationIds=pins,CurveContracts=contracts,OriginCloseId=null,Close=null,OriginInputId=null,Source=null,FrozenObservationIds=frozen};
+        return this with{Name="Selected market inputs",ObservationIds=pins,CurveContracts=contracts,OriginCloseId=null,Close=null,OriginInputId=null,Source=null,FrozenObservationIds=frozen,RequiresPartsHydration=false};
     }
-    public InputFrame SelectRevision(Guid previous,Guid selected,string name)=>this with
+    public InputFrame SelectRevision(Guid previous,Guid selected,string name)
     {
-        Id=Guid.NewGuid(),Name=name,OriginCloseId=null,Close=null,OriginInputId=null,ObservationIds=ObservationIds.Replace(previous,selected),
-        SourceInputs=SelectSourceRevision(Source?.DefinitionRevisionId,previous,selected),
-        FrozenObservationIds=FrozenObservationIds.IsDefault?default:FrozenObservationIds.Contains(previous)?FrozenObservationIds.Replace(previous,selected):FrozenObservationIds
-    };
-    public InputFrame SelectSwapMarketRevision(Guid market,ImmutableArray<Guid> pins,Guid previous,Guid selected,string name)=>
-        Source?.DefinitionRevisionId==market?SelectRevision(previous,selected,name):this with
+        if(RequiresPartsHydration)throw new InvalidOperationException("A header-only close frame must be hydrated before selecting an observation revision.");
+        return this with
+        {
+            Id=Guid.NewGuid(),Name=name,OriginCloseId=null,Close=null,OriginInputId=null,ObservationIds=ObservationIds.Replace(previous,selected),
+            SourceInputs=SelectSourceRevision(Source?.DefinitionRevisionId,previous,selected),
+            FrozenObservationIds=FrozenObservationIds.IsDefault?default:FrozenObservationIds.Contains(previous)?FrozenObservationIds.Replace(previous,selected):FrozenObservationIds
+        };
+    }
+    public InputFrame SelectSwapMarketRevision(Guid market,ImmutableArray<Guid> pins,Guid previous,Guid selected,string name)
     {
-        Id=Guid.NewGuid(),Name=name,OriginCloseId=null,Close=null,OriginInputId=null,
-        SourceInputs=SelectSourceRevision(market,previous,selected),
-        SwapMarketSelections=(SwapMarketSelections??ImmutableDictionary<Guid,ImmutableArray<Guid>>.Empty).SetItem(market,pins.Replace(previous,selected))
-    };
+        if(RequiresPartsHydration)throw new InvalidOperationException("A header-only close frame must be hydrated before selecting a swap market revision.");
+        return Source?.DefinitionRevisionId==market?SelectRevision(previous,selected,name):this with
+        {
+            Id=Guid.NewGuid(),Name=name,OriginCloseId=null,Close=null,OriginInputId=null,
+            SourceInputs=SelectSourceRevision(market,previous,selected),
+            SwapMarketSelections=(SwapMarketSelections??ImmutableDictionary<Guid,ImmutableArray<Guid>>.Empty).SetItem(market,pins.Replace(previous,selected))
+        };
+    }
     private ImmutableDictionary<Guid,MarketSourceInputs>? SelectSourceRevision(Guid? revision,Guid previous,Guid selected)
     {
         if(SourceInputs is null)return null;
@@ -1170,6 +1180,7 @@ public sealed class PreviewData
         row.Text("publication_state") switch{"final"=>PublicationState.Final,"preliminary"=>PublicationState.Preliminary,_=>throw Unsupported()},row.Instant("observed_at"),row.Number("value"));
     public MarketSnapshot Snapshot(InputFrame frame)
     {
+        if(frame.RequiresPartsHydration)throw new InvalidOperationException("A header-only close frame must be hydrated before building a market snapshot.");
         if(frame.ObservationIds.Distinct().Count()!=frame.ObservationIds.Length)
             throw new MarketDataException("snapshot_inputs","A frame must name each native observation once; mixed uses of the same observation require a distinct explicit input contract.");
         var selections=frame.ObservationIds.Select(id=>

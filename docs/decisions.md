@@ -11897,3 +11897,63 @@ allowing superseded execution or account-mapping revisions to book; exposing
 STP executions or account mappings to `ReadMarketData`-only viewers; or
 attaching a booking receipt to a pre-existing trade committed in an earlier
 transaction.
+
+## D530 — Scoped observation-window reads and bounded close visibility and header-only discovery
+
+Status: implemented and verified locally on branch
+`fix/hosted-scale-observation-and-close-reads` on 2026-12-04, pending PR review,
+merge, Linux CI and deployment.
+
+Multi-month catalogs with hundreds of thousands of observations and recorded
+close pins hit two database bottlenecks under existing worker and HTTP timeouts:
+bounded window reads (`FuturesMarginSources`, `CustomCurves`,
+`ContractObservationSamples`, `MarketDates`) triggered full-catalog
+`security.visible_observations()` scans through table RLS, and historical close
+discovery materialized every visible close's complete pin/member JSON matrix
+while re-evaluating unindexed four-way pin joins twice per call.
+
+Migration `0481_observation_window_reads.sql` adds
+`security.read_observation_windows(uuid,uuid,jsonb,uuid[])` and
+`PreviewDatabase.ReadObservationWindows`. It strictly validates and merges
+requested `(series_id, source_code, role, observed_from, observed_to)` windows,
+fetches candidate observation IDs via parameterized `LATERAL` probes on
+`market_data.observations_history`, and delegates complete row visibility,
+`SELECT`/RLS policy attestation and current authority to
+`security.read_observation_pins` under an initial `authority_until` deadline.
+
+Migration `0482_bounded_close_visibility.sql` adds four covering visibility
+indexes (`market_close_pins_visibility`, `observations_visibility`,
+`knowledge_events_visibility`, `market_knowledge_receipts_visibility`),
+decomposes historical pin checks over deduplicated `(observation_id, definition_revision_id)`
+pairs strictly scoped to the requested closes (never scanning unrelated catalog
+`knowledge_events` or `observations`), replaces the redundant post-read full pin
+scan in `security.read_market_close_parts` with owner-only
+`security.market_close_batch_authority(uuid,uuid[],timestamptz)` pinned to the
+initial `until_at` deadline, and adds
+`security.read_market_close_headers(uuid,uuid,integer)` guarded by
+`has_table_privilege`, owner-only `security.exact_market_closes_policy()`, and
+exact `pg_get_functiondef` SHA-256 pinning of `security.market_close_visible`.
+`security.close_session_is_listed` is invoked only on sessions proven to have at
+least one visible candidate close, preserving RLS security-barrier ordering.
+
+`OpenEtrm.Api` uses header-only close discovery (`loadParts: false`) for
+`GET /workspace/navigation`, `GET /workspace/catalog?frameDetail=summary`,
+`POST /market/context`, `POST /market/current` and `POST /profile`, marking
+unhydrated close frames explicitly with `RequiresPartsHydration = true` and
+failing closed in `PreviewData.Snapshot`, `InputFrame.SelectRevision`,
+`InputFrame.SelectSwapMarketRevision` and `MarketInputSelection.RootSource`.
+Stored closes derive historical session alias IDs from their immutable close
+identity `(origin, contextId, at)` and freshness tokens from canonical close
+identity, so lazy single-close hydration on demand preserves exact aliases and
+freshness hashes without mutating session state before transaction commit.
+
+Rejected: relaxing worker or HTTP command timeouts to mask broad scans;
+introducing a second observation visibility algorithm outside
+`read_observation_pins`; caching authorization decisions in `RecordedInputCache`;
+scanning catalog-wide `knowledge_events` for large close batches; and invoking
+`close_session_is_listed` on hidden or inaccessible sessions ahead of visibility.
+
+Remaining limitations: full 20-group Linux CI verification and any hosted
+schema-window deployment remain separate steps after PR merge. Synthetic
+benchmarks on disposable PostgreSQL 19.0 establish bounded query plans and
+sub-2-second synthetic execution rather than a general production latency SLA.
