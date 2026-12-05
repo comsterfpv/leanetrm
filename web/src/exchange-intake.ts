@@ -1,4 +1,5 @@
 import {renderDataGrid,emptyGridLayout,type GridHandle,type GridLayout} from './data-grid.js';
+import {renderChart,clearChart} from './chart-view.js';
 import {displayExactInstant,friendly} from './market-view.js';
 import {zonedField} from './user-time.js';
 import {userTime} from './user-time-display.js';
@@ -106,7 +107,7 @@ export type ExchangeBookingDirectoryView={
 };
 export type ExchangeIntakeWorkspace={
  catalogId:string;definitionRevisionId:string;working:boolean;canEdit:boolean;
- canReadStp?:boolean;canReadTrades?:boolean;canBookTrades?:boolean;
+ canReadStp?:boolean;canReadTrades?:boolean;canBookTrades?:boolean;canRunScenario?:boolean;
  syntheticImportEnabled:boolean;
  defaultBusinessDate:string;defaultObservedAtUtc:string;summary:ExchangeIntakeSummary;
  mappings:ExchangeContractMappingView[];batches:ExchangeIntakeBatchView[];
@@ -131,10 +132,13 @@ export type ExchangeClearingReconciliationResult={
   component:string;currencyCode:string;statedAmount:string|null;assessedAmount:string|null;
   variance:string|null;matched:boolean;coverageComplete:boolean;
  }[];
+ unvaluedBookPositions?:number;
+ bookScopeLabel?:string|null;
 };
 
 type TabName='settlements'|'mappings'|'executions'|'account-mappings'|'statements'|'batches';
 type TableName='settlements'|'mappings'|'executions'|'account-mappings'|'statements'|'batches'|'statement-positions'|'statement-requirements'|'reconcile-positions'|'reconcile-margins';
+type RetainedImportKind='settlements'|'clearing-statements'|'executions:CmeFixml'|'executions:IceFix44'|'executions:BrokerDropCopyJson';
 
 const node=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string,css?:string)=>{
  const n=document.createElement(tag);
@@ -164,7 +168,109 @@ const newRequestId=()=>{
  return `00000000-0000-4000-8000-${String(Date.now()).padStart(8,'0').slice(-8)}${requestSeq.toString(16).padStart(4,'0')}`;
 };
 
-/** Persisted exchange settlement, STP trade-capture and clearing-statement intake, explicit mappings, native observation promotion and reviewed futures booking (D527, D529). */
+const MAX_RETAINED_BYTES=1024*1024;
+const retainedImportOptions:readonly {kind:RetainedImportKind;label:string;defaultProvider:string;providerLocked?:boolean;defaultFile:string;accept:string}[]=[
+ {kind:'settlements',label:'Settlements (JSON feed)',defaultProvider:'CME',defaultFile:'settlements.json',accept:'.json,.txt'},
+ {kind:'clearing-statements',label:'Clearing statements (JSON)',defaultProvider:'CME',defaultFile:'clearing-statement.json',accept:'.json,.txt'},
+ {kind:'executions:CmeFixml',label:'STP executions · CME FIXML XML',defaultProvider:'CME',providerLocked:true,defaultFile:'cme-stp-executions.xml',accept:'.xml,.txt'},
+ {kind:'executions:IceFix44',label:'STP executions · ICE FIX 4.4 (35=AE)',defaultProvider:'ICE',providerLocked:true,defaultFile:'ice-stp-executions.fix',accept:'.fix,.txt'},
+ {kind:'executions:BrokerDropCopyJson',label:'STP executions · Broker JSON drop-copy',defaultProvider:'BROKER',defaultFile:'broker-drop-copy.json',accept:'.json,.txt'},
+];
+
+function buildFix44Frame(fields:[number,string][]){
+ const soh='\u0001';
+ const body=fields.map(([tag,val])=>`${tag}=${val}${soh}`).join('');
+ const enc=new TextEncoder();
+ const headerAndBody=`8=FIX.4.4${soh}9=${enc.encode(body).length}${soh}${body}`;
+ let sum=0;for(const b of enc.encode(headerAndBody))sum=(sum+b)&0xff;
+ return `${headerAndBody}10=${String(sum).padStart(3,'0')}${soh}`;
+}
+
+function nextMonthOf(isoDate:string){
+ const m=/^(\d{4})-(\d{2})-\d{2}$/.exec(isoDate);
+ if(!m)return {period:'2026-02',compact:'202602'};
+ let y=Number(m[1]),mo=Number(m[2])+1;
+ if(mo>12){mo=1;y++;}
+ const mm=String(mo).padStart(2,'0');
+ return {period:`${y}-${mm}`,compact:`${y}${mm}`};
+}
+
+function buildImportTemplate(kind:RetainedImportKind,businessDate:string,observedAtUtc:string):{fileName:string;providerCode:string;payload:string}{
+ const biz=businessDate||'2026-01-15';
+ const obs=observedAtUtc||`${biz}T16:00:00Z`;
+ const compactDate=biz.replaceAll('-','');
+ const next=nextMonthOf(biz);
+ if(kind==='settlements'){
+  return {
+   fileName:`settlements-${biz}.json`,
+   providerCode:'CME',
+   payload:JSON.stringify({
+    settlements:[{
+     exchangeCode:'NYMEX',productCode:'SYN_NG',contractCode:`SYN_NG_${next.compact}`,maturityPeriod:next.period,
+     instrumentKind:'Future',businessDate:biz,observedAtUtc:obs,role:'DailySettlement',publicationState:'Final',
+     revisionNumber:1,price:'3.275',currencyCode:'USD',quoteUnitCode:'MMBtu',volume:'1400',openInterest:'12500'
+    }]
+   },null,2)
+  };
+ }
+ if(kind==='clearing-statements'){
+  return {
+   fileName:`clearing-statement-${biz}.json`,
+   providerCode:'CME',
+   payload:JSON.stringify({
+    statements:[{
+     statementId:`STMT-OP-${compactDate}`,revisionNumber:1,clearingHouseCode:'CME_CLEARING',
+     clearingFirmCode:'FCM-01',accountCode:'ACCT-01',accountClass:'CustomerSegregated',
+     businessDate:biz,asOfUtc:obs,sourceVersion:'operator_upload_v1',
+     positions:[{
+      exchangeCode:'NYMEX',productCode:'SYN_NG',contractCode:`SYN_NG_${next.compact}`,maturityPeriod:next.period,
+      instrumentKind:'Future',longLots:'10',shortLots:'0',settlementPrice:'3.275',currencyCode:'USD',variationMarginAmount:'1250.00'
+     }],
+     requirements:[
+      {component:'InitialMargin',currencyCode:'USD',amount:'16500.00',methodCode:'SPAN',programCode:'HOUSE'},
+      {component:'MaintenanceMargin',currencyCode:'USD',amount:'15000.00',methodCode:'SPAN',programCode:'HOUSE'},
+      {component:'VariationMargin',currencyCode:'USD',amount:'1250.00',methodCode:'DAILY_MTM',programCode:'HOUSE'}
+     ]
+    }]
+   },null,2)
+  };
+ }
+ if(kind==='executions:CmeFixml'){
+  return {
+   fileName:`cme-stp-${biz}.xml`,
+   providerCode:'CME',
+   payload:`<FIXML>\n  <Batch Complete="true">\n    <TrdCaptRpt ExecID="OP-CME-${compactDate}-01" Rev="1" TransTyp="0" TrdDt="${biz}" TxnTm="${biz}T14:15:00Z" LastQty="5" LastPx="3.260" Ccy="USD" PxUOM="MMBtu" ClrHouse="CME_CLEARING">\n      <Instrmt Sym="SYN_NG" ID="SYN_NG_${next.compact}" Exch="NYMEX" SecTyp="FUT" MMY="${next.compact}" />\n      <RptSide Side="1" Acct="ACCT-01" PosEfct="O">\n        <Pty ID="FCM-01" R="4" />\n        <Pty ID="BRK-01" R="1" />\n      </RptSide>\n    </TrdCaptRpt>\n  </Batch>\n</FIXML>`
+  };
+ }
+ if(kind==='executions:IceFix44'){
+  return {
+   fileName:`ice-stp-${biz}.fix`,
+   providerCode:'ICE',
+   payload:buildFix44Frame([
+    [35,'AE'],[17,`OP-ICE-${compactDate}-01`],[571,'TR-OP-01'],[487,'0'],[75,compactDate],
+    [60,`${compactDate}-15:05:00.000`],[55,'SYN_H'],[48,`SYN_H_${next.compact}`],[207,'IFED'],
+    [9002,'ICE_CLEAR_EUROPE'],[167,'FUT'],[200,next.compact],[54,'1'],[32,'6'],[31,'3.185'],
+    [15,'USD'],[996,'MMBtu'],[1,'ACCT-ICE-01'],[439,'FCM-02'],[77,'O']
+   ])
+  };
+ }
+ return {
+  fileName:`broker-drop-copy-${biz}.json`,
+  providerCode:'BROKER',
+  payload:JSON.stringify({
+   complete:true,
+   executions:[{
+    executionId:`OP-BRK-${compactDate}-01`,revisionNumber:1,tradeDate:biz,executedAtUtc:`${biz}T16:00:00Z`,
+    exchangeCode:'SYNTH_EEX',clearingHouseCode:'SYNTH_ECC',instrumentKind:'Future',productCode:'SYN_DE_BASE',
+    contractCode:`SYN_DE_BASE_${next.compact}`,maturityPeriod:next.period,side:'Buy',quantityLots:'2',
+    executionPrice:'74.50',currencyCode:'EUR',priceUnitCode:'MWh',positionEffect:'Open',
+    accountCode:'ACCT-EU-01',clearingFirmCode:'FCM-09',executingBrokerCode:'BRK-EU-01',status:'New'
+   }]
+  },null,2)
+ };
+}
+
+/** Persisted exchange settlement, STP trade-capture and clearing-statement intake, explicit mappings, native observation promotion and reviewed futures booking (D527, D529, D532). */
 export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>string;zone:()=>string;busy:()=>boolean}){
  let epoch=0,actionToken=0,activeTab:TabName='settlements',workspace:ExchangeIntakeWorkspace|undefined;
  let selectedSettlementId:string|undefined,selectedStatementId:string|undefined,selectedExecutionId:string|undefined,selectedBatchId:string|undefined;
@@ -173,6 +279,11 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
  let reconciliation:ExchangeClearingReconciliationResult|undefined;
  let working=false;
  let syntheticDateValue='';
+ let importKind:RetainedImportKind='settlements';
+ let importProvider='CME';
+ let importFileName='';
+ let importPayload='';
+ let importFileNote='';
  let prefillMapping:{
   providerCode:string;exchangeCode:string;productCode:string;contractCode:string;maturityPeriod:string;
   instrumentKind:string;optionRight:string|null;strikePrice:string|null;
@@ -181,6 +292,7 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
   providerCode:string;exchangeCode:string;clearingHouseCode:string;clearingFirmCode:string;accountCode:string;
  }|undefined;
  const tables=new Map<TableName,GridHandle>(),layouts=new Map<string,GridLayout>();
+ const chartHosts=new Set<HTMLElement>();
 
  root.replaceChildren();
  root.classList.add('exchange-intake');
@@ -188,6 +300,7 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
  const intro=node('p','Raw exchange intake stays staged and never activates products, books trades or publishes closes on its own. Promoting a staged settlement writes a market observation; booking a staged execution requires an account mapping and trade-booking permission.','exchange-intake-intro');
  const tiles=node('div',undefined,'exchange-intake-tiles');tiles.dataset.exchange='summary';
  const message=node('p',undefined,'exchange-intake-message');message.dataset.exchange='message';message.setAttribute('role','status');
+ const importerPanel=node('details',undefined,'exchange-importer-card');importerPanel.dataset.exchange='file-importer';importerPanel.hidden=true;
  const syntheticBar=node('section',undefined,'exchange-intake-synthetic');syntheticBar.dataset.exchange='synthetic-bar';syntheticBar.hidden=true;
  const tabBar=node('div',undefined,'page-tabs exchange-intake-tabs');tabBar.setAttribute('role','tablist');
  const body=node('div',undefined,'exchange-intake-body');
@@ -208,7 +321,7 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
   tabButtons.set(t.id,btn);tabBar.append(btn);
  }
 
- root.append(intro,tiles,message,syntheticBar,tabBar,body);
+ root.append(intro,tiles,message,importerPanel,syntheticBar,tabBar,body);
 
  const isDisabled=()=>o.busy()||working;
  const formatTime=(iso:string)=>displayExactInstant(iso,o.zone());
@@ -222,6 +335,7 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
   grid.destroy();tables.delete(name);
  }
  function clearAllTables(){for(const name of [...tables.keys()])clearTable(name);}
+ function clearAllCharts(){for(const h of chartHosts)clearChart(h);chartHosts.clear();}
 
  function drawTable(
   name:TableName,parent:HTMLElement,title:string,headers:string[],keys:string[],
@@ -254,6 +368,184 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
    btn.classList.toggle('active',active);
    btn.disabled=isDisabled();
   }
+ }
+
+ function renderImporterPanel(){
+  const wasOpen=importerPanel.dataset.initialized==='1'?importerPanel.open:true;
+  importerPanel.replaceChildren();
+  if(!workspace||!workspace.canEdit){
+   importerPanel.hidden=true;return;
+  }
+  importerPanel.hidden=false;
+  importerPanel.dataset.initialized='1';
+  importerPanel.open=wasOpen;
+
+  const summary=node('summary',undefined,'exchange-importer-summary');
+  const titleWrap=node('span',undefined,'exchange-importer-title');
+  titleWrap.append(
+   node('strong','Import exchange file or document'),
+   node('span','Uploaded file · Duplicate-safe','exchange-importer-badge')
+  );
+  summary.append(titleWrap);
+
+  const form=node('form',undefined,'exchange-importer-form');form.dataset.exchange='import-form';form.noValidate=true;
+  form.append(node('p','Upload an exchange file (up to 1 MB) or paste the raw document text below to stage settlements, clearing statements, or trade executions.','exchange-intake-note'));
+
+  const fields=node('div',undefined,'exchange-intake-fields');
+  const kindLabel=node('label','Document kind');
+  const kindSel=node('select');kindSel.dataset.exchange='import-kind';
+  for(const opt of retainedImportOptions)kindSel.append(new Option(opt.label,opt.kind));
+  kindSel.value=importKind;
+  kindLabel.append(kindSel);
+
+  const providerLabel=node('label','Provider code');
+  const providerInput=node('input');providerInput.type='text';providerInput.dataset.exchange='import-provider';
+  providerInput.placeholder='e.g. CME, ICE, BROKER';
+  providerInput.value=importProvider;
+  providerLabel.append(providerInput);
+
+  const fileLabel=node('label','Document filename');
+  const fileNameInput=node('input');fileNameInput.type='text';fileNameInput.dataset.exchange='import-filename';
+  fileNameInput.placeholder='e.g. settlements-2026-01-15.json';
+  fileNameInput.value=importFileName;
+  fileNameInput.oninput=()=>{importFileName=fileNameInput.value;};
+  fileLabel.append(fileNameInput);
+
+  fields.append(kindLabel,providerLabel,fileLabel);
+
+  const dropzone=node('div',undefined,'exchange-dropzone');dropzone.dataset.exchange='import-dropzone';
+  const fileInput=node('input');fileInput.type='file';fileInput.dataset.exchange='import-file';
+  fileInput.className='exchange-dropzone-input';
+  const dropText=node('div',undefined,'exchange-dropzone-copy');
+  const dropPrimary=node('strong','Drop an exchange file here or choose from disk');
+  const dropMeta=node('span',importFileNote||'Accepts JSON, FIXML, or FIX 4.4 files (max 1 MB).','exchange-dropzone-meta');
+  dropMeta.dataset.exchange='import-file-meta';
+  dropText.append(dropPrimary,dropMeta);
+  dropzone.append(dropText,fileInput);
+
+  const payloadWrap=node('label',undefined,'exchange-importer-payload-label');
+  const payloadHead=node('span',undefined,'exchange-importer-payload-head');
+  payloadHead.append(node('span','Raw document content'));
+  const templateBtn=node('button','Insert sample template','text-button');
+  templateBtn.type='button';templateBtn.dataset.exchange='import-template';templateBtn.disabled=isDisabled();
+  payloadHead.append(templateBtn);
+  const payloadArea=node('textarea');payloadArea.rows=6;payloadArea.spellcheck=false;
+  payloadArea.dataset.exchange='import-payload';
+  payloadArea.placeholder='Drop a file above, paste a JSON / FIXML / FIX 4.4 document, or click "Insert sample template" to see the expected format.';
+  payloadArea.value=importPayload;
+  payloadArea.oninput=()=>{importPayload=payloadArea.value;};
+  payloadWrap.append(payloadHead,payloadArea);
+
+  const actions=node('div',undefined,'exchange-importer-actions');
+  const submitBtn=node('button','Stage document');submitBtn.type='submit';submitBtn.dataset.exchange='import-submit';submitBtn.disabled=isDisabled();
+  const clearBtn=node('button','Clear','secondary');clearBtn.type='button';clearBtn.dataset.exchange='import-clear';clearBtn.disabled=isDisabled();
+  actions.append(submitBtn,clearBtn);
+
+  const syncKindState=()=>{
+   const opt=retainedImportOptions.find(x=>x.kind===kindSel.value)??retainedImportOptions[0];
+   importKind=opt.kind;
+   fileInput.accept=opt.accept;
+   if(opt.providerLocked){
+    importProvider=opt.defaultProvider;
+    providerInput.value=opt.defaultProvider;
+    providerInput.readOnly=true;
+    providerInput.dataset.locked='true';
+   }else{
+    providerInput.readOnly=false;
+    delete providerInput.dataset.locked;
+    if(!providerInput.value.trim()){importProvider=opt.defaultProvider;providerInput.value=opt.defaultProvider;}
+   }
+   providerInput.disabled=isDisabled();
+  };
+  kindSel.onchange=()=>{
+   const opt=retainedImportOptions.find(x=>x.kind===kindSel.value)??retainedImportOptions[0];
+   importProvider=opt.defaultProvider;
+   providerInput.value=opt.defaultProvider;
+   syncKindState();
+  };
+  providerInput.oninput=()=>{if(!providerInput.readOnly)importProvider=providerInput.value;};
+  syncKindState();
+
+  const loadFile=async(file:File)=>{
+   if(isDisabled())return;
+   if(file.size>MAX_RETAINED_BYTES){
+    message.textContent=`File "${file.name}" exceeds the 1 MB file size limit (${file.size.toLocaleString()} bytes).`;
+    return;
+   }
+   const ticket=epoch;
+   const text=await file.text();
+   if(ticket!==epoch)return;
+   importFileName=file.name;importPayload=text;
+   importFileNote=`Loaded ${file.name} (${file.size.toLocaleString()} bytes) · ready to stage.`;
+   fileNameInput.value=importFileName;payloadArea.value=importPayload;dropMeta.textContent=importFileNote;
+   message.textContent=importFileNote;
+  };
+  fileInput.onchange=()=>{
+   if(isDisabled())return;
+   const f=fileInput.files?.[0];
+   if(f)void loadFile(f);
+  };
+  dropzone.ondragover=event=>{event.preventDefault();if(!isDisabled())dropzone.classList.add('drag-over');};
+  dropzone.ondragleave=()=>{dropzone.classList.remove('drag-over');};
+  dropzone.ondrop=event=>{
+   event.preventDefault();dropzone.classList.remove('drag-over');
+   if(isDisabled())return;
+   const f=event.dataTransfer?.files?.[0];
+   if(f)void loadFile(f);
+  };
+
+  templateBtn.onclick=()=>{
+   if(isDisabled())return;
+   const tpl=buildImportTemplate(importKind,workspace!.defaultBusinessDate,workspace!.defaultObservedAtUtc);
+   importFileName=tpl.fileName;importPayload=tpl.payload;
+   if(!providerInput.readOnly){importProvider=tpl.providerCode;providerInput.value=tpl.providerCode;}
+   importFileNote=`Inserted editable sample template (${tpl.fileName}) · review and edit before staging.`;
+   fileNameInput.value=importFileName;payloadArea.value=importPayload;dropMeta.textContent=importFileNote;
+   message.textContent=importFileNote;
+  };
+
+  clearBtn.onclick=()=>{
+   if(isDisabled())return;
+   importFileName='';importPayload='';importFileNote='';
+   fileNameInput.value='';payloadArea.value='';fileInput.value='';
+   dropMeta.textContent='Accepts JSON, FIXML, or FIX 4.4 files (max 1 MB).';
+  };
+
+  form.onsubmit=event=>{
+   event.preventDefault();if(isDisabled())return;
+   const providerCode=providerInput.value.trim();
+   const fileName=fileNameInput.value.trim();
+   const rawPayload=payloadArea.value;
+   if(!providerCode){message.textContent='Enter a provider code before staging.';return;}
+   if(!fileName){message.textContent='Enter a document filename before staging.';return;}
+   if(!rawPayload.trim()){message.textContent='Drop a file or paste a document before staging.';return;}
+   const byteLen=new TextEncoder().encode(rawPayload).length;
+   if(byteLen>MAX_RETAINED_BYTES){message.textContent=`Document exceeds the 1 MB file size limit (${byteLen.toLocaleString()} bytes).`;return;}
+
+   const kind=importKind;
+   const requestId=newRequestId();
+   void runAction(`Staging ${fileName}…`,async()=>{
+    let endpoint='exchange-intake/import/settlements';
+    let bodyPayload:Record<string,unknown>={requestId,providerCode,fileName,rawPayload};
+    let targetTab:TabName='settlements';
+    if(kind==='clearing-statements'){
+     endpoint='exchange-intake/import/clearing-statements';
+     targetTab='statements';
+    }else if(kind.startsWith('executions:')){
+     endpoint='exchange-intake/import/executions';
+     const format=kind.slice('executions:'.length);
+     bodyPayload={requestId,format,providerCode,fileName,rawPayload};
+     targetTab=canSeeStp()?'executions':'batches';
+    }
+    const res=await o.api<{insertedCount?:number;duplicateCount?:number;replayed?:boolean}>(endpoint,bodyPayload);
+    activeTab=targetTab;
+    importFileNote=`Staged ${fileName} (${res.insertedCount??0} new, ${res.duplicateCount??0} unchanged).`;
+    return `Staged ${fileName} (${res.insertedCount??0} new, ${res.duplicateCount??0} unchanged${res.replayed?', already recorded':''}).`;
+   });
+  };
+
+  form.append(fields,dropzone,payloadWrap,actions);
+  importerPanel.append(summary,form);
  }
 
  function renderSummary(){
@@ -359,7 +651,7 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
  }
 
  function renderActiveTab(){
-  clearAllTables();body.replaceChildren();
+  clearAllCharts();clearAllTables();body.replaceChildren();
   if(!workspace)return;
   ensureVisibleTab();
   if(activeTab==='settlements')renderSettlementsTab();
@@ -632,6 +924,7 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
  }
 
  function renderStatementDetail(host:HTMLElement,cs:ExchangeClearingStatementView){
+  clearAllCharts();
   clearTable('statement-positions');clearTable('statement-requirements');
   clearTable('reconcile-positions');clearTable('reconcile-margins');
   host.replaceChildren();
@@ -660,8 +953,50 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
    cs.requirements.map(r=>[marginComponentLabel(r.component),r.currencyCode,r.amount,clearingMethodLabel(r.methodCode),r.programCode?clearingProgramLabel(r.programCode):'—']),
    cs.requirements.map((r,i)=>`${r.component}:${r.currencyCode}:${i}`),[2]);
 
-  const controls=node('div',undefined,'exchange-intake-reconcile-controls');controls.dataset.exchange='reconcile-controls';
   const resultHost=node('div',undefined,'exchange-intake-reconcile-result');resultHost.dataset.exchange='reconcile-result';
+
+  if(canSeeTrades()){
+   const internalPanel=node('section',undefined,'exchange-reconcile-internal');internalPanel.dataset.exchange='reconcile-internal-panel';
+   internalPanel.append(node('h4','Reconcile against live internal futures books'));
+   const internalFields=node('div',undefined,'exchange-intake-reconcile-controls');
+   const bookLabel=node('label','Internal book scope');
+   const bookSel=node('select');bookSel.dataset.exchange='reconcile-book';
+   bookSel.append(new Option('All visible futures books',''));
+   for(const b of workspace!.bookingDirectory?.books??[]){
+    bookSel.append(new Option(`${b.name} (${b.portfolio})`,b.id));
+   }
+   bookLabel.append(bookSel);
+   internalFields.append(bookLabel);
+
+   let shockInput:HTMLInputElement|undefined;
+   if(workspace!.canRunScenario){
+    const shockLabel=node('label','Price shock fraction (optional — leave blank for positions and variation margin only)');
+    shockInput=node('input');shockInput.type='text';shockInput.dataset.exchange='reconcile-shock';
+    shockInput.value='';shockInput.placeholder='e.g. 0.10';
+    shockLabel.append(shockInput);
+    internalFields.append(shockLabel);
+   }
+
+   const internalBtn=node('button','Reconcile against internal futures books');
+   internalBtn.type='button';internalBtn.dataset.exchange='reconcile-internal-books';internalBtn.disabled=isDisabled();
+   internalBtn.onclick=()=>{
+    if(isDisabled())return;
+    const selectedBook=bookSel.value;
+    const shock=shockInput?.value.trim()||null;
+    void runReconcile(resultHost,sid=>({
+     snapshotId:sid,statementRecordId:cs.id,mode:'InternalBooks',
+     bookPositions:null,assessedRequirements:null,assessedVariationMargin:null,
+     useStatementPositionsForMarginProxy:false,
+     bookIds:selectedBook?[selectedBook]:null,
+     scenarioShockFraction:shock
+    }));
+   };
+   internalFields.append(internalBtn);
+   internalPanel.append(internalFields);
+   host.append(internalPanel);
+  }
+
+  const controls=node('div',undefined,'exchange-intake-reconcile-controls');controls.dataset.exchange='reconcile-controls';
 
   if(workspace!.syntheticImportEnabled){
    const vmLabel=node('label','Assessed variation margin (optional — leave blank if not assessed)');
@@ -704,7 +1039,8 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
    if(ticket!==epoch)return;
    reconciliation=res;
    message.textContent=`Reconciliation status: ${reconciliationStatusLabel(res.status)} (${provenanceLabel(res.provenanceKind)}).`;
-   renderReconciliation(resultHost,res);
+   const liveHost=resultHost.isConnected?resultHost:body.querySelector<HTMLElement>('[data-exchange="reconcile-result"]');
+   if(liveHost&&liveHost.isConnected&&selectedStatementId===res.statementRecordId)renderReconciliation(liveHost,res);
   }catch(error){
    if(ticket===epoch)message.textContent=error instanceof Error?error.message:String(error);
   }finally{
@@ -713,17 +1049,19 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
  }
 
  function renderReconciliation(host:HTMLElement,res:ExchangeClearingReconciliationResult){
+  clearAllCharts();
   clearTable('reconcile-positions');clearTable('reconcile-margins');
   host.replaceChildren();
   const statusLine=node('p',`Status: ${reconciliationStatusLabel(res.status)} · Source: ${provenanceLabel(res.provenanceKind)}`,'exchange-intake-reconcile-status');
   statusLine.dataset.exchange='reconcile-status';statusLine.dataset.status=res.status;
   host.append(statusLine);
 
-  const basisNote=node('p',
-   res.positionBasis==='StatementReportedPositionsOnly'
-    ?'Position basis: statement-reported positions only (simulated margin check; not compared against internal book positions).'
-    :'Position basis: margin inputs supplied for this check.',
-   res.positionBasis==='StatementReportedPositionsOnly'?'exchange-intake-synthetic-badge':'exchange-intake-note');
+  const basisText=res.positionBasis==='StatementReportedPositionsOnly'
+   ?'Position basis: statement-reported positions only (simulated margin check; not compared against internal book positions).'
+   :res.positionBasis==='InternalFuturesBooks'
+    ?`Position basis: live internal futures books (${res.bookScopeLabel??'All visible books'})${res.unvaluedBookPositions?` · ${res.unvaluedBookPositions} unvalued internal position(s) excluded`:''}.`
+    :'Position basis: margin inputs supplied for this check.';
+  const basisNote=node('p',basisText,res.positionBasis==='StatementReportedPositionsOnly'?'exchange-intake-synthetic-badge':'exchange-intake-note');
   basisNote.dataset.exchange='reconcile-position-basis';basisNote.dataset.basis=res.positionBasis;
   host.append(basisNote);
 
@@ -741,8 +1079,43 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
    ]));
   }
 
+  if(res.marginDifferences.length||res.positionDifferences.length){
+   const chartsWrap=node('div',undefined,'exchange-chart-grid');chartsWrap.dataset.exchange='reconcile-charts';
+   host.append(chartsWrap);
+   if(res.marginDifferences.length){
+    const currencies=[...new Set(res.marginDifferences.map(m=>m.currencyCode))];
+    const unit=currencies.length===1?currencies[0]:'amount';
+    const chartHost=node('div',undefined,'exchange-chart-card');chartHost.dataset.exchange='reconcile-margin-chart';
+    chartsWrap.append(chartHost);chartHosts.add(chartHost);
+    renderChart(chartHost,{
+     title:'Stated vs Assessed Margin',
+     subtitle:`${res.clearingHouseCode} · ${res.accountCode} · ${res.businessDate}`,
+     axis:'category',categoryTitle:'Margin component',unit,kind:'bar',
+     series:[
+      {name:'Stated (clearing statement)',points:res.marginDifferences.map(m=>({x:`${marginComponentLabel(m.component)} (${m.currencyCode})`,y:m.statedAmount}))},
+      {name:'Assessed',points:res.marginDifferences.map(m=>({x:`${marginComponentLabel(m.component)} (${m.currencyCode})`,y:m.assessedAmount}))}
+     ]
+    });
+   }
+   if(res.positionDifferences.length){
+    const posChartHost=node('div',undefined,'exchange-chart-card');posChartHost.dataset.exchange='reconcile-position-chart';
+    chartsWrap.append(posChartHost);chartHosts.add(posChartHost);
+    renderChart(posChartHost,{
+     title:'Statement vs Book Lots',
+     subtitle:`${res.positionDifferences.length} contract(s) compared`,
+     axis:'category',categoryTitle:'Contract',unit:'lots',kind:'bar',
+     series:[
+      {name:'Statement long',points:res.positionDifferences.map(p=>({x:p.contractKey,label:formatContractKeyLabel(p.contractKey),y:p.statementLongLots}))},
+      {name:'Book long',points:res.positionDifferences.map(p=>({x:p.contractKey,label:formatContractKeyLabel(p.contractKey),y:p.bookLongLots}))},
+      {name:'Statement short',points:res.positionDifferences.map(p=>({x:p.contractKey,label:formatContractKeyLabel(p.contractKey),y:p.statementShortLots}))},
+      {name:'Book short',points:res.positionDifferences.map(p=>({x:p.contractKey,label:formatContractKeyLabel(p.contractKey),y:p.bookShortLots}))}
+     ]
+    });
+   }
+  }
+
   drawTable('reconcile-positions',host,'Position reconciliation',
-   ['Contract','Status','Stmt long','Stmt short','Book long','Book short','Stmt price','Book price','Stmt VM','Book VM'],
+   ['Contract','Status','Statement long','Statement short','Book long','Book short','Statement price','Book price','Statement VM','Book VM'],
    ['contract','status','slong','sshort','blong','bshort','sprice','bprice','svm','bvm'],
    res.positionDifferences.map(p=>[formatContractKeyLabel(p.contractKey),positionReconciliationLabel(p.status),rawNum(p.statementLongLots),rawNum(p.statementShortLots),rawNum(p.bookLongLots),rawNum(p.bookShortLots),rawNum(p.statementPrice),rawNum(p.bookPrice),rawNum(p.statementVariationMargin),rawNum(p.bookVariationMargin)]),
    res.positionDifferences.map(p=>p.contractKey),[2,3,4,5,6,7,8,9],undefined,
@@ -1080,7 +1453,7 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
   try{
    const sid=o.snapshotId();
    if(!sid){
-    workspace=undefined;clearAllTables();tiles.replaceChildren();syntheticBar.hidden=true;body.replaceChildren();renderTabState();
+    workspace=undefined;clearAllCharts();clearAllTables();tiles.replaceChildren();importerPanel.replaceChildren();importerPanel.hidden=true;syntheticBar.hidden=true;body.replaceChildren();renderTabState();
     message.textContent='Select an active market context to read exchange intake.';return;
    }
    if(!afterMessage)message.textContent='Reading exchange intake…';
@@ -1090,6 +1463,7 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
    if(!syntheticDateValue)syntheticDateValue=data.defaultBusinessDate;
    reconciliation=undefined;
    renderSummary();
+   renderImporterPanel();
    renderSyntheticBar();
    renderTabState();
    renderActiveTab();
@@ -1099,7 +1473,7 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
     :`Historical view (read-only) · ${data.summary.settlementCount} settlement revisions${stpNote} and ${data.summary.clearingStatementCount} clearing statements visible at this cutoff.`);
   }catch(error){
    if(ticket===epoch){
-    workspace=undefined;clearAllTables();tiles.replaceChildren();syntheticBar.hidden=true;body.replaceChildren();renderTabState();
+    workspace=undefined;clearAllCharts();clearAllTables();tiles.replaceChildren();importerPanel.replaceChildren();importerPanel.hidden=true;syntheticBar.hidden=true;body.replaceChildren();renderTabState();
     message.textContent=error instanceof Error?error.message:String(error);
    }
   }
@@ -1108,15 +1482,20 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
  function refresh(){
   if(!workspace)return;
   renderSummary();
+  renderImporterPanel();
   renderSyntheticBar();
   renderTabState();
   renderActiveTab();
  }
 
+ function leave(){
+  clearAllCharts();clearAllTables();
+ }
+
  function sync(){
   const disabled=isDisabled();
   renderTabState();
-  root.querySelectorAll<HTMLButtonElement|HTMLInputElement|HTMLSelectElement>('button,input,select').forEach(el=>{
+  root.querySelectorAll<HTMLButtonElement|HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement>('button,input,select,textarea').forEach(el=>{
    if(!el.closest('.standard-data-grid')&&!el.closest('.table-filters')&&!el.closest('.grid-column-filters'))el.disabled=disabled;
   });
  }
@@ -1126,8 +1505,10 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
   workspace=undefined;selectedSettlementId=undefined;selectedStatementId=undefined;selectedExecutionId=undefined;selectedBatchId=undefined;
   editingMapping=undefined;editingAccountMapping=undefined;
   reconciliation=undefined;prefillMapping=undefined;prefillAccountMapping=undefined;syntheticDateValue='';
-  clearAllTables();layouts.clear();
-  tiles.replaceChildren();syntheticBar.replaceChildren();syntheticBar.hidden=true;body.replaceChildren();message.textContent='';
+  importKind='settlements';importProvider='CME';importFileName='';importPayload='';importFileNote='';
+  delete importerPanel.dataset.initialized;
+  clearAllCharts();clearAllTables();layouts.clear();
+  tiles.replaceChildren();importerPanel.replaceChildren();importerPanel.hidden=true;syntheticBar.replaceChildren();syntheticBar.hidden=true;body.replaceChildren();message.textContent='';
   renderTabState();
  }
 
@@ -1135,6 +1516,7 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
 
  return {
   reset,
+  leave,
   refresh,
   async load(){await loadInternal();sync();},
   sync

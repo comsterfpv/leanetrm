@@ -493,3 +493,87 @@ test('exchange intake renders feed-supplied cut time read-only and edits absent 
  assert.equal(inspectCall.body.localTime,'2020-12-19T13:30:15');
  assert.equal(await evaluate("calls.find(c=>c.path==='exchange-intake/settlements/promote').body.observedAtUtc"),'2020-12-19T19:30:00Z');
 }));
+
+test('D532 hosted mode keeps synthetic bar hidden while exposing exchange file importer and live InternalBooks ECharts reconciliation with human labels',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage(page,async evaluate=>{
+ const hostedWorkspace=stpFixture({canEdit:true,canReadStp:true,canReadTrades:true,canBookTrades:true,canRunScenario:true,syntheticImportEnabled:false});
+ const liveReconcile={
+  statementRecordId:'cs-1',statementId:'CME-STMT-20201218-01',revisionNumber:1,
+  clearingHouseCode:'CME_CLEARING',clearingFirmCode:'FCM-01',accountCode:'ACCT-01',accountClass:'CustomerSegregated',
+  businessDate:'2020-12-18',mode:'InternalBooks',provenanceKind:'InternalEstimate',positionBasis:'InternalFuturesBooks',status:'VarianceObserved',
+  marginProxySummary:{adapterId:'native_futures_pv_scenario_scan',methodFamily:'InternalScenarioScan',methodVersion:'native_futures_pv_scenario_scan_v1',resultKind:'InternalEstimate',currencyCode:'USD',initialMargin:'19650.00',maintenanceMargin:'0',addOnMargin:'0',totalRequirement:'19650.00',inputSha256:'3'.repeat(64),outputSha256:'4'.repeat(64)},
+  positionDifferences:[{contractKey:'NYMEX|SYN_NG|SYN_NG_202012|2020-12|Future||',status:'QuantityMismatch',statementLongLots:'10',statementShortLots:'0',bookLongLots:'6',bookShortLots:'0',statementPrice:'3.275',bookPrice:'3.275',statementVariationMargin:'2500.00',bookVariationMargin:'1500.00'}],
+  marginDifferences:[
+   {component:'InitialMargin',currencyCode:'USD',statedAmount:'27071.00',assessedAmount:'19650.00',variance:'-7421.00',matched:false,coverageComplete:true},
+   {component:'VariationMargin',currencyCode:'USD',statedAmount:'1600.00',assessedAmount:'1500.00',variance:'-100.00',matched:false,coverageComplete:true}
+  ],
+  unvaluedBookPositions:1,bookScopeLabel:'Book A'
+ };
+ await evaluate(`(async()=>{
+  const {setupExchangeIntake}=await import('/exchange-intake.js');
+  window.calls=[];window.pageErrors=[];
+  window.addEventListener('error',e=>{if(!/ResizeObserver loop/.test(e.message))pageErrors.push(e.message);});
+  window.api=async(path,body)=>{
+   calls.push({path,body:body===undefined?null:structuredClone(body)});
+   if(path.startsWith('exchange-intake?'))return structuredClone(${JSON.stringify(hostedWorkspace)});
+   if(path==='exchange-intake/import/settlements')return {insertedCount:1,duplicateCount:0,replayed:false};
+   if(path==='exchange-intake/import/executions')return {insertedCount:1,duplicateCount:0,replayed:false};
+   if(path==='exchange-intake/clearing-statements/reconcile')return structuredClone(${JSON.stringify(liveReconcile)});
+   throw Error('Unexpected API call: '+path);
+  };
+  window.view=setupExchangeIntake(document.querySelector('#host'),{api,snapshotId:()=>'snap-1',zone:()=>'UTC',busy:()=>false});
+  await window.view.load();
+ })()`);
+ await waitFor(evaluate,"document.querySelector('[data-exchange=\"file-importer\"]').hidden===false");
+ // Hosted mode hides synthetic loopback buttons, shows importer open by default with plain-language copy (no D238/MiB/API paths).
+ assert.equal(await evaluate("document.querySelector('[data-exchange=\"synthetic-bar\"]').hidden"),true);
+ assert.equal(await evaluate("document.querySelector('[data-exchange=\"file-importer\"]').open"),true);
+ const importerCopy=await evaluate("document.querySelector('[data-exchange=\"file-importer\"]').textContent");
+ assert.doesNotMatch(importerCopy,/D238|MiB|UTF-8|\/api\/exchange-intake|Private HTTP seeders/);
+
+ // Insert sample template for Settlements JSON and submit -> posts to exchange-intake/import/settlements.
+ await evaluate("document.querySelector('[data-exchange=\"import-template\"]').click()");
+ await settle();
+ assert.match(await evaluate("document.querySelector('[data-exchange=\"import-filename\"]').value"),/^settlements-2020-12-18\.json$/);
+ await evaluate("document.querySelector('[data-exchange=\"import-submit\"]').click()");
+ await waitFor(evaluate,"calls.some(c=>c.path==='exchange-intake/import/settlements')");
+ const setCall=await evaluate("calls.find(c=>c.path==='exchange-intake/import/settlements')");
+ assert.equal(setCall.body.providerCode,'CME');
+ assert.equal(setCall.body.fileName,'settlements-2020-12-18.json');
+
+ // Switch kind to CME FIXML XML -> provider locks to CME; template inserts XML; submit posts to exchange-intake/import/executions.
+ await evaluate(`(()=>{
+  const sel=document.querySelector('[data-exchange="import-kind"]');
+  sel.value='executions:CmeFixml';sel.dispatchEvent(new Event('change',{bubbles:true}));
+  document.querySelector('[data-exchange="import-template"]').click();
+ })()`);
+ await settle();
+ assert.equal(await evaluate("document.querySelector('[data-exchange=\"import-provider\"]').readOnly"),true);
+ assert.equal(await evaluate("document.querySelector('[data-exchange=\"import-provider\"]').value"),'CME');
+ await evaluate("document.querySelector('[data-exchange=\"import-submit\"]').click()");
+ await waitFor(evaluate,"calls.some(c=>c.path==='exchange-intake/import/executions')");
+ const stpCall=await evaluate("calls.find(c=>c.path==='exchange-intake/import/executions')");
+ assert.equal(stpCall.body.format,'CmeFixml');
+ assert.equal(stpCall.body.providerCode,'CME');
+
+ // Switch to Clearing statements -> synthetic proxy hidden, live InternalBooks reconciliation visible with plain labels and ECharts charts.
+ await evaluate("document.querySelector('[data-exchange-tab=\"statements\"]').click()");
+ await waitFor(evaluate,"!!document.querySelector('[data-exchange=\"reconcile-internal-books\"]')");
+ assert.equal(await evaluate("document.querySelector('[data-exchange=\"reconcile-synthetic\"]')"),null);
+ assert.equal(await evaluate("document.querySelector('[data-exchange=\"reconcile-shock\"]').value"),'');
+ assert.doesNotMatch(await evaluate("document.querySelector('[data-exchange=\"reconcile-internal-panel\"]').textContent"),/RiskEngine/);
+ await evaluate(`(()=>{
+  document.querySelector('[data-exchange="reconcile-book"]').value='book-a';
+  document.querySelector('[data-exchange="reconcile-shock"]').value='0.10';
+  document.querySelector('[data-exchange="reconcile-internal-books"]').click();
+ })()`);
+ await waitFor(evaluate,"!!document.querySelector('[data-exchange=\"reconcile-margin-chart\"] canvas')&&!!document.querySelector('[data-exchange=\"reconcile-position-chart\"] canvas')");
+ const recCall=await evaluate("calls.find(c=>c.path==='exchange-intake/clearing-statements/reconcile')");
+ assert.equal(recCall.body.mode,'InternalBooks');
+ assert.deepEqual(recCall.body.bookIds,['book-a']);
+ assert.equal(recCall.body.scenarioShockFraction,'0.10');
+ assert.equal(await evaluate("document.querySelector('[data-exchange=\"reconcile-position-basis\"]').dataset.basis"),'InternalFuturesBooks');
+ assert.match(await evaluate("document.querySelector('[data-exchange=\"reconcile-position-basis\"]').textContent"),/Book A.*1 unvalued/);
+ assert.match(await evaluate("document.querySelector('[data-exchange-table=\"reconcile-margins\"]').textContent"),/Initial margin/);
+ assert.doesNotMatch(await evaluate("document.querySelector('[data-exchange-table=\"reconcile-margins\"]').textContent"),/InitialMargin/);
+ assert.deepEqual(await evaluate('pageErrors'),[]);
+}));

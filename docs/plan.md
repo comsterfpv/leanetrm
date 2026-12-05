@@ -125,8 +125,8 @@ explicit. Planned delivery areas include:
   statements/determinants, bounded charge estimates, corrections, disputes and
   cash reconciliation before broader charge coverage.
 - [Exchange and clearing connectors](exchange-connectors.md) (D519, merged in
-  PR #468; D527, merged in PR #471; D529 implemented on branch
-  `exchange-stp-intake`):
+  PR #468; D527, merged in PR #471; D529, merged in PR #477; D532 implemented on
+  local branch `exchange-hosted-importer-margin-ui`):
   D519 provides managed interfaces, clean-room wire adapters and synthetic
   loopback proxies for trade capture STP (CME FIXML, ICE FIX 4.4, generic
   broker drop-copy), CME/ICE settlements, unified ISO power interval and
@@ -139,8 +139,11 @@ explicit. Planned delivery areas include:
   `0480_exchange_stp_intake.sql` (private RLS staging for STP executions,
   external account-to-book mappings and booking receipts), strict role privacy,
   reviewed atomic native futures booking via `FuturesStore.Book`, and
-  role-gated **Executions (STP)** and **Account mappings** tabs. Reviewed STP
-  booking for options/swaps, live internal book-position reconciliation,
+  role-gated **Executions (STP)** and **Account mappings** tabs. D532 (local
+  branch) adds hosted-safe retained-file / payload import (`OperatorRetainedFile`,
+  4 MiB Kestrel/Nginx route caps, drag-and-drop UI) and live `InternalBooks`
+  clearing-statement reconciliation (`0484_exchange_contract_mappings_read.sql`,
+  dual ECharts comparison charts). Reviewed STP booking for options/swaps,
   scheduled polling workers, persistent FIX sessions and live venue
   qualification remain planned.
 - [Margin method integration](margin-adapters.md)
@@ -152,8 +155,13 @@ explicit. Planned delivery areas include:
   external CME SPAN 2 / ICE IRM 1–2 / SIMM proxy clients and synthetic loopback
   proxies; D527 (merged in PR #471) exposes local synthetic CME SPAN 2 / ICE
   IRM 2 statement reconciliation inside `Markets → Exchange intake` (gated off in
-  hosted mode). Persisted bilateral/cleared margin sets, calls, collateral and
-  official clearing conformance remain planned.
+  hosted mode); D532 (local branch `exchange-hosted-importer-margin-ui`) adds
+  the hosted-safe **`Risk → Margin`** workbench (`POST /api/margin/catalog`,
+  `POST /api/margin/evaluate`) evaluating real booked native futures across
+  `NativeScenarioScan`, `LocalSpanRiskArray` and `BcbsIoscoSchedule` under
+  `InternalEstimate` provenance and certified D375 `known_from` cutoffs.
+  Persisted bilateral/cleared margin sets, calls, collateral and official
+  clearing conformance remain planned.
 - [Settlements view](#settlements-view-d507) (D507, P47): one cross-product read
   of determined obligations and recorded cash in P46's Settlements group, then
   agent-proposed extraction from received documents and futures broker statements.

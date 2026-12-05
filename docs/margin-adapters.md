@@ -8,9 +8,15 @@ boundary proposed in
 [cross-trade netting and cross margining](cross-trade-netting-margin-design.md#margin-methodology-adapters).
 Merged on master in PR #471 (D527), persisted clearing statements and
 local-only synthetic CME SPAN 2 / ICE IRM 2 statement reconciliation are wired
-into `Markets → Exchange intake` (gated off in hosted mode). Database persistence of bilateral margin agreements, clearing accounts,
-retained assessments, margin calls, collateral movements, dedicated margin/collateral
-UI screens and official clearing-house conformance certification remain
+into `Markets → Exchange intake` (gated off in hosted mode). Implemented on
+local branch `exchange-hosted-importer-margin-ui` (D532), the hosted-safe **`Risk → Margin`** analytics workbench
+(`MarginAnalyticsStore`, `MarginAnalyticsRoutes`, `web/src/margin-workbench.ts`)
+and live `InternalBooks` clearing-statement reconciliation evaluate booked
+native futures across `NativeScenarioScan`, `LocalSpanRiskArray` and
+`BcbsIoscoSchedule` with explicit `InternalEstimate` provenance and D375
+certified `known_from` enforcement. Database persistence of bilateral margin
+agreements, clearing accounts, retained assessments, margin calls, collateral
+movements and official clearing-house conformance certification remain
 **planned** work (Phases D–G of the
 [netting and margin plan](cross-trade-netting-margin-plan.md)).
 
@@ -115,14 +121,47 @@ Malformed records, wrong scenario counts, duplicate contracts, invalid cover
 fractions or undeclared combined commodities fail closed with
 `margin_parameter_format`.
 
-## Remaining work (not implemented by D519 / D527)
+## Hosted-safe `Risk → Margin` analytics workbench (D532, local branch `exchange-hosted-importer-margin-ui`)
+
+[`MarginAnalyticsStore`](../src/OpenEtrm.Api/MarginAnalyticsStore.cs),
+[`MarginAnalyticsRoutes`](../src/OpenEtrm.Api/MarginAnalyticsRoutes.cs) and
+[`web/src/margin-workbench.ts`](../web/src/margin-workbench.ts) expose live
+futures initial-margin analytics in **both hosted and local preview** modes for
+accounts holding `ReadMarketData`, `ReadTrades` and `RunScenario`:
+
+| Method & route | Required authority | Purpose |
+| --- | --- | --- |
+| `POST /api/margin/catalog` | `ReadMarketData + ReadTrades + RunScenario` | Read visible futures books/portfolios, valued vs unvalued position counts, exact valuation/cutoff timestamps and supported local methodologies |
+| `POST /api/margin/evaluate` | `ReadMarketData + ReadTrades + RunScenario` | Evaluate real booked native futures holdings across `NativeScenarioScan`, `LocalSpanRiskArray` or `BcbsIoscoSchedule` with zero silent parameter defaults |
+
+Key contracts enforced by D532:
+- **Explicit provenance:** every response carries `MarginResultKind.InternalEstimate`
+  and `isOfficialClearingStatement = false` with a prominent UI provenance
+  banner and deterministic SHA-256 input/output audit digests.
+- **Exact D375 temporal receipts:** valuation reads certified `known_from`
+  receipts from `market_data.knowledge_events` /
+  `market_data.market_knowledge_receipts` under `PinnedContext.Exact(view.Context)`
+  without widening `knowledgeCutoffUtc` or falling back to `UtcNow`.
+- **Exact unit and notional fidelity:** `ComputeExactNotional` multiplies
+  `|mark| × Quote.Multiplier × LotSize × |lots|`; `BcbsIoscoSchedule` passes
+  unrounded exact notionals and leaves scenario PV fields null;
+  `LocalSpanRiskArray` derives 4-decimal exact per-lot scan ranges via
+  `RiskEngine`, requires explicit `InitialToMaintenanceRatio`, scales standalone
+  IM consistently on initial-margin basis and emits non-duplicated components.
+- **Presentation-only UI:** multi-currency tabs keep currencies strictly
+  separated, dual ECharts canvases (`renderChart`) visualize scenario PV/exposure
+  ladders and per-contract standalone IM, and Tabulator grids
+  (`renderDataGrid`) present contract attribution, component breakdown and
+  excluded/unvalued positions with clean `leave()` / `reset()` disposal.
+
+## Remaining work (not implemented by D519 / D527 / D532)
 
 - PostgreSQL persistence for bilateral margin agreements, clearing accounts,
   retained margin assessments, margin calls, disputes and collateral movements
-  (Phases D–F; external clearing statements and local synthetic CME/ICE
-  reconciliation are persisted in D527).
+  (Phases D–F; external clearing statements, live `InternalBooks` reconciliation
+  and live `Risk → Margin` analytical evaluation are implemented in D527/D532).
 - Official qualification of live CME SPAN 2, ICE IRM 2 or licensed ISDA SIMM
   endpoints against authorized reference portfolios and data entitlements
   (Phase G).
-- Dedicated bilateral/cleared margin-call and collateral browser UI workspaces
+- Dedicated bilateral/cleared margin-call and collateral operations UI screens
   and scheduled/queued margin assessment jobs.

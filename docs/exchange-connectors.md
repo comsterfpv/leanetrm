@@ -14,12 +14,17 @@ Status:
   mappings and reviewed atomic native futures booking
   (`db/migrations/0480_exchange_stp_intake.sql`, `ExchangeStpStore`,
   **Executions (STP)** and **Account mappings** tabs in `Markets → Exchange
-  intake`) are **implemented on branch `exchange-stp-intake`** (D529), verified
-  against stock PostgreSQL 19.0 and headless Chrome.
-- Live book-position clearing reconciliation, reviewed STP booking for
-  futures options and cleared swaps, persistent FIX sessions, scheduled
-  connector polling jobs, live exchange sandbox qualification and hosted
-  deployment remain **planned** work.
+  intake`) are **merged on master in PR #477** (D529).
+- Hosted-safe retained-file / payload import (`OperatorRetainedFile` across
+  settlements, clearing statements, CME FIXML, ICE FIX 4.4 and Broker JSON with
+  4 MiB Kestrel/Nginx request body limits and drag-and-drop UI) and live
+  internal-book clearing reconciliation (`Mode = "InternalBooks"`,
+  `db/migrations/0484_exchange_contract_mappings_read.sql`, dual ECharts
+  comparison charts) are **implemented on local branch
+  `exchange-hosted-importer-margin-ui`** (D532).
+- Reviewed STP booking for futures options and cleared swaps, persistent FIX
+  sessions, scheduled connector polling jobs, live exchange sandbox
+  qualification and hosted deployment remain **planned** work.
 
 ## Licensing and clean-room boundary
 
@@ -246,16 +251,53 @@ mappings and reviewed atomic booking into the native futures ledger:
   D238 replay runs before frame pinning so retries with identical
   whitespace-normalized memos succeed across rotated `snapshotId` values.
 
-### API routes (D527, D529)
+## Hosted-safe retained-file import and live internal-book clearing reconciliation (D532, local branch `exchange-hosted-importer-margin-ui`)
+
+Unlike `/api/exchange-intake/synthetic/*` and `SyntheticMarginProxy` (which
+remain disabled in `hosted-pilot` mode), D532 adds hosted-safe intake and live
+reconciliation paths available in **both hosted and local preview** modes:
+
+- **Operator retained-file / payload import (`OperatorRetainedFile`):**
+  `POST /api/exchange-intake/import/settlements`,
+  `POST /api/exchange-intake/import/clearing-statements` and
+  `POST /api/exchange-intake/import/executions` (`CmeFixml`, `IceFix44`,
+  `BrokerDropCopyJson`) accept retained files from either the `Markets →
+  Exchange intake` drag-and-drop / raw-payload importer panel or private HTTP
+  seeders. Kestrel (`Program.cs`) and Nginx (`deploy/nginx.conf.template`) allow
+  up to `4 MiB` JSON request bodies on those three endpoints while
+  `ConnectorHttpGuard.ValidateRetainedDocument` enforces `<= 1 MiB` strict UTF-8
+  bytes, safe ASCII filenames without traversal, SHA-256 evidence digesting,
+  complete (non-paginated) batches, DB-aligned code/date/revision/line-count
+  bounds, working-mode `ImportObservations` authority and D238 replay /
+  no-phantom-batch deduplication.
+- **Live internal-book clearing reconciliation (`Mode = "InternalBooks"`):**
+  `POST /api/exchange-intake/clearing-statements/reconcile` in `InternalBooks`
+  mode requires `ReadTrades` (plus `RunScenario` when an explicit
+  `ScenarioShockFraction` is supplied), extracts live valued internal futures
+  positions via `FuturesStore.ReadValuedPositions` (resolving exact
+  `SettlementSource.ObservationSeries.Id`), maps contracts via unbounded
+  D375-visible latest contract mappings
+  ([`0484_exchange_contract_mappings_read.sql`](../db/migrations/0484_exchange_contract_mappings_read.sql):
+  `market_data.read_latest_exchange_contract_mappings`) or verbatim native
+  coordinates, refuses conflicting currencies, mark prices or overlapping
+  requirements, never defaults Variation Margin currency, tracks direct-scan
+  exclusions in `unvaluedBookPositions`, and renders dual ECharts comparison
+  charts (`Stated vs Assessed Margin` and `Statement vs Book Lots`) above the
+  reconciliation grids.
+
+### API routes (D527, D529, D532)
 
 | Method & route | Required authority | Purpose |
 | --- | --- | --- |
 | `GET /api/exchange-intake?snapshotId=…` | `ReadMarketData` (+ optional `ImportObservations` / `ReadTrades` / `BookTrade`) | Read visible summary counts, contract mappings, batches, staged settlements (with backend revision deltas and promotion receipts), clearing statements, sealed native series/source choices, and role-gated STP executions, external account mappings and booking directory |
 | `POST /api/exchange-intake/mappings/save` | `ImportObservations` (working) | Save/revise an explicit exchange-contract-to-native-series mapping (`expectedRevision` optimistic concurrency) |
+| `POST /api/exchange-intake/import/settlements` | `ImportObservations` (working, hosted & local) | Stage an operator-retained settlement JSON document under `OperatorRetainedFile` provenance (up to 1 MiB UTF-8 / 4 MiB HTTP JSON wrapper) |
 | `POST /api/exchange-intake/synthetic/settlements` | `ImportObservations` (working, local preview only) | Import synthetic CME or ICE settlement batches (Rev 1 or Rev 2 correction) via the loopback proxy adapters (`403` in hosted mode) |
 | `POST /api/exchange-intake/settlements/promote` | `ImportObservations` (working) | Atomically promote a staged settlement revision into native `market_data.observations` (and linked `corrects_id` chain for Rev `N > 1`) |
+| `POST /api/exchange-intake/import/clearing-statements` | `ImportObservations` (working, hosted & local) | Stage an operator-retained clearing-statement JSON document under `OperatorRetainedFile` provenance |
 | `POST /api/exchange-intake/synthetic/clearing-statements` | `ImportObservations` (working, local preview only) | Import synthetic CME or ICE clearing statements via the loopback proxy adapters (`403` in hosted mode) |
-| `POST /api/exchange-intake/clearing-statements/reconcile` | `ReadMarketData` | Reconcile a visible clearing statement using `ExplicitInputs` or (local preview only) `SyntheticMarginProxy` |
+| `POST /api/exchange-intake/clearing-statements/reconcile` | `ReadMarketData` (`ExplicitInputs` / local `SyntheticMarginProxy`); `ReadTrades` (+ `RunScenario` if shocked) for `InternalBooks` | Reconcile a visible clearing statement using `ExplicitInputs`, live `InternalBooks` (hosted & local), or local-only `SyntheticMarginProxy` |
+| `POST /api/exchange-intake/import/executions` | `ImportObservations` (working, hosted & local) | Stage an operator-retained CME FIXML, ICE FIX 4.4 (`35=AE`) or Broker JSON drop-copy execution file under `OperatorRetainedFile` provenance |
 | `POST /api/exchange-intake/synthetic/executions` | `ImportObservations` (working, local preview only) | Import synthetic CME FIXML, ICE FIX 4.4 or Broker JSON drop-copy STP execution batches via the loopback proxy adapters (`403` in hosted mode) |
 | `POST /api/exchange-intake/account-mappings/save` | `BookTrade` (working) | Save/revise an explicit external account-to-book mapping with exact-version legal entity, counterparty and broker revisions (`expectedRevision` optimistic concurrency) |
 | `POST /api/exchange-intake/executions/book` | `BookTrade` (working) | Atomically book the latest active staged STP `Future` execution into native `trading.trades` / `trading.execution_brokers` via `FuturesStore.Book` |
@@ -276,14 +318,11 @@ mappings and reviewed atomic booking into the native futures ledger:
 - **New clearing house:** implement `IClearingStatementConnector` and reconcile
   explicitly with `ClearingStatementReconciler.Reconcile`.
 
-## Remaining work (not implemented by D519 / D527 / D529)
+## Remaining work (not implemented by D519 / D527 / D529 / D532)
 
 - Reviewed STP booking workflows for `FuturesOption` and `ClearedSwap`
   executions and explicit post-booking amendment workflows for later STP
   revisions after an execution stream is already booked.
-- Live internal book-position extraction into clearing-statement reconciliation
-  (the UI explicit-input action currently self-checks the statement baseline
-  while custom book positions are accepted via API `ExplicitInputs`).
 - Persisted bilateral/cleared margin calls, collateral inventory/custody and
   scheduled connector polling jobs.
 - Persistent FIX session management (logon/heartbeat/sequence-gap resend) for
