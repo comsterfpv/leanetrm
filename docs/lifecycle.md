@@ -237,11 +237,13 @@ accepted historical event as if it were a new command, dispatch payments, send
 notifications or recalculate event facts using current models. Access to replayed
 state/results still uses current permissions.
 
-Retain the event schema and compatible handler/projection versions needed for
-reconstruction, or provide an explicit tested migration of event representation.
+A change to the event representation migrates the stored events forward with an
+explicit tested migration in the same release. Earlier event schemas and
+handler/projection versions are not kept
+([D541](decisions.md#d541--no-bloat-and-no-legacy-support-one-current-state-on-every-installation)).
 Do not silently run historical events through incompatible current handlers. If
-the supported historical implementation/migration is unavailable, report that
-reconstruction is unsupported rather than fabricate a state.
+no tested migration covers an event, report that reconstruction is unsupported
+rather than fabricate a state.
 
 ## 8. Due-event processing and downstream effects
 

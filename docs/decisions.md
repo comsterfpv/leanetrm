@@ -314,7 +314,7 @@ remaining bounds are recorded with the executable consumers in the linked contra
 | D78 | Populate the standard local blotter with explicit weekday executions | Eight synthetic January futures trades use existing authorized commands and stable request identities. The four weekday market frames show cumulative holdings; no inferred roll, weekend sample or real-market calendar claim |
 | D79 | Standardize ordinary table workspaces and persist named blotter layouts per account | Open directly to trade rows with toolbar controls for columns, filters and managed pivots. Store bounded versioned presentation layouts under current human identity/workspace RLS; reject concurrent stale saves/deletes. Layouts contain no financial context, authority or results; production sign-in remains separate |
 | D80 | Use pinned public presentation components for shared grids and charts | Tabulator serves the trading grid; Apache ECharts serves curves, histories and position profiles. Self-host assets and preserve required licenses/notices. Exact decimal values and all financial aggregation remain managed inputs/results |
-| D81 | Save row/column pivot and grid/chart layouts as versioned account presentation state | Version 2 adds split dimensions, column order/widths/sorting and chart choices; retain version 1 compatibility. Exact typed partitions survive matrix reshaping, missing cells remain blank and draft revisions survive financial refresh/date changes |
+| D81 | Save row/column pivot and grid/chart layouts as versioned account presentation state | Version 2 adds split dimensions, column order/widths/sorting and chart choices; D541 supersedes its retained version 1 compatibility. Exact typed partitions survive matrix reshaping, missing cells remain blank and draft revisions survive financial refresh/date changes |
 | D82 | Start shared risk with immutable absolute live-quote overlays and within-run affected reuse | Pin exact dated inputs; preserve observed facts, rebuild declared affected nodes once per scenario and invoke eligible black-box unit valuations. Reject unsupported shock/scaling conventions. Measure actual curve/pricer work against independent full repricing |
 | D83 | Qualify open futures sensitivity separately from settlement PV | The first blotter consumer retains Unprocessed settlement and execution bases; report base/up/down execution P&L, shock changes and exact position-scale delta/gamma with explicit units. RunScenario is separate from Trader authority; full futures PV and durable runs require further contracts |
 | D84 | Keep side families small and behavior-based | FixedSide, FloatingSide, PhysicalSide and OptionSide cover the general families; D110 supersedes the artificial FuturesSide requirement. Instrument classes specify supported side types and relationships. Commodity, receipt/payment direction and configurable financial terms do not create additional side subclasses. Preserve signed membership coefficients and trade-owned signed quantities without a second direction sign. This records design, not a completed generic hierarchy refactor |
@@ -517,6 +517,7 @@ remaining bounds are recorded with the executable consumers in the linked contra
 | D417 | Use explicit independent Sides for every non-exchange Instrument, including one-Side cash, holdings and service rights | Owner requirement, 2026-11-16. Futures and futures options are the only exceptions. Side owns valuation and schedule behavior; Instrument owns memberships and composition. UI booking, review and saved-trade inspection show those actual memberships. [Details](#d417--explicit-sides-for-every-non-exchange-instrument). Implementation and qualification remain separate. |
 
 | D418 | Publish ordinary final point TraderMarks independently of trade adoption | Exact source/point, business and knowledge coordinates, explicit signed values and predecessor controls. Genuine observations and native receipts implement D238; optional input reconstruction cannot prevent or undo publication. [Contract](point-trader-marks.md). The combined facility, certificate and financial Transport baseline passes native, managed, populated-upgrade and actual browser checks. Subsequent Side alignment and release remain open. |
+| D541 | No bloat and no legacy support: one current state on every installation | Owner requirement, 2026-12-05. Every installation runs the current release, and nothing supports an earlier one. A change removes what it replaces in the same change: its migration drops obsolete tables and columns, and superseded code is deleted. No compatibility wrappers, dual-format readers, fallbacks or deprecated endpoints. Retained data is converted forward, or refused until an operator clears, archives or rebooks it. Business history, receipts and applied migrations are kept. [Details](#d541--no-bloat-and-no-legacy-support-one-current-state-on-every-installation) |
 
 ### Nested custom-curve previews (D193 and D302)
 
@@ -664,7 +665,7 @@ and correction lifecycle; existing final-only fixing admission is unchanged.
 | O05 | Company/workspace/book/portfolio scope relationships | Capability matrix, delegation/elevation and current security classification after historical book transfers; decide before persistent business operations |
 | O06 | Approval thresholds and separation-of-duties defaults | Action classes, exact payloads, authority revalidation and atomic consumption; decide before enabling policy-controlled writes |
 | O07 | Date-to-knowledge resolution implementation | Mandatory baseline date selector; qualify publication/commit semantics, valid interval storage under timestamp ties/regressions, consistent cross-scope cuts, dependency closure, lag and recovery before exposure. D435 removes generic context storage and its reclaiming requirement. |
-| O08 | Historical engine retention and upgrade compatibility | Replay fixtures across a schema/model upgrade; decide before claiming exact historical replay |
+| O08 | Historical engine retention and upgrade compatibility | D541 settles retention: earlier engines are not kept. Replay fixtures across a schema/model upgrade are still required before claiming exact historical replay |
 | O09 | Initial model providers and supported capabilities | Common adapter conformance plus task outcomes; product operations remain provider independent. P27 proposes three protocol adapters for five vendors; conformance against a fake provider does not close this item, which stays open until real-provider task outcomes are recorded |
 | O10 | Performance deployment envelope | The page target is less than one second (D142). Qualify supported data volume, network conditions, cold/warm behavior, concurrent clients and calculation workloads before broader performance acceptance. Page-assistant phase 1 performance acceptance waits on it (ai-assistant.md §13) |
 | O11 | Audit, market-data and conversation retention | Access, redaction, deletion/export obligations and retained replay needs; decide before real data. The hosted page assistant keeps conversations until an installation needs a retention policy (D192) |
@@ -1566,7 +1567,8 @@ denied read clears the detail rather than substituting current data.
   row aggregation, and a benchmark that names rows, nodes, scenarios and memory.
 - How existing trades move to the new definitions. The economic identities of the
   sides change, so stored swaps and PPAs are rebooked under new definition versions
-  (no migration shims, per the repository's no-backwards-compatibility rule). On the
+  (no migration shims, per the repository's no-backwards-compatibility rule, since
+  recorded as [D541](#d541--no-bloat-and-no-legacy-support-one-current-state-on-every-installation)). On the
   hosted pilot this is a reseed.
 - Futures are unchanged: `FuturesContract` stays a leaf instrument (D110), and
   `ForwardContract` composes the new sides.
@@ -12724,3 +12726,67 @@ Consequences and limits.
   quarantine of a release past the bound. Not run: the Docker release
   qualification (`tools/check_release_docker.py`), a published release or an
   installed host.
+
+## D541 — No bloat and no legacy support: one current state on every installation
+
+**Status:** owner requirement, 2026-12-05. It records the standing rule that
+D175, D176, D186, D253, migration 0212 and the
+[regional close cutover](regional-closes.md#existing-data) already apply.
+
+**Requirement.** The application carries no bloat and no legacy support. At any
+time there is one current state, and every installation runs it: one schema, one
+code path, one API and one stored format for each thing. Nothing supports an
+earlier release, schema, API shape, stored format or client.
+
+**Decision.**
+- A change that replaces something removes what it replaced in the same change.
+  Its migration drops the obsolete tables, columns, functions and types, and the
+  superseded code is deleted.
+- No compatibility wrappers, dual-format readers, dual writes, aliases for old
+  names, fallbacks to old definitions, flags that keep earlier behavior,
+  deprecated endpoints or fields kept for old clients. Nothing is marked
+  deprecated and left in place.
+- The migration converts retained data to the current form. Where it cannot, it
+  refuses until an operator has cleared, archived or rebooked that data, as
+  migrations 0080, 0081 and 0212 do. Missing financial terms are never invented
+  to keep an old record usable (D31, D253).
+- Saved presentation state follows the current release. An earlier layout or
+  preference is reset or refused, not translated: D175 and D176 reset theirs,
+  and saved Blotter layouts accept only the current layout version.
+- When the last consumer of a table, configuration value, dependency, endpoint
+  or code path goes, it goes too. D49 keeps speculative additions out; this
+  removes what has stopped being used. Future breadth stays in the plan.
+
+**What it keeps.**
+- Business history is data, not legacy. Bitemporal facts, revisions, audit
+  records, first-outcome receipts (D238) and retained calculation receipts keep
+  their meaning. A table is not dropped while it holds facts the application
+  must still answer for: the migration moves them into the current structure,
+  or the cutover takes D253's explicit archive-and-rebook boundary.
+- Applied migrations remain the immutable schema record (D253). A table is
+  removed by a new migration that drops it, never by editing or deleting an
+  applied migration.
+- The upgrade path. Migrations and the installed release updater bring each
+  installation from the release it runs to the current one; an updater change
+  follows its operator step (D538). Once there, nothing reads, runs or accepts
+  the earlier form.
+- A saved result keeps the implementation version that produced it. Exact replay
+  runs only while that version is current; afterwards the result stands as
+  recorded and replay reports that exact replay is unavailable. Earlier
+  implementations are not kept to replay old results.
+
+**Supersedes.**
+- D81's retained version 1 compatibility for saved layouts.
+- Replay through a retained earlier implementation in the
+  [architecture](architecture.md#7-persistence-revisions-and-historical-replay),
+  and the [lifecycle contract](lifecycle.md#7-persistence-and-concurrency)'s
+  option to keep earlier event schemas and handler/projection versions.
+- O08's question of retaining historical engines. Replay fixtures across a
+  schema or model upgrade are still required before exact historical replay is
+  claimed.
+
+**Existing paths.** Code written before this record may still hold compatibility
+paths. The [plan](plan.md#working-and-publication-discipline) names those the
+guides describe. Each is removed, or shown to be retained business history
+rather than legacy support, in a change of its own; until then the guides
+describe them as they are.

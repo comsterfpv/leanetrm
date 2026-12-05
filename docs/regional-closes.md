@@ -249,8 +249,9 @@ market whose day ends at a different time from others is its own session.
 ## Existing data
 
 No backwards compatibility is kept for the old free-form close list
-(owner's standing rule). Existing closes are **retired, not mapped** (owner
-decision):
+(owner's standing rule,
+[D541](decisions.md#d541--no-bloat-and-no-legacy-support-one-current-state-on-every-installation)).
+Existing closes are **retired, not mapped** (owner decision):
 
 - The migration requires an empty close history: it refuses to run while any
   close, or any record that references one (close pins and members, risk jobs,

@@ -2963,6 +2963,19 @@ target. Document what was run and what remains unverified.
 Architecture notes are living contracts. Update them when implementation evidence
 changes a proposal, and retain the compatibility consequences of the decision.
 
+There is no legacy support
+([D541](decisions.md#d541--no-bloat-and-no-legacy-support-one-current-state-on-every-installation)):
+a change removes what it replaces, including obsolete tables and superseded
+code. Guides still describe compatibility paths written before D541: the deal
+ticket's reconstruction of fields absent from a retained predecessor command
+format ([gas payment entry](deal-ticket.md#gas-payment-entry-d447)), pooled
+geometry as the compatibility path for direct calls without a source map
+([instrument schedule](instrument-contracts.md#instrument-schedule-d446)) and
+pre-0465 volatility surface revisions read as legacy history
+([surface definitions](vol-surfaces.md#surface-definitions-dated-default-shocks-and-product-bindings-d513--d514--d518--d522)).
+Remove each, or record why it is retained business history rather than legacy
+support, in a change of its own.
+
 The bounded [exchange futures example](exchange-futures.md) extends executable
 booking, amendment, execution P&L and open shocks to explicitly resolved physical,
 variable-lot and quoted-basis contracts. Nineteen sourced product families cover
