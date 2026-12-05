@@ -231,6 +231,59 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
                                    page='blotter_new_swap')
     check('a workspace-issued New swap handle can be presented without a command', entry_plan_results[1].get('status') == 'presented')
 
+    _, option_results, _ = ask(
+        [("read_workspace_page", {"page": "blotter_new_option"})],
+        page="blotter_new_option",
+    )
+    option_operations = {op["id"] for op in option_results[0]["operations"]}
+    check(
+        "New futures option discovers its listed-series read and no booking, amendment or lifecycle command",
+        option_operations == {"options.catalog_v1"}
+        and option_results[0].get("target") == "n1",
+    )
+    option_terms = [
+        ("option.series", "Call 3"),
+        ("option.side", "buy"),
+        ("option.lots", "2"),
+        ("option.premium", "0.25"),
+        ("option.premiumPaymentDate", "2026-10-23"),
+        ("option.premiumStyle", "premium_paid_up_front"),
+    ]
+    option_plan = json.dumps(
+        [{"kind": "go", "target": "n1"}]
+        + [
+            {
+                "kind": "fill",
+                "page": "blotter_new_option",
+                "field": field,
+                "value": value,
+            }
+            for field, value in option_terms
+        ]
+        + [{"kind": "pause", "page": "blotter_new_option"}]
+    )
+    option_requests = [
+        ("read_workspace_page", {"page": "blotter_new_option"}),
+        ("present_walkthrough", {"planJson": option_plan}),
+    ]
+    _, option_filled, _ = ask(
+        option_requests,
+        page="blotter_new_swap",
+        question="Fill unsaved option ticket"
+        + "".join(
+            f"\nSet {field} = {json.dumps(value)}" for field, value in option_terms
+        ),
+    )
+    check(
+        "explicitly stated option terms are presented on the New futures option page and recorded without a command",
+        option_filled[1].get("status") == "presented"
+        and option_filled[1].get("businessEffect") == "none",
+    )
+    _, option_unstated, _ = ask(
+        option_requests, page="blotter_new_swap", question="Buy two of the calls for me."
+    )
+    check('option terms the question does not state fill nothing', option_unstated[1].get('code') == 'walkthrough_fill_requires_explicit_terms')
+
     command = {'operation': 'admin.update_v1', 'inputJson': json.dumps({'body': {'operationId': str(uuid4()), 'id': target['id'], 'expectedVersion': target['version'],
                 'name': 'Synthetic authorized prompt editor', 'enabled': True, 'roles': ['assistant_prompt_editor']}, 'parameters': {}})}
     refusal_turn, results, _ = ask([('read_page_operation', command)])
@@ -272,9 +325,9 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
           controls['text'].endswith('Screen controls only. Financial values were not read.')
           and controls['coverage'] == 'controls' and controls['pageStateSource'] == 'question'
           and 'Positions:' not in controls['text'] and 'Totals:' not in controls['text']
-          and [t['label'] for t in controls['targets']] == ['Blotter', 'New trade', 'New futures trade', 'New swap']
+          and [t['label'] for t in controls['targets']] == ['Blotter', 'New trade', 'New futures trade', 'New swap', 'New futures option trade']
           and all('tradeId' not in json.dumps(t) for t in controls['targets'])
-          and len(controls['screens']) == 4)
+          and len(controls['screens']) == 5)
     controls_plan = [{'kind': 'go', 'target': 'n4'}, {'kind': 'pause', 'page': 'blotter_new_swap'}]
     _, controls_presented, _ = ask([('read_page_digest', {'mode': 'controls'}), ('present_walkthrough', {'planJson': json.dumps(controls_plan)})], report=digest_report)
     check('controls metadata alone can open the native entry page without redundant discovery', controls_presented[1].get('status') == 'presented')

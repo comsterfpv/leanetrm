@@ -101,6 +101,16 @@ export function setupOptionTicket(o:{api:Api;source:()=>{snapshotId:string};hist
  const brokers=executionBrokers('option',brokerHost);
  const pending=new PendingCommand(definite);
  let catalog:Catalog|undefined,pick:OptionPick={...noOptionPick},sending=false,requested:{series:string;definition:string}|undefined;
+ // What the assistant's walkthrough is shown of the unsaved ticket changes with every edit of it, the person's or its own.
+ let presentationRevision=0;
+ form.addEventListener('input',()=>{presentationRevision++;});form.addEventListener('change',()=>{presentationRevision++;});
+ const presentationControls:Record<string,HTMLInputElement|HTMLSelectElement>={'option.series':selects.exchange,'option.side':side,'option.lots':lots,'option.premium':premium,'option.premiumPaymentDate':paid,'option.premiumStyle':style};
+ function presentationField(key:string){
+  if(root.hidden||!catalog||pending.command||sending)throw Error('The unsaved option ticket is unavailable.');
+  const control=Object.hasOwn(presentationControls,key)?presentationControls[key]:null;
+  if(!control||control.disabled||control.closest('fieldset[disabled]'))throw Error('The option ticket field is unavailable.');
+  return control;
+ }
 
  function refreshDisplay(){
   annotations.refresh();
@@ -191,7 +201,7 @@ export function setupOptionTicket(o:{api:Api;source:()=>{snapshotId:string};hist
   catch(error){said.textContent=`The booking status could not be read: ${reason(error)}`;}
   finally{sync();}
  })();
- function reset(){catalog=undefined;pick={...noOptionPick};surface.hidden=true;surface.onclick=null;sending=false;pending.clear();clearFieldErrors();form.reset();annotations.reset();edits.clear();said.textContent='';status.textContent='';sync();}
+ function reset(){presentationRevision++;catalog=undefined;pick={...noOptionPick};surface.hidden=true;surface.onclick=null;sending=false;pending.clear();clearFieldErrors();form.reset();annotations.reset();edits.clear();said.textContent='';status.textContent='';sync();}
  return {root,reset,
   async begin(){
    reset();
@@ -223,6 +233,19 @@ export function setupOptionTicket(o:{api:Api;source:()=>{snapshotId:string};hist
   request(selection:{series:string;definition:string}|null){requested=selection??undefined;},
   inspect:()=>Promise.reject(Error('A booked futures option opens in the Details pane.')),
   unsaved:()=>!!catalog&&(edits.edited()||!!pending.command),
+  // Typed unsaved-state adapter for the assistant's walkthrough: it sets what the person could set, dispatches no event and sends no request.
+  presentationField,presentationRevision:()=>presentationRevision,
+  presentationFill(key:string,value:string){
+   const control=presentationField(key);
+   if(key==='option.series'){pick=pickSeries(catalog!,value);draw();}
+   else{
+    if(control instanceof HTMLSelectElement&&![...control.options].some(o=>o.value===value&&!o.disabled))throw Error('This choice is not offered by the option ticket.');
+    // A date control keeps only a date it can show: what it held is put back when it does not keep this one.
+    const held=control.value;control.value=value;
+    if(control.value!==value){control.value=held;throw Error('The option ticket does not accept this value.');}
+   }
+   presentationRevision++;edits.mark();clearControlError(control);return control;
+  },
   pending:()=>!!pending.command||restoreTradeRequest(requests.read())?.path==='options/book',
   // Display changes preserve the selection, edits and the exact pending request.
   sync:refreshDisplay};
