@@ -11361,3 +11361,20 @@ pending PR submission and merge.
   `--pilot-close-check` (`22`), `--close-risk-check` (`28`), and
   `--regional-closes-check` (`49`), plus independent adversarial review across
   `0481`, `0482` and all C# lazy hydration call sites.
+
+
+## Scoped calendar CI correction (4 December 2026)
+
+The market-date qualification still expected a custom recipe to enumerate an
+unrelated observation after migrations 0481–0482 made that read window-scoped.
+The corrected assertion compares the full custom-calendar response before and
+after an unrelated observation is denied. Required frame pins, current
+authority and unexpected-policy refusals retain their existing assertions.
+This aligns the check with the existing exact-observation-read contract; it
+does not change application behavior or expand its access.
+
+The focused `tools/run_preview.py --market-dates-check --browser-check` run
+passed on the PR branch with stock PostgreSQL 19.0, .NET SDK 10.0.402 and
+Node 24.22.0, including 74 browser checks, the managed demand check and the
+native visibility/context checks. The synthetic database and owned processes
+were removed. Full Linux CI remains a merge gate; nothing was deployed.
