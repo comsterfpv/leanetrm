@@ -505,7 +505,8 @@ def main():
             if args.lng_cargo_check and migration.name[:4] in ('0433','0434','0435'):
                 lng_cash_chain.append(migration)
                 continue
-            if args.indexed_crude_check and migration.name[:4] in ('0420','0421','0422','0423','0424','0431'):
+            # The parcel FK depends on 0423's trade-revision key; replay it after the populated indexed upgrade.
+            if args.indexed_crude_check and migration.name[:4] in ('0420','0421','0422','0423','0424','0431','0485'):
                 crude_indexed_chain.append(migration)
                 continue
             if migration.name.startswith('0432_'):

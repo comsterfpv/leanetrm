@@ -11612,3 +11612,17 @@ The owned PostgreSQL 19.0 preview qualification passed its native and HTTP
 checks plus all 30 curve-mark browser checks; its disposable database was
 removed. All 15 focused curve-mark browser unit tests passed. Full Linux CI
 remains a merge gate.
+
+
+## Populated indexed-crude upgrade ordering (4 December 2026)
+
+The physical CI fixture defers the indexed-crude migration chain to populate
+predecessor receipts and payments, but initially applied parcel migration 0485
+before 0423 created its referenced trade-revision key. The fixture now defers
+0485 as well, applying it after that chain. Normal migration order is unchanged.
+
+The complete owned `--indexed-crude-check --browser-check` passed on stock
+PostgreSQL 19.0: predecessor facts and executable programs, historical cash,
+command retries, mixed-portfolio risk and all 25 browser checks passed. Its
+synthetic database was removed. Independent review found no remaining issue in
+the fixture ordering. Full Linux CI remains a merge gate.
