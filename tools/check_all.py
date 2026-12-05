@@ -38,6 +38,7 @@ CHECK_PROJECTS = (
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--gas-ticket',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--gas-payment-split',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--crude-indexed-commands',)),
+    ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--crude-parcels",)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--lng-certified-commands',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--curve-mark-editor',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--historical-risk',)),
@@ -54,6 +55,7 @@ CHECK_PROJECTS = (
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--vol-surface-close-sweeps',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--vol-surface-sticky-moneyness',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--vol-surface-model-slice-vegas',)),
+    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--programmatic-api',)),
 )
 
 
@@ -152,6 +154,30 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
     check('native volatility surface sticky moneyness',[sys.executable,'tools/check_vol_surface_sticky_moneyness.py','--pg-bin',str(pg_bin)], suite='database')
     check('native volatility surface model-parameter and per-slice vegas',[sys.executable,'tools/check_vol_surface_model_slice_vegas.py','--pg-bin',str(pg_bin)], suite='database')
     check('single-pass permission dispatch (0475)',[sys.executable,'tools/check_permission_dispatch.py','--pg-bin',str(pg_bin)], suite='database')
+    check(
+        "scoped observation-window reads (0481)",
+        [
+            sys.executable,
+            "tools/check_observation_window_reads.py",
+            "--pg-bin",
+            str(pg_bin),
+        ],
+        suite="database",
+    )
+    check('bounded close visibility and headers (0482)',[sys.executable,'tools/check_close_visibility_scale.py','--pg-bin',str(pg_bin)], suite='database')
+    check(
+        "programmatic API v1 (0483)",
+        [
+            sys.executable,
+            "tools/check_programmatic_api.py",
+            "--pg-bin",
+            str(pg_bin),
+            "--dotnet",
+            str(dotnet),
+            "--no-build",
+        ],
+        suite="database",
+    )
     check('owned reference metadata database',[sys.executable,'tools/check_reference_editing.py','--pg-bin',str(pg_bin)], suite='database')
     check('price index display authorization',[sys.executable,'tools/check_index_display.py','--pg-bin',str(pg_bin)], suite='database')
     check('populated price index display upgrade',[sys.executable,'tools/check_index_display_upgrade.py','--pg-bin',str(pg_bin)], suite='database')
@@ -292,6 +318,21 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
     check('shared gas and crude delivery workbench in the application',
         [sys.executable,'tools/check_delivery_workbench_http.py','--pg-bin',str(pg_bin),'--dotnet',str(dotnet),
          '--browser',str(browser),'--no-build'],suite='physical')
+    check(
+        "physical crude parcels, API MPMS 11.1 measurement and allocations in the application",
+        [
+            sys.executable,
+            "tools/check_crude_parcels.py",
+            "--pg-bin",
+            str(pg_bin),
+            "--dotnet",
+            str(dotnet),
+            "--browser",
+            str(browser),
+            "--no-build",
+        ],
+        suite="physical",
+    )
     for kind in ('physical','cash'):
         check('native '+kind+' option models in the application',[sys.executable,'tools/check_lifecycle_valuation_browser.py',
             '--pg-bin',str(pg_bin),'--dotnet',str(dotnet),'--browser',str(browser),'--kind',kind,'--no-build'],suite='lifecycle')

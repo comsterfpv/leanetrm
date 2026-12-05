@@ -1,10 +1,10 @@
 # Architecture and domain contracts
 
-D524 and D525 (implemented locally, pending merge) add worker-specific lifecycle
+D524 and D525 (merged on master in PR #469) add worker-specific lifecycle
 polling and an authorized [end-of-day status view](end-of-day.md). Calendar-aware
 close status and visible enrolled processing remain separate from financial sign-off.
 
-D526 (local implementation, pending merge) connects the two synthetic example
+D526 (merged on master in PR #469) connects the two synthetic example
 markets to those operations with explicit product configuration, settlement
 evidence and enrollment. Seed preparation does not supply production defaults
 or qualify unsupported physical adapters. See the [walkthrough](end-of-day.md).
@@ -75,7 +75,81 @@ owned booked schedules and the existing accounting-policy boundary remain in for
 
 ## Decision and contract record
 
-D529 (**implemented on branch `exchange-stp-intake`**; migration
+D533 corrections on PR #485 add exact native receipt/reservation fulfillment,
+so parcel allocations and native physical events share capacity without duplicate
+stock or cash records. Split children cannot exceed their carved entitlement;
+direct certified BS&W/GSV/NSV must reconcile exactly; repeated historical facts
+return their original identity without reactivation. Whole-event fulfillment is
+supported; fulfilled sources must remain in replacement plans and cannot be
+released. Partial links and correction of adopted receipts remain unsupported.
+Deployment qualification is separate. See
+[the owning contract](crude-parcels-and-measurement.md#native-receipt-and-sales-fulfillment).
+
+D533 (**implemented in this revision**,
+migration `0485_crude_parcels_and_measurement.sql`) adds
+Slice 1 of physical crude and liquids scheduling and custody measurement:
+independent physical parcel identity across six marine and landborne transport
+modes (`marine_vessel`, `inland_barge`, `pipeline`, `rail`, `truck`,
+`tank_transfer`), monotonic stage revisions, parent-to-child splitting with
+conservation, multi-role custody measurement tickets (`load_shore`,
+`load_vessel`, `discharge_vessel`, `discharge_shore`, `in_tank_gauge`) using
+`direct_certified_nsv_v1` or clean-room API MPMS Ch. 11.1-2004 (Addendum 2,
+2019) / ASTM D1250 observed-to-60°F volume conversion (`PetroleumMeasurement`),
+exact-rational ship/shore and load/discharge discrepancy assessment,
+independent supply/disposition governing quantity basis selections with explicit
+stale detection, complete-replacement many-to-many trade (`supply`/`sale`) and
+`owned_inventory` allocations conserving combined trade capacity across parcels
+and legacy `trading.crude_receipts` / `trading.crude_inventory_allocations`,
+reusable `CrudeParcelDeliveryBehavior` (`crude_parcel_movement_v1`), and the
+presentation-only shared-table **Scheduling → Crude → Receipts & dispatches →
+Parcels & movements** workspace. Native receipt, title, stock and cash ledgers
+remain authoritative through the explicit fulfillment boundary above. Marine
+voyages/charters/laytime/demurrage, pipeline carrier
+apportionment/linefill/tariffs, landed-cost/COGS accounting, and multi-grade
+blending remain follow-on slices. See
+[D533](decisions.md#d533--physical-crude-and-liquids-parcels-api-mpms-111-custody-measurement-splits-and-many-to-many-trade-allocations)
+and [crude parcels and measurement](crude-parcels-and-measurement.md).
+
+D531 (**merged on master in PR #484**, deployment qualification is separate;
+migration `0483_programmatic_api_tokens.sql`) adds admin-issued,
+SHA-256-hashed, expiring, revocable programmatic API bearer tokens for `human`
+and `service` principals (`security.api_tokens`, immutable
+`security.api_token_audit`, automatic disable revocation triggers, live
+scope-and-role intersection inside single-pass `security.has_permission(text)`),
+browser-only `/api/admin/tokens*` administration routes (plus hosted `kind:
+"service"` creation on `/api/admin/create` while keeping `kind: "human"` refused
+with `403`), and a stateless cookie-free `/api/v1/*` read/risk surface covering
+deterministic context resolution, closes, curve evaluation/shapes/history,
+trading directory/positions/blotter/trade reads, portfolio risk catalog/calculate,
+idempotent durable risk jobs and an OpenAPI 3.1.0 contract at `GET /api/v1/schema`.
+Write/booking/amendment endpoints, token-management UI, `security.access_audit`
+unioning and external OIDC/OAuth federation remain future work. See
+[D531](decisions.md#d531--scoped-programmatic-api-tokens-stateless-temporal-readrisk-surface-and-openapi-31-contract)
+and [programmatic API (v1)](programmatic-api.md).
+
+D532 (**implemented in this revision**;
+migration `0484_exchange_contract_mappings_read.sql`) makes exchange file
+intake, clearing reconciliation and live futures margin analytics operational
+in both hosted (`hosted-pilot`) and local preview modes without exposing
+synthetic loopback proxies: adds hosted-safe `POST /api/exchange-intake/import/{settlements,
+clearing-statements,executions}` routes (`OperatorRetainedFile`, 4 MiB
+Kestrel/Nginx body limits covering 1 MiB UTF-8 documents, strict parser
+completeness and DB-aligned bounds) with a drag-and-drop / raw-payload importer
+panel in `Markets → Exchange intake`; adds `Mode = "InternalBooks"` clearing
+reconciliation backed by `FuturesStore.ReadValuedPositions`, unbounded latest
+contract mappings (`market_data.read_latest_exchange_contract_mappings`) and
+dual ECharts comparison charts; and adds the dedicated `Risk → Margin`
+workbench (`POST /api/margin/catalog`, `POST /api/margin/evaluate`,
+`web/src/margin-workbench.ts`) evaluating real booked native futures across
+`NativeScenarioScan`, `LocalSpanRiskArray` and `BcbsIoscoSchedule` under
+`ReadMarketData + ReadTrades + RunScenario`, exact certified D375 `known_from`
+receipts, exact `Quote.Multiplier` notionals, zero silent parameter defaults and
+deterministic SHA-256 receipts (`MarginResultKind.InternalEstimate`). See
+[D532](decisions.md#d532--hosted-safe-retained-file-exchange-importer-live-internal-book-clearing-reconciliation-and-risk--margin-analytics-workbench),
+[exchange connectors](exchange-connectors.md) and
+[margin adapters](margin-adapters.md).
+
+D529 (**merged on master in PR #477**; migration
 `0480_exchange_stp_intake.sql`) extends `Markets → Exchange intake` with
 immutable private PostgreSQL staging for trade-capture (STP) execution
 revisions (CME FIXML, ICE FIX 4.4 and Broker drop-copy JSON), explicit
@@ -86,9 +160,8 @@ directory filtering, and reviewed atomic native futures booking through
 `FuturesStore.Book` (`security.book_futures_with_brokers` +
 `CommissionDeterminations.Determine`) with `publication_xid` freshness
 enforcement and D238 replay across rotated snapshots. Reviewed STP booking for
-options/swaps, post-booking STP amendment workflows, live internal
-book-position clearing reconciliation, margin calls, collateral operations and
-live venue qualification remain planned work. See
+options/swaps, post-booking STP amendment workflows, margin calls, collateral
+operations and live venue qualification remain planned work. See
 [D529](decisions.md#d529--persisted-trade-capture-stp-intake-external-account-to-book-mappings-and-reviewed-atomic-native-futures-booking)
 and [exchange connectors](exchange-connectors.md).
 

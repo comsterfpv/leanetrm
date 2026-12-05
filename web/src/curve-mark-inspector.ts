@@ -1,4 +1,5 @@
 import {userTime} from './user-time-display.js';
+import {auditDetails} from './display-labels.js';
 import {mountMarkTerm,termOptions} from './curve-mark-charts.js';
 import {cellPresentation,keyId,keyLabel,type DraftCell,type HistoryEntry,type LayoutCell,type Setup} from './curve-mark-model.js';
 
@@ -48,7 +49,7 @@ export function setupMarkInspector(host:HTMLElement,o:InspectorOptions){
    markDetail(facts,'Validated draft',cell.proposedValue);
    markDetail(facts,'Draft − selected',cell.isNewMark?'New mark':cell.difference??'—');
   }
-  if(cell.state.writeHead)markDetail(facts,'Write head',`Revision ${cell.state.writeHead.revision} · ${cell.state.writeHead.value}`);
+  if(cell.state.writeHead)markDetail(facts,'Latest published',`Revision ${cell.state.writeHead.revision} · ${cell.state.writeHead.value}`);
   if(cell.state.editBlock)detail.append(node('p',cell.state.editBlock.message,'mark-note'));
   if(presentation.state==='invalid'&&cell.error)detail.append(node('p',cell.error.message,'mark-warning'));
   detail.append(facts);
@@ -83,9 +84,8 @@ export function setupMarkInspector(host:HTMLElement,o:InspectorOptions){
    header.append(node('strong',`Revision ${mark.revision}`),node('strong',mark.value));group.append(header);
    if(!effectiveEligible)group.append(node('span','Later effective','mark-pill'));
    const facts=node('dl',undefined,'mark-inspector-facts');
-   markDetail(facts,'Fact',mark.id);markDetail(facts,'Predecessor',previousId??'—');markDetail(facts,'Actor',actorId);
    markDetail(facts,'Effective',userTime(mark.effectiveAt,o.zone()));markDetail(facts,'Known',userTime(mark.knownAt,o.zone()));
-   group.append(node('p',reason||'—','mark-revision-reason'),facts);items.append(group);
+   group.append(node('p',reason||'—','mark-revision-reason'),facts,auditDetails('Revision audit IDs',[['Fact ID',mark.id],['Predecessor ID',previousId??'—'],['Actor ID',actorId]]));items.append(group);
   }
  }
  return {update,revisions,releaseChart};

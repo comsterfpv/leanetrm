@@ -21,7 +21,7 @@ test('the groups and their pages keep the sidebar order',()=>{
   ['overview','Overview',['dashboard']],
   ['trading','Trading',['new-trade','futures','options','lifecycle','physical-power']],
   ['markets','Markets',['market','delivery','interval-series','exchange-intake','curve-marks','vol-surfaces','interval-curves']],
-  ['risk','Risk',['risk','risk-pnl','risk-scenarios','risk-var','risk-runs']],
+  ['risk','Risk',['risk','risk-pnl','risk-scenarios','risk-var','margin','risk-runs']],
   ['scheduling','Scheduling',['facilities-position','physical-operations','facilities-transport','facilities','facilities-crude','rec-inventory']],
   ['settlements','Settlements',['settlement-statements','settlement-documents']],
   ['reference','Reference Data',['reference']],
@@ -166,9 +166,15 @@ test('console and sidebar pages expose only their authorized native readers',()=
  assert.deepEqual(reach(['ReadMarketData']),[...market].sort());
  assert.deepEqual(reach(['ReadMarketData','ReadTrades']),[...market,'lifecycle','physical-operations','facilities','facilities-crude','new-trade','futures','options','vol-surfaces','rec-inventory'].sort());
  assert.deepEqual(reach(['ReadMarketData','ReadTradeParties']),[...market,'parties'].sort());
- assert.deepEqual(reach(['ReadMarketData','ReadTrades','RunScenario']),[...market,'lifecycle','physical-operations','facilities','facilities-crude','new-trade','futures','options','vol-surfaces','rec-inventory','risk','risk-pnl','risk-scenarios','risk-var','risk-runs'].sort());
+ assert.deepEqual(reach(['ReadMarketData','ReadTrades','RunScenario']),[...market,'lifecycle','physical-operations','facilities','facilities-crude','new-trade','futures','options','vol-surfaces','rec-inventory','risk','risk-pnl','risk-scenarios','risk-var','margin','risk-runs'].sort());
  assert.deepEqual(reach(['ReadMarketData','ReadTrades','ReadFacilityQuantities']),[...market,'lifecycle','physical-operations','facilities','facilities-crude','new-trade','futures','options','vol-surfaces','rec-inventory'].sort());
  assert.deepEqual(reach(['ManageAccess']),['admin','jobs'].sort());
+});
+test('Margin sits under Risk and requires market, trade and scenario permissions',()=>{
+ assert.equal(pageGroup('margin'),'Risk');
+ assert.equal(pageAvailable('margin',['ReadMarketData','ReadTrades','RunScenario']),true);
+ for(const permissions of [[],['ReadMarketData'],['ReadMarketData','ReadTrades'],['ReadMarketData','RunScenario'],['ReadTrades','RunScenario']])
+  assert.equal(pageAvailable('margin',permissions),false);
 });
 
 test('Reference Data lists the areas of its console, in the console\'s order and by its names',()=>{

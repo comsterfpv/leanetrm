@@ -1,4 +1,4 @@
--- D530: a workspace refused every new futures, listed option, financial swap and PPA booking once it held 256 trades of
+-- D534: a workspace refused every new futures, listed option, financial swap and PPA booking once it held 256 trades of
 -- any product. The ceiling dated from the first futures bookings (0011) and was copied into each later booking path; it
 -- counts every trade in the catalog, physical gas, crude and LNG included, so a desk that had booked 256 trades of
 -- anything could book no further futures. The booking paths now refuse at 100,000 trades, the bound the futures domain

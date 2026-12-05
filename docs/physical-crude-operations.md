@@ -1,5 +1,13 @@
 # Physical crude delivery and cash
 
+D533 adds optional parcel fulfillment to fixed-price receipt
+and inventory-reservation commands. Exact plan-line links preserve the native
+receipt/title/dispatch/invoice flow while counting fulfilled quantities once.
+Whole-event adoption is supported. Linked receipts cannot be corrected, fulfilled
+plans cannot be released, and replacements must retain their fulfilled sources.
+Unlinked native workflows retain their existing rules.
+See [parcel fulfillment](crude-parcels-and-measurement.md#native-receipt-and-sales-fulfillment).
+
 Status: locally implemented with the bounded qualification recorded below.
 Production activation remains a separate release gate.
 

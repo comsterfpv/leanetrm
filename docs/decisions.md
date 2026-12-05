@@ -11543,8 +11543,8 @@ Rejected:
 
 ## D524 — Fair lifecycle dispatch and observed permission waits
 
-Status: implemented on `codex/lifecycle-eod` on 2026-12-03, pending review and
-merge. Migration 0476 changes queue traversal; it does not activate a hosted worker.
+Status: merged on master in PR #469. Migration 0476 changes queue traversal;
+it does not activate a hosted worker.
 
 Each registered scheduler keeps its own bounded traversal observations. A task
 that its current service or owner cannot authorize advances that scheduler's
@@ -11570,8 +11570,8 @@ while holding a job lock.
 
 ## D525 — Operational end-of-day status with explicit enrollment scope
 
-Status: implemented on `codex/lifecycle-eod` on 2026-12-03, pending review and
-merge. Migration 0477 and `POST /api/jobs/end-of-day` provide a current operational
+Status: merged on master in PR #469. Migration 0477 and
+`POST /api/jobs/end-of-day` provide a current operational
 read for an explicitly selected business day; they do not retain financial sign-off.
 
 The backend reports registered sessions, their published calendar/cutoff, the
@@ -11602,8 +11602,8 @@ completeness, heartbeats and retained sign-off remain separate work. See
 
 ## D526 — Executable synthetic end-of-day seed
 
-Status: implemented and qualified locally on `codex/lifecycle-eod`, pending
-merge. This extends D492's explicit demo setup, not installation defaults or
+Status: merged on master in PR #469 after local qualification. This extends
+D492's explicit demo setup, not installation defaults or
 hosted scheduler deployment.
 
 Both example catalogs seed supported product configuration and EOD enrollment
@@ -11898,7 +11898,353 @@ STP executions or account mappings to `ReadMarketData`-only viewers; or
 attaching a booking receipt to a pre-existing trade committed in an earlier
 transaction.
 
-## D530 — A workspace books up to 100,000 trades
+## D530 — Scoped observation-window reads and bounded close visibility and header-only discovery
+
+Status: merged on master in PR #484. Initial local qualification was on
+`fix/hosted-scale-observation-and-close-reads` on 2026-12-04; deployment
+qualification is recorded separately.
+
+Multi-month catalogs with hundreds of thousands of observations and recorded
+close pins hit two database bottlenecks under existing worker and HTTP timeouts:
+bounded window reads (`FuturesMarginSources`, `CustomCurves`,
+`ContractObservationSamples`, `MarketDates`) triggered full-catalog
+`security.visible_observations()` scans through table RLS, and historical close
+discovery materialized every visible close's complete pin/member JSON matrix
+while re-evaluating unindexed four-way pin joins twice per call.
+
+Migration `0481_observation_window_reads.sql` adds
+`security.read_observation_windows(uuid,uuid,jsonb,uuid[])` and
+`PreviewDatabase.ReadObservationWindows`. It strictly validates and merges
+requested `(series_id, source_code, role, observed_from, observed_to)` windows,
+fetches candidate observation IDs via parameterized `LATERAL` probes on
+`market_data.observations_history`, and delegates complete row visibility,
+`SELECT`/RLS policy attestation and current authority to
+`security.read_observation_pins` under an initial `authority_until` deadline.
+
+Migration `0482_bounded_close_visibility.sql` adds four covering visibility
+indexes (`market_close_pins_visibility`, `observations_visibility`,
+`knowledge_events_visibility`, `market_knowledge_receipts_visibility`),
+decomposes historical pin checks over deduplicated `(observation_id, definition_revision_id)`
+pairs strictly scoped to the requested closes (never scanning unrelated catalog
+`knowledge_events` or `observations`), replaces the redundant post-read full pin
+scan in `security.read_market_close_parts` with owner-only
+`security.market_close_batch_authority(uuid,uuid[],timestamptz)` pinned to the
+initial `until_at` deadline, and adds
+`security.read_market_close_headers(uuid,uuid,integer)` guarded by
+`has_table_privilege`, owner-only `security.exact_market_closes_policy()`, and
+exact `pg_get_functiondef` SHA-256 pinning of `security.market_close_visible`.
+`security.close_session_is_listed` is invoked only on sessions proven to have at
+least one visible candidate close, preserving RLS security-barrier ordering.
+
+`OpenEtrm.Api` uses header-only close discovery (`loadParts: false`) for
+`GET /workspace/navigation`, `GET /workspace/catalog?frameDetail=summary`,
+`POST /market/context`, `POST /market/current` and `POST /profile`, marking
+unhydrated close frames explicitly with `RequiresPartsHydration = true` and
+failing closed in `PreviewData.Snapshot`, `InputFrame.SelectRevision`,
+`InputFrame.SelectSwapMarketRevision` and `MarketInputSelection.RootSource`.
+Stored closes derive historical session alias IDs from their immutable close
+identity `(origin, contextId, at)` and freshness tokens from canonical close
+identity, so lazy single-close hydration on demand preserves exact aliases and
+freshness hashes without mutating session state before transaction commit.
+
+Rejected: relaxing worker or HTTP command timeouts to mask broad scans;
+introducing a second observation visibility algorithm outside
+`read_observation_pins`; caching authorization decisions in `RecordedInputCache`;
+scanning catalog-wide `knowledge_events` for large close batches; and invoking
+`close_session_is_listed` on hidden or inaccessible sessions ahead of visibility.
+
+Remaining limitations: full 20-group Linux CI verification and any hosted
+schema-window deployment remain separate steps after PR merge. Synthetic
+benchmarks on disposable PostgreSQL 19.0 establish bounded query plans and
+sub-2-second synthetic execution rather than a general production latency SLA.
+
+## D531 — Scoped programmatic API tokens, stateless temporal read/risk surface and OpenAPI 3.1 contract
+
+- **Status:** Merged on master in PR #484 (deployment qualification is separate). Migration `0483_programmatic_api_tokens.sql`.
+- **Token custody, authority clamping and risk-job fencing.**
+  Adds `security.api_tokens` and append-only `security.api_token_audit` owned by
+  `openetrm_security_owner` with forced RLS and zero direct table privileges for
+  `openetrm_runtime`, `openetrm_authenticator` or `PUBLIC`, plus a
+  `guard_control_change` trigger on `security.api_tokens`, control-character
+  prohibition on token names/reasons, and an immutability trigger on
+  `security.api_token_audit`. Tokens carry explicit `identity_issuer` and
+  `identity_subject` foreign keys to `security.identity_bindings(issuer,
+  subject)` and store only a prefix (`oet_<8 hex>`) and SHA-256 hex digest of
+  the ASCII bearer token. `security.api_token_info` (`VOLATILE`) and
+  `security.issue_api_token_context` run on `openetrm_authenticator` under
+  `security.epoch FOR SHARE`, clamp context expiry to the token's expiry and
+  bind `security.request_contexts.api_token_id` mutually exclusively with
+  `hosted_session_digest`. Exact post-`0480` SHA-256 + metadata + ACL upgrade
+  guards protect all 8 replaced `security.*` and `risk.*` functions. Single-pass
+  `security.has_permission(text)` (preserving single `checked_at :=
+  clock_timestamp();`) and `security.authority_until(text)` enforce the live
+  intersection of `security.principal_has_permission(...)`, explicit token
+  scopes, the exact 3-scope consumed v1 read/risk allowlist (`ReadMarketData`,
+  `ReadTrades`, `RunScenario`), non-revoked status and expiry (with
+  `authority_until` returning `'-infinity'` for out-of-scope permissions and
+  clamping to `token.expires_at`). `risk.jobs.api_token_id` (mutually exclusive
+  with `delegation_id`) fences queued/running token-submitted jobs in
+  `risk.authorized`, `risk.bind` and `risk.replay_submission`, and `risk.owner`
+  / `risk.list` enforce `security.has_permission('ReadGasOwnedHoldings')` and
+  `security.has_permission('ReadGasOperations')` so gas-holdings and
+  gas-operations risk jobs are never exposed or cancellable via API tokens.
+  Triggers on `security.principals` and `security.workspace_memberships`
+  automatically revoke active tokens with an immutable `disabled` audit entry
+  when disabled.
+- **Administration routes and hosted service principals.**
+  Browser-only `/api/admin/tokens` (`GET` up to 512 tokens / 100 audit rows;
+  `POST`) and `/api/admin/tokens/{id}/revoke` (`POST`) require
+  `ManageIdentities` and `ManageAccess`, exclusive `Admission.Administration`,
+  D238 `operationId` idempotency (`replayed: true, token: null` on replay; `409
+  api_token_conflict` on changed payload) and reject bearer tokens
+  (`c.api_token_id IS NULL`). Hosted `POST /api/admin/create` continues to
+  refuse `kind: "human"` (`403`) while admitting non-admin `kind: "service"`
+  bound to `hosted.IdentityIssuer`; both hosted `/api/admin/create` and
+  `/api/admin/update` refuse assigning `access_administrator` to `service`
+  principals (`422 admin_input`).
+- **Stateless cookie-free `/api/v1/*` surface and OpenAPI 3.1 schema.**
+  Dedicated `/api/v1` bearer middleware runs before hosted cookie
+  authentication, skips `UseAuthentication()` on `/api/v1/*` (zero cookie DB
+  lookups or `Set-Cookie` side effects), rejects missing/invalid bearer headers
+  (`401 api_token_required` / `api_token_invalid` + `WWW-Authenticate: Bearer
+  realm="OpenETRM"`), skips browser CSRF/mandatory `Origin` while rejecting
+  mismatched `Origin`/host/scheme with JSON `403 origin_denied`, sets
+  `Cache-Control: no-store`, and applies a hosted IPv6-`/64`-normalized
+  fail-closed sliding-window failed-bearer rate limiter (`429 rate_limited`,
+  4096-key overflow bucket and global ceiling). All 20 `/api/v1/*` routes
+  (`whoami`, `schema`, `contexts/resolve`, `closes`, `closes/history`,
+  `market/navigation`, `curves/{evaluate,shapes,history}`,
+  `trading/{directory,positions,blotter,swaps/read,futures/read}`,
+  `risk/{catalog,calculate,jobs,jobs/{id},jobs/{id}/result/{digest}/{index},jobs/{id}/cancel}`)
+  resolve explicit temporal coordinates (`current`, `at`, `end_of_day`) per
+  request without `PreviewSession`, reject JSON `null` on required
+  objects/arrays (`422`), filter `/api/v1/closes` and `/api/v1/curves/history`
+  to D375 in-force closes, strictly require pinned historical `mode: "at"` on
+  durable risk jobs (`422 risk_job_context` for `current` and `end_of_day`), and
+  publish an OpenAPI 3.1.0 contract at `GET /api/v1/schema` with
+  `additionalProperties: false` and `x-required-permissions`.
+
+Rejected. Accepting browser session cookies on `/api/v1/*` or bearer tokens on
+browser/admin/write routes; shipping a separate thin SDK package ahead of a
+stable server API contract; storing plaintext tokens or echoing secrets on
+replay; permitting unconsumed, write, admin or booking scopes in v1; allowing
+hosted service accounts to hold `access_administrator`; permitting sliding
+`end_of_day` or `current` contexts on durable risk jobs; silently defaulting
+context modes, limits, null arrays or expiry timestamps; or relying on in-memory
+`PreviewSession` state for programmatic requests.
+
+## D532 — Hosted-safe retained-file exchange importer, live internal-book clearing reconciliation and Risk → Margin analytics workbench
+
+Context. In hosted deployments (`hosted-pilot`), all synthetic loopback intake
+routes (`/api/exchange-intake/synthetic/*` and `SyntheticMarginProxy`
+reconciliation) are intentionally disabled (`403 exchange_synthetic_forbidden`)
+and hidden from the UI so synthetic test fixtures cannot enter a live workspace.
+Operators and private seeders still need hosted-safe document import routes and
+GUI upload panels for real retained exchange files, live internal-book clearing
+reconciliation against booked futures holdings, and an interactive `Risk →
+Margin` analytics workbench operating on live booked native futures across
+project-owned margin evaluators without silent defaults or external vendor
+dependencies.
+
+Decision.
+- **Hosted-safe retained-document import (`OperatorRetainedFile`).**
+  Adds `POST /api/exchange-intake/import/settlements`,
+  `POST /api/exchange-intake/import/clearing-statements` and
+  `POST /api/exchange-intake/import/executions` (`CmeFixml`, `IceFix44`,
+  `BrokerDropCopyJson`), enabled in **both hosted and local preview** modes for
+  `ImportObservations` editors in working contexts (`422
+  exchange_intake_historical` in historical mode). All three routes raise the
+  Kestrel and Nginx (`deploy/nginx.conf.template`) request body limit to `4 MiB`
+  so UTF-8 retained files up to `1 MiB` (validated by
+  `ConnectorHttpGuard.ValidateRetainedDocument` with strict UTF-8 encoding,
+  ASCII filename allowlist without traversal, and SHA-256 digesting) are never
+  blocked by the default `32 KiB` API body cap. Retained parsers share the core
+  wire parsers, stamp `ConnectorProvenanceKind.OperatorRetainedFile`
+  (`operator-file://...`, `TradingEnabled = false`), refuse incomplete or
+  paginated files (`Complete="false"` / `"complete": false` / `NextCursor`),
+  reject numeric enum coercion and leading-zero FIXML revisions, align field
+  bounds with PostgreSQL constraints, and preserve D238 exact replay, conflict
+  (`409`) and no-phantom-batch deduplication.
+- **Live internal-book clearing reconciliation (`Mode = "InternalBooks"`).**
+  Extends `POST /api/exchange-intake/clearing-statements/reconcile` with
+  `Mode = "InternalBooks"` (enabled in both hosted and local modes via
+  `SessionFuturesOperation` under `ReadTrades`, plus `RunScenario` when an
+  explicit `ScenarioShockFraction` is supplied). Extracts live valued internal
+  futures via `FuturesStore.ReadValuedPositions` (resolving exact
+  `SettlementSource.ObservationSeries.Id`), maps contracts through unbounded
+  D375-visible latest contract mappings
+  (`db/migrations/0484_exchange_contract_mappings_read.sql`:
+  `market_data.read_latest_exchange_contract_mappings`) or verbatim native
+  coordinates, refuses conflicting currencies, mark prices or overlapping
+  requirement lines, never defaults missing Variation Margin currency to `"USD"`,
+  counts direct-scan exclusions in `unvaluedBookPositions`, and runs
+  `ClearingStatementReconciler.Reconcile` (`positionBasis =
+  "InternalFuturesBooks"`).
+- **Dedicated `Risk → Margin` analytics workbench (`MarginAnalyticsStore`,
+  `MarginAnalyticsRoutes`, `web/src/margin-workbench.ts`).**
+  Adds `POST /api/margin/catalog` and `POST /api/margin/evaluate` (gated by
+  `ReadMarketData + ReadTrades + RunScenario` via `TradingRead` in both hosted
+  and local modes), evaluating booked native futures across three explicit
+  methodologies with zero silent defaults:
+  1. `NativeScenarioScan` (`native_futures_pv_scenario_scan`): reprices real
+     booked `FuturesContract` holdings once per parallel `±shockFraction`
+     scenario via `RiskEngine.Prepare` and `RiskEngine.CalculateExact` with
+     optional explicit `MaintenanceRatio`, reading exact certified `known_from`
+     receipts from `market_data.knowledge_events` /
+     `market_data.market_knowledge_receipts` under `PinnedContext.Exact` without
+     silently clamping `knowledgeCutoffUtc` forward.
+  2. `LocalSpanRiskArray` (`span_clean_room_local`): derives 4-decimal exact
+     per-lot scan ranges from `RiskEngine`, builds 16-scenario clean-room SPAN
+     risk arrays with explicit `PriceScanFraction`, `IntraCommoditySpreadRate`,
+     `ExtremeMoveMultiplier`, `ExtremeMoveCoverFraction` and
+     `InitialToMaintenanceRatio` (no silent default), scales standalone IM
+     consistently on initial-margin basis, and emits non-duplicated component
+     breakdowns.
+  3. `BcbsIoscoSchedule` (`bilateral_standardized_schedule`): computes exact
+     unrounded `|mark| × Quote.Multiplier × LotSize × |netLots|` notionals,
+     requires netted scope (`grossPositionMargined = false`) with explicit
+     `Direction` (`Posted`/`Received`), `CommodityAddOnRate` and
+     `NetToGrossRatio`, and leaves scenario PV fields explicitly null.
+  All responses stamp `MarginResultKind.InternalEstimate`,
+  `isOfficialClearingStatement = false`, bounded `<= 64`-char
+  `parameterSetVersion`, unique curve-qualified `contractKey`s, separated
+  currency summaries, and deterministic SHA-256 input/output digests.
+- **Presentation-only UI (`web/src/exchange-intake.ts`,
+  `web/src/margin-workbench.ts`, `web/src/navigation-groups.ts`).**
+  Adds a hosted-safe drag-and-drop / file-picker / raw-payload importer panel
+  and live `InternalBooks` reconciliation controls with dual ECharts comparison
+  charts (`renderChart`) to `Markets → Exchange intake`, and adds `Risk → Margin`
+  (`#nav-margin`, `#margin-page`) with provenance banner, scope/parameter form,
+  multi-currency switcher, executive KPI cards, dual ECharts canvases,
+  Tabulator attribution/component/excluded grids (`renderDataGrid`), contract
+  detail inspector, deterministic SHA-256 audit receipt, and clean `leave()` /
+  `reset()` disposal.
+
+Rejected. Exposing synthetic loopback proxies in hosted mode; silently clamping
+D375 knowledge cutoffs forward or falling back to `UtcNow`; defaulting
+`InitialToMaintenanceRatio` or Variation Margin currency; omitting
+`Quote.Multiplier` from notional calculations; accepting incomplete/paginated
+retained files as complete; or computing margin formulas in TypeScript.
+
+## D533 · Physical crude and liquids parcels, API MPMS 11.1 custody measurement, splits and many-to-many trade allocations
+
+Status: implemented in this revision
+(migration `0485_crude_parcels_and_measurement.sql`, deployment qualification is separate).
+
+Context. Physical crude trades previously supported per-trade receipt lots,
+title acceptance, reservations, dispatch to sales, and fixed/indexed cash
+workflows (`physical-crude-operations.md`, `indexed-crude-cash.md`), where
+every receipt belonged to a single purchase trade and could only carry
+pre-certified 60°F standard volumes. Marine and landborne physical scheduling
+requires independent parcel identities spanning six transport modes, multi-stage
+operational lifecycles, parent-to-child splitting, observed-to-standard
+petroleum measurement under API MPMS Ch. 11.1-2004 / ASTM D1250, ship/shore and
+load/discharge discrepancy reconciliation, explicit FOB/DES governing quantity
+basis selection, and many-to-many allocation across purchases, sales, and owned
+inventory without breaking existing per-trade crude lifecycle contracts.
+
+Decision. Implement Slice 1 as an additive physical parcel and measurement layer
+([crude parcels and measurement](crude-parcels-and-measurement.md)):
+
+- **Independent parcel identity, monotonic stages, and parent-to-child splits.**
+  `trading.crude_parcels` records an immutable physical parcel across six
+  explicit modes (`marine_vessel`, `inland_barge`, `pipeline`, `rail`, `truck`,
+  `tank_transfer`), one owner legal entity revision, one `ref_data.crude_grades`
+  60°F standard-volume specification, and explicit `origin` and `destination`
+  foreign keys to `ref_data.crude_delivery_points`. `trading.crude_parcel_stages`
+  records monotonic forward-effective revisions (`planned` → `nominated` →
+  `scheduled` → `in_transit` → `actualized`, or terminal `cancelled` only with
+  zero splits and zero active allocations). `trading.crude_parcel_splits` carves
+  positive volume into an independent child parcel (`parent_parcel_id`,
+  `parent_split_id`), deducting split-out volume from parent net allocatable
+  capacity without mutating parent history.
+- **Clean-room API MPMS Ch. 11.1-2004 (Addendum 2, 2019) / ASTM D1250 and direct measurement.**
+  `OpenEtrm.MarketData.Crude.PetroleumMeasurement` implements both
+  `direct_certified_nsv_v1` (nullable `grossStandardVolume`, explicit BSW/GSV
+  consistency, zero fabricated VCF) and `api_mpms_11_1_2004_ad2_v1` (crude oil,
+  four refined-product density bands including the transition zone, lubricating
+  oils; exact decimal bounds on `[-58, 302]°F` and `[0, 1500] psig`; per-band
+  bracketed Newton-Raphson + bisection §11.1.6.2 inversion for observed
+  density/API; atmospheric-only explicit glass hydrometer correction `HYC`;
+  separate auditable OBQ/ROB evidence; exact `BigInteger` ties-to-even GSV/NSV
+  rounding). Missing, ambiguous, or out-of-range inputs fail closed with zero
+  silent defaults.
+- **Custody discrepancies, governing quantity bases, and DeliveryBehavior reuse.**
+  `CrudeParcelLedger.Assess` tracks immutable ticket revision chains across
+  `load_shore`, `load_vessel`, `discharge_vessel`, `discharge_shore`, and
+  `in_tank_gauge`, evaluates four standard ship/shore and load/discharge
+  comparisons using exact `BigInteger` rational tolerance checks (explicit stage
+  `discrepancyTolerancePercent` or `unassessed` with no invented threshold), and
+  pins `supply` and `disposition` governing bases independently to
+  `planned_schedule` or an exact measurement ticket revision (flagging stale
+  governing bases rather than silently switching on ticket revision).
+  `CrudeParcelDeliveryBehavior` (`crude_parcel_movement_v1`) maps lifting
+  windows to `DeliveryIntervalGeometry`, load/discharge custody tickets to
+  discrete `DeliveryTransferGeometry`, `in_tank_gauge` to stock measure
+  `in_tank_gauge_total`, and discrepancies to uniform `%` constraints with exact
+  rational residuals.
+- **Many-to-many allocations and bidirectional legacy trade capacity conservation.**
+  `trading.crude_parcel_allocation_plans` and `trading.crude_parcel_allocations`
+  record complete-replacement allocations (`supply`, `sale`, `owned_inventory`)
+  and explicit releases (refusing double release), conserving both parcel net
+  capacity and combined booked trade contract capacity across all parcels and
+  legacy `trading.crude_receipts` / `trading.crude_inventory_allocations`.
+  Bidirectional triggers on legacy crude receipt/allocation tables enforce
+  combined capacity and refuse backdated legacy inserts when any parcel
+  referencing the trade holds a later plan or release.
+- **Private RLS storage, D375 bitemporal visibility, D238 idempotency, and presentation-only UI.**
+  Migration `0485_crude_parcels_and_measurement.sql` owns all nine
+  `trading.crude_parcel*` tables under `openetrm_security_owner` with `FORCE ROW
+  LEVEL SECURITY` (`owner_access` only) and `guard_knowledge_receipt()`
+  immutability triggers. `security.read_crude_parcel(catalog, parcel)` exposes
+  only committed facts; `security.crude_parcel_status` returns `{found: false}`
+  for both absent and cross-actor operation IDs (zero existence oracle) while
+  re-checking parcel and linked-trade reference/setup access; writes isolate
+  temporary context binding inside rolled-back `PZ343` subtransactions, enforce
+  closed JSON key schemas, SQL-level measurement integrity fences, historical-fact
+  semantic no-ops, and non-leaking D375 historical `hasFutureHeads`. The UI
+  adds **Scheduling → Crude → Receipts & dispatches → Parcels & movements**
+  (`crude-parcels`) using shared `renderDataGrid`, live backend preview, and
+  zero client business math. `crude_parcels` is prompt-page admitted and
+  explicitly `Unsupported` in `PageReports`.
+
+Rejected. Replacing or mutating existing per-trade `crude_receipts` /
+`crude_inventory_allocations` ledgers; inventing default temperatures, pressures,
+meter factors, VCF/volume precision, or discrepancy tolerances; computing
+API MPMS 11.1 conversions or allocation totals in TypeScript; silently switching
+a governing quantity basis when a custody ticket is revised; reactivating superseded
+revisions on semantic replay; exposing `include_current_xact` on public
+read RPCs; inferring marine voyage, pipeline tariff, blending, or landed-cost /
+COGS accounting policies inside Slice 1.
+
+PR #485 correction, 2026-12-04: exact plan-line/native-event fulfillment is the
+reuse boundary for the existing fixed-price receipt/title/reservation/dispatch
+and invoicing flow. The fulfillment retains its source receipt and participates
+in bitemporal reads, parcel versioning and commit authority checks. Active parcel
+capacity plus native capacity subtracts only explicitly fulfilled overlap.
+Whole native events are supported. Replacements must retain every historically
+fulfilled event/role and its exact source receipt, trade revision and quantity;
+release is refused after any native fulfillment. Partial links, cross-parcel
+reassignment and corrections of adopted receipts require a further qualified
+contract. A sale fulfillment must trace to a supply receipt linked to the same parcel.
+
+A split child's initial stage retains the original carved entitlement; schedule
+or governing revisions cannot enlarge it. Unselected measurement overages remain
+facts. Direct certification requires exact NSV/GSV/BS&W equality, with no inferred
+tolerance. D238 semantic duplicates search visible historical facts and return
+the original outcome without restoring a superseded or released head.
+
+Integration corrections, 4 December 2026: D532 resolves latest mapping revisions
+before series selection, refuses ambiguous coordinates and mixed exact currency
+references, and leaves daily VM incomplete without explicit assessment or
+settlement evidence. Native margin receipt hashes include the maintenance ratio
+and complete currency summary. D533 admits API MPMS results through a private,
+authenticator-issued command/transaction proof, retaining managed numerical
+ownership and native authorization and consistency checks. See the owning
+[exchange](exchange-connectors.md), [margin](margin-adapters.md) and
+[crude measurement](crude-parcels-and-measurement.md) contracts.
+
+## D534 — A workspace books up to 100,000 trades
 
 Date: 2026-12-05. Status: implemented on branch `claude/project-thread-7n8fng`
 (pending review; not merged or deployed).
@@ -11914,7 +12260,7 @@ positions. The futures domain itself already admitted 100,000 trades per
 valuation.
 
 Decision.
-- Migration `0481_workspace_trade_ceiling.sql` changes the stated ceiling in
+- Migration `0486_workspace_trade_ceiling.sql` changes the stated ceiling in
   every installed booking path from 256 to 100,000 trades. It finds each path
   by its exact ceiling text, requires that text exactly once per definition,
   replaces only that text, and refuses the upgrade if no path, or any

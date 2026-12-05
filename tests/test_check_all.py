@@ -213,6 +213,39 @@ class CheckAllTests(unittest.TestCase):
             selected_flags={part for command in commands for part in command if part in flags}
             self.assertEqual(selected_flags,flags if group=='managed' else set())
 
+    def test_crude_parcels_requires_managed_and_application_qualification(self) -> None:
+        """Verify crude parcel managed checks and PG19/browser qualification run in their partitions."""
+        helper = "tools/check_crude_parcels.py"
+        for group in ALL_GROUPS:
+            commands: list[list[str]] = []
+
+            def run(command: list[str], **_options: object) -> None:
+                commands.append(command)
+                if helper in command:
+                    self.assertEqual(
+                        command[command.index("--pg-bin") + 1], "/stock pg"
+                    )
+                    self.assertEqual(
+                        command[command.index("--dotnet") + 1], "/selected sdk"
+                    )
+                    self.assertEqual(
+                        command[command.index("--browser") + 1], "/selected browser"
+                    )
+                    self.assertIn("--no-build", command)
+
+            with redirect_stdout(io.StringIO()):
+                run_checks(
+                    Path("/stock pg"),
+                    Path("/selected sdk"),
+                    Path("/selected browser"),
+                    group=group,
+                    run=run,
+                )
+            helper_count = sum(helper in command for command in commands)
+            self.assertEqual(helper_count, 1 if group == "physical" else 0, group)
+            api_flag_count = sum("--crude-parcels" in command for command in commands)
+            self.assertEqual(api_flag_count, 1 if group == "managed" else 0, group)
+
     def test_financial_transport_requires_native_upgrade_worker_and_actual_browser(self):
         helpers = {f'tools/check_gas_transport_financial{suffix}.py'
                    for suffix in ('', '_upgrade', '_worker', '_browser', '_presence', '_presence_upgrade')}
@@ -827,7 +860,7 @@ class CheckAllTests(unittest.TestCase):
         self.assertEqual(executed, expected)
         schedule_commands = [c for c in commands if '--project' in c and 'Api.Checks' in c[c.index('--project') + 1]]
         self.assertEqual([c[-2:] for c in schedule_commands],
-                         [['--', flag] for flag in ('--context-resolution', '--read-references', '--schedules', '--schedule-pivots', '--power-hedge', '--async-reads', '--assistant-prompts', '--published-clock', '--calendar-authoring', '--gas-ticket', '--gas-payment-split', '--crude-indexed-commands', '--lng-certified-commands', '--curve-mark-editor', '--historical-risk', '--monte-carlo-risk', '--risk-report-encoding', '--position-adjustment', '--execution-broker-compatibility', '--exchange-connectors', '--margin-proxies', '--vol-surface-close-sweeps', '--vol-surface-sticky-moneyness', '--vol-surface-model-slice-vegas', '--close-risk', '--automation',
+                         [['--', flag] for flag in ('--context-resolution', '--read-references', '--schedules', '--schedule-pivots', '--power-hedge', '--async-reads', '--assistant-prompts', '--published-clock', '--calendar-authoring', '--gas-ticket', '--gas-payment-split', '--crude-indexed-commands', '--crude-parcels', '--lng-certified-commands', '--curve-mark-editor', '--historical-risk', '--monte-carlo-risk', '--risk-report-encoding', '--position-adjustment', '--execution-broker-compatibility', '--exchange-connectors', '--margin-proxies', '--vol-surface-close-sweeps', '--vol-surface-sticky-moneyness', '--vol-surface-model-slice-vegas', '--programmatic-api', '--close-risk', '--automation',
                            '--live-calculation', '--reference-intake', '--issue-tracker', '--preview-data', '--side-observation-compatibility',
                        '--gas-park-custody','--gas-park-custody-ticket','--gas-park-custody-evidence',
                        '--gas-park-custody-actions','--gas-park-custody-effects','--gas-park-custody-handler',
@@ -1104,6 +1137,119 @@ class CheckAllTests(unittest.TestCase):
             native = [command for command in commands if 'tools/check_permission_dispatch.py' in command]
             self.assertEqual(native, [[sys.executable, 'tools/check_permission_dispatch.py', '--pg-bin', '/pg']]
                 if group in ('all', 'database') else [], group)
+
+    def test_observation_window_reads_check_runs_in_gate(self) -> None:
+        for group in ("all", *ALL_GROUPS):
+            commands = []
+            run_checks(
+                Path("/pg"),
+                Path("/sdk"),
+                Path("/browser"),
+                group=group,
+                run=lambda command, **options: commands.append(command),
+            )
+            native = [
+                command
+                for command in commands
+                if "tools/check_observation_window_reads.py" in command
+            ]
+            self.assertEqual(
+                native,
+                [
+                    [
+                        sys.executable,
+                        "tools/check_observation_window_reads.py",
+                        "--pg-bin",
+                        "/pg",
+                    ]
+                ]
+                if group in ("all", "database")
+                else [],
+                group,
+            )
+
+    def test_close_visibility_scale_check_runs_in_gate(self) -> None:
+        for group in ("all", *ALL_GROUPS):
+            commands = []
+            run_checks(
+                Path("/pg"),
+                Path("/sdk"),
+                Path("/browser"),
+                group=group,
+                run=lambda command, **options: commands.append(command),
+            )
+            native = [
+                command
+                for command in commands
+                if "tools/check_close_visibility_scale.py" in command
+            ]
+            self.assertEqual(
+                native,
+                [
+                    [
+                        sys.executable,
+                        "tools/check_close_visibility_scale.py",
+                        "--pg-bin",
+                        "/pg",
+                    ]
+                ]
+                if group in ("all", "database")
+                else [],
+                group,
+            )
+
+    def test_programmatic_api_v1_check_runs_in_gate(self) -> None:
+        for group in ("all", *ALL_GROUPS):
+            commands: list[list[str]] = []
+            run_checks(
+                Path("/pg"),
+                Path("/sdk"),
+                Path("/browser"),
+                group=group,
+                run=lambda command, **options: commands.append(command),
+            )
+            managed = [
+                command for command in commands if "--programmatic-api" in command
+            ]
+            self.assertEqual(
+                managed,
+                [
+                    [
+                        "/sdk",
+                        "run",
+                        "--no-restore",
+                        "--project",
+                        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+                        "--",
+                        "--programmatic-api",
+                    ]
+                ]
+                if group in ("all", "managed")
+                else [],
+                group,
+            )
+            native = [
+                command
+                for command in commands
+                if "tools/check_programmatic_api.py" in command
+            ]
+            self.assertEqual(
+                native,
+                [
+                    [
+                        sys.executable,
+                        "tools/check_programmatic_api.py",
+                        "--pg-bin",
+                        "/pg",
+                        "--dotnet",
+                        "/sdk",
+                        "--no-build",
+                    ]
+                ]
+                if group in ("all", "database")
+                else [],
+                group,
+            )
 
 
 if __name__ == '__main__':
