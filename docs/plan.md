@@ -2981,7 +2981,7 @@ interruption/retention controls. Automatic database upgrades and rollback of
 financial state remain outside that contract. See [pilot operations](hosted-pilot.md) for release gates and limits.
 
 D538 raises the release envelope's file bound from 512 to 8,192, which leaves
-7,699 migrations beyond the 488 present on 2026-12-05. Each installation needs
+7,699 migrations beyond the 488 measured on 2026-12-05. Each installation needs
 that reader installed by hand before the poll that is to deploy a head with
 migration `0508` or later; see
 [pilot operations](hosted-pilot.md#automated-release-distribution). It is

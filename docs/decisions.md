@@ -12699,13 +12699,13 @@ Operator step.
   repository check fails as above and publication stops.
 
 Consequences and limits.
-- By the file bound, 7,699 migrations of room beyond the 488 present: about
+- By the file bound, 7,699 migrations of room beyond the 488 measured: about
   three years at fifty a week, two and a half at sixty.
 - The installed updater reaches another limit much sooner, and this decision
   does not change it. `tools/deploy_release.py` reads the installed database's
   `pg_dump --schema-only` output in every deployment and refuses output above
   32 MiB, which quarantines the head. On a disposable PostgreSQL 19.0 database
-  with `db/bootstrap.sql` and the 488 migrations applied, that output is
+  with `db/bootstrap.sql` and those 488 migrations applied, that output is
   11,056,845 bytes, and the last hundred migrations added 2,188,785 of them. At
   that rate it passes 32 MiB near migration 1,500, about a thousand migrations
   away, which `master` adds in four to five months at the paces above. Raising
