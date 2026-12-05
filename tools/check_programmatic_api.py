@@ -261,7 +261,7 @@ def wait_ready(
 
 
 def run_db_qualification(query: Any, migrations: list[Path]) -> None:
-    """Verify migration 0481 upgrade guards, metadata, RLS and role isolation."""
+    """Verify migration 0483 upgrade guards, metadata, RLS and role isolation."""
     target = next((p for p in migrations if p.name == MIGRATION), None)
     assert target is not None, f"Missing migration {MIGRATION}"
     prior = [p for p in migrations if p.name < MIGRATION]
@@ -273,8 +273,8 @@ def run_db_qualification(query: Any, migrations: list[Path]) -> None:
         + "\n".join(p.read_text() for p in prior)
     )
 
-    sql_0481 = target.read_text()
-    body_0481 = migration_body(sql_0481)
+    sql_0483 = target.read_text()
+    body_0483 = migration_body(sql_0483)
 
     guard_cases = [
         (
@@ -323,19 +323,19 @@ def run_db_qualification(query: Any, migrations: list[Path]) -> None:
         ),
     ]
     for mutation, label in guard_cases:
-        result = query(f"BEGIN;{mutation}\n{body_0481}\nROLLBACK;", checked=False)
+        result = query(f"BEGIN;{mutation}\n{body_0483}\nROLLBACK;", checked=False)
         assert (
             result.returncode != 0
             and "programmatic_api_tokens_upgrade" in result.stderr
         ), (
-            f"0481 guard did not refuse {label}: rc={result.returncode} stderr={result.stderr!r}"
+            f"0483 guard did not refuse {label}: rc={result.returncode} stderr={result.stderr!r}"
         )
     check(
-        "migration 0481 upgrade guards refuse all tampered security and risk helper variants",
+        "migration 0483 upgrade guards refuse all tampered security and risk helper variants",
         True,
     )
 
-    query(sql_0481 + "\n" + "\n".join(p.read_text() for p in later))
+    query(sql_0483 + "\n" + "\n".join(p.read_text() for p in later))
 
     meta = query(
         "SELECT p.proowner::regrole::text || '|' || coalesce(p.proacl::text,'') || '|' || "
@@ -345,7 +345,7 @@ def run_db_qualification(query: Any, migrations: list[Path]) -> None:
         "FROM pg_proc p WHERE p.oid='security.has_permission(text)'::regprocedure;"
     )
     check(
-        "security.has_permission preserves exact owner, ACL, volatility and search_path after 0481",
+        "security.has_permission preserves exact owner, ACL, volatility and search_path after 0483",
         meta == EXPECTED_HAS_PERMISSION_META,
         meta,
     )

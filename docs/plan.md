@@ -8,6 +8,10 @@ transaction classification in major-version upgrade preparation. CI, merge and
 production deployment have separate evidence gates.
 Native settlement-day VM reconstruction remains open.
 
+The signed preview integration selects its explicit source frame or chosen-session
+close; exact P&L display accepts the managed formatter's bounded fractions.
+Merge and hosted deployment remain separate gates.
+
 D531 is implemented in this revision (deployment qualification is separate):
 admin-issued scoped bearer tokens for `human` and `service`
 principals (`0483_programmatic_api_tokens.sql`), cookie-isolated `/api/v1/*`

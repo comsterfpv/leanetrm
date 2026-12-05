@@ -11626,3 +11626,36 @@ PostgreSQL 19.0: predecessor facts and executable programs, historical cash,
 command retries, mixed-portfolio risk and all 25 browser checks passed. Its
 synthetic database was removed. Independent review found no remaining issue in
 the fixture ordering. Full Linux CI remains a merge gate.
+
+
+## Scoped calendar CI correction (4 December 2026)
+
+The market-date qualification still expected a custom recipe to enumerate an
+unrelated observation after migrations 0481–0482 made that read window-scoped.
+The corrected assertion compares the full custom-calendar response before and
+after an unrelated observation is denied. Required frame pins, current
+authority and unexpected-policy refusals retain their existing assertions.
+This aligns the check with the existing exact-observation-read contract; it
+does not change application behavior or expand its access.
+
+The focused `tools/run_preview.py --market-dates-check --browser-check` run
+passed on the PR branch with stock PostgreSQL 19.0, .NET SDK 10.0.402 and
+Node 24.22.0, including 74 browser checks, the managed demand check and the
+native visibility/context checks. The synthetic database and owned processes
+were removed. Full Linux CI remains a merge gate; nothing was deployed.
+
+
+## Signed read/API integration qualification (4 December 2026)
+
+The branch combines PRs #482–#484 with unique migrations 0481–0483; token
+custody is D531 after the D530 observation/close readers. On stock PostgreSQL
+19.0 and .NET SDK 10.0.402, `tools/check_programmatic_api.py` passed all 28
+native, preview and hosted HTTPS groups. This includes exact upgrade guards,
+role and token isolation, immutable audit records, D238 retries, concurrent
+pinned-context reads, D375 close replacements, restarts, revocation/expiry and
+cookie middleware isolation. Its build had zero warnings or errors, and its
+owned synthetic database and application processes were removed.
+
+All 66 check-routing and three migration-identity unit checks passed. The
+focused calendar result is recorded above. Full Linux CI remains a merge gate;
+these local checks do not establish production deployment or migration.

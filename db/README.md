@@ -2016,3 +2016,14 @@ it. Fresh proof identities avoid a second issuance blocking on an uncommitted
 consumption in the same runtime transaction. Completed-transaction proofs are
 removed on later issuance. Direct-certified measurements retain their native
 exact consistency checks without needing a computed-result attestation.
+
+
+## Migration 0483 — scoped programmatic API tokens
+
+After the observation and close-read migrations, this adds private token custody
+and append-only audit tables, live token/role scope intersection, and durable
+risk-job token fencing. Revocation, expiry and principal disablement retain
+current-authority checks; no write or administration scope is exposed through
+programmatic tokens. Installation pins the replaced native helper contracts.
+See [programmatic API](../docs/programmatic-api.md) and
+[security](../docs/security.md#programmatic-api-tokens-d531).
