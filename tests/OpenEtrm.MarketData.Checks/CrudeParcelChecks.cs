@@ -83,7 +83,7 @@ internal static class CrudeParcelChecks
             Utc("2026-06-01T00:00:00Z"), Utc("2026-06-04T00:00:00Z"), Q("100000"), "MT-SYNTH-01", D("0.25"), Utc("2026-06-12T00:00:00Z"), "Discharged");
 
         var loadShore = new CrudeParcelMeasurement(Guid.NewGuid(), CrudeMeasurementRole.LoadShore, "BL-001", 1, null,
-            Utc("2026-06-02T10:00:00Z"), PetroleumMeasurement.EvaluateDirect(new(D("100000"), D("100250"), D("0.25"))),
+            Utc("2026-06-02T10:00:00Z"), PetroleumMeasurement.EvaluateDirect(new(D("100000"), D("100250"))),
             Utc("2026-06-02T12:00:00Z"), "Independent inspector load shore certificate");
         var loadVessel = new CrudeParcelMeasurement(Guid.NewGuid(), CrudeMeasurementRole.LoadVessel, "VES-LD-001", 1, null,
             Utc("2026-06-02T11:00:00Z"), PetroleumMeasurement.EvaluateDirect(new(D("100180"), null, null, D("45"))),
@@ -187,6 +187,22 @@ internal static class CrudeParcelChecks
         var splitParent = CrudeParcelLedger.Assess(parcel, [stage1], [split1], [], [govPlanned], [], [], asOf);
         Require(splitParent.TotalSplitOut == Q("40000"), "PM12 total split out");
         Require(splitParent.NetSupplyCapacity == Q("60000") && splitParent.NetDispositionCapacity == Q("60000"), "PM12 parent net capacity 60k");
+
+        var child = MarineParcel(split1.ChildParcelId, parcel.ParcelId, split1.Id);
+        var childStage = stage1 with { Id = Guid.NewGuid(), PlannedQuantity = Q("40000"), EffectiveAt = split1.EffectiveAt };
+        var childGrowth = childStage with { Id = Guid.NewGuid(), Revision = 2, PreviousId = childStage.Id, PlannedQuantity = Q("60000"), EffectiveAt = split1.EffectiveAt.AddDays(1) };
+        var childGov = govPlanned with { Id = Guid.NewGuid(), EffectiveAt = split1.EffectiveAt };
+        RequireThrowsCode(() => CrudeParcelLedger.Assess(child, [childStage, childGrowth], [], [], [childGov], [], [], asOf),
+            "crude_parcel_conservation", "A child cannot enlarge the quantity carved from its parent");
+
+        var childMeasured = loadShore with { Id = Guid.NewGuid(), TicketKey = "CHILD-MEASURED", Result = PetroleumMeasurement.EvaluateDirect(new(D("60000"))) };
+        Require(CrudeParcelLedger.Assess(child, [childStage], [], [childMeasured], [childGov], [], [], asOf).NetSupplyCapacity == Q("40000"),
+            "A measured overage remains evidence without increasing child entitlement");
+        var enlargedBasis = childGov with { Id = Guid.NewGuid(), Revision = 2, PreviousId = childGov.Id,
+            SupplyBasisKind = CrudeGoverningBasisKind.MeasurementTicket, SupplyMeasurementId = childMeasured.Id,
+            EffectiveAt = childMeasured.EffectiveAt };
+        RequireThrowsCode(() => CrudeParcelLedger.Assess(child, [childStage], [], [childMeasured], [childGov, enlargedBasis], [], [], asOf),
+            "crude_parcel_conservation", "A governing ticket cannot enlarge the parent's carved entitlement");
 
         // Over-allocating parent beyond net capacity after split refused
         var overParentAlloc = new CrudeParcelAllocationPlan(Guid.NewGuid(), 1, null, false, [

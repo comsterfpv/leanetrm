@@ -110,6 +110,7 @@ export type ParcelDirectoryRow = {
 };
 
 export type CompatibleTradeChoice = {
+  nativeEvents?: {id:string;kind:string;businessKey:string;quantity:string}[];
   tradeId: string;
   tradeRevision: number;
   tradeReference: string;
@@ -259,7 +260,7 @@ export type ParcelDetailResponse = {
   activeMeasurementIds: string[];
   governingSelections: { id: string; revision: number; supplyBasisKind: string; supplyMeasurementId: string | null; dispositionBasisKind: string; dispositionMeasurementId: string | null; effectiveAt: string; evidence: string }[];
   currentGoverning: { id: string; revision: number; supplyBasisKind: string; supplyMeasurementId: string | null; dispositionBasisKind: string; dispositionMeasurementId: string | null };
-  allocationPlans: { id: string; revision: number; kind: string; effectiveAt: string; evidence: string; lines: { ordinal: number; role: string; custodySide: string; tradeId: string | null; tradeRevision: number | null; tradeReference: string | null; quantity: string }[] }[];
+  allocationPlans: { id: string; revision: number; kind: string; effectiveAt: string; evidence: string; lines: { ordinal: number; role: string; custodySide: string; tradeId: string | null; tradeRevision: number | null; tradeReference: string | null; quantity: string; nativeEventId?: string | null }[] }[];
   currentAllocationPlanId: string | null;
   currentAllocationPlanIsRelease: boolean;
   choices: {
@@ -457,7 +458,7 @@ export function buildAllocationCommand(input: {
   parcelId: string;
   expectedStateVersion: number;
   expectedAllocationPlanId: string | null;
-  lines: { role: string; custodySide: string; tradeId: string | null; tradeRevision: number | null; quantity: string }[];
+  lines: { role: string; custodySide: string; tradeId: string | null; tradeRevision: number | null; quantity: string; nativeEventId?:string|null }[];
   evidence: string;
 }): Record<string, unknown> {
   if (!input.lines.length) throw Error('Add at least one explicit allocation line.');
@@ -475,6 +476,7 @@ export function buildAllocationCommand(input: {
         tradeId: role === 'owned_inventory' ? null : line.tradeId,
         tradeRevision: role === 'owned_inventory' ? null : line.tradeRevision,
         quantity: line.quantity.trim(),
+        ...(role!=='owned_inventory'&&line.nativeEventId?{nativeEventId:line.nativeEventId}:{}),
       };
     }),
     evidence: input.evidence.trim(),

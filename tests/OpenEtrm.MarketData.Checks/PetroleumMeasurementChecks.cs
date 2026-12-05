@@ -181,6 +181,16 @@ internal static class PetroleumMeasurementChecks
         RequireThrowsCode(() => PetroleumMeasurement.EvaluateDirect(new(D("0"))),
             "petroleum_measurement_input", "PM07 zero NSV refused");
 
+        // Direct certification uses exact equality; no rounding/tolerance is inferred.
+        RequireThrowsCode(() => PetroleumMeasurement.EvaluateDirect(new(D("90000"), D("100000"), D("0.1"))),
+            "petroleum_measurement_input", "Certified nonzero BS&W must reconcile GSV and NSV");
+        Require(PetroleumMeasurement.EvaluateDirect(new(D("99900"), D("100000"), D("0.1"))).NetStandardVolume == D("99900"),
+            "Consistent nonzero BS&W is retained");
+        Require(PetroleumMeasurement.EvaluateDirect(new(D("0.000000000000000099"), D("0.0000000000000001"), D("1"))).NetStandardVolume == D("0.000000000000000099"),
+            "Exact BS&W validation preserves small certified quantities");
+        RequireThrowsCode(() => PetroleumMeasurement.EvaluateDirect(new(D("99.99"), D("100"), D("0.001"))),
+            "petroleum_measurement_input", "Direct tickets do not silently assume a rounding tolerance");
+
         // H1: Observed density inversion in Refined Products transition zone at high T, band breakpoints, and hot light crude
         var refTrans302 = PetroleumMeasurement.EvaluateApiMpms111(new(
             PetroleumCommodityGroup.RefinedProducts, D("10000"), D("302"), PetroleumTemperatureScale.Fahrenheit,

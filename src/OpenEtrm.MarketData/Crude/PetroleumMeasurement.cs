@@ -142,12 +142,11 @@ public static class PetroleumMeasurement
                 throw Invalid("Certified gross standard volume cannot be less than net standard volume.");
             if (input.BswPercent is { } bswCheck)
             {
-                var zeroBsw = bswCheck.CompareTo(default) == 0;
-                var equalVolumes = explicitGsv.CompareTo(input.NetStandardVolume) == 0;
-                if (zeroBsw && !equalVolumes)
-                    throw Invalid("Zero BS&W requires certified gross standard volume to equal net standard volume.");
-                if (!zeroBsw && equalVolumes)
-                    throw Invalid("Positive BS&W requires certified gross standard volume to exceed net standard volume.");
+                // Cross multiplication avoids intermediate rounding and ExactDecimal range/precision loss.
+                var hundred = 100 * ExactDecimal.WorkingScale;
+                if (input.NetStandardVolume.ScaledValue * hundred !=
+                    explicitGsv.ScaledValue * (hundred - bswCheck.ScaledValue))
+                    throw Invalid("Certified NSV must equal GSV multiplied by (1 - BS&W / 100) exactly; no rounding tolerance is inferred.");
             }
             gsv = explicitGsv;
         }

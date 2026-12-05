@@ -170,8 +170,7 @@ CREATE TABLE trading.crude_parcel_measurements(
    AND computed_density_60 IS NULL AND computed_api_60 IS NULL AND computed_ctl IS NULL
    AND computed_cpl IS NULL AND computed_vcf IS NULL
    AND(bsw_percent IS NULL OR(gross_standard_volume IS NOT NULL
-    AND((bsw_percent=0 AND gross_standard_volume=net_standard_volume)
-     OR(bsw_percent>0 AND gross_standard_volume>net_standard_volume)))))
+    AND net_standard_volume*100=gross_standard_volume*(100-bsw_percent))))
   OR
   (method='api_mpms_11_1_2004_ad2_v1' AND commodity_group IS NOT NULL AND gross_observed_volume IS NOT NULL
    AND observed_temperature IS NOT NULL AND temperature_scale IS NOT NULL AND gauge_pressure_psi IS NOT NULL
@@ -267,6 +266,25 @@ CREATE TABLE trading.crude_parcel_allocations(
 );
 CREATE INDEX crude_parcel_allocations_trade_idx ON trading.crude_parcel_allocations(catalog_id,trade_id,trade_revision,plan_id) WHERE trade_id IS NOT NULL;
 
+-- A fulfillment links an exact parcel plan line to its native physical event.
+-- It adds no receipt, inventory, title or cash balance of its own.
+CREATE TABLE trading.crude_parcel_fulfillments(
+ catalog_id uuid NOT NULL,
+ plan_id uuid NOT NULL,
+ ordinal integer NOT NULL,
+ native_event_id uuid NOT NULL,
+ source_receipt_id uuid NOT NULL,
+ authority_until ref_data.instant NOT NULL,
+ publication_order integer NOT NULL,
+ effective_at ref_data.instant NOT NULL,
+ PRIMARY KEY(catalog_id,plan_id,ordinal),
+ FOREIGN KEY(catalog_id,plan_id,ordinal) REFERENCES trading.crude_parcel_allocations(catalog_id,plan_id,ordinal),
+ FOREIGN KEY(catalog_id,native_event_id) REFERENCES trading.crude_operational_events(catalog_id,id),
+ FOREIGN KEY(catalog_id,source_receipt_id) REFERENCES trading.crude_receipts(catalog_id,id) DEFERRABLE INITIALLY DEFERRED,
+ FOREIGN KEY(catalog_id,publication_order) REFERENCES trading.publications(catalog_id,publication_order)
+);
+CREATE INDEX crude_parcel_fulfillments_event_idx ON trading.crude_parcel_fulfillments(catalog_id,native_event_id);
+
 CREATE TABLE trading.crude_parcel_commands(
  catalog_id uuid NOT NULL,
  operation_id uuid NOT NULL,
@@ -285,7 +303,7 @@ CREATE INDEX crude_parcel_commands_fact_idx ON trading.crude_parcel_commands(cat
 DO $$DECLARE name text;BEGIN
  FOREACH name IN ARRAY ARRAY[
   'crude_parcels','crude_parcel_stages','crude_parcel_splits','crude_parcel_measurements',
-  'crude_parcel_governing_selections','crude_parcel_allocation_plans','crude_parcel_allocations','crude_parcel_commands'
+  'crude_parcel_governing_selections','crude_parcel_allocation_plans','crude_parcel_allocations','crude_parcel_fulfillments','crude_parcel_commands'
  ] LOOP
   EXECUTE format('ALTER TABLE trading.%I OWNER TO openetrm_security_owner',name);
   EXECUTE format('ALTER TABLE trading.%I ENABLE ROW LEVEL SECURITY',name);
@@ -301,6 +319,9 @@ CREATE FUNCTION trading.guard_legacy_crude_receipt_parcel_capacity() RETURNS tri
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE contract_qty numeric;legacy_used numeric;parcel_used numeric;ev_eff timestamptz;
 BEGIN
+ IF TG_TABLE_NAME='crude_receipts' AND EXISTS(
+  SELECT 1 FROM trading.crude_parcel_fulfillments f WHERE(f.catalog_id,f.native_event_id)=(NEW.catalog_id,NEW.previous_id)
+ ) THEN RAISE EXCEPTION 'crude_correction_requires_reversal';END IF;
  SELECT e.effective_at INTO STRICT ev_eff FROM trading.crude_operational_events e
   WHERE(e.catalog_id,e.id)=(NEW.catalog_id,NEW.id);
  IF EXISTS(SELECT 1 FROM trading.crude_parcel_allocations a WHERE a.catalog_id=NEW.catalog_id AND a.trade_id=NEW.trade_id AND a.allocation_role='supply') THEN
@@ -320,7 +341,7 @@ BEGIN
    JOIN(SELECT DISTINCT ON(parcel_id)id,kind FROM trading.crude_parcel_allocation_plans WHERE catalog_id=NEW.catalog_id ORDER BY parcel_id,revision DESC)h
     ON h.id=a.plan_id AND h.kind='allocate'
    WHERE(a.catalog_id,a.trade_id,a.allocation_role)=(NEW.catalog_id,NEW.trade_id,'supply');
-  IF legacy_used+NEW.quantity+parcel_used>contract_qty THEN RAISE EXCEPTION 'crude_receipt_capacity';END IF;
+  IF legacy_used+NEW.quantity+parcel_used-trading.crude_parcel_fulfilled_quantity(NEW.catalog_id,NEW.trade_id,NULL,1)>contract_qty THEN RAISE EXCEPTION 'crude_receipt_capacity';END IF;
  END IF;
  IF NEW.sale_trade_id IS NOT NULL AND EXISTS(SELECT 1 FROM trading.crude_parcel_allocations a WHERE(a.catalog_id,a.trade_id,a.trade_revision,a.allocation_role)=(NEW.catalog_id,NEW.sale_trade_id,NEW.sale_revision,'sale')) THEN
   IF EXISTS(
@@ -341,7 +362,7 @@ BEGIN
    JOIN(SELECT DISTINCT ON(parcel_id)id,kind FROM trading.crude_parcel_allocation_plans WHERE catalog_id=NEW.catalog_id ORDER BY parcel_id,revision DESC)h
     ON h.id=a.plan_id AND h.kind='allocate'
    WHERE(a.catalog_id,a.trade_id,a.trade_revision,a.allocation_role)=(NEW.catalog_id,NEW.sale_trade_id,NEW.sale_revision,'sale');
-  IF legacy_used+NEW.quantity+parcel_used>contract_qty THEN RAISE EXCEPTION 'crude_onward_capacity';END IF;
+  IF legacy_used+NEW.quantity+parcel_used-trading.crude_parcel_fulfilled_quantity(NEW.catalog_id,NEW.sale_trade_id,NEW.sale_revision,-1)>contract_qty THEN RAISE EXCEPTION 'crude_onward_capacity';END IF;
  END IF;
  RETURN NEW;
 END$$;
@@ -372,7 +393,7 @@ BEGIN
    JOIN(SELECT DISTINCT ON(parcel_id)id,kind FROM trading.crude_parcel_allocation_plans WHERE catalog_id=NEW.catalog_id ORDER BY parcel_id,revision DESC)h
     ON h.id=a.plan_id AND h.kind='allocate'
    WHERE(a.catalog_id,a.trade_id,a.trade_revision,a.allocation_role)=(NEW.catalog_id,NEW.sale_trade_id,NEW.sale_revision,'sale');
-  IF legacy_used+NEW.quantity+parcel_used>contract_qty THEN RAISE EXCEPTION 'crude_onward_capacity';END IF;
+  IF legacy_used+NEW.quantity+parcel_used-trading.crude_parcel_fulfilled_quantity(NEW.catalog_id,NEW.sale_trade_id,NEW.sale_revision,-1)>contract_qty THEN RAISE EXCEPTION 'crude_onward_capacity';END IF;
  END IF;
  RETURN NEW;
 END$$;
@@ -469,6 +490,10 @@ LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
    AND(context IS NULL OR(trading.crude_parcel_known(catalog,g.publication_order,context,include_current_xact) AND(as_of IS NULL OR g.effective_at<=as_of))))
   +(SELECT count(*) FROM trading.crude_parcel_allocation_plans p WHERE(p.catalog_id,p.parcel_id)=(catalog,parcel)
    AND(context IS NULL OR(trading.crude_parcel_known(catalog,p.publication_order,context,include_current_xact) AND(as_of IS NULL OR p.effective_at<=as_of))))
+  +(SELECT count(*) FROM trading.crude_parcel_fulfillments f
+    JOIN trading.crude_parcel_allocations a ON(a.catalog_id,a.plan_id,a.ordinal)=(f.catalog_id,f.plan_id,f.ordinal)
+    WHERE(a.catalog_id,a.parcel_id)=(catalog,parcel)
+     AND(context IS NULL OR(trading.crude_parcel_known(catalog,f.publication_order,context,include_current_xact) AND(as_of IS NULL OR f.effective_at<=as_of))))
  )::integer-1)
 $$;
 
@@ -481,6 +506,9 @@ LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
   UNION ALL SELECT effective_at FROM trading.crude_parcel_measurements WHERE(catalog_id,parcel_id)=(catalog,parcel)
   UNION ALL SELECT effective_at FROM trading.crude_parcel_governing_selections WHERE(catalog_id,parcel_id)=(catalog,parcel)
   UNION ALL SELECT effective_at FROM trading.crude_parcel_allocation_plans WHERE(catalog_id,parcel_id)=(catalog,parcel)
+  UNION ALL SELECT f.effective_at FROM trading.crude_parcel_fulfillments f
+   JOIN trading.crude_parcel_allocations a ON(a.catalog_id,a.plan_id,a.ordinal)=(f.catalog_id,f.plan_id,f.ordinal)
+   WHERE(a.catalog_id,a.parcel_id)=(catalog,parcel)
  )t
 $$;
 
@@ -561,6 +589,134 @@ RETURNS TABLE(
   AND security.reference_version_visible(a.delivery_catalog_id,a.delivery_revision_id)
   AND(a.setup_id IS NULL OR security.crude_setup_visible(catalog,a.setup_id))
 $$;
+
+CREATE FUNCTION trading.crude_parcel_fulfilled_quantity(
+ catalog uuid,trade uuid,rev integer,direction integer,context uuid DEFAULT NULL,
+ as_of timestamptz DEFAULT NULL,include_current_xact boolean DEFAULT false
+) RETURNS numeric LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
+ SELECT coalesce(sum(a.quantity),0) FROM trading.crude_parcel_fulfillments f
+ JOIN trading.crude_parcel_allocations a ON(a.catalog_id,a.plan_id,a.ordinal)=(f.catalog_id,f.plan_id,f.ordinal)
+ JOIN trading.crude_operational_events e ON(e.catalog_id,e.id)=(f.catalog_id,f.native_event_id)
+ JOIN (
+  SELECT DISTINCT ON(p.parcel_id)p.id,p.kind FROM trading.crude_parcel_allocation_plans p
+   WHERE p.catalog_id=catalog AND(context IS NULL OR
+    (trading.crude_parcel_known(catalog,p.publication_order,context,include_current_xact) AND p.effective_at<=as_of))
+   ORDER BY p.parcel_id,p.revision DESC
+ )head ON head.id=a.plan_id AND head.kind='allocate'
+ WHERE(a.catalog_id,a.trade_id,a.allocation_role)=(catalog,trade,CASE WHEN direction=1 THEN 'supply' ELSE 'sale' END)
+  AND(direction=1 OR a.trade_revision=rev)
+  AND(context IS NULL OR(
+   trading.crude_parcel_known(catalog,f.publication_order,context,include_current_xact) AND f.effective_at<=as_of
+   AND trading.crude_parcel_known(catalog,e.publication_order,context,include_current_xact) AND e.effective_at<=as_of))
+$$;
+
+-- Private admission called only by the parcel writer or native lifecycle writer.
+-- Native facts/quantities passed here have been checked by their owning writer.
+CREATE FUNCTION trading.crude_parcel_fulfill(
+ catalog uuid,plan uuid,line_ordinal integer,native_event uuid,source_qty numeric,
+ source_trade uuid,source_rev integer,source_receipt uuid,publication integer,at_time timestamptz,context uuid
+) RETURNS void LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog AS $$
+DECLARE a trading.crude_parcel_allocations;p trading.crude_parcels;h trading.crude_parcel_allocation_plans;
+ e trading.crude_operational_events;linked_trade uuid;
+BEGIN
+ SELECT * INTO a FROM trading.crude_parcel_allocations l WHERE(l.catalog_id,l.plan_id,l.ordinal)=(catalog,plan,line_ordinal);
+ IF NOT FOUND OR a.allocation_role='owned_inventory' OR a.quantity IS DISTINCT FROM source_qty
+  OR(a.trade_id,a.trade_revision) IS DISTINCT FROM(source_trade,source_rev)
+ THEN RAISE EXCEPTION 'crude_parcel_fulfillment';END IF;
+ SELECT * INTO STRICT p FROM trading.crude_parcels x WHERE(x.catalog_id,x.id)=(catalog,a.parcel_id);
+ SELECT * INTO STRICT h FROM trading.crude_parcel_allocation_plans x
+  WHERE(x.catalog_id,x.parcel_id)=(catalog,a.parcel_id) ORDER BY revision DESC LIMIT 1;
+ SELECT * INTO STRICT e FROM trading.crude_operational_events x WHERE(x.catalog_id,x.id)=(catalog,native_event);
+ IF h.id<>plan OR h.kind<>'allocate' OR greatest(h.effective_at,e.effective_at)>at_time
+  OR NOT trading.crude_parcel_known(catalog,h.publication_order,context,true)
+  OR NOT trading.crude_parcel_known(catalog,e.publication_order,context,true)
+  OR trading.crude_parcel_latest_effective(catalog,p.id)>at_time
+  OR trading.crude_parcel_state_version(catalog,p.id,NULL,NULL,true)<>trading.crude_parcel_state_version(catalog,p.id,context,NULL,true)
+ THEN RAISE EXCEPTION 'crude_parcel_stale';END IF;
+ IF security.reference_access(p.delivery_reference_catalog_id,'ReadMarketData') IS NOT TRUE
+  OR security.reference_version_visible(p.delivery_reference_catalog_id,p.delivery_reference_revision_id) IS NOT TRUE
+ THEN RAISE EXCEPTION 'crude_parcel_denied' USING ERRCODE='42501';END IF;
+ -- A handoff must not reveal or mutate a parcel whose other booked sources are denied.
+ FOR linked_trade IN SELECT DISTINCT l.trade_id FROM trading.crude_parcel_allocations l
+  WHERE(l.catalog_id,l.parcel_id)=(catalog,p.id) AND l.trade_id IS NOT NULL
+ LOOP PERFORM security.require_crude_lifecycle(catalog,linked_trade,false);END LOOP;
+ IF EXISTS(
+  SELECT 1 FROM trading.crude_parcel_fulfillments f
+  JOIN trading.crude_parcel_allocations l ON(l.catalog_id,l.plan_id,l.ordinal)=(f.catalog_id,f.plan_id,f.ordinal)
+  WHERE(f.catalog_id,f.native_event_id,l.allocation_role)=(catalog,native_event,a.allocation_role)
+   AND(l.parcel_id<>a.parcel_id OR l.plan_id=plan)
+ ) THEN RAISE EXCEPTION 'crude_parcel_fulfillment';END IF;
+ INSERT INTO trading.crude_parcel_fulfillments VALUES(catalog,plan,line_ordinal,native_event,source_receipt,security.crude_parcel_authority(catalog,true),publication,at_time);
+END$$;
+
+CREATE FUNCTION trading.crude_parcel_adopt_event(
+ catalog uuid,plan uuid,line_ordinal integer,native_event uuid,publication integer,at_time timestamptz,context uuid
+) RETURNS void LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog AS $$
+DECLARE a trading.crude_parcel_allocations;r trading.crude_receipts;i trading.crude_inventory_allocations;
+BEGIN
+ SELECT * INTO STRICT a FROM trading.crude_parcel_allocations l WHERE(l.catalog_id,l.plan_id,l.ordinal)=(catalog,plan,line_ordinal);
+ SELECT * INTO r FROM trading.crude_receipts x WHERE(x.catalog_id,x.id)=(catalog,native_event);
+ IF FOUND THEN
+  IF EXISTS(SELECT 1 FROM trading.crude_receipts x WHERE(x.catalog_id,x.previous_id)=(catalog,r.id))
+  THEN RAISE EXCEPTION 'crude_parcel_stale';END IF;
+  PERFORM security.require_crude_lifecycle(catalog,r.trade_id,false);
+  PERFORM trading.crude_parcel_fulfill(catalog,plan,line_ordinal,native_event,r.quantity,
+   CASE WHEN a.allocation_role='supply' THEN r.trade_id ELSE r.sale_trade_id END,
+   CASE WHEN a.allocation_role='supply' THEN (SELECT e.trade_revision FROM trading.crude_operational_events e WHERE(e.catalog_id,e.id)=(catalog,r.id)) ELSE r.sale_revision END,
+   r.id,publication,at_time,context);
+ ELSE
+  SELECT * INTO i FROM trading.crude_inventory_allocations x WHERE(x.catalog_id,x.id)=(catalog,native_event);
+  IF NOT FOUND OR a.allocation_role<>'sale' THEN RAISE EXCEPTION 'crude_parcel_fulfillment';END IF;
+  PERFORM security.require_crude_lifecycle(catalog,i.trade_id,false);
+  PERFORM trading.crude_parcel_fulfill(catalog,plan,line_ordinal,native_event,i.quantity,i.sale_trade_id,i.sale_revision,i.receipt_id,publication,at_time,context);
+ END IF;
+END$$;
+
+CREATE FUNCTION trading.crude_parcel_handoff(catalog uuid,event uuid,body jsonb,context uuid) RETURNS void
+LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog AS $$
+DECLARE item jsonb;a trading.crude_parcel_allocations;e trading.crude_operational_events;
+BEGIN
+ IF NOT body?'parcelAllocations' THEN RETURN;END IF;
+ IF jsonb_typeof(body->'parcelAllocations')<>'array' OR jsonb_array_length(body->'parcelAllocations') NOT BETWEEN 1 AND 2
+ THEN RAISE EXCEPTION 'crude_parcel_fulfillment';END IF;
+ SELECT * INTO STRICT e FROM trading.crude_operational_events x WHERE(x.catalog_id,x.id)=(catalog,event);
+ IF e.kind NOT IN('receipt','allocation') THEN RAISE EXCEPTION 'crude_parcel_fulfillment';END IF;
+ FOR item IN SELECT value FROM jsonb_array_elements(body->'parcelAllocations') LOOP
+  PERFORM trading.crude_parcel_require_keys(item,ARRAY['planId','ordinal']);
+  SELECT * INTO a FROM trading.crude_parcel_allocations l
+   WHERE(l.catalog_id,l.plan_id,l.ordinal)=(catalog,(item->>'planId')::uuid,(item->>'ordinal')::integer);
+  IF NOT FOUND OR(e.kind='allocation' AND a.allocation_role<>'sale') THEN RAISE EXCEPTION 'crude_parcel_fulfillment';END IF;
+  PERFORM trading.crude_parcel_fulfill(catalog,a.plan_id,a.ordinal,event,(body->>'quantity')::numeric,
+   CASE WHEN a.allocation_role='supply' THEN e.trade_id ELSE (body->>'saleTradeId')::uuid END,
+   CASE WHEN a.allocation_role='supply' THEN e.trade_revision ELSE (body->>'saleRevision')::integer END,
+   CASE WHEN e.kind='receipt' THEN e.id ELSE (body->>'receiptId')::uuid END,
+   e.publication_order,e.effective_at,context);
+ END LOOP;
+END$$;
+
+CREATE FUNCTION trading.crude_parcel_fulfillment_commit() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE a trading.crude_parcel_allocations;p trading.crude_parcels;linked_trade uuid;
+BEGIN
+ PERFORM security.require_crude_parcel_commit(NEW.catalog_id,true,NEW.authority_until);
+ SELECT * INTO STRICT a FROM trading.crude_parcel_allocations l
+  WHERE(l.catalog_id,l.plan_id,l.ordinal)=(NEW.catalog_id,NEW.plan_id,NEW.ordinal);
+ SELECT * INTO STRICT p FROM trading.crude_parcels x WHERE(x.catalog_id,x.id)=(a.catalog_id,a.parcel_id);
+ IF security.reference_access(p.delivery_reference_catalog_id,'ReadMarketData') IS NOT TRUE
+  OR security.reference_version_visible(p.delivery_reference_catalog_id,p.delivery_reference_revision_id) IS NOT TRUE
+ THEN RAISE EXCEPTION 'crude_parcel_denied' USING ERRCODE='42501';END IF;
+ FOR linked_trade IN SELECT DISTINCT l.trade_id FROM trading.crude_parcel_allocations l
+  WHERE(l.catalog_id,l.parcel_id)=(a.catalog_id,a.parcel_id) AND l.trade_id IS NOT NULL
+ LOOP PERFORM security.require_crude_lifecycle(a.catalog_id,linked_trade,false);END LOOP;
+ IF a.allocation_role='sale' AND NOT EXISTS(
+  SELECT 1 FROM trading.crude_parcel_fulfillments f JOIN trading.crude_parcel_allocations l
+   ON(l.catalog_id,l.plan_id,l.ordinal)=(f.catalog_id,f.plan_id,f.ordinal)
+  WHERE(l.catalog_id,l.parcel_id,l.allocation_role,f.native_event_id)=(a.catalog_id,a.parcel_id,'supply',NEW.source_receipt_id)
+ ) THEN RAISE EXCEPTION 'crude_parcel_fulfillment';END IF;
+ RETURN NULL;
+END$$;
+CREATE CONSTRAINT TRIGGER crude_parcel_fulfillment_commit AFTER INSERT ON trading.crude_parcel_fulfillments
+ DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION trading.crude_parcel_fulfillment_commit();
 
 CREATE FUNCTION trading.crude_parcel_trade_other_allocated(
  catalog uuid,trade uuid,rev integer,direction integer,exclude_parcel uuid,
@@ -649,10 +805,54 @@ BEGIN
      AND(context IS NULL OR(trading.crude_parcel_known(catalog,e.publication_order,context,include_current_xact) AND e.effective_at<=as_of))
   ),0);
  END IF;
- RETURN parcel_used+legacy_used;
+ RETURN parcel_used+legacy_used-trading.crude_parcel_fulfilled_quantity(catalog,trade,rev,direction,context,as_of,include_current_xact);
 END$$;
 
 -- Reference choices for creating and splitting parcels in the bound context.
+CREATE FUNCTION trading.crude_parcel_native_events(catalog uuid,trade uuid,rev integer,direction integer,context uuid,as_of timestamptz)
+RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog AS $$
+ SELECT coalesce(jsonb_agg(jsonb_build_object('id',e.id,'kind',e.kind,'businessKey',e.business_key,'quantity',trim_scale(v.quantity)::text)
+  ORDER BY e.effective_at,e.version),'[]') FROM(
+  SELECT r.id,r.trade_id,r.quantity FROM trading.crude_receipts r
+   WHERE r.catalog_id=catalog AND((direction=1 AND r.trade_id=trade) OR(direction=-1 AND(r.sale_trade_id,r.sale_revision)=(trade,rev)))
+    AND NOT EXISTS(SELECT 1 FROM trading.crude_receipts n JOIN trading.crude_operational_events ne ON(ne.catalog_id,ne.id)=(n.catalog_id,n.id)
+     WHERE(n.catalog_id,n.previous_id)=(catalog,r.id) AND trading.crude_parcel_known(catalog,ne.publication_order,context,false) AND ne.effective_at<=as_of)
+  UNION ALL SELECT a.id,a.trade_id,a.quantity FROM trading.crude_inventory_allocations a
+   WHERE(a.catalog_id,a.sale_trade_id,a.sale_revision)=(catalog,trade,rev) AND direction=-1
+ )v JOIN trading.crude_operational_events e ON(e.catalog_id,e.id)=(catalog,v.id)
+ WHERE trading.crude_parcel_known(catalog,e.publication_order,context,false) AND e.effective_at<=as_of
+  AND EXISTS(SELECT 1 FROM trading.crude_parcel_trade_visible(catalog,v.trade_id,e.trade_revision,context,as_of))
+$$;
+
+CREATE FUNCTION security.crude_parcel_native_choices(catalog uuid,trade uuid) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE bound security.request_contexts;result jsonb;deadline timestamptz;
+BEGIN
+ deadline=security.crude_parcel_authority(catalog,false);
+ PERFORM security.require_crude_lifecycle(catalog,trade,false);
+ bound=trading.crude_parcel_bound(catalog);
+ SELECT coalesce(jsonb_agg(jsonb_build_object('planId',a.plan_id,'ordinal',a.ordinal,'parcelKey',p.parcel_key,
+  'role',a.allocation_role,'tradeId',a.trade_id,'tradeRevision',a.trade_revision,'quantity',trim_scale(a.quantity)::text)
+  ORDER BY p.parcel_key,a.ordinal),'[]') INTO result
+ FROM trading.crude_parcel_allocations a JOIN trading.crude_parcels p ON(p.catalog_id,p.id)=(a.catalog_id,a.parcel_id)
+ JOIN(
+  SELECT DISTINCT ON(h.parcel_id)h.id,h.kind FROM trading.crude_parcel_allocation_plans h WHERE h.catalog_id=catalog
+   AND trading.crude_parcel_known(catalog,h.publication_order,bound.market_context_id,false) AND h.effective_at<=bound.trading_as_of
+   ORDER BY h.parcel_id,h.revision DESC
+ )head ON head.id=a.plan_id AND head.kind='allocate'
+ WHERE a.catalog_id=catalog AND a.allocation_role IN('supply','sale')
+  AND((a.allocation_role='supply' AND a.trade_id=trade) OR(a.allocation_role='sale' AND EXISTS(
+   SELECT 1 FROM trading.crude_parcel_allocations supply WHERE(supply.catalog_id,supply.plan_id,supply.allocation_role,supply.trade_id)=(catalog,a.plan_id,'supply',trade))))
+  AND security.reference_access(p.delivery_reference_catalog_id,'ReadMarketData') IS TRUE
+  AND security.reference_version_visible(p.delivery_reference_catalog_id,p.delivery_reference_revision_id) IS TRUE
+  AND NOT EXISTS(SELECT 1 FROM trading.crude_parcel_fulfillments f WHERE(f.catalog_id,f.plan_id,f.ordinal)=(a.catalog_id,a.plan_id,a.ordinal)
+   AND trading.crude_parcel_known(catalog,f.publication_order,bound.market_context_id,false) AND f.effective_at<=bound.trading_as_of)
+  AND NOT EXISTS(SELECT 1 FROM trading.crude_parcel_allocations l WHERE(l.catalog_id,l.parcel_id)=(catalog,a.parcel_id) AND l.trade_id IS NOT NULL
+   AND NOT EXISTS(SELECT 1 FROM trading.crude_parcel_trade_visible(catalog,l.trade_id,l.trade_revision,bound.market_context_id,bound.trading_as_of)));
+ PERFORM security.require_crude_parcel_commit(catalog,false,deadline);
+ RETURN result;
+END$$;
+
 CREATE FUNCTION security.crude_parcel_choices(catalog uuid) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE deadline timestamptz;bound security.request_contexts;entities jsonb;points jsonb;
@@ -873,7 +1073,10 @@ BEGIN
     'ordinal',l.ordinal,'role',l.allocation_role,'custodySide',l.custody_side,
     'tradeId',l.trade_id,'tradeRevision',l.trade_revision,
     'tradeReference',CASE WHEN l.trade_id IS NULL THEN NULL ELSE coalesce((SELECT 'TR-'||lpad(tr.reference_number::text,6,'0') FROM trading.trade_references tr WHERE(tr.catalog_id,tr.trade_id)=(l.catalog_id,l.trade_id)),l.trade_id::text) END,
-    'quantity',trim_scale(l.quantity)::text
+    'quantity',trim_scale(l.quantity)::text,
+    'nativeEventId',(SELECT f.native_event_id FROM trading.crude_parcel_fulfillments f
+      WHERE(f.catalog_id,f.plan_id,f.ordinal)=(l.catalog_id,l.plan_id,l.ordinal)
+       AND trading.crude_parcel_known(catalog,f.publication_order,bound.market_context_id,include_current_xact) AND f.effective_at<=bound.trading_as_of)
    ) ORDER BY l.ordinal) FROM trading.crude_parcel_allocations l WHERE(l.catalog_id,l.plan_id)=(ap.catalog_id,ap.id)
   ),'[]')
  ) ORDER BY ap.revision),'[]') INTO plans
@@ -933,6 +1136,7 @@ BEGIN
   'contractQuantity',trim_scale(r.quantity)::text,
   'otherAllocatedQuantity',trim_scale(r.other_allocated)::text,
   'remainingAvailable',trim_scale(greatest(0,r.quantity-r.other_allocated))::text,
+  'nativeEvents',trading.crude_parcel_native_events(catalog,r.trade_id,r.revision,r.direction,bound.market_context_id,bound.trading_as_of),
   'effectiveAt',r.effective_at
  ) ORDER BY r.direction DESC,r.trade_reference,r.revision DESC),'[]') INTO trades FROM resolved r WHERE r.other_allocated IS NOT NULL;
 
@@ -1081,7 +1285,7 @@ BEGIN
    RAISE EXCEPTION 'crude_parcel_allocation';
   END IF;
   FOR item IN SELECT value FROM jsonb_array_elements(body->'lines') LOOP
-   PERFORM trading.crude_parcel_require_keys(item,ARRAY['role','custodySide','tradeId','tradeRevision','quantity']);
+   PERFORM trading.crude_parcel_require_keys(item,ARRAY['role','custodySide','tradeId','tradeRevision','quantity']||CASE WHEN item?'nativeEventId' THEN ARRAY['nativeEventId'] ELSE ARRAY[]::text[] END);
   END LOOP;
  ELSIF cmd_kind='release' THEN
   PERFORM trading.crude_parcel_require_keys(body,ARRAY[
@@ -1100,7 +1304,7 @@ BEGIN
  cut_at=((requested_at AT TIME ZONE 'UTC')::date+INTERVAL '1 day'-INTERVAL '1 microsecond') AT TIME ZONE 'UTC';
 
  -- Subtransaction 1: bind certified context temporarily, verify reference/trade authority,
- -- resolve exact retry / active-head semantic no-op, and certify all read-only preconditions.
+ -- resolve exact retry / historical semantic no-op, and certify all read-only preconditions.
  -- Rolls back context binding via PZ343 while retaining validated PL/pgSQL locals.
  BEGIN
   PERFORM security.use_market_context(catalog,context);
@@ -1148,7 +1352,6 @@ BEGIN
     IF trading.crude_parcel_known(catalog,existing_p.publication_order,context,false)
      AND security.reference_access(existing_p.delivery_reference_catalog_id,'ReadMarketData') IS TRUE
      AND security.reference_version_visible(existing_p.delivery_reference_catalog_id,existing_p.delivery_reference_revision_id) IS TRUE
-     AND trading.crude_parcel_state_version(catalog,existing_p.id,NULL,NULL,true)=1
     THEN
      SELECT c.* INTO prior FROM trading.crude_parcel_commands c
       WHERE(c.catalog_id,c.parcel_id,c.command_kind)=(catalog,existing_p.id,'create') AND c.fact=v_fact ORDER BY c.operation_id LIMIT 1;
@@ -1183,24 +1386,29 @@ BEGIN
      ORDER BY m.revision DESC LIMIT 1;
    END IF;
 
-   -- 2. Active-head-only semantic no-op (C2): runs AFTER parcel & reference auth,
-   -- and matches ONLY when prior is visible in context AND still represents the current active head.
-   IF gq.stage<>'cancelled' OR cmd_kind='stage' THEN
-    SELECT c.* INTO prior FROM trading.crude_parcel_commands c
-     WHERE(c.catalog_id,c.parcel_id,c.command_kind)=(catalog,v_parcel_id,cmd_kind) AND c.fact=v_fact
-      AND(
-       (cmd_kind='stage' AND (c.outcome->>'stageId')::uuid=gq.stage_id AND trading.crude_parcel_known(catalog,gq.stage_pub,context,false))
-       OR(cmd_kind='governing' AND (c.outcome->>'governingSelectionId')::uuid=gq.governing_id AND trading.crude_parcel_known(catalog,gq.governing_pub,context,false))
-       OR(cmd_kind IN('allocate','release') AND (c.outcome->>'allocationPlanId')::uuid=gq.allocation_plan_id AND trading.crude_parcel_known(catalog,gq.allocation_pub,context,false))
-       OR(cmd_kind='measure' AND prev_meas.id IS NOT NULL AND (c.outcome->>'measurementId')::uuid=prev_meas.id AND trading.crude_parcel_known(catalog,prev_meas.publication_order,context,false))
-       OR(cmd_kind='split' AND EXISTS(SELECT 1 FROM trading.crude_parcel_splits sp WHERE(sp.catalog_id,sp.id)=(catalog,(c.outcome->>'splitId')::uuid) AND trading.crude_parcel_known(catalog,sp.publication_order,context,false)))
-      )
-     ORDER BY c.operation_id LIMIT 1;
-    IF FOUND THEN
-     semantic_noop=true;
-     result=prior.outcome||jsonb_build_object('changed',false);
-     RAISE EXCEPTION USING ERRCODE='PZ343',MESSAGE='Crude parcel active-head noop certified';
-    END IF;
+   -- D238: a visible historical fact remains the same fact after correction or release.
+   -- Return its first outcome without reactivating it or requiring the old optimistic heads.
+   SELECT c.* INTO prior FROM trading.crude_parcel_commands c
+    WHERE(c.catalog_id,c.parcel_id,c.command_kind)=(catalog,v_parcel_id,cmd_kind) AND c.fact=v_fact
+     AND EXISTS(
+      SELECT 1 FROM (
+       SELECT s.publication_order,s.effective_at FROM trading.crude_parcel_stages s
+        WHERE cmd_kind='stage' AND(s.catalog_id,s.id)=(catalog,(c.outcome->>'stageId')::uuid)
+       UNION ALL SELECT g.publication_order,g.effective_at FROM trading.crude_parcel_governing_selections g
+        WHERE cmd_kind='governing' AND(g.catalog_id,g.id)=(catalog,(c.outcome->>'governingSelectionId')::uuid)
+       UNION ALL SELECT ap.publication_order,ap.effective_at FROM trading.crude_parcel_allocation_plans ap
+        WHERE cmd_kind IN('allocate','release') AND(ap.catalog_id,ap.id)=(catalog,(c.outcome->>'allocationPlanId')::uuid)
+       UNION ALL SELECT m.publication_order,m.effective_at FROM trading.crude_parcel_measurements m
+        WHERE cmd_kind='measure' AND(m.catalog_id,m.id)=(catalog,(c.outcome->>'measurementId')::uuid)
+       UNION ALL SELECT sp.publication_order,sp.effective_at FROM trading.crude_parcel_splits sp
+        WHERE cmd_kind='split' AND(sp.catalog_id,sp.id)=(catalog,(c.outcome->>'splitId')::uuid)
+      )fact WHERE trading.crude_parcel_known(catalog,fact.publication_order,context,false) AND fact.effective_at<=cut_at
+     )
+    ORDER BY c.operation_id LIMIT 1;
+   IF FOUND THEN
+    semantic_noop=true;
+    result=prior.outcome||jsonb_build_object('changed',false);
+    RAISE EXCEPTION USING ERRCODE='PZ343',MESSAGE='Crude parcel historical fact noop certified';
    END IF;
 
    state_ver=trading.crude_parcel_state_version(catalog,v_parcel_id,NULL,NULL,true);
@@ -1238,7 +1446,7 @@ BEGIN
      idx=idx+1;
      line_role=item->>'role';line_side=item->>'custodySide';line_qty=(item->>'quantity')::numeric;
      IF line_role='owned_inventory' THEN
-      IF item->'tradeId'<>'null'::jsonb OR item->'tradeRevision'<>'null'::jsonb THEN RAISE EXCEPTION 'crude_parcel_allocation';END IF;
+      IF item->>'nativeEventId' IS NOT NULL OR item->'tradeId'<>'null'::jsonb OR item->'tradeRevision'<>'null'::jsonb THEN RAISE EXCEPTION 'crude_parcel_allocation';END IF;
       allocated_trades=allocated_trades||jsonb_build_array(jsonb_build_object('ordinal',idx,'role',line_role,'custodySide',line_side,'tradeId',NULL,'tradeRevision',NULL,'instrumentId',NULL,'quantity',line_qty));
      ELSE
       SELECT * INTO trade_rec FROM trading.crude_parcel_trade_visible(catalog,(item->>'tradeId')::uuid,(item->>'tradeRevision')::integer,context,requested_at);
@@ -1281,7 +1489,7 @@ BEGIN
       PERFORM trading.crude_parcel_trade_other_allocated(catalog,trade_rec.trade_id,trade_rec.revision,trade_rec.direction,v_parcel_id,context,cut_at,false);
       allocated_trades=allocated_trades||jsonb_build_array(jsonb_build_object(
        'ordinal',idx,'role',line_role,'custodySide',line_side,'tradeId',trade_rec.trade_id,
-       'tradeRevision',trade_rec.revision,'instrumentId',trade_rec.instrument_id,'quantity',line_qty));
+       'tradeRevision',trade_rec.revision,'instrumentId',trade_rec.instrument_id,'quantity',line_qty,'nativeEventId',item->>'nativeEventId'));
      END IF;
     END LOOP;
    END IF;
@@ -1336,6 +1544,10 @@ BEGIN
    CASE WHEN g.disposition_basis_kind='planned_schedule' THEN (body->>'quantity')::numeric ELSE gq.disposition_qty END
    INTO new_supply_qty,new_disp_qty
    FROM trading.crude_parcel_governing_selections g WHERE(g.catalog_id,g.parcel_id)=(catalog,v_parcel_id) ORDER BY g.revision DESC LIMIT 1;
+  IF p.parent_split_id IS NOT NULL AND EXISTS(
+   SELECT 1 FROM trading.crude_parcel_splits sp WHERE(sp.catalog_id,sp.id)=(catalog,p.parent_split_id)
+    AND (body->>'quantity')::numeric>sp.quantity
+  ) THEN RAISE EXCEPTION 'crude_parcel_conservation';END IF;
   IF new_supply_qty-gq.split_out<gq.supply_allocated OR new_disp_qty-gq.split_out<gq.disposition_allocated
    OR new_supply_qty-gq.split_out<0 OR new_disp_qty-gq.split_out<0
   THEN RAISE EXCEPTION 'crude_parcel_conservation';END IF;
@@ -1387,6 +1599,9 @@ BEGIN
    c_gsv=CASE WHEN computed->'grossStandardVolume'='null'::jsonb THEN NULL ELSE (computed->>'grossStandardVolume')::numeric END;
    IF c_nsv IS DISTINCT FROM (body->>'netStandardVolume')::numeric
     OR c_gsv IS DISTINCT FROM (CASE WHEN body->'grossStandardVolume'='null'::jsonb THEN NULL ELSE (body->>'grossStandardVolume')::numeric END)
+   THEN RAISE EXCEPTION 'crude_parcel_measurement';END IF;
+   IF body->>'bswPercent' IS NOT NULL AND
+    (c_gsv IS NULL OR c_nsv*100<>c_gsv*(100-(body->>'bswPercent')::numeric))
    THEN RAISE EXCEPTION 'crude_parcel_measurement';END IF;
    INSERT INTO trading.crude_parcel_measurements VALUES(
     catalog,v_meas_id,v_parcel_id,body->>'role',body->>'ticketKey',new_rev,prev_meas.id,body->>'method',(body->>'observedAt')::timestamptz,
@@ -1440,6 +1655,10 @@ BEGIN
   result=jsonb_build_object('parcelId',v_parcel_id,'measurementId',v_meas_id,'measurementRevision',new_rev,'stateVersion',state_ver+1,'changed',true);
 
  ELSIF cmd_kind='governing' THEN
+  IF p.parent_split_id IS NOT NULL AND EXISTS(
+   SELECT 1 FROM trading.crude_parcel_splits sp WHERE(sp.catalog_id,sp.id)=(catalog,p.parent_split_id)
+    AND greatest(new_supply_qty,new_disp_qty)>sp.quantity
+  ) THEN RAISE EXCEPTION 'crude_parcel_conservation';END IF;
   IF new_supply_qty-gq.split_out<gq.supply_allocated OR new_disp_qty-gq.split_out<gq.disposition_allocated
    OR new_supply_qty-gq.split_out<0 OR new_disp_qty-gq.split_out<0
   THEN RAISE EXCEPTION 'crude_parcel_conservation';END IF;
@@ -1473,6 +1692,9 @@ BEGIN
     INSERT INTO trading.crude_parcel_allocations VALUES(
      catalog,v_plan_id,v_parcel_id,(item->>'ordinal')::integer,line_role,line_side,
      (item->>'tradeId')::uuid,(item->>'tradeRevision')::integer,(item->>'instrumentId')::uuid,line_qty);
+    IF item->>'nativeEventId' IS NOT NULL THEN
+     PERFORM trading.crude_parcel_adopt_event(catalog,v_plan_id,(item->>'ordinal')::integer,(item->>'nativeEventId')::uuid,publication,requested_at,context);
+    END IF;
     IF line_role='supply' THEN sum_supply=sum_supply+line_qty;ELSE sum_disp=sum_disp+line_qty;END IF;
    END IF;
   END LOOP;
@@ -1495,6 +1717,7 @@ BEGIN
   result=jsonb_build_object('parcelId',v_parcel_id,'allocationPlanId',v_plan_id,'allocationRevision',gq.allocation_revision+1,'stateVersion',state_ver+1,'changed',true);
  END IF;
 
+ result=jsonb_set(result,'{stateVersion}',to_jsonb(trading.crude_parcel_state_version(catalog,v_parcel_id,NULL,NULL,true)));
  INSERT INTO trading.crude_parcel_commands VALUES(catalog,operation,actor,v_parcel_id,cmd_kind,req_envelope,v_fact,result,deadline);
 
  -- Subtransaction 2: assemble post-write snapshot(s) with temporary context binding so managed
@@ -1511,6 +1734,39 @@ BEGIN
 
  PERFORM security.require_crude_parcel_commit(catalog,true,deadline);
  RETURN jsonb_build_object('outcome',result,'snapshot',post_snapshot,'childSnapshot',child_snapshot);
+END$$;
+
+-- Canonicalize the explicitly selected set of native handoff links for business-fact replay.
+DO $$DECLARE source text;marker text=' RETURN result;';BEGIN
+ SELECT pg_get_functiondef(p.oid) INTO STRICT source FROM pg_proc p
+  WHERE p.oid='trading.crude_operational_fact(jsonb)'::regprocedure AND md5(p.prosrc)='f38fe08776eab2e454ba740506515668';
+ IF (length(source)-length(replace(source,marker,'')))/length(marker)<>1 THEN RAISE EXCEPTION 'crude_parcel_upgrade: native fact anchor changed';END IF;
+ EXECUTE replace(source,marker,$patch$ IF body?'parcelAllocations' THEN
+  result=result||jsonb_build_object('parcelAllocations',(SELECT jsonb_agg(jsonb_build_object('planId',(x->>'planId')::uuid,'ordinal',(x->>'ordinal')::integer)
+   ORDER BY (x->>'planId')::uuid,(x->>'ordinal')::integer) FROM jsonb_array_elements(body->'parcelAllocations') x));
+ END IF;
+ RETURN result;$patch$);
+EXCEPTION WHEN no_data_found THEN RAISE EXCEPTION 'crude_parcel_upgrade: unexpected native fact normalizer';
+END$$;
+
+-- Preserve the native writer; admit explicit parcel plan-line links before its quantity insert.
+DO $$DECLARE source text;marker text;position integer;replacement text;BEGIN
+ SELECT pg_get_functiondef(p.oid) INTO STRICT source FROM pg_proc p
+  WHERE p.oid='security.record_crude_lifecycle(uuid,text,jsonb,timestamptz,uuid)'::regprocedure
+   AND md5(p.prosrc)='76e36aecad387ba7f61c94f42baae62f'
+   AND pg_get_userbyid(p.proowner)='openetrm_security_owner' AND p.prosecdef AND p.provolatile='v'
+   AND NOT p.proisstrict AND NOT p.proleakproof AND p.proparallel='u'
+   AND p.proconfig=ARRAY['search_path=pg_catalog']
+   AND p.proacl='{openetrm_security_owner=X/openetrm_security_owner,openetrm_runtime=X/openetrm_security_owner}'::aclitem[];
+ marker=$m$WHEN 'receipt' THEN ARRAY['quantity','titleTransferred','disposition','saleTradeId','saleRevision'] WHEN 'allocation' THEN ARRAY['receiptId','quantity','saleTradeId','saleRevision']$m$;
+ IF (length(source)-length(replace(source,marker,'')))/length(marker)<>2 THEN RAISE EXCEPTION 'crude_parcel_upgrade: native schema anchor changed';END IF;
+ replacement=$m$WHEN 'receipt' THEN ARRAY['quantity','titleTransferred','disposition','saleTradeId','saleRevision','parcelAllocations'] WHEN 'allocation' THEN ARRAY['receiptId','quantity','saleTradeId','saleRevision','parcelAllocations']$m$;
+ position=strpos(source,marker);
+ source=overlay(source placing replacement from position for length(marker));
+ marker=$m$INSERT INTO trading.crude_operational_events VALUES(catalog,identity,trade,h.revision,version+1,command_kind,btrim(body->>'businessKey'),body->>'profile',at_time,btrim(body->>'evidence'),context,actor,publication,prior.id);$m$;
+ IF (length(source)-length(replace(source,marker,'')))/length(marker)<>1 THEN RAISE EXCEPTION 'crude_parcel_upgrade: native event anchor changed';END IF;
+ EXECUTE replace(source,marker,marker||E'\n PERFORM trading.crude_parcel_handoff(catalog,identity,body,context);');
+EXCEPTION WHEN no_data_found THEN RAISE EXCEPTION 'crude_parcel_upgrade: unexpected helper security.record_crude_lifecycle(uuid,text,jsonb,timestamptz,uuid)';
 END$$;
 
 DO $$DECLARE f record;BEGIN

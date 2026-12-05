@@ -12,18 +12,64 @@ Slice 1 adds an independent physical movement layer under **Scheduling → Crude
 
 - **Physical parcel identity** (`trading.crude_parcels`): exists independently of any single trade and supports six explicit transport modes (`marine_vessel`, `inland_barge`, `pipeline`, `rail`, `truck`, `tank_transfer`), one owner legal entity revision, one exact `ref_data.crude_grades` 60°F standard-volume specification, and explicit `origin` and `destination` foreign keys to `ref_data.crude_delivery_points` (equal for single-terminal / in-tank transfers, or distinct for point-to-point movements).
 - **Scheduling stages** (`trading.crude_parcel_stages`): immutable monotonic stage revisions (`planned` → `nominated` → `scheduled` → `in_transit` → `actualized`, or explicit terminal `cancelled` only when active splits and allocations are zero). Each stage records an explicit UTC lifting/delivery interval (`lifting_from < lifting_to`), positive planned standard volume, carrier/voyage/batch reference, optional explicit `discrepancy_tolerance_percent`, and operational evidence.
-- **Parcel splits** (`trading.crude_parcel_splits`): carves a positive volume out of an active parent parcel into an independent child parcel carrying `parent_parcel_id` and `parent_split_id`. Parent historical stage and measurement records remain immutable; split-out volume is deducted from the parent's net allocatable supply and disposition capacity (`net_capacity = governing_quantity - total_split_out`).
+- **Parcel splits** (`trading.crude_parcel_splits`): carves a positive volume out of an active parent parcel into an independent child parcel carrying `parent_parcel_id` and `parent_split_id`. Parent historical stage and measurement records remain immutable; split-out volume is deducted from the parent's net allocatable supply and disposition capacity (`net_capacity = governing_quantity - total_split_out`). The child's initial stage is its immutable carved entitlement: later planned or governing quantities cannot exceed the exact parent split. An overage measurement can be recorded as evidence, but cannot be adopted as governing capacity without a separately supported reconciliation policy.
 - **Multi-role custody measurements** (`trading.crude_parcel_measurements`): immutable revision chains per `(parcel_id, role, ticket_key)` across five custody roles (`load_shore`, `load_vessel`, `discharge_vessel`, `discharge_shore`, `in_tank_gauge`), using either `direct_certified_nsv_v1` or `api_mpms_11_1_2004_ad2_v1`.
 - **Explicit governing quantity bases** (`trading.crude_parcel_governing_selections`): pins `supply` and `disposition` independently to either `planned_schedule` or an exact measurement ticket revision. Recording a new measurement never silently switches a governing basis; superseding a pinned ticket revision raises an explicit stale-governing alert (`supplyGoverningStale` / `dispositionGoverningStale`) until explicitly updated.
 - **Many-to-many trade and owned-inventory allocations** (`trading.crude_parcel_allocation_plans`, `trading.crude_parcel_allocations`): complete-replacement allocation plans connecting a parcel's `origin` or `destination` custody side to one or more compatible booked crude purchases (`supply`), booked crude sales (`sale`), and/or explicit `owned_inventory` balances while conserving both parcel net capacity and combined trade contract capacity across all parcels and legacy `trading.crude_receipts` / `trading.crude_inventory_allocations`.
 - **Reusable delivery behavior** (`CrudeParcelDeliveryBehavior` in `OpenEtrm.MarketData.Physical`): projects the parcel's lifting window as `DeliveryIntervalGeometry`, active load/discharge custody measurement tickets as discrete `DeliveryTransferGeometry` events, and `in_tank_gauge` tickets distinctly as stock measure `in_tank_gauge_total`, keeping interval schedules, discrete transfers, and stock balances distinct.
+
+### Native receipt and sales fulfillment
+
+`trading.crude_parcel_fulfillments` relates an exact `(plan_id, ordinal)` to a
+native physical event and its source receipt through foreign keys. It is
+append-only evidence, not a second title, inventory or cash ledger.
+
+- **Parcel first:** the existing fixed-price receipt or inventory-reservation
+  command accepts optional `parcelAllocations: [{planId, ordinal}]` (one or two
+  distinct lines). The native operation and fulfillment commit atomically.
+  Receipt acceptance still requires explicit transferred title. A receipt can
+  fulfill its purchase line and, for onward delivery, its sale line. An owned-lot
+  reservation fulfills a sale line; it does not transfer title.
+- **Receipt first:** each parcel allocation line may select an exact
+  `nativeEventId`. Supply lines adopt a current receipt; sale lines adopt a
+  native owned-lot reservation or onward-delivery receipt. An owned-inventory
+  balance line cannot adopt a native event. The parcel's supply fulfillment must
+  identify the receipt underlying any fulfilled sale line.
+- The first consumer requires the whole native event quantity to equal the
+  whole parcel line quantity, with the same trade revision and compatible owner,
+  grade, quantity specification and custody point. Partial fulfillment, splitting
+  one receipt among parcels, and moving a fulfilled source to another parcel are
+  unsupported. Replacement plans explicitly carry forward native source links.
+- Combined trade use is active parcel allocations plus native quantities minus
+  explicitly fulfilled overlap, counted once per role. Unlinked quantities
+  continue to consume independent capacity. Releasing a plan does not erase its
+  receipt, reservation, title, invoice or historical fulfillment.
+- An adopted receipt cannot be corrected in place, including after plan release.
+  A further qualified correction workflow is required; no automatic unlinking or
+  reinterpretation is inferred. Invoicing and dispatch use the native commands.
+- The existing receipt/reservation form offers authorized parcel lines. The
+  parcel allocation form offers authorized existing native receipts/reservations
+  and shows fulfillment status. Choices and overlap follow effective time and
+  certified knowledge cutoff; link creation advances parcel state/version and
+  refuses stale or backdated changes. Commit admission rechecks authority and
+  receipt lineage under the shared physical-operation lock.
+
+For example, a 10,000-barrel purchase allocated to a parcel can accept its linked
+10,000-barrel receipt and issue its native invoice without claiming 20,000 barrels.
+A linked 4,000-barrel sale reservation retains title until native dispatch; after
+dispatch, 6,000 barrels remain owned. Neither fulfillment nor invoicing creates a
+second stock movement or establishes accounting capitalization.
 
 ## 2. Petroleum measurement methods (`OpenEtrm.MarketData.Crude.PetroleumMeasurement`)
 
 No measurement parameter is silently defaulted. Missing, ambiguous, or out-of-range inputs raise a structured `petroleum_measurement_input` refusal (`HTTP 422`).
 
 ### `direct_certified_nsv_v1`
-Records externally certified 60°F standard volume (`netStandardVolume > 0`, optional `grossStandardVolume` (`null` when uncertified; required `>= netStandardVolume` when `bswPercent > 0`, with exact BSW/GSV consistency check when both are provided), optional `bswPercent` in `[0, 100)`, optional `obqRobVolume >= 0`). No VCF is fabricated.
+Records externally certified 60°F standard volume (`netStandardVolume > 0`, optional `grossStandardVolume` (`null` when uncertified; required `>= netStandardVolume` when `bswPercent > 0`, with exact BSW/GSV consistency check when both are provided), optional `bswPercent` in `[0, 100)`, optional `obqRobVolume >= 0`). No VCF is fabricated. When BS&W is supplied, GSV is required and
+`NSV × 100 = GSV × (100 - BS&W)` must hold exactly. Managed validation uses
+integer cross multiplication and the native SQL boundary uses exact numeric
+arithmetic. This method selects no rounding tolerance; inconsistent certified
+inputs are refused without modifying their stated values.
 
 ### `api_mpms_11_1_2004_ad2_v1`
 Implements API MPMS Chapter 11.1-2004 (Addendum 1, 2007; Addendum 2, 2019) / ASTM D1250 observed-to-60°F standard volume correction:
@@ -60,9 +106,9 @@ Endpoints under `/api/crude/parcels/`:
 - `POST /api/crude/parcels/status` (`ReadTrades` + `ReadMarketData`): actor-private operation lookup returning `{found: false}` for both unknown IDs and other actors' IDs (zero cross-actor existence oracle) while re-checking parcel delivery-reference and linked-trade reference/setup access for owned commands.
 
 Security and data integrity guarantees:
-- All eight `trading.crude_parcel*` tables are owned by `openetrm_security_owner` with `FORCE ROW LEVEL SECURITY` (`owner_access` only, zero direct runtime table access) and `guard_knowledge_receipt()` immutability triggers blocking `UPDATE` and `DELETE`.
+- All nine `trading.crude_parcel*` tables are owned by `openetrm_security_owner` with `FORCE ROW LEVEL SECURITY` (`owner_access` only, zero direct runtime table access) and `guard_knowledge_receipt()` immutability triggers blocking `UPDATE` and `DELETE`.
 - `security.read_crude_parcel(catalog, parcel)` exposes only the two-argument committed-facts read; `trading.read_crude_parcel_snapshot` is private (`REVOKE ALL FROM PUBLIC`).
-- Writes isolate temporary context binding inside rolled-back `PZ343` subtransactions so `security.current_write_context()` stays `TRUE` through commit admission, serialize on advisory lock `730849102`, recheck authority before/after locking and at transaction commit (`authority_until`), verify forward-effective monotonicity (`observedAt <= effectiveAt`, cross-entity effective-time ordering), enforce closed JSON key schemas plus SQL-level measurement integrity fences, and enforce D238 idempotency (exact retry returns first outcome with `changed: false`; conflicting `operationId` returns `409`; identical semantic `fact` with a new `operationId` returns `changed: false` only when matching the current active head visible in the bound context).
+- Writes isolate temporary context binding inside rolled-back `PZ343` subtransactions so `security.current_write_context()` stays `TRUE` through commit admission, serialize on advisory lock `730849102`, recheck authority before/after locking and at transaction commit (`authority_until`), verify forward-effective monotonicity (`observedAt <= effectiveAt`, cross-entity effective-time ordering), enforce closed JSON key schemas plus SQL-level measurement integrity fences, and enforce D238 idempotency (exact retry returns first outcome with `changed: false`; conflicting `operationId` returns `409`; identical semantic `fact` with a new `operationId` returns the existing visible historical fact with `changed: false`, even after correction, release or cancellation; it never reactivates that fact).
 - Bidirectional triggers on `trading.crude_receipts` and `trading.crude_inventory_allocations` enforce combined trade-capacity conservation and refuse backdated legacy inserts whenever a parcel referencing the trade holds a later allocation plan or release.
 - Historical views filter every parcel, stage, split, measurement, governing selection, allocation plan, competing trade allocation, and `hasFutureHeads` check by exact `(context_id, known_at, trading_as_of)` (D375, never leaking post-cutoff writes) and refuse writes (`historical_read_only`).
 - The `crude_parcels` page identity is prompt-page admitted in `assistant.is_prompt_page(text)` and explicitly `Unsupported` in `PageReports` (no assistant read or write tool).
@@ -73,4 +119,5 @@ Security and data integrity guarantees:
 - Pipeline carrier cycle calendars, apportionment/proration, linefill ownership, and tariff tolls.
 - Parcel landed-cost accounting, freight accrual true-ups, COGS withdrawals, and financial ledger postings.
 - Multi-grade physical blending, tank commingling, and quality-bank differential adjustments.
+- Partial native-event fulfillment, cross-parcel receipt splitting/reassignment, and correction of adopted receipts.
 - Automatic generation of cash invoices from parcel allocations (cash continues through native trade cash contracts).

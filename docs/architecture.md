@@ -75,6 +75,15 @@ owned booked schedules and the existing accounting-policy boundary remain in for
 
 ## Decision and contract record
 
+D528 corrections on PR #485 add exact native receipt/reservation fulfillment,
+so parcel allocations and native physical events share capacity without duplicate
+stock or cash records. Split children cannot exceed their carved entitlement;
+direct certified BS&W/GSV/NSV must reconcile exactly; repeated historical facts
+return their original identity without reactivation. Whole-event fulfillment is
+supported; partial links and correction of adopted receipts remain unsupported.
+The PR is pending merge and is not deployed. See
+[the owning contract](crude-parcels-and-measurement.md#native-receipt-and-sales-fulfillment).
+
 D528 (**implemented locally on branch `crude-parcels-and-measurement`**,
 pending review/merge; migration `0479_crude_parcels_and_measurement.sql`) adds
 Slice 1 of physical crude and liquids scheduling and custody measurement:

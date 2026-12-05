@@ -11793,7 +11793,7 @@ Decision. Implement Slice 1 as an additive physical parcel and measurement layer
   combined capacity and refuse backdated legacy inserts when any parcel
   referencing the trade holds a later plan or release.
 - **Private RLS storage, D375 bitemporal visibility, D238 idempotency, and presentation-only UI.**
-  Migration `0479_crude_parcels_and_measurement.sql` owns all eight
+  Migration `0479_crude_parcels_and_measurement.sql` owns all nine
   `trading.crude_parcel*` tables under `openetrm_security_owner` with `FORCE ROW
   LEVEL SECURITY` (`owner_access` only) and `guard_knowledge_receipt()`
   immutability triggers. `security.read_crude_parcel(catalog, parcel)` exposes
@@ -11801,7 +11801,7 @@ Decision. Implement Slice 1 as an additive physical parcel and measurement layer
   for both absent and cross-actor operation IDs (zero existence oracle) while
   re-checking parcel and linked-trade reference/setup access; writes isolate
   temporary context binding inside rolled-back `PZ343` subtransactions, enforce
-  closed JSON key schemas, SQL-level measurement integrity fences, active-head-only
+  closed JSON key schemas, SQL-level measurement integrity fences, historical-fact
   semantic no-ops, and non-leaking D375 historical `hasFutureHeads`. The UI
   adds **Scheduling → Crude → Receipts & dispatches → Parcels & movements**
   (`crude-parcels`) using shared `renderDataGrid`, live backend preview, and
@@ -11812,8 +11812,22 @@ Rejected. Replacing or mutating existing per-trade `crude_receipts` /
 `crude_inventory_allocations` ledgers; inventing default temperatures, pressures,
 meter factors, VCF/volume precision, or discrepancy tolerances; computing
 API MPMS 11.1 conversions or allocation totals in TypeScript; silently switching
-a governing quantity basis when a custody ticket is revised; reusing superseded
-revisions for semantic no-op matching; exposing `include_current_xact` on public
+a governing quantity basis when a custody ticket is revised; reactivating superseded
+revisions on semantic replay; exposing `include_current_xact` on public
 read RPCs; inferring marine voyage, pipeline tariff, blending, or landed-cost /
 COGS accounting policies inside Slice 1.
 
+PR #485 correction, 2026-12-04: exact plan-line/native-event fulfillment is the
+reuse boundary for the existing fixed-price receipt/title/reservation/dispatch
+and invoicing flow. The fulfillment retains its source receipt and participates
+in bitemporal reads, parcel versioning and commit authority checks. Active parcel
+capacity plus native capacity subtracts only explicitly fulfilled overlap.
+Whole native events are supported; partial links, cross-parcel reassignment and
+corrections of adopted receipts require a further qualified contract. A sale
+fulfillment must trace to a supply receipt linked to the same parcel.
+
+A split child's initial stage retains the original carved entitlement; schedule
+or governing revisions cannot enlarge it. Unselected measurement overages remain
+facts. Direct certification requires exact NSV/GSV/BS&W equality, with no inferred
+tolerance. D238 semantic duplicates search visible historical facts and return
+the original outcome without restoring a superseded or released head.

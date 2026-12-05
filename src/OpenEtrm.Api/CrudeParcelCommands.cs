@@ -395,7 +395,7 @@ public static class CrudeParcelCommands
         return new("governing", canonical, null);
     }
 
-    private sealed record CanonicalAllocationLine(string Role, string CustodySide, Guid? TradeId, int? TradeRevision, string Quantity);
+    private sealed record CanonicalAllocationLine(string Role, string CustodySide, Guid? TradeId, int? TradeRevision, string Quantity, [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] Guid? NativeEventId);
 
     private static NormalizedCrudeParcelCommand NormalizeAllocate(JsonElement body)
     {
@@ -405,7 +405,10 @@ public static class CrudeParcelCommands
             throw new MarketDataException("crude_parcel_allocation", "Supply between 1 and 256 explicit allocation lines.");
         var parsed = rows.EnumerateArray().Select(row =>
         {
-            RequireKeys(row, "role", "custodySide", "tradeId", "tradeRevision", "quantity");
+            RequireKeys(row, row.TryGetProperty("nativeEventId", out _) ?
+                ["role", "custodySide", "tradeId", "tradeRevision", "quantity", "nativeEventId"] :
+                ["role", "custodySide", "tradeId", "tradeRevision", "quantity"]);
+            var nativeEvent = row.TryGetProperty("nativeEventId", out _) ? OptionalId(row, "nativeEventId") : null;
             var role = CrudeParcelLedger.ParseAllocationRole(row.Text("role"));
             var side = CrudeParcelLedger.ParseCustodySide(row.Text("custodySide"));
             var tradeId = OptionalId(row, "tradeId");
@@ -413,7 +416,7 @@ public static class CrudeParcelCommands
             var quantity = PositiveDecimal(row, "quantity");
             if (role == CrudeAllocationRole.OwnedInventory)
             {
-                if (tradeId is not null || tradeRevision is not null)
+                if (tradeId is not null || tradeRevision is not null || nativeEvent is not null)
                     throw new MarketDataException("crude_parcel_allocation", "Owned inventory lines must not reference a trade.");
             }
             else if (tradeId is null || tradeRevision is null)
@@ -423,7 +426,7 @@ public static class CrudeParcelCommands
             return new CanonicalAllocationLine(
                 CrudeParcelLedger.FormatAllocationRole(role),
                 CrudeParcelLedger.FormatCustodySide(side),
-                tradeId, tradeRevision, quantity.ToString());
+                tradeId, tradeRevision, quantity.ToString(), nativeEvent);
         })
         .OrderBy(l => l.Role, StringComparer.Ordinal)
         .ThenBy(l => l.CustodySide, StringComparer.Ordinal)

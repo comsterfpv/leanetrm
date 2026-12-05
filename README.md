@@ -331,7 +331,9 @@ are included in the implemented inventory.
   parent-to-child splits, multi-role API MPMS Ch. 11.1-2004 (Ad2) / ASTM D1250
   and direct 60°F custody measurement, discrepancy reconciliation, independent
   FOB/DES governing quantity bases, and many-to-many trade and owned-inventory
-  allocations under **Scheduling → Crude → Receipts & dispatches → Parcels &
+  allocations with explicit whole-event native receipt/reservation fulfillment,
+  retaining title, dispatch and invoicing while counting fulfilled quantities
+  once, under **Scheduling → Crude → Receipts & dispatches → Parcels &
   movements**; see [crude parcels and measurement](docs/crude-parcels-and-measurement.md).
   See [the contract](docs/physical-crude.md) and [operations](docs/physical-crude-operations.md).
   Marine voyages/laytime/demurrage, pipeline apportionment/linefill, tank

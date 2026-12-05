@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {writeFile} from 'node:fs/promises';
 import {withOwnedBrowser} from './owned-browser.mjs';
+import {checkParcelFulfillment} from './crude-parcel-fulfillment.mjs';
 
 const q = JSON.stringify;
 
@@ -300,6 +301,30 @@ async function run(a) {
   assert.equal(cur.balances.dispositionGoverningStale, false);
   assert.equal(cur.balances.dispositionGoverningQuantity, '9850');
 
+  // D238: a repeated historical fact returns its original identity and never restores the old value.
+  const replayAt = `${f.day}T07:41:00Z`;
+  cur = await readNow();
+  const originalTicket = {kind:'measure',parcelId,expectedStateVersion:cur.stateVersion,
+    role:'in_tank_gauge',ticketKey:'REPLAY-001',expectedPreviousMeasurementId:null,
+    observedAt:replayAt,method:'direct_certified_nsv_v1',netStandardVolume:'100',
+    grossStandardVolume:null,bswPercent:null,obqRobVolume:null,evidence:'Synthetic original gauge'};
+  const originalTicketResult = await writeParcel(originalTicket,replayAt);
+  cur = await readNow();
+  const correctedTicket = await writeParcel({...originalTicket,expectedStateVersion:cur.stateVersion,
+    expectedPreviousMeasurementId:originalTicketResult.outcome.measurementId,netStandardVolume:'99'},replayAt);
+  cur = await readNow();
+  const beforeReplayVersion = cur.stateVersion;
+  const replayOperation = id();
+  const replayBody = {...originalTicket,expectedStateVersion:cur.stateVersion,
+    expectedPreviousMeasurementId:correctedTicket.outcome.measurementId};
+  const historicalNoop = await writeParcel(replayBody,replayAt,replayOperation);
+  assert.equal(historicalNoop.acknowledgement,true,'Historical duplicate must be a no-op');
+  assert.equal(historicalNoop.outcome.measurementId,originalTicketResult.outcome.measurementId);
+  assert.deepEqual((await writeParcel(replayBody,replayAt,replayOperation)).outcome,historicalNoop.outcome);
+  cur = await readNow();
+  assert.equal(cur.stateVersion,beforeReplayVersion,'Historical duplicate adds no physical fact');
+  assert.equal(cur.measurements.filter(m=>m.ticketKey==='REPLAY-001').length,2);
+
   // 7. Split 2000 bbl off CARGO-2021-001 into daughter barge parcel CARGO-2021-001-B (net supply = 7873.71, net disp = 7850)
   const splitRes = await writeParcel({
     kind: 'split', parcelId, expectedStateVersion: cur.stateVersion,
@@ -314,6 +339,15 @@ async function run(a) {
   assert.equal(cur.balances.totalSplitOut, '2000');
   assert.equal(cur.balances.netSupplyCapacity, '7873.71');
   assert.equal(cur.balances.netDispositionCapacity, '7850');
+
+  const childBeforeGrowth = await api('crude/parcels/read',{context:business,parcelId:childParcelId});
+  const childInitialStage = childBeforeGrowth.stages[0];
+  await writeParcel({kind:'stage',parcelId:childParcelId,expectedStateVersion:childBeforeGrowth.stateVersion,
+    expectedStageRevision:childInitialStage.revision,stage:childInitialStage.stage,
+    liftingFrom:childInitialStage.liftingFrom,liftingTo:childInitialStage.liftingTo,quantity:'3000',
+    carrierReference:childInitialStage.carrierReference,discrepancyTolerancePercent:null,evidence:'Synthetic child enlargement'},
+    `${f.day}T07:46:00Z`,id(),422);
+  assert.equal((await api('crude/parcels/read',{context:business,parcelId:childParcelId})).balances.netSupplyCapacity,'2000');
 
   // 8. Many-to-many allocations: supply 7873.71 from purchase; sales 4000 + 3000 + owned inventory 850 = 7850!
   const allocOp = id();
@@ -386,7 +420,14 @@ async function run(a) {
   }, `${f.day}T08:05:00Z`);
   assert.equal(childRealloc.acknowledgement, false, 'C2 re-allocate after release must not hijack superseded rev 1');
   assert.equal(childRealloc.outcome.allocationRevision, 3);
-  console.log('PASS combined parcel + legacy capacity, C2 active-head noop, M1 double-release refusal, H3 backdated legacy guard, M3 observedAt<=effectiveAt');
+  childCur = await api('crude/parcels/read',{context:business,parcelId:childParcelId});
+  const historicalRelease = await writeParcel({kind:'release',parcelId:childParcelId,
+    expectedStateVersion:childCur.stateVersion,expectedAllocationPlanId:childCur.currentAllocationPlanId,
+    evidence:'Release child allocation'},`${f.day}T08:05:00Z`);
+  assert.equal(historicalRelease.acknowledgement,true,'Historical release is returned without releasing the replacement plan');
+  assert.equal(historicalRelease.outcome.allocationPlanId,childRel.outcome.allocationPlanId);
+  assert.equal((await api('crude/parcels/read',{context:business,parcelId:childParcelId})).currentAllocationPlanId,childRealloc.outcome.allocationPlanId);
+  console.log('PASS combined parcel + legacy capacity, historical fact noop, M1 double-release refusal, H3 backdated legacy guard, M3 observedAt<=effectiveAt');
 
   // 10. Historical read-only cutoff hides later parcels, blocks writes, and NEVER leaks post-cutoff hasFutureHeads (H4) + H7 literal search
   const selectedBaseline = await api('market/context', {
@@ -444,7 +485,10 @@ async function run(a) {
   assert.equal(absentStatus.found, false);
   console.log('PASS authorization, H4 historical non-leakage, H7 literal search, & H2 cross-actor status privacy');
 
+  await persona('trader');
+  const fulfillment = await checkParcelFulfillment({api,bookCrude,business,crudeCtx,ownerId,day:f.day,template:(await readNow()).parcel});
   await writeFile(f.reportPath, JSON.stringify({
+    fulfillment,
     parcelId, childParcelId, purchaseTradeId: purchaseTrade.tradeId, allocOp, loadShoreId,
   }));
 }

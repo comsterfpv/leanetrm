@@ -192,3 +192,9 @@ test('restoreTradeRequest preserves crude/parcels/record pending commands for re
   assert.equal(saved?.path, 'crude/parcels/record');
   assert.equal(saved?.uncertain, true);
 });
+
+test('allocation replacement retains an explicitly selected native receipt identity',()=>{
+ const command=buildAllocationCommand({parcelId:'parcel',expectedStateVersion:7,expectedAllocationPlanId:'prior',
+  lines:[{role:'supply',custodySide:'origin',tradeId:'purchase',tradeRevision:1,quantity:'100',nativeEventId:'receipt'}],evidence:'Synthetic adoption'});
+ assert.equal(command.lines[0].nativeEventId,'receipt');assert.equal(command.lines[0].quantity,'100');
+});

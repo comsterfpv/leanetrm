@@ -32,7 +32,7 @@ def fixture(root: Path) -> tuple[str, str, str, Manifest]:
 
 
 def before(query: QueryFn, migration: Path) -> None:
-    """Verify migration 0479 rejects drifted assistant.is_prompt_page definitions."""
+    """Verify migration 0479 rejects drifted prompt-page and native writer contracts."""
     if migration.name != "0479_crude_parcels_and_measurement.sql":
         return
     from check_fact_anchor_upgrade import run_checks as guard_checks
@@ -42,7 +42,10 @@ def before(query: QueryFn, migration: Path) -> None:
         migration,
         number="0479",
         guard="crude_parcel_upgrade",
-        signatures=("assistant.is_prompt_page(text)",),
+        signatures=(
+            "assistant.is_prompt_page(text)",
+            "security.record_crude_lifecycle(uuid,text,jsonb,timestamptz,uuid)",
+        ),
     )
 
 
@@ -54,6 +57,48 @@ def refuses(action: Callable[[], object], expected: str) -> None:
         assert expected in str(error), str(error)
     else:
         raise AssertionError("Expected refusal: " + expected)
+
+
+def check_certified_measurement(
+    query: QueryFn, catalog: str, token: str, parcel: str, resolve_ctx: str
+) -> None:
+    """Refuse numerically inconsistent certified tickets through the native SQL RPC."""
+    version = int(
+        query(f"SELECT trading.crude_parcel_state_version('{catalog}','{parcel}');")
+    )
+    command = {
+        "kind": "measure",
+        "parcelId": parcel,
+        "expectedStateVersion": version,
+        "role": "in_tank_gauge",
+        "ticketKey": "SYNTHETIC-BSW-CONTRADICTION",
+        "expectedPreviousMeasurementId": None,
+        "observedAt": "2021-01-15T12:00:00Z",
+        "method": "direct_certified_nsv_v1",
+        "netStandardVolume": "90000",
+        "grossStandardVolume": "100000",
+        "bswPercent": "0.1",
+        "obqRobVolume": None,
+        "evidence": "Synthetic inconsistent certificate",
+    }
+    computed = {
+        "density60": None,
+        "api60": None,
+        "ctl": None,
+        "cpl": None,
+        "vcf": None,
+        "grossStandardVolume": "100000",
+        "netStandardVolume": "90000",
+    }
+    refuses(
+        lambda: query(
+            f"SET SESSION AUTHORIZATION preview_runtime;BEGIN;SELECT security.use_context('{token}');"
+            f"SELECT security.record_crude_parcel_command('{catalog}','{uuid4()}','measure',"
+            f"'{json.dumps(command)}'::jsonb,'{json.dumps(computed)}'::jsonb,"
+            f"'2021-01-15T12:00:00Z',{resolve_ctx});COMMIT;"
+        ),
+        "crude_parcel_measurement",
+    )
 
 
 def main() -> None:
@@ -136,14 +181,14 @@ def main() -> None:
             query(
                 f"SELECT count(*) FROM trading.crude_parcels WHERE catalog_id='{catalog}';"
             )
-            == "2"
+            == "4"
         )
         assert (
             query(
                 f"SELECT count(*) FROM trading.crude_parcel_measurements WHERE catalog_id='{catalog}' "
                 f"AND parcel_id='{report['parcelId']}';"
             )
-            == "5"
+            == "7"
         )
         assert (
             query(
@@ -170,6 +215,7 @@ def main() -> None:
             "crude_parcel_allocation_plans",
             "crude_parcel_allocations",
             "crude_parcel_commands",
+            "crude_parcel_fulfillments",
         ]:
             refuses(
                 lambda t=table: query(
@@ -190,6 +236,25 @@ def main() -> None:
                 f"DELETE FROM trading.crude_parcel_measurements WHERE id='{report['loadShoreId']}';"
             ),
             "immutable",
+        )
+
+        # Fulfillment links are immutable facts, including after a replacement plan.
+        for mutation in (
+            "UPDATE trading.crude_parcel_fulfillments SET ordinal=ordinal",
+            "DELETE FROM trading.crude_parcel_fulfillments",
+        ):
+            refuses(lambda sql=mutation: query(sql + ";"), "immutable")
+
+        # Explicit native link selections are a set; JSON array order is not a new fact.
+        first, second = str(uuid4()), str(uuid4())
+        assert (
+            query(
+                "SELECT trading.crude_operational_fact(jsonb_build_object('parcelAllocations', "
+                f'\'[{{"planId":"{first}","ordinal":1}},{{"planId":"{second}","ordinal":2}}]\'::jsonb)) = '
+                "trading.crude_operational_fact(jsonb_build_object('parcelAllocations', "
+                f'\'[{{"planId":"{second}","ordinal":2}},{{"planId":"{first}","ordinal":1}}]\'::jsonb));'
+            )
+            == "t"
         )
 
         # C1: read_crude_parcel exposes only 2-arg form (no include_current_xact) and trading snapshot helper is private.
@@ -258,6 +323,10 @@ def main() -> None:
                 f"'2021-01-15T09:00:00Z',{resolve_ctx});COMMIT;"
             ),
             "crude_parcel_measurement",
+        )
+
+        check_certified_measurement(
+            query, catalog, trader_tok, str(report["parcelId"]), resolve_ctx
         )
 
         # Revoking trader grants causes SQL authority check to refuse immediately.

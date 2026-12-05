@@ -285,8 +285,8 @@ export function setupCrudeParcels(root:HTMLElement,o:DescribedOperationsOptions)
   const latestPlan=d.allocationPlans.at(-1);
   if(latestPlan&&latestPlan.kind==='allocate'){
    renderGrid(allocCard,'crude-parcel-allocations',
-    ['Role','Custody side','Trade','Revision','Quantity ('+u+')'],
-    latestPlan.lines.map(l=>[labelOf(allocationRoles,l.role),labelOf(custodySides,l.custodySide),l.tradeReference??'Owned inventory',l.tradeRevision!==null?String(l.tradeRevision):'—',l.quantity]),
+    ['Role','Custody side','Trade','Revision','Quantity ('+u+')','Native fulfillment'],
+    latestPlan.lines.map(l=>[labelOf(allocationRoles,l.role),labelOf(custodySides,l.custodySide),l.tradeReference??'Owned inventory',l.tradeRevision!==null?String(l.tradeRevision):'—',l.quantity,l.role==='owned_inventory'?'Not applicable':l.nativeEventId?'Receipt or reservation linked':'Unfulfilled']),
     [4]);
   }else allocCard.append(el('p',latestPlan?.kind==='release'?'Active allocations were explicitly released.':'No trade or owned-inventory allocations recorded yet.'));
   detailHost.append(allocCard);
@@ -559,13 +559,23 @@ export function setupCrudeParcels(root:HTMLElement,o:DescribedOperationsOptions)
    editorForm.append(el('h3','Complete-replacement trade & owned-inventory allocations'));
    const effZoned=attachEffectivePicker(editorForm);
    const rowsHost=el('div');rowsHost.dataset.crudeParcels='alloc-rows';
-   type RowRef={role:HTMLSelectElement;side:HTMLSelectElement;trade:HTMLSelectElement;qty:HTMLInputElement;wrap:HTMLElement};
+   type RowRef={role:HTMLSelectElement;side:HTMLSelectElement;trade:HTMLSelectElement;native:HTMLSelectElement;qty:HTMLInputElement;wrap:HTMLElement};
    const rowRefs:RowRef[]=[];
-   const addLine=(init?:{role:string;custodySide:string;tradeId:string|null;tradeRevision:number|null;quantity:string})=>{
+   const addLine=(init?:{role:string;custodySide:string;tradeId:string|null;tradeRevision:number|null;quantity:string;nativeEventId?:string|null})=>{
     const wrap=el('div');wrap.className='actions';wrap.dataset.crudeParcels='alloc-row';
     const role=selectControl(allocationRoles,init?.role??'','Choose role…');role.dataset.crudeParcelLine='role';role.setAttribute('aria-label','Allocation role');
     const side=selectControl(custodySides,init?.custodySide??'','Choose custody side…');side.dataset.crudeParcelLine='custodySide';side.setAttribute('aria-label','Custody side');
     const trade=el('select');trade.dataset.crudeParcelLine='trade';trade.setAttribute('aria-label','Compatible trade');
+    const native=el('select');native.dataset.crudeParcelLine='nativeEvent';native.setAttribute('aria-label','Existing native receipt or reservation (optional)');
+    let initialNative=init?.nativeEventId??'';
+    const fillNative=()=>{
+     const list=role.value==='supply'?detail!.choices.supplyTrades:role.value==='sale'?detail!.choices.saleTrades:[];
+     const events=list.find(t=>`${t.tradeId}|${t.tradeRevision}`===trade.value)?.nativeEvents??[];
+     const previous=initialNative||native.value;initialNative='';
+     native.replaceChildren(new Option('No native fulfillment selected',''),...events.map(e=>new Option(`${e.businessKey} · ${e.quantity}`,e.id)));
+     native.value=events.some(e=>e.id===previous)?previous:'';native.hidden=role.value==='owned_inventory';
+    };
+    trade.onchange=()=>{fillNative();invalidatePreview();};
     const qty=textInput(init?.quantity??'','Quantity');qty.dataset.crudeParcelLine='quantity';qty.setAttribute('aria-label','Allocation quantity');
     const rm=el('button','Remove');rm.type='button';rm.className='secondary';
     let initialTrade=init?.tradeId?`${init.tradeId}|${init.tradeRevision}`:'';
@@ -582,12 +592,13 @@ export function setupCrudeParcels(root:HTMLElement,o:DescribedOperationsOptions)
       initialTrade='';
       if(filtered.some(t=>`${t.tradeId}|${t.tradeRevision}`===prev))trade.value=prev;
      }
+     fillNative();
     };
     role.onchange=()=>{fillTrades();invalidatePreview();};side.onchange=()=>{fillTrades();invalidatePreview();};
     fillTrades();
     rm.onclick=()=>{const i=rowRefs.findIndex(r=>r.wrap===wrap);if(i>=0)rowRefs.splice(i,1);wrap.remove();invalidatePreview();};
-    wrap.append(role,side,trade,qty,rm);rowsHost.append(wrap);
-    rowRefs.push({role,side,trade,qty,wrap});
+    wrap.append(role,side,trade,native,qty,rm);rowsHost.append(wrap);
+    rowRefs.push({role,side,trade,native,qty,wrap});
    };
    const prevPlan=detail.allocationPlans.at(-1);
    if(prevPlan&&prevPlan.kind==='allocate'&&prevPlan.lines.length)for(const l of prevPlan.lines)addLine(l);
@@ -603,7 +614,7 @@ export function setupCrudeParcels(root:HTMLElement,o:DescribedOperationsOptions)
      expectedAllocationPlanId:detail!.currentAllocationPlanId,
      lines:rowRefs.map(r=>{
       const [tid,trev]=r.trade.value?r.trade.value.split('|'):['',''];
-      return {role:r.role.value,custodySide:r.side.value,tradeId:tid||null,tradeRevision:trev?Number(trev):null,quantity:r.qty.value};
+      return {role:r.role.value,custodySide:r.side.value,tradeId:tid||null,tradeRevision:trev?Number(trev):null,quantity:r.qty.value,nativeEventId:r.native.value||null};
      }),
      evidence:evIn.value,
     }),

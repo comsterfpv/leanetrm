@@ -412,6 +412,14 @@ public static class CrudeParcelLedger
         var (dispositionGoverningQty, dispositionGoverningStale) = ResolveGoverningQuantity(
             currentGoverning.DispositionBasisKind, currentGoverning.DispositionMeasurementId, currentStage.PlannedQuantity, measurementById, activeIds, spec);
 
+        // A split creates the child's immutable initial entitlement. Later schedules and
+        // governing tickets cannot enlarge it; unselected measurements remain evidence.
+        if (parcel.ParentSplitId is not null &&
+            (orderedStages.Any(s => s.PlannedQuantity.Amount.CompareTo(firstStage.PlannedQuantity.Amount) > 0) ||
+             supplyGoverningQty.Amount.CompareTo(firstStage.PlannedQuantity.Amount) > 0 ||
+             dispositionGoverningQty.Amount.CompareTo(firstStage.PlannedQuantity.Amount) > 0))
+            throw new MarketDataException("crude_parcel_conservation", "A split child's allocatable quantity cannot exceed its initial carved entitlement.");
+
         // Validate parcel splits and deduct from parent net allocatable capacity
         var stageById = orderedStages.ToDictionary(s => s.Id);
         var splitIds = new HashSet<Guid>();

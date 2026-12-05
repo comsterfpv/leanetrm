@@ -11186,6 +11186,9 @@ contracts remain in force.
 
 ## Crude and liquids parcels, scheduling and API MPMS 11.1 measurement (D528, local)
 
+The following is the original verification record at PR #485 head `51f6045d`.
+The subsequent integrity corrections are recorded separately below.
+
 On 4 December 2026, qualified Slice 1 on local branch
 `crude-parcels-and-measurement` (migration `0479_crude_parcels_and_measurement.sql`,
 unmerged, not deployed) on Ubuntu 24.04 Linux with .NET SDK `10.0.402`, Node
@@ -11251,3 +11254,46 @@ Follow-on slices (marine charterparties/voyages/laytime/demurrage, pipeline
 cycle calendars/apportionment/linefill/tariffs, landed-cost/COGS accounting,
 and multi-grade blending) remain unimplemented.
 
+
+## PR #485 parcel integrity corrections (local, pending merge)
+
+On 4 December 2026, checked the follow-up to `51f6045d` using disposable stock
+PostgreSQL 19.0 databases and synthetic data on macOS arm64, .NET SDK 10.0.402,
+Node 24.22.0 and Python 3.13.18. No hosted deployment or production data was used.
+
+- Debug managed builds completed with zero warnings and errors. Managed checks
+  passed for petroleum measurement, crude parcels, crude inventory sales and
+  delivery behaviors; API checks passed for crude parcels and crude lifecycle
+  command validation.
+- The frontend build passed. The five focused web suites (`crude-operations`,
+  `crude-parcels`, `facilities-views`, `assistant-pages`, `pending-command`)
+  passed all 71 tests.
+- `tools/check_crude_parcels.py --no-build` passed (exit 0), including all 479
+  migrations and the live API/Chrome scenarios. New checks cover parcel-first
+  and receipt-first whole-event fulfillment; explicit title and native purchase
+  and sale invoices; 10,000 received, 4,000 dispatched and 6,000 still owned;
+  exact native retries; same-quantity cross-parcel reuse refusal; source-receipt
+  lineage refusal with atomic rollback; historical visibility; replacement-plan
+  link retention; correction refusal for adopted receipts; and immutable private
+  fulfillment storage. Migration drift checks cover the modified native writer.
+- The child-entitlement regressions refuse both a larger schedule and a larger
+  governing measurement while preserving an unselected overage as evidence.
+  HTTP refusal preserves the original child's capacity.
+- Direct-certified measurement regressions reject contradictory GSV/NSV/BS&W
+  in both managed validation and direct SQL admission, accept exact nonzero
+  BS&W including small decimal quantities, and refuse inferred rounding.
+- Historical-fact replay regressions retain the corrected ticket and replacement
+  allocation plan, return original identities without extra physical rows, and
+  preserve exact operation-retry outcomes. Native link-array order is normalized
+  for semantic fact identity.
+- `tools/run_preview.py --no-build --crude-lifecycle-check` passed (exit 0),
+  including receipts, title dispatch, invoice/payment corrections, half-cent
+  allocation, multi-lot sales, reservation concurrency, retained history and
+  current authority. The final queued worker checks passed the crude and mixed
+  crude/futures/gas PV, factor, shock, stress and replay parity assertions.
+- Locked Ruff lint/format and ty checks passed for the changed Python harness.
+
+This follow-up does not qualify partial native-event fulfillment, cross-parcel
+receipt reassignment, adopted-receipt correction, landed costs, freight true-ups,
+COGS or accounting postings. The full CI and frontend matrices, deployment and
+production financial sign-off remain outside this local verification.

@@ -1,5 +1,14 @@
 # Delivery plan and acceptance criteria
 
+D528 corrections on PR #485 add exact native receipt/reservation fulfillment,
+so parcel allocations and native physical events share capacity without duplicate
+stock or cash records. Split children cannot exceed their carved entitlement;
+direct certified BS&W/GSV/NSV must reconcile exactly; repeated historical facts
+return their original identity without reactivation. Whole-event fulfillment is
+supported; partial links and correction of adopted receipts remain unsupported.
+The PR is pending merge and is not deployed. See
+[the owning contract](crude-parcels-and-measurement.md#native-receipt-and-sales-fulfillment).
+
 D528 is implemented locally on `crude-parcels-and-measurement` (migration
 `0479_crude_parcels_and_measurement.sql`, pending review/merge; not deployed):
 independent physical crude and liquids parcels across six marine and landborne

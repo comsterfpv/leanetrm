@@ -126,3 +126,12 @@ All tables live in `trading`, are owned by `openetrm_security_owner`, enforce `E
 | `PM14` | `CrudeParcelDeliveryBehavior` (`crude_parcel_movement_v1`) | Lifting window emitted as `DeliveryIntervalGeometry`; custody measurements emitted as `DeliveryTransferGeometry`; measures and constraints complete |
 | `PM15` | Authorization, cross-actor privacy, idempotency, concurrency, and historical read-only cutoffs | `viewer`/`risk` read-only (`403` on writes); revoked `AmendTrade` fails before commit; retry returns identical outcome; conflicting request ID returns `409`; historical cutoff hides later revisions and blocks writes |
 | `PM16` | Upgrade `0478` -> `0479` & browser UI qualification | Existing crude trades/receipts/dispatches unaffected; Chrome walkthrough of `Parcels & movements` grid, detail, API MPMS 11.1 live preview, discrepancy view, allocations, reload recovery, and historical mode passes cleanly |
+
+Implementation clarification (PR #485): native receipts and sales reservations
+fulfill exact parcel plan lines through immutable event/source-receipt foreign
+keys, using the bounded whole-event rules in the
+[owning contract](../../crude-parcels-and-measurement.md#native-receipt-and-sales-fulfillment).
+A split child cannot increase its original carved entitlement through a stage
+or governing revision. Direct-certified tickets require exact NSV/GSV/BS&W
+consistency. Semantic reimports return visible historical facts without changing
+the current head; only a different fact/effective time creates another revision.
