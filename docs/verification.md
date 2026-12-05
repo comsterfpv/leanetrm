@@ -11663,11 +11663,17 @@ these local checks do not establish production deployment or migration.
 
 ## Trade ceiling and option ticket integration (5 December 2026)
 
-The integration branch renumbers the workspace ceiling migration to 0486 (D534)
-and the assistant option-ticket migration to 0487 (D535). A native .NET run passed
+The workspace ceiling migration is 0486 (D534), the assistant option-ticket
+migration is 0487 (D535), and 0488 validates the published ceiling result. A native .NET run passed
 827 managed core checks, including the independently expected 100,000-position
 pivot boundary and rejection at 100,001. This is a correctness check, not a
-performance qualification.
+performance qualification. The published 0486 SHA-256 is retained byte-for-byte.
+An isolated PostgreSQL 19 upgrade check confirmed its seven reviewed functions
+change only the ceiling and retain identity and privileges. Validation-only 0488
+then refused definition, owner, ACL, security and configuration drift, missing or
+extra matching helpers, and an extra helper patched by 0486; successful validation
+preserved function identities and parsed dependencies. An audit failure does not
+undo a previously committed 0486.
 
 An isolated unmodified PostgreSQL 19 preview passed the 0487 helper definition,
 owner, grants, configuration and caller-search-path guard checks; 115 assistant

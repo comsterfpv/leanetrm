@@ -2,10 +2,12 @@
 import json
 from check_reference_editing import main
 from check_fact_anchor_upgrade import run_checks as check_upgrade_guard
+from assistant_context import migration_body
 
 OLD = '(SELECT count(*) FROM trading.trades WHERE catalog_id=catalog)>=256'
 NEW = '(SELECT count(*) FROM trading.trades WHERE catalog_id=catalog)>=100000'
 baseline = {}
+audit_tested = False
 
 
 def inventory(query, predicate):
@@ -17,16 +19,47 @@ def inventory(query, predicate):
       WHERE n.nspname='security' AND p.prokind='f' AND """ + predicate))
 
 
+def extra_helper(marker):
+    return "CREATE FUNCTION security.synthetic_unreviewed_ceiling() RETURNS integer LANGUAGE plpgsql AS $$ BEGIN /* " + marker + " */ RETURN 0; END $$;"
+
+
+def refused(query, sql, expected):
+    try:
+        query(sql)
+    except RuntimeError as error:
+        assert expected in str(error), error
+    else:
+        raise AssertionError('Ceiling audit accepted unreviewed helper drift')
+
+
 def before(query, migration):
-    if migration.name != '0486_workspace_trade_ceiling.sql':
-        return
-    baseline.update(inventory(query, "strpos(p.prosrc,'" + OLD + "')>0"))
-    assert baseline
-    check_upgrade_guard(query, migration, number='0486', guard='workspace_trade_ceiling_upgrade',
-                        signatures=tuple(sorted(baseline)), preserve_identity=True)
+    global audit_tested
+    if migration.name == '0486_workspace_trade_ceiling.sql':
+        baseline.update(inventory(query, "strpos(p.prosrc,'" + OLD + "')>0"))
+        assert len(baseline) == 7, 'The reviewed predecessor has seven booking paths'
+        audit = migration.parent / '0488_workspace_trade_ceiling_audit.sql'
+        if audit.exists():
+            # The published 0486 also patches an unexpected matching function. The
+            # later audit must refuse that outcome instead of certifying it.
+            refused(query, 'BEGIN;' + extra_helper(OLD) + migration_body(migration.read_text())
+                    + migration_body(audit.read_text()) + 'ROLLBACK;',
+                    'workspace_trade_ceiling_audit: unexpected booking path')
+    elif migration.name == '0488_workspace_trade_ceiling_audit.sql':
+        signatures = tuple(sorted(baseline))
+        check_upgrade_guard(query, migration, number='0488', guard='workspace_trade_ceiling_audit',
+                            signatures=signatures, preserve_identity=True)
+        body = migration_body(migration.read_text())
+        for marker in (OLD, NEW):
+            refused(query, 'BEGIN;' + extra_helper(marker) + body + 'ROLLBACK;',
+                    'workspace_trade_ceiling_audit: unexpected booking path')
+        signature = signatures[0]
+        refused(query, 'BEGIN; ALTER FUNCTION ' + signature + ' RENAME TO synthetic_missing_ceiling;'
+                + body + 'ROLLBACK;', 'workspace_trade_ceiling_audit: unexpected helper')
+        audit_tested = True
 
 
 def checks(query, manifest):
+    assert audit_tested, 'The post-upgrade ceiling audit must run'
     actual = inventory(query, "strpos(p.prosrc,'" + NEW + "')>0")
     assert set(actual) == set(baseline), 'Ceiling upgrade changed the target function inventory'
     for signature, prior in baseline.items():

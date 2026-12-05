@@ -1,5 +1,6 @@
 """Behavior checks for the local/CI verification entry point."""
 from contextlib import redirect_stderr, redirect_stdout
+import hashlib
 import io
 import os
 from pathlib import Path
@@ -385,6 +386,11 @@ class CheckAllTests(unittest.TestCase):
                        run=lambda command,**options:commands.append(command))
             selected=[command for command in commands if 'tools/check_workspace_trade_ceiling.py' in command]
             self.assertEqual(len(selected),int(group=='database'))
+
+    def test_published_trade_ceiling_migration_identity_is_retained(self):
+        migration = ROOT / 'db/migrations/0486_workspace_trade_ceiling.sql'
+        self.assertEqual(hashlib.sha256(migration.read_bytes()).hexdigest(),
+                         '51fff3f1ece7eafcce7c9b43786a3db3cdcf98f579b35da138a041d395bb29c9')
 
     def test_migration_chain_has_unique_contiguous_versions(self):
         migrations = sorted((ROOT / 'db/migrations').glob('*.sql'))

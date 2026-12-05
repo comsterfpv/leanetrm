@@ -12260,11 +12260,16 @@ positions. The futures domain itself already admitted 100,000 trades per
 valuation.
 
 Decision.
-- Migration `0486_workspace_trade_ceiling.sql` changes the stated ceiling in
-  every installed booking path from 256 to 100,000 trades. It pins all seven
-  expected definitions, owners and ACLs by digest, refuses a changed or extra
-  booking path, requires the ceiling exactly once per definition, and replaces
-  only that text. Function identity and refusal codes are unchanged.
+- Published migration `0486_workspace_trade_ceiling.sql` changes the stated
+  ceiling in matching installed booking paths from 256 to 100,000, requiring
+  the marker exactly once and refusing when none or an old marker remains.
+  It does not pin the complete function inventory before changing it.
+- The later validation-only migration `0488_workspace_trade_ceiling_audit.sql`
+  checks the seven reviewed post-upgrade definitions, owners and ACLs by digest
+  and rejects missing, altered or extra matching helpers. It changes no function
+  and does not undo an already applied 0486. Installation must stop and reconcile
+  if the audit fails; deployment separately qualifies the predecessor schema and
+  rehearses the full sequence before admitting writers.
 - `FuturesHoldings.MaximumTrades` (100,000) names the futures domain's existing
   bound; the Blotter pivot now admits that many positions instead of 256.
 
