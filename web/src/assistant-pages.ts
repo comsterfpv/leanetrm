@@ -159,7 +159,7 @@ function shows(report:PageReport,names:Names,trade?:string){
     case 'blotter_new_heat_rate_call':return 'A new heat-rate call option is being entered. The assistant does not read a trade being entered.';
     case 'blotter_new_gas_storage':return 'A new gas storage contract is being entered. The assistant does not read a trade being entered.';
     case 'blotter_new_crude':return 'A new physical crude trade is being entered. The assistant does not read a trade being entered.';
-    case 'blotter_new_option':return 'A new futures option is being entered. The assistant does not read a trade being entered.';
+    case 'blotter_new_option':return 'A new futures option is being entered. The assistant can read the listed series and fill the terms you state. Booking stays with you.';
     case 'blotter_new_gas':return 'A new physical gas trade is being entered. The assistant does not read a trade being entered.';
     case 'blotter_new_transport':return 'A new Transport agreement is being entered. The assistant does not read a trade being entered.';
     case 'blotter_new_park_loan':return 'A new Park and loan trade is being entered. The assistant does not read a trade being entered.';
@@ -215,7 +215,7 @@ export const targetAction=(target:{live:boolean;changesContext:boolean;unsaved:b
 
 const webPages:Record<string,string>={lifecycle:'lifecycle',physical_operations:'physical-operations',facility_quantities:'facilities',gas_setup:'gas-setup',crude_setup:'crude-setup',curves:'market',contract_definitions:'schedules',schedules:'schedules',power_tous:'power',reference_data:'reference',
   parties:'parties',blotter:'futures',custom_curves:'custom-curves',jobs:'jobs',risk_jobs:'risk',delivery_prices:'delivery',interval_series:'interval-series',
-  interval_curves:'interval-curves',users_access:'admin',settings_ai:'ai',blotter_risk:'futures',blotter_risk_lens:'futures',blotter_new_trade:'futures',blotter_new_future:'futures',blotter_new_swap:'futures'};
+  interval_curves:'interval-curves',users_access:'admin',settings_ai:'ai',blotter_risk:'futures',blotter_risk_lens:'futures',blotter_new_trade:'futures',blotter_new_future:'futures',blotter_new_swap:'futures',blotter_new_option:'futures'};
 // The web page a target opens: only one the assistant reads.
 export function webPage(page:string){if(!Object.hasOwn(webPages,page))throw inconsistent();return webPages[page];}
 

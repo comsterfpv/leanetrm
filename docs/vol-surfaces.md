@@ -229,7 +229,11 @@ the page says so rather than moving.
 
 A fitted surface is drawn three ways, linked so that hovering or focusing a series
 in one view highlights it in the others and in a shared readout (series, right,
-strike, log-moneyness, market, fitted and rich/cheap):
+strike, log-moneyness, market, fitted and rich/cheap). Where the series has
+analytics, the readout adds its vega and relative vega at six significant
+figures; the selected series' readout on Options shows its value and Greeks the
+same way. The backend's exact decimal text is unchanged, and the chain's grid
+keeps four significant figures:
 
 - **Heat map.** Rows are expiries, columns are the backend's strike axis, and each
   strike's cell is split into call and put. Cells are coloured on a diverging
