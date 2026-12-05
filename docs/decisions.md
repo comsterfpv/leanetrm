@@ -11794,10 +11794,9 @@ hosted mode.
 
 ## D528 — Model-parameter and per-slice volatility surface vegas
 
-Status: implemented on branch `vol-surface-model-slice-vegas` (2026-12-04,
+Status: merged through PR #478 at `144db4a4` (2026-12-04,
 Increment 5 of [D512](#d512--volatility-surfaces-as-priced-market-objects),
-migration `0479_vol_surface_slice_and_model_shocks.sql`; pending review and
-merge; not yet deployed).
+migration `0479_vol_surface_slice_and_model_shocks.sql`; not yet deployed).
 
 Extends opt-in `vol_surface_bound_v1` portfolio Risk (interactive and queued,
 sensitivity and stress layers) and the Volatility surfaces / Risk workbench to
@@ -12413,3 +12412,210 @@ part of PR #491. The fills were verified against a scripted model, not
 against a model provider's adherence. Book, legal entity, counterparty, brokers
 and memo are not fillable. The pop-out Blotter window does not host the option
 ticket and so takes no option fill.
+
+## D536 — Assistant reads a saved P&L report by a bounded summary
+
+Date: 2026-12-05. Status: merged through PR #498 at `d21031f9`; deployment qualification is separate.
+
+Context. P&L explain is a Risk view the assistant is asked from but could not
+read: no `portfolio/pnl/*` request was in its operation catalog. A person who
+asked why a book's P&L changed got no answer from the report in front of them.
+
+Two ways to give the assistant a read were considered.
+- **Run the comparison for the assistant.** Rejected for this slice. A run names
+  two dates, each a frame with its own knowledge cutoff, and captures a
+  knowledge context for each before valuing. An assistant turn pins exactly one
+  frame and one retained context, and every pinned read is checked against that
+  pin (`operation_context_mismatch` otherwise). Admitting a run would change the
+  turn's temporal contract and add a capture, a write, to a read.
+- **Read the report the person saved.** Chosen. A saved report is a sealed
+  result that carries both of its own contexts, as a retained Risk report does.
+  Page operations already run under the asking person's profile, so the person's
+  own saved report is theirs to read; no ownership rule changes.
+
+Decision.
+- **Two current-only Risk-page reads** under `RunScenario`, `ReadTrades` and
+  `ReadMarketData`, the permissions the saved-report requests already require:
+  `portfolio.pnl.saved_v1` (the existing directory) and
+  `portfolio.pnl.saved.id.summary_v1` (new, `GET
+  portfolio/pnl/saved/{id}/summary`).
+- **The summary is a projection, not a calculation.** It runs the saved
+  report's ordinary read, with its ownership, integrity and reauthorization
+  checks, then states: id, name and saved time; scope; each date's instant,
+  knowledge cutoff and recorded close; time mode and status; and per currency
+  the reconciled values, the bridge, Greek coverage, and the largest positions,
+  price factor effects and volatility factor effects by exact size, with the
+  count of each. Ten of each are shown for up to three currencies and fewer as
+  currencies multiply (`largestShown`). A factor is sized by the sum of the
+  sizes of its Greeks, so opposite effects do not cancel. The time effect per
+  currency is stated; commission ledger rows are counted, not projected.
+  Totals and amounts retain the full currency reference as `currencyKey`, and
+  factor effects retain their exact `axis` alongside the display label; positions
+  are grouped by full currency reference. Amounts also state `{value, display,
+  currency}`: the report's exact text and the default money display (D114), which
+  can differ from a person's own precision on the page. An amount the report states as none is null, with its
+  unavailable estimates counted. Ties keep the report's order.
+- **An earlier report format is refused** (`pnl_saved_version`), as the page
+  refuses to show it.
+- **The full saved report, a run and a save stay outside the catalog.** The
+  full report exceeds a tool result (D306's reasoning); a run and a save are the
+  person's.
+- **P&L explain reports the saved report it shows.** The Risk page report's
+  selection may name `portfolio.pnl.saved.id.summary_v1` with the report's id in
+  the `pnl_explain` view, as Reports names a retained report (D392). A result
+  that is not saved names nothing: the assistant reads what is kept.
+
+Consequences and limits.
+- The person runs and saves; the assistant explains. Its amounts are the saved
+  result's own, not a second run's; it does not see the commission ledger's
+  rows or positions outside the largest.
+- Exact amounts are never shortened, so a report with very long ratio amounts,
+  or the directory of a person with many multi-book reports, can still exceed
+  the result bound and refuse as usual.
+- A saved report on screen that no longer reauthorizes makes the page read
+  refuse, as a retained Risk report does. P&L explain with no saved report
+  shown reports the view only; the assistant asks for the directory itself.
+- The reads are current-only: asked from a historical header view they refuse
+  with `historical_read_only`, as retained Risk reports do. The result's `cutoff`
+  is the turn's; the report's own dates are inside the summary.
+- A report with more positions or factors in a currency than are shown is
+  summarized, not listed.
+- No walkthrough step points at parts of the P&L report: the view exposes no
+  walkthrough targets yet.
+- No migration: the operation catalog and the page report selection are code.
+  The runtime set is not changed.
+- Verified with the scripted model and the preview's own requests, not against
+  a model provider.
+
+## D537 — Curve volatility term structures, opt-in ATM surface bindings, HRCO unified curve marks and joint volatility risk (Increment 8, Slice 8A)
+
+Status: under review on the integration branch
+(pending qualification, merge, and deployment; Slice 8A of
+[D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects)
+Increment 8). Increment 5 (`D528`) is merged on `master` (not yet deployed).
+
+Context. Promoting monthly curve volatility marks into first-class risk-engine
+market objects—and allowing structured energy books to opt into certified listed
+option surfaces at ATM forward (`k = 0`)—is a prerequisite for valuing and
+hedging structured extrinsic books (heat-rate calls, gas rights/swing, and
+planned extrinsic gas storage and thermal tolling) alongside listed options in
+one shared scenario graph. To keep delivery reviewable and verifiable, Increment
+8 is staged into three slices: Slice 8A (curve volatility term structures and
+the shared volatility risk layer, delivered here), Slice 8B (extrinsic
+commercial gas storage, deferred), and Slice 8C (extrinsic thermal power
+tolling, deferred).
+
+Decision (Slice 8A):
+
+- **First-class curve volatility term structures and dated shock defaults.**
+  Migration `0489_curve_volatility_term_structures.sql` adds
+  `market_data.curve_vol_shock_defaults` under `openetrm_security_owner`
+  with `FORCE ROW LEVEL SECURITY` (`internal_content` only), `guard_knowledge_receipt()`
+  immutability, and deferred commit validation (`guard_curve_vol_shock_default_commit()`).
+  Reads require `ReadMarketData` (without `ReadTrades`); writes require
+  `SealMarketDefinitions` (agents and workers denied), enforcing outright
+  unit-multiplier curves, positive bounded `absolute` `(0, 1)` or `relative`
+  `(0, 0.5)` half-step-exact shocks, D238 idempotent replay/conflict (`409`),
+  D375 commit-certified effective-time visibility, and zero `xid8` columns.
+  Repeating an earlier fact returns its original revision without changing the
+  current head or publishing a new fact, including at the same effective time.
+  `CurveVolatilityTermStructures.TargetId(catalogId, defRevId, curveCode)`
+  identifies each curve's volatility term structure across whole-curve parallel
+  shocks (`absolute` / `relative`), exact `YYYY-MM` monthly-bucket shocks
+  (`BucketMonth`), and parent-additive / parent-multiplicative stress layers.
+- **Explicit opt-in curve-to-surface ATM (`k = 0`) bindings.**
+  Migration `0489` adds `market_data.curve_vol_surface_bindings` under
+  the same RLS, authority, D238, and D375 contract. Every outright curve defaults
+  to `direct_curve_marks_v1`; switching to `listed_surface_atm_v1` explicitly
+  pins one exact option product reference in the same quote currency with
+  `atm_forward_k0_v1` coordinate resolution and `exact_delivery_month_v1` slice
+  matching (explicitly reversible back to `direct_curve_marks_v1`). Missing
+  bindings, unfitted slices, missing or ambiguous delivery-month slices,
+  non-positive ATM evaluations, or stale surfaces fail closed
+  (`vol_surface_binding_missing`, `vol_surface_missing`,
+  `vol_surface_slice_missing`, `vol_surface_slice_ambiguous`,
+  `vol_surface_atm_unfitted`, `vol_surface_atm_nonpositive`, `vol_surface_stale`)
+  with zero silent fallback to direct marks. An ATM-bound curve's volatility is
+  owned by its bound listed surface: direct `curve_vol` shocks on an ATM-bound
+  curve refuse with `curve_vol_surface_bound_target`, while shocks on the bound
+  listed surface (whole-surface, per-slice, or model-parameter `a`/`b`/`c`)
+  simultaneously reprice listed options and ATM-bound structured instruments
+  inside one `ConnectedScenario`. `SurfaceCoordinateKind.AtmForward` evaluates at
+  exact `k = 0` (`SmileSlide == 0` under `sticky_moneyness_model_v1`, enforcing
+  `transport_wing_rule = refuse` if `0 ∉ [k_min, k_max]`; base valuation and
+  `sticky_strike_v1` evaluate the fitted slice model at `k = 0`), preserving D512
+  Principle 1 (`Instrument` and `Side` read only `PricingInputs.Volatility`).
+- **Explicit heat-rate mark-source policy.** The published portfolio policy
+  without a heat-rate extension retains `spread_marks_log_return_held_v1` and
+  the existing pair-specific mark readers, identities and `/spread-marks/*`
+  routes. A new `heat_rate_call_mark_source_v1` policy can explicitly select
+  `curve_marks_log_return_held_v1`: it resolves each curve's volatility from
+  unified marks or its explicitly bound listed surface, and correlation from
+  the unified pair mark. No source is selected from data availability, and a
+  missing selected source never falls back to the other. Existing Blotter and
+  single-trade views retain the published policy. Old jobs remain fenced to
+  their original engine; they must run with that engine rather than being
+  reinterpreted. No automatic conversion or merge of pair marks is selected.
+- **Lifted portfolio-wide volatility market and worker replay fencing.**
+  `PortfolioVolatilityMarket` lifts bound listed-surface and curve-vol binding
+  resolution out of `FuturesOptionMarkets` so portfolios without listed options
+  still resolve certified ATM surface bindings and retain them atomically in
+  `risk.job_vol_surfaces` and `risk.job_curve_vol_bindings` via
+  `risk.retain_vol_surfaces()`. Workers read retained bindings exclusively
+  through `SECURITY DEFINER` RPCs `risk.read_job_curve_vol_bindings` and
+  `risk.read_job_vol_surfaces` (`openetrm_risk_worker`), isolating replay from
+  post-submission unbinding, rebinding, or surface refits. Before reading direct
+  marks for an unpinned required curve, the worker checks the job's original
+  certified cut and refuses an omitted in-force binding.
+- **Joint Risk volatility axes and named `surfaceVolatility` scenarios.**
+  `PortfolioJointRisk` and `PortfolioJointCalculation` accept explicit
+  `volatilityBump` derivative axes (listed surface, expiry slice, model
+  parameter, whole curve volatility, or monthly curve-vol bucket) with disjoint
+  coordinate and collinearity enforcement, computing exact central
+  half/nominal/double finite differences with native units: `Vega` /
+  `Relative vega` / model-parameter vegas, `Volga` / `Relative volga`,
+  `Vanna` (Price × Volatility), and `Cross-volga` (Volatility × Volatility).
+  Named joint scenarios accept `surfaceVolatility` shifts alongside or instead of
+  curve shifts (including pure-volatility runs with zero curve bumps).
+- **Presentation-only Workbench UI.**
+  **Reference Data → Curves → Surface definitions** adds shared filterable grids,
+  revision histories, `<details>` audit disclosures, and `zonedField` dated
+  record forms for Curve volatility shock defaults and Curve-to-surface ATM
+  bindings; **Markets → Volatility & correlation** Cell Inspector surfaces each
+  curve's active volatility source and default volatility shock; **Risk** offers
+  whole-curve and monthly-bucket curve-vol shocks, volatility child stresses, and
+  Joint Risk Vanna/Volga/Cross-volga and `surfaceVolatility` scenarios with plain
+  human domain labels and zero client business math.
+
+Deferred roadmap (Slices 8B & 8C — recorded for planning only; not implemented
+on this branch):
+
+- **Slice 8B — Extrinsic Commercial Gas Storage (`GasStorageInstrument`):**
+  three explicit versioned stochastic models selectable per contract/valuation
+  policy with zero silent default:
+  1. `gas_storage_1f_trinomial_dp_v1` (one-factor mean-reverting trinomial
+     lattice DP over inventory and spot with commercial ratchets/fuel),
+  2. `gas_storage_2f_lsmc_v1` (two-factor short/long-term least-squares Monte
+     Carlo with explicit seed, paths, regression basis, and mean-reversion /
+     correlation inputs),
+  3. `gas_storage_rolling_intrinsic_cso_v1` (rolling intrinsic plus calendar
+     spread option overlay over explicit monthly curve volatilities and
+     inter-month correlation).
+- **Slice 8C — Extrinsic Thermal Power Tolling (`ThermalToll`):**
+  three explicit versioned stochastic models selectable per contract/valuation
+  policy with zero silent default:
+  1. `thermal_toll_2f_lattice_dp_v1` (two-factor power/fuel lattice DP with
+     plant thermal states, ramp/min-up/min-down/start-cost constraints, and
+     explicit power/fuel volatilities and cross-commodity correlation),
+  2. `thermal_toll_2f_lsmc_v1` (two-factor least-squares Monte Carlo for
+     multi-state thermal dispatch with explicit seed, paths, and basis),
+  3. `thermal_toll_1f_spark_lattice_dp_v1` (one-factor spark-spread lattice DP
+     with explicit operational constraints).
+
+Rejected. Silently falling back from `listed_surface_atm_v1` to
+`direct_curve_marks_v1` when a surface or expiry slice is missing, unfitted, or
+ambiguous; allowing simultaneous `curve_vol` and listed-surface shocks on the
+same ATM-bound curve; inferring listed option chains from curve codes or
+correlation from single-expiry smiles; denying an explicit curve-source option
+while preserving the published pair-mark contract; or bundling Slices 8B/8C into Slice 8A without separate
+review and numerical qualification.
