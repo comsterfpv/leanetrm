@@ -12351,7 +12351,7 @@ trades (all trades remain selectable).
 
 ## D535 — Assistant opens and fills the unsaved futures option ticket
 
-Date: 2026-12-05. Status: implemented in this revision; deployment qualification is separate.
+Date: 2026-12-05. Status: merged through PR #491 at `4314b4b8`; deployment qualification is separate.
 
 Context. D288 added listed futures options and left their entry page
 (`blotter_new_option`) as one the assistant is asked from but does not read.
@@ -12406,9 +12406,10 @@ fill plan through the API and database.
 
 Remaining limitations. A listed-series catalog larger than the tool result limit
 is refused as too large, as any oversized read is; the bounded
-`futures_option_catalog` tool remains the read for a long chain. Assistant fills and the person's own typing immediately update the
-leave-page warning while the ticket holds unsaved terms. The fills
-were verified against a scripted model, not
+`futures_option_catalog` tool remains the read for a long chain. This integration
+revision makes assistant fills and the person's own typing immediately update the
+leave-page warning while the ticket holds unsaved terms; that correction is not
+part of PR #491. The fills were verified against a scripted model, not
 against a model provider's adherence. Book, legal entity, counterparty, brokers
 and memo are not fillable. The pop-out Blotter window does not host the option
 ticket and so takes no option fill.

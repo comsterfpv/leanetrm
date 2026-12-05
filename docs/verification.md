@@ -11667,8 +11667,8 @@ The workspace ceiling migration is 0486 (D534), the assistant option-ticket
 migration is 0487 (D535), and 0488 validates the published ceiling result. A native .NET run passed
 827 managed core checks, including the independently expected 100,000-position
 pivot boundary and rejection at 100,001. This is a correctness check, not a
-performance qualification. The published 0486 SHA-256 is retained byte-for-byte.
-An isolated PostgreSQL 19 upgrade check confirmed its seven reviewed functions
+performance qualification. The published 0486 and 0487 files are retained byte-for-byte.
+An isolated PostgreSQL 19 upgrade check confirmed 0486’s seven reviewed functions
 change only the ceiling and retain identity and privileges. Validation-only 0488
 then refused definition, owner, ACL, security and configuration drift, missing or
 extra matching helpers, and an extra helper patched by 0486; successful validation

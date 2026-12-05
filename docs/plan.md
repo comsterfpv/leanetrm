@@ -1087,7 +1087,7 @@ explicit human terms to valid fill values without guessing internal identifiers.
 Validation and business approval remain unchanged. Model adherence still needs
 real GUI verification; publishing a plan does not confirm browser execution.
 
-D535 (implemented in this revision) makes
+D535 (merged through PR #491 at `4314b4b8`) makes
 New futures option a page the assistant reads and opens, and adds typed unsaved
 fills for the option series, side, lots, premium, premium payment date and
 premium style under the same explicit-terms contract. Book, parties and brokers

@@ -325,7 +325,7 @@ was `turns_v20`. Later increments use the current runtime named above.
 
 ## Option ticket assistance (D535)
 
-Status: implemented in this revision; deployment qualification is separate.
+Status: merged through PR #491 at `4314b4b8`; deployment qualification is separate.
 
 New futures option (`blotter_new_option`) is a page the assistant reads and a walkthrough
 can go to, like New futures trade and New swap. Its page read discovers one operation, the

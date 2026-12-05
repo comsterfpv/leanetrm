@@ -387,10 +387,13 @@ class CheckAllTests(unittest.TestCase):
             selected=[command for command in commands if 'tools/check_workspace_trade_ceiling.py' in command]
             self.assertEqual(len(selected),int(group=='database'))
 
-    def test_published_trade_ceiling_migration_identity_is_retained(self):
+    def test_published_integration_migration_identities_are_retained(self):
         migration = ROOT / 'db/migrations/0486_workspace_trade_ceiling.sql'
         self.assertEqual(hashlib.sha256(migration.read_bytes()).hexdigest(),
                          '51fff3f1ece7eafcce7c9b43786a3db3cdcf98f579b35da138a041d395bb29c9')
+        option = ROOT / 'db/migrations/0487_assistant_option_ticket.sql'
+        self.assertEqual(hashlib.sha256(option.read_bytes()).hexdigest(),
+                         '519086a6552c1bf4daabc5e59c86f7a640571534a0f2d2a2ac1c4bb5626d36f0')
 
     def test_migration_chain_has_unique_contiguous_versions(self):
         migrations = sorted((ROOT / 'db/migrations').glob('*.sql'))
