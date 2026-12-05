@@ -1439,7 +1439,8 @@ def run_checks(url, query, manifest):
         flush=True,
     )
 
-    # 16b. Live InternalBooks clearing-statement reconciliation: map NYMEX/SYN_NG/SYN_NG_LIVE_202101/2021-01 -> gas_series (proving multi-mapping disambiguation in 0481 without pre-mapping SYN_NG_202101 used by browser E2E) and stage a matching retained clearing statement!
+    # 16b. Map an explicit clearing contract to the gas series and retain a matching position statement.
+    # Its stated VM deliberately equals execution P&L: reconciliation must still report unavailable book VM.
     editor.call(
         "exchange-intake/mappings/save",
         {
@@ -1538,7 +1539,7 @@ def run_checks(url, query, manifest):
             expected=403,
         )
 
-    # trader (ReadTrades, NO RunScenario) succeeds without shockFraction (positions & VM only), but gets 403 if shockFraction supplied!
+    # trader (ReadTrades, NO RunScenario) compares positions without inventing VM, but gets 403 if shockFraction supplied!
     t_live_rec = trader.call(
         "exchange-intake/clearing-statements/reconcile",
         {
@@ -1558,7 +1559,7 @@ def run_checks(url, query, manifest):
         if "SYN_NG_LIVE_202101" in p["contractKey"]
     )
     assert (
-        gas_pos_diff["status"] == "Matched"
+        gas_pos_diff["status"] == "VariationMarginMismatch"
         and gas_pos_diff["bookLongLots"] == gas_c["longLots"]
         and gas_pos_diff["bookShortLots"] == gas_c["shortLots"]
     ), gas_pos_diff
@@ -1603,6 +1604,72 @@ def run_checks(url, query, manifest):
         and im_line["coverageComplete"] is True
         and Decimal(im_line["variance"]) == Decimal(0)
     ), im_line
+
+    # A position's execution P&L is not a daily variation-margin determination.
+    vm_line = next(m for m in r_live_rec["marginDifferences"] if m["component"] == "VariationMargin")
+    assert vm_line["coverageComplete"] is False and vm_line["assessedAmount"] is None, vm_line
+    assert gas_pos_diff["bookVariationMargin"] is None, gas_pos_diff
+    explicit_vm = trader.call("exchange-intake/clearing-statements/reconcile", {
+        "snapshotId": t_snap, "statementRecordId": live_stmt_rec["id"],
+        "mode": "InternalBooks", "bookIds": [book_a["id"]], "assessedVariationMargin": "123.45"})
+    explicit_line = next(m for m in explicit_vm["marginDifferences"] if m["component"] == "VariationMargin")
+    assert Decimal(explicit_line["assessedAmount"]) == Decimal("123.45"), explicit_line
+
+    assert r_live_rec["status"] == "CoverageIncomplete", r_live_rec
+    assert all(p["bookVariationMargin"] is None for p in explicit_vm["positionDifferences"]), explicit_vm
+
+    # Distinct clearing contracts for one internal series cannot be selected by row order.
+    alias_mapping = {"requestId": str(uuid4()), "snapshotId": snap_id, "expectedRevision": 0,
+        "providerCode": "CME", "exchangeCode": "NYMEX", "productCode": "SYN_NG",
+        "contractCode": "SYN_AMBIGUOUS_202101", "maturityPeriod": "2021-01", "instrumentKind": "Future",
+        "optionRight": None, "strikePrice": None, "definitionRevisionId": gas_series["definitionRevisionId"],
+        "seriesId": gas_series["seriesId"], "sourceCode": "fixture"}
+    editor.call("exchange-intake/mappings/save", alias_mapping)
+    ambiguous_payload = json.loads(live_stmt_payload)
+    ambiguous_statement = ambiguous_payload["statements"][0]
+    ambiguous_statement["statementId"] = "OP-AMBIGUOUS-BOOK-A-01"
+    original_position = ambiguous_statement["positions"][0]
+    ambiguous_statement["positions"].append({**original_position, "contractCode": alias_mapping["contractCode"]})
+    editor.call("exchange-intake/import/clearing-statements", {
+        "requestId": str(uuid4()), "providerCode": "CME", "fileName": "op-ambiguous-book-a-stmt.json",
+        "rawPayload": json.dumps(ambiguous_payload)})
+    ambiguous_record = next(cs for cs in trader.call(f"exchange-intake?snapshotId={t_snap}")["clearingStatements"]
+        if cs["statementId"] == ambiguous_statement["statementId"])
+    ambiguous_error = trader.call("exchange-intake/clearing-statements/reconcile", {
+        "snapshotId": t_snap, "statementRecordId": ambiguous_record["id"],
+        "mode": "InternalBooks", "bookIds": [book_a["id"]]}, expected=422)
+    assert ambiguous_error["code"] == "exchange_reconcile_mapping", ambiguous_error
+
+    # Duplicate provider aliases for one coordinate stay unambiguous, despite the other mapping.
+    editor.call("exchange-intake/mappings/save", {**alias_mapping, "requestId": str(uuid4()),
+        "providerCode": "SYN_PROVIDER", "contractCode": "SYN_NG_LIVE_202101"})
+    unique_match = trader.call("exchange-intake/clearing-statements/reconcile", {
+        "snapshotId": t_snap, "statementRecordId": live_stmt_rec["id"],
+        "mode": "InternalBooks", "bookIds": [book_a["id"]]})
+    assert unique_match["status"] == "CoverageIncomplete", unique_match
+    assert any("SYN_NG_LIVE_202101" in p["contractKey"] and p["bookLongLots"] == gas_c["longLots"]
+        for p in unique_match["positionDifferences"]), unique_match
+
+    # Latest mapping selection precedes filtering by its native target, including historical reads.
+    retarget = {"requestId": str(uuid4()), "snapshotId": snap_id, "expectedRevision": 0,
+        "providerCode": "CME", "exchangeCode": "NYMEX", "productCode": "SYN_NG",
+        "contractCode": "SYN_RETARGET_202101", "maturityPeriod": "2021-01", "instrumentKind": "Future",
+        "optionRight": None, "strikePrice": None, "definitionRevisionId": gas_series["definitionRevisionId"],
+        "seriesId": gas_series["seriesId"], "sourceCode": "fixture"}
+    editor.call("exchange-intake/mappings/save", retarget)
+    before_retarget = query("SELECT clock_timestamp();").strip()
+    other_series = next(x for x in e_read["seriesChoices"] if x["seriesId"] != gas_series["seriesId"])
+    editor.call("exchange-intake/mappings/save", {**retarget, "requestId": str(uuid4()), "expectedRevision": 1,
+        "definitionRevisionId": other_series["definitionRevisionId"], "seriesId": other_series["seriesId"]})
+    def target_mappings(series, cutoff=None):
+        bind = "" if cutoff is None else (
+            f"SELECT security.use_market_context('{manifest['catalogId']}',"
+            f"security.resolve_operation_context('{manifest['catalogId']}','2020-12-18','{cutoff}'));")
+        return json.loads(_run_as_trader_sql(bind +
+            f"SELECT market_data.read_latest_exchange_contract_mappings('{manifest['catalogId']}',ARRAY['{series}'::uuid])::text;").strip().splitlines()[-1])
+    assert not any(x["contractCode"] == retarget["contractCode"] for x in target_mappings(gas_series["seriesId"]))
+    assert any(x["contractCode"] == retarget["contractCode"] and x["revision"] == 2 for x in target_mappings(other_series["seriesId"]))
+    assert any(x["contractCode"] == retarget["contractCode"] and x["revision"] == 1 for x in target_mappings(gas_series["seriesId"], before_retarget))
 
     # InternalBooks mode rejects caller-supplied bookPositions, synthetic proxy flags, or conflicting assessedRequirements + scenarioShockFraction (422)
     for bad_rec in (

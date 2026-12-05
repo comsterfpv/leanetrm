@@ -171,18 +171,42 @@ export async function run({command,evaluate,wait,click,set,persona,check,shot,id
  await click('#nav-exchange-intake');
  await wait("document.querySelector('[data-exchange-tab=\"statements\"]')&&"+idle,20000);
  await click('[data-exchange-tab="statements"]');
+ await wait("[...document.querySelectorAll('[data-exchange-table=\"statements\"] .tabulator-row[data-row-key]')].some(r=>r.textContent.includes('CME-STMT-20201218-01'))&&"+idle,15000);
+ await evaluate(`(()=>{const rows=[...document.querySelectorAll('[data-exchange-table="statements"] .tabulator-row[data-row-key]')];const target=rows.find(r=>r.textContent.includes('CME-STMT-20201218-01'));if(!target)throw Error('Missing CME-STMT-20201218-01 reconciliation fixture');target.click();})()`);
  await wait("!!document.querySelector('[data-exchange=\"reconcile-internal-books\"]')&&"+idle,20000);
+ const reconciliationBook=await evaluate("Array.from(document.querySelector('[data-exchange=\"reconcile-book\"]').options).find(o=>o.textContent.startsWith('Book A ('))?.value||''");
+ if(!reconciliationBook)throw Error('Expected Book A reconciliation scope');
+ await set('[data-exchange="reconcile-book"]',reconciliationBook);
  await set('[data-exchange="reconcile-shock"]','0.10');
  await click('[data-exchange="reconcile-internal-books"]');
- await wait("document.querySelector('[data-exchange=\"reconcile-position-basis\"]')?.dataset.basis==='InternalFuturesBooks'&&!!document.querySelector('[data-exchange=\"reconcile-margin-chart\"] canvas')&&!!document.querySelector('[data-exchange=\"reconcile-position-chart\"] canvas')&&"+idle,25000);
+ await wait("!document.querySelector('[data-exchange=\"message\"]')?.textContent.startsWith('Running clearing statement reconciliation')&&"+idle,25000);
+ // The API unit-mismatch fixture deliberately maps this statement's crude and gas contracts to one series.
+ await check('Ambiguous clearing mappings are refused without invented reconciliation results',
+  "document.querySelector('[data-exchange=\"message\"]').textContent.includes('Several clearing contracts map to the same internal position')&&!document.querySelector('[data-exchange=\"reconcile-position-basis\"]')&&document.querySelector('#error').hidden");
+ await evaluate(`(()=>{const rows=[...document.querySelectorAll('[data-exchange-table="statements"] .tabulator-row[data-row-key]')];const target=rows.find(r=>r.textContent.includes('OP-LIVE-BOOK-A-01'));if(!target)throw Error('Missing unambiguous OP-LIVE-BOOK-A-01 reconciliation fixture');target.click();})()`);
+ await wait("document.querySelector('[data-exchange=\"statement-detail\"] h3')?.textContent.includes('OP-LIVE-BOOK-A-01')&&!!document.querySelector('[data-exchange=\"reconcile-internal-books\"]')&&"+idle,15000);
+ await set('[data-exchange="reconcile-book"]',reconciliationBook);
+ await set('[data-exchange="reconcile-shock"]','0.10');
+ await click('[data-exchange="reconcile-internal-books"]');
+ await wait("!document.querySelector('[data-exchange=\"message\"]')?.textContent.startsWith('Running clearing statement reconciliation')&&"+idle,25000);
+ if(!await evaluate("document.querySelector('[data-exchange=\"reconcile-position-basis\"]')?.dataset.basis==='InternalFuturesBooks'"))
+  throw Error('Internal-book reconciliation failed: '+await evaluate("document.querySelector('[data-exchange=\"message\"]')?.textContent"));
+ try{
+  await wait("document.querySelector('[data-exchange=\"reconcile-position-basis\"]')?.dataset.basis==='InternalFuturesBooks'&&!!document.querySelector('[data-exchange=\"reconcile-margin-chart\"] canvas')&&!!document.querySelector('[data-exchange=\"reconcile-position-chart\"] canvas')&&"+idle,25000);
+ }catch(error){
+  throw Error('Internal-book chart state: '+JSON.stringify(await evaluate("({message:document.querySelector('[data-exchange=\"message\"]')?.textContent,status:document.querySelector('[data-exchange=\"reconcile-status\"]')?.textContent,margin:document.querySelector('[data-exchange=\"reconcile-margin-chart\"]')?.textContent,positions:document.querySelector('[data-exchange=\"reconcile-position-chart\"]')?.textContent})")),{cause:error});
+ }
  await check('Risk reconciles clearing statement against live internal futures books with ECharts comparison charts',
-  "document.querySelector('[data-exchange=\"reconcile-position-basis\"]').dataset.basis==='InternalFuturesBooks'&&!!document.querySelector('[data-exchange=\"reconcile-margin-chart\"] canvas')&&!!document.querySelector('[data-exchange=\"reconcile-position-chart\"] canvas')&&document.querySelector('#error').hidden");
+  "document.querySelector('[data-exchange=\"reconcile-position-basis\"]').dataset.basis==='InternalFuturesBooks'&&document.querySelector('[data-exchange=\"reconcile-status\"]').dataset.status==='CoverageIncomplete'&&!!document.querySelector('[data-exchange=\"reconcile-margin-chart\"] canvas')&&!!document.querySelector('[data-exchange=\"reconcile-position-chart\"] canvas')&&document.querySelector('#error').hidden");
 
  // D532: Risk opens dedicated Risk -> Margin workbench and evaluates all 3 methodologies on live booked futures
  await check('Risk persona sees Margin entry under Risk navigation group',
   "!document.querySelector('#nav-margin').hidden&&document.querySelector('#error').hidden");
  await click('#nav-margin');
  await wait("!document.querySelector('#margin-page').hidden&&!!document.querySelector('[data-margin=\"evaluate-submit\"]')&&"+idle,20000);
+ const marginBook=await evaluate("Array.from(document.querySelector('[data-margin=\"scope\"]').options).find(o=>o.value.startsWith('book:')&&o.textContent.startsWith('Book A ·'))?.value||''");
+ if(!marginBook)throw Error('Expected Book A margin scope');
+ await set('[data-margin="scope"]',marginBook);
 
  // 1) Futures Scenario Scan (PV) with explicit 0.10 shock and 0.90 maintenance ratio
  await set('[data-margin="param-shock"]','0.10');

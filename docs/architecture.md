@@ -75,8 +75,43 @@ owned booked schedules and the existing accounting-policy boundary remain in for
 
 ## Decision and contract record
 
-D531 (**implemented on branch `programmatic-api-v1`**, pending review and merge;
-not deployed; migration `0483_programmatic_api_tokens.sql`) adds admin-issued,
+D533 corrections on PR #485 add exact native receipt/reservation fulfillment,
+so parcel allocations and native physical events share capacity without duplicate
+stock or cash records. Split children cannot exceed their carved entitlement;
+direct certified BS&W/GSV/NSV must reconcile exactly; repeated historical facts
+return their original identity without reactivation. Whole-event fulfillment is
+supported; fulfilled sources must remain in replacement plans and cannot be
+released. Partial links and correction of adopted receipts remain unsupported.
+Deployment qualification is separate. See
+[the owning contract](crude-parcels-and-measurement.md#native-receipt-and-sales-fulfillment).
+
+D533 (**implemented in this revision**,
+migration `0485_crude_parcels_and_measurement.sql`) adds
+Slice 1 of physical crude and liquids scheduling and custody measurement:
+independent physical parcel identity across six marine and landborne transport
+modes (`marine_vessel`, `inland_barge`, `pipeline`, `rail`, `truck`,
+`tank_transfer`), monotonic stage revisions, parent-to-child splitting with
+conservation, multi-role custody measurement tickets (`load_shore`,
+`load_vessel`, `discharge_vessel`, `discharge_shore`, `in_tank_gauge`) using
+`direct_certified_nsv_v1` or clean-room API MPMS Ch. 11.1-2004 (Addendum 2,
+2019) / ASTM D1250 observed-to-60°F volume conversion (`PetroleumMeasurement`),
+exact-rational ship/shore and load/discharge discrepancy assessment,
+independent supply/disposition governing quantity basis selections with explicit
+stale detection, complete-replacement many-to-many trade (`supply`/`sale`) and
+`owned_inventory` allocations conserving combined trade capacity across parcels
+and legacy `trading.crude_receipts` / `trading.crude_inventory_allocations`,
+reusable `CrudeParcelDeliveryBehavior` (`crude_parcel_movement_v1`), and the
+presentation-only shared-table **Scheduling → Crude → Receipts & dispatches →
+Parcels & movements** workspace. Native receipt, title, stock and cash ledgers
+remain authoritative through the explicit fulfillment boundary above. Marine
+voyages/charters/laytime/demurrage, pipeline carrier
+apportionment/linefill/tariffs, landed-cost/COGS accounting, and multi-grade
+blending remain follow-on slices. See
+[D533](decisions.md#d533--physical-crude-and-liquids-parcels-api-mpms-111-custody-measurement-splits-and-many-to-many-trade-allocations)
+and [crude parcels and measurement](crude-parcels-and-measurement.md).
+
+D531 (**implemented in this revision**, deployment qualification is separate;
+migration `0483_programmatic_api_tokens.sql`) adds admin-issued,
 SHA-256-hashed, expiring, revocable programmatic API bearer tokens for `human`
 and `service` principals (`security.api_tokens`, immutable
 `security.api_token_audit`, automatic disable revocation triggers, live
@@ -89,12 +124,10 @@ trading directory/positions/blotter/trade reads, portfolio risk catalog/calculat
 idempotent durable risk jobs and an OpenAPI 3.1.0 contract at `GET /api/v1/schema`.
 Write/booking/amendment endpoints, token-management UI, `security.access_audit`
 unioning and external OIDC/OAuth federation remain future work. See
-[D531](decisions.md#d530--scoped-programmatic-api-tokens-stateless-temporal-readrisk-surface-and-openapi-31-contract)
+[D531](decisions.md#d531--scoped-programmatic-api-tokens-stateless-temporal-readrisk-surface-and-openapi-31-contract)
 and [programmatic API (v1)](programmatic-api.md).
 
-D529 (**implemented on branch `exchange-stp-intake`**; migration
-
-D532 (**implemented on local branch `exchange-hosted-importer-margin-ui`**;
+D532 (**implemented in this revision**;
 migration `0484_exchange_contract_mappings_read.sql`) makes exchange file
 intake, clearing reconciliation and live futures margin analytics operational
 in both hosted (`hosted-pilot`) and local preview modes without exposing
@@ -112,7 +145,7 @@ workbench (`POST /api/margin/catalog`, `POST /api/margin/evaluate`,
 `ReadMarketData + ReadTrades + RunScenario`, exact certified D375 `known_from`
 receipts, exact `Quote.Multiplier` notionals, zero silent parameter defaults and
 deterministic SHA-256 receipts (`MarginResultKind.InternalEstimate`). See
-[D532](decisions.md#d530--hosted-safe-retained-file-exchange-importer-live-internal-book-clearing-reconciliation-and-risk--margin-analytics-workbench),
+[D532](decisions.md#d532--hosted-safe-retained-file-exchange-importer-live-internal-book-clearing-reconciliation-and-risk--margin-analytics-workbench),
 [exchange connectors](exchange-connectors.md) and
 [margin adapters](margin-adapters.md).
 

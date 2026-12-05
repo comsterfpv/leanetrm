@@ -499,12 +499,12 @@ test('D532 hosted mode keeps synthetic bar hidden while exposing exchange file i
  const liveReconcile={
   statementRecordId:'cs-1',statementId:'CME-STMT-20201218-01',revisionNumber:1,
   clearingHouseCode:'CME_CLEARING',clearingFirmCode:'FCM-01',accountCode:'ACCT-01',accountClass:'CustomerSegregated',
-  businessDate:'2020-12-18',mode:'InternalBooks',provenanceKind:'InternalEstimate',positionBasis:'InternalFuturesBooks',status:'VarianceObserved',
+  businessDate:'2020-12-18',mode:'InternalBooks',provenanceKind:'InternalEstimate',positionBasis:'InternalFuturesBooks',status:'CoverageIncomplete',
   marginProxySummary:{adapterId:'native_futures_pv_scenario_scan',methodFamily:'InternalScenarioScan',methodVersion:'native_futures_pv_scenario_scan_v1',resultKind:'InternalEstimate',currencyCode:'USD',initialMargin:'19650.00',maintenanceMargin:'0',addOnMargin:'0',totalRequirement:'19650.00',inputSha256:'3'.repeat(64),outputSha256:'4'.repeat(64)},
-  positionDifferences:[{contractKey:'NYMEX|SYN_NG|SYN_NG_202012|2020-12|Future||',status:'QuantityMismatch',statementLongLots:'10',statementShortLots:'0',bookLongLots:'6',bookShortLots:'0',statementPrice:'3.275',bookPrice:'3.275',statementVariationMargin:'2500.00',bookVariationMargin:'1500.00'}],
+  positionDifferences:[{contractKey:'NYMEX|SYN_NG|SYN_NG_202012|2020-12|Future||',status:'QuantityMismatch',statementLongLots:'10',statementShortLots:'0',bookLongLots:'6',bookShortLots:'0',statementPrice:'3.275',bookPrice:'3.275',statementVariationMargin:'2500.00',bookVariationMargin:null}],
   marginDifferences:[
    {component:'InitialMargin',currencyCode:'USD',statedAmount:'27071.00',assessedAmount:'19650.00',variance:'-7421.00',matched:false,coverageComplete:true},
-   {component:'VariationMargin',currencyCode:'USD',statedAmount:'1600.00',assessedAmount:'1500.00',variance:'-100.00',matched:false,coverageComplete:true}
+   {component:'VariationMargin',currencyCode:'USD',statedAmount:'1600.00',assessedAmount:null,variance:null,matched:false,coverageComplete:false}
   ],
   unvaluedBookPositions:1,bookScopeLabel:'Book A'
  };
@@ -572,8 +572,10 @@ test('D532 hosted mode keeps synthetic bar hidden while exposing exchange file i
  assert.deepEqual(recCall.body.bookIds,['book-a']);
  assert.equal(recCall.body.scenarioShockFraction,'0.10');
  assert.equal(await evaluate("document.querySelector('[data-exchange=\"reconcile-position-basis\"]').dataset.basis"),'InternalFuturesBooks');
+ assert.equal(await evaluate("document.querySelector('[data-exchange=\"reconcile-status\"]').dataset.status"),'CoverageIncomplete');
  assert.match(await evaluate("document.querySelector('[data-exchange=\"reconcile-position-basis\"]').textContent"),/Book A.*1 unvalued/);
  assert.match(await evaluate("document.querySelector('[data-exchange-table=\"reconcile-margins\"]').textContent"),/Initial margin/);
+ assert.match(await evaluate("document.querySelector('[data-exchange-table=\"reconcile-margins\"]').textContent"),/Incomplete/);
  assert.doesNotMatch(await evaluate("document.querySelector('[data-exchange-table=\"reconcile-margins\"]').textContent"),/InitialMargin/);
  assert.deepEqual(await evaluate('pageErrors'),[]);
 }));

@@ -1,6 +1,6 @@
 # Programmatic API (v1)
 
-> **Status:** Implemented on local branch `programmatic-api-v1` (pending review and merge; not deployed). Migration `0483_programmatic_api_tokens.sql`, the `/api/admin/tokens*` administration endpoints, the `/api/v1/*` stateless read/risk surface and the OpenAPI 3.1 schema contract are verified locally against PostgreSQL 19 in both disposable preview and hosted HTTPS modes.
+> **Status:** Implemented in this revision (deployment qualification is separate). Migration `0483_programmatic_api_tokens.sql`, the `/api/admin/tokens*` administration endpoints, the `/api/v1/*` stateless read/risk surface and the OpenAPI 3.1 schema contract are verified locally against PostgreSQL 19 in both disposable preview and hosted HTTPS modes.
 
 ## 1. Purpose and design boundary
 

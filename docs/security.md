@@ -70,8 +70,8 @@ The authentication adapter must verify signature/credentials, issuer, audience,
 expiry and permitted login flow before supplying verified claims. Invited human
 login and password-reset flows are implemented in the private pilot.
 Admin-issued scoped programmatic API bearer tokens for enabled `human` and
-`service` principals are implemented on branch `programmatic-api-v1` (D530,
-pending review/merge; not deployed). External OIDC/OAuth workload federation,
+`service` principals are implemented in this revision (D531,
+deployment qualification is separate). External OIDC/OAuth workload federation,
 mTLS and automated credential rotation remain work; credential rotation should
 preserve principal identity. Never log raw credentials or capability tokens.
 There are no seeded users, passwords, grants or universal administrator accounts
@@ -79,9 +79,9 @@ in the migrations. The owned disposable preview fixture separately provisions
 seven clearly labeled synthetic test identities and scoped grants; these never
 establish a production login boundary.
 
-### Programmatic API tokens (D530)
+### Programmatic API tokens (D531)
 
-Migration [0481_programmatic_api_tokens.sql](../db/migrations/0481_programmatic_api_tokens.sql)
+Migration [0483_programmatic_api_tokens.sql](../db/migrations/0483_programmatic_api_tokens.sql)
 adds `security.api_tokens` and append-only `security.api_token_audit` owned by
 `openetrm_security_owner` with forced RLS and zero direct table privileges for
 `openetrm_runtime`, `openetrm_authenticator` or `PUBLIC`. Holders of both

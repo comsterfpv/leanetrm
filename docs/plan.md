@@ -1,12 +1,46 @@
 # Delivery plan and acceptance criteria
 
-D531 is implemented locally on `programmatic-api-v1` (pending review and merge;
-not deployed): admin-issued scoped bearer tokens for `human` and `service`
+This revision combines PRs #482–#485 and #487–#488 under distinct
+migration identities 0481–0485 and decisions D530–D533. Review corrections
+cover exact currency aggregation, incomplete daily VM coverage, temporal mapping
+retargeting and authenticated crude calculation admission. CI, merge and
+production deployment have separate evidence gates.
+Native settlement-day VM reconstruction remains open.
+
+D531 is implemented in this revision (deployment qualification is separate):
+admin-issued scoped bearer tokens for `human` and `service`
 principals (`0483_programmatic_api_tokens.sql`), cookie-isolated `/api/v1/*`
 stateless read/risk endpoints and machine-readable OpenAPI 3.1.0 schema
 ([programmatic API](programmatic-api.md)). Remaining: dedicated `Users & access`
 token UI, `security.access_audit` export union, external OIDC/OAuth workload
 federation, and any future explicitly scoped programmatic write endpoints.
+
+D533 corrections on PR #485 add exact native receipt/reservation fulfillment,
+so parcel allocations and native physical events share capacity without duplicate
+stock or cash records. Split children cannot exceed their carved entitlement;
+direct certified BS&W/GSV/NSV must reconcile exactly; repeated historical facts
+return their original identity without reactivation. Whole-event fulfillment is
+supported; fulfilled sources must remain in replacement plans and cannot be
+released. Partial links and correction of adopted receipts remain unsupported.
+Deployment qualification is separate. See
+[the owning contract](crude-parcels-and-measurement.md#native-receipt-and-sales-fulfillment).
+
+D533 is implemented in this revision (migration
+`0485_crude_parcels_and_measurement.sql`, deployment qualification is separate):
+independent physical crude and liquids parcels across six marine and landborne
+modes, monotonic stage scheduling, parent-to-child splitting, multi-role
+custody measurements (`direct_certified_nsv_v1` and API MPMS Ch. 11.1-2004 Ad2 /
+ASTM D1250 observed-to-60°F conversion), ship/shore and load/discharge
+discrepancy assessment, independent supply/disposition governing quantity bases
+with explicit stale detection, complete-replacement many-to-many trade and
+owned-inventory allocations conserving combined trade capacity with legacy
+crude receipts, `CrudeParcelDeliveryBehavior` (`crude_parcel_movement_v1`), and
+the presentation-only **Scheduling → Crude → Receipts & dispatches → Parcels &
+movements** workspace. See [crude parcels and measurement](crude-parcels-and-measurement.md).
+Remaining follow-on slices: marine charterparties/voyages/port calls/laytime/demurrage,
+pipeline carrier cycle calendars/apportionment/linefill/tariffs, parcel
+landed-cost/COGS accounting, multi-grade tank blending, and automatic invoice
+generation from parcel allocations.
 
 D524/D525 are implemented locally on `codex/lifecycle-eod`, pending review: fair
 lifecycle traversal, expiry independent of financial execution permissions, scoped
@@ -125,8 +159,8 @@ explicit. Planned delivery areas include:
   statements/determinants, bounded charge estimates, corrections, disputes and
   cash reconciliation before broader charge coverage.
 - [Exchange and clearing connectors](exchange-connectors.md) (D519, merged in
-  PR #468; D527, merged in PR #471; D529, merged in PR #477; D532 implemented on
-  local branch `exchange-hosted-importer-margin-ui`):
+  PR #468; D527, merged in PR #471; D529, merged in PR #477; D532 implemented
+  in this revision):
   D519 provides managed interfaces, clean-room wire adapters and synthetic
   loopback proxies for trade capture STP (CME FIXML, ICE FIX 4.4, generic
   broker drop-copy), CME/ICE settlements, unified ISO power interval and
@@ -155,7 +189,7 @@ explicit. Planned delivery areas include:
   external CME SPAN 2 / ICE IRM 1–2 / SIMM proxy clients and synthetic loopback
   proxies; D527 (merged in PR #471) exposes local synthetic CME SPAN 2 / ICE
   IRM 2 statement reconciliation inside `Markets → Exchange intake` (gated off in
-  hosted mode); D532 (local branch `exchange-hosted-importer-margin-ui`) adds
+  hosted mode); D532 (in this revision) adds
   the hosted-safe **`Risk → Margin`** workbench (`POST /api/margin/catalog`,
   `POST /api/margin/evaluate`) evaluating real booked native futures across
   `NativeScenarioScan`, `LocalSpanRiskArray` and `BcbsIoscoSchedule` under

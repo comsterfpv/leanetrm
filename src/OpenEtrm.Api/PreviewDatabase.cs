@@ -490,6 +490,19 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
         return(Guid)(await command.ExecuteScalarAsync(ct)??throw new PreviewDeniedException());
     }
 
+    internal async Task<Guid> AttestCrudeMeasurement(NpgsqlConnection runtime, Guid catalog, Guid context,
+        Guid operation, string body, string computed, DateTimeOffset effectiveAt, CancellationToken ct)
+    {
+        if (authenticator is null) throw new InvalidOperationException("This reader cannot attest a managed measurement.");
+        await using var xid = ScheduleStore.Command(runtime, "SELECT pg_current_xact_id()::text");
+        var transaction = (string)(await xid.ExecuteScalarAsync(ct))!;
+        await using var issuer = await authenticator.OpenConnectionAsync(ct);
+        await using var command = ScheduleStore.Command(issuer,
+            "SELECT security.attest_crude_parcel_measurement($1,$2::text::xid8,$3,$4,$5,$6::jsonb,$7::jsonb,$8)",
+            runtime.ProcessID, transaction, catalog, context, operation, body, computed, effectiveAt);
+        return (Guid)(await command.ExecuteScalarAsync(ct) ?? throw new PreviewDeniedException());
+    }
+
     public async Task<PreviewData> Read(NpgsqlConnection connection, CancellationToken ct,Guid? selectedRevision=null,PreviewData? sharedReferences=null,ImmutableArray<Guid>? observationIds=null,
         ReferenceReadScope referenceScope=ReferenceReadScope.DefinitionClosure,bool includeCalendarDays=true,
         ObservationReadScope observationScope=ObservationReadScope.FactHistory,CatalogueSource? ppaBundle=null,string? dependencyCurve=null)

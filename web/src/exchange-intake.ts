@@ -970,7 +970,7 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
 
    let shockInput:HTMLInputElement|undefined;
    if(workspace!.canRunScenario){
-    const shockLabel=node('label','Price shock fraction (optional — leave blank for positions and variation margin only)');
+    const shockLabel=node('label','Price shock fraction (optional — leave blank for positions only)');
     shockInput=node('input');shockInput.type='text';shockInput.dataset.exchange='reconcile-shock';
     shockInput.value='';shockInput.placeholder='e.g. 0.10';
     shockLabel.append(shockInput);
@@ -992,7 +992,7 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
     }));
    };
    internalFields.append(internalBtn);
-   internalPanel.append(internalFields);
+   internalPanel.append(internalFields,node('p','Daily variation margin needs settlement evidence or an explicit assessment. Execution P&L is not used as variation margin.','exchange-intake-note'));
    host.append(internalPanel);
   }
 

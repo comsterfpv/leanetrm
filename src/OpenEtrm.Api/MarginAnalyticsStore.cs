@@ -214,6 +214,15 @@ internal sealed class MarginAnalyticsStore(PreviewDatabase database, FuturesStor
             SupportedMethodologies);
     }
 
+    // A code is a display/grouping label, never an authority to translate between exact currencies.
+    internal static void RequireExactCurrencyReferences(IEnumerable<(string Code, ReferenceKey Currency)> currencies)
+    {
+        if (currencies.GroupBy(x => x.Code, StringComparer.Ordinal)
+            .Any(g => g.Select(x => x.Currency).Distinct().Skip(1).Any()))
+            throw new MarketDataException("margin_currency_reference",
+                "The selected positions use different currency reference versions under one label. Select a scope with one exact currency reference per label.");
+    }
+
     internal async Task<MarginEvaluateResponse> Evaluate(
         NpgsqlConnection connection,
         PreviewData data,
@@ -232,6 +241,7 @@ internal sealed class MarginAnalyticsStore(PreviewDatabase database, FuturesStor
             request.PortfolioIds ?? [],
             ct);
 
+        RequireExactCurrencyReferences(snap.Positions.Select(p => (p.CurrencyCode, p.Binding.Quote.Currency)));
         return request.Methodology switch
         {
             "NativeScenarioScan" => await EvaluateNativeScenarioScan(connection, snap, frame, exactContext, request, ct),
@@ -252,6 +262,7 @@ internal sealed class MarginAnalyticsStore(PreviewDatabase database, FuturesStor
             bool grossPositionMargined,
             CancellationToken ct)
     {
+        RequireExactCurrencyReferences(snap.Positions.Select(p => (p.CurrencyCode, p.Binding.Quote.Currency)));
         var valuationAt = ConnectorValidation.TruncateToMicroseconds(frame.At);
         var contextId = exactContext.ContextId!.Value;
         var exactKnownAt = SchedulePreview.ParseAt(exactContext.KnownAt);
@@ -488,6 +499,7 @@ internal sealed class MarginAnalyticsStore(PreviewDatabase database, FuturesStor
         var extremeCover = ParseBoundedFraction(request.ExtremeMoveCoverFraction, "ExtremeMoveCoverFraction", allowZero: false, maxInclusive: "1");
         var initToMaint = ParseDecimalRange(request.InitialToMaintenanceRatio, "InitialToMaintenanceRatio", minInclusive: "1", maxInclusive: "5");
 
+        RequireExactCurrencyReferences(snap.Positions.Select(p => (p.CurrencyCode, p.Binding.Quote.Currency)));
         var valuationAt = ConnectorValidation.TruncateToMicroseconds(frame.At);
         var contextId = exactContext.ContextId!.Value;
         var exactKnownAt = SchedulePreview.ParseAt(exactContext.KnownAt);
@@ -1143,7 +1155,7 @@ internal sealed class MarginAnalyticsStore(PreviewDatabase database, FuturesStor
         return new Guid(bytes, bigEndian: true);
     }
 
-    private sealed class CurrencyScanAccumulator(string currencyCode, string displayCode, ReferenceKey currency, CashRoundingConvention rounding)
+    internal sealed class CurrencyScanAccumulator(string currencyCode, string displayCode, ReferenceKey currency, CashRoundingConvention rounding)
     {
         private readonly ExactMoney zero = ExactMoney.Parse("0", currency);
         private ExactMoney basePv = ExactMoney.Parse("0", currency);
@@ -1189,7 +1201,7 @@ internal sealed class MarginAnalyticsStore(PreviewDatabase database, FuturesStor
                 : downLoss.CompareTo(zero) <= 0 && upLoss.CompareTo(zero) <= 0 ? "Flat"
                 : downLoss.CompareTo(upLoss) >= 0 ? "DownShock" : "UpShock";
 
-            return new(
+            var summary = new MarginCurrencySummaryView(
                 currencyCode,
                 displayCode,
                 portfolioIm.ToExactString(),
@@ -1203,8 +1215,9 @@ internal sealed class MarginAnalyticsStore(PreviewDatabase database, FuturesStor
                 worstLabel,
                 contractCount,
                 positionCount,
-                ConnectorValidation.CanonicalJsonSha256(inputHashes),
-                ConnectorValidation.CanonicalJsonSha256(outputHashes));
+                ConnectorValidation.CanonicalJsonSha256(new { contractReceipts = inputHashes, gross, maintenanceRatio = maintenanceRatio?.ToString() }),
+                string.Empty);
+            return summary with { OutputSha256 = ConnectorValidation.CanonicalJsonSha256(new { summary, contractReceipts = outputHashes }) };
         }
     }
 }

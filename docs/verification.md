@@ -11416,3 +11416,160 @@ Remaining gaps: live nginx gateway execution (`nginx` binary is not installed in
 this container; `tools/check_public_routes.py` runs in Linux CI), full 20-group
 CI matrix, hosted pilot activation, official clearing-house margin conformance
 and live exchange sandbox qualification were not executed here.
+
+## Crude and liquids parcels, scheduling and API MPMS 11.1 measurement (original branch D528; integrated D533)
+
+The following is the original verification record at PR #485 head `51f6045d`.
+The subsequent integrity corrections are recorded separately below.
+
+On 4 December 2026, qualified Slice 1 on local branch
+`crude-parcels-and-measurement` (migration `0485_crude_parcels_and_measurement.sql`,
+unmerged, not deployed) on Ubuntu 24.04 Linux with .NET SDK `10.0.402`, Node
+`v24.22.0`, Python `3.12.16`, stock PostgreSQL `19.0`, and Google Chrome
+`158.0.8127.36` using disposable databases and explicitly synthetic data:
+
+- `.NET` builds (`src/OpenEtrm.Api/OpenEtrm.Api.csproj` in Debug and Release):
+  passed with 0 warnings and 0 errors.
+- Managed checks (`-c Release`):
+  - `OpenEtrm.MarketData.Checks --petroleum-measurement` (`PM01–PM07`, plus
+    per-band bracketed §11.1.6.2 inversion across the Refined Products
+    transition zone and density breakpoints, nullable direct GSV / BSW
+    consistency, atmospheric-only `HYC`, and exact decimal temperature/density
+    bounds): passed.
+  - `OpenEtrm.MarketData.Checks --crude-parcels` (`PM08–PM14`, plus exact
+    `BigInteger` tolerance cross-multiplication, double-release refusal,
+    `observedAt <= effectiveAt`, cross-entity effective-time ordering,
+    `InTankGauge` stock measure separation, and exact rational sub-4dp /
+    sub-6dp breach residuals): passed.
+  - `OpenEtrm.MarketData.Checks --delivery-behaviors` and
+    `--crude-inventory-sales`: passed.
+  - `OpenEtrm.Api.Checks --crude-parcels` (closed-schema command normalization,
+    nullable direct GSV, 500-char evidence bound, `PageReports` `Unsupported`
+    status): passed.
+- Frontend build (`npm --prefix web run build`) and focused web/Chrome browser
+  suite (`crude-parcels`, `facilities-views`, `facilities-views-browser`,
+  `facilities-workspace-browser`, `assistant-pages`, `assistant-browser-catalog`,
+  `pending-command`, `scheduling-desks`, `scheduling-desks-browser`,
+  `scheduling-roadmap-browser`, `delivery-workbench-browser`): `110/110` tests
+  passed.
+- Disposable PostgreSQL 19.0 + live API + Google Chrome qualification:
+  - `tools/check_crude_parcels.py` (all 479 migrations, `0479` helper-drift
+    upgrade guard on `assistant.is_prompt_page(text)`, native crude booking, UI
+    create/API MPMS 11.1 live preview `0.98866 / 9898.46 / 9873.71`, lost-reply
+    status recovery, `relative_density_60f` preview, discrepancies, governing
+    staleness, splitting, many-to-many allocations, combined parcel + legacy
+    trade capacity, active-head-only semantic no-op, double-release refusal,
+    backdated legacy receipt guard, `observedAt <= effectiveAt`, D375
+    non-leaking historical `hasFutureHeads`, literal search, cross-actor
+    zero-oracle status lookup, desktop + 390px mobile fit, and direct PG19
+    checks on RLS, immutability, 2-arg `read_crude_parcel`, private snapshot
+    helper, closed JSON keys, precision overflow bounds before `power()`, and
+    revoked-grant refusal): passed (exit 0).
+  - `tools/check_delivery_workbench_http.py`: passed (exit 0).
+  - `tools/run_preview.py --crude-lifecycle-check` (legacy crude lifecycle,
+    half-cent corrections, inventory sales, multi-lot sales, allocation
+    concurrency, and mixed crude/futures/gas queued risk worker parity): passed
+    (exit 0).
+- Repository Python unit suite (`python3 -m unittest discover -s tests -q`):
+  `288/288` passed. `tools/check_standalone.py`: passed. `uv run --locked ruff
+  check`, `ruff format --check`, and `ty check --output-format concise` on
+  `tools/check_crude_parcels.py` (plus definition/block-scoped checks on edited
+  lines in `tools/check_all.py` and `tests/test_check_all.py`): 0 findings.
+- Independent adversarial security, temporal, concurrency, and numerical review
+  (four passes) identified 19 Pass-1 findings (3 Critical, 7 High, 5 Medium,
+  4 Low), 4 Pass-2 follow-up items, and 1 Pass-3 SQL `relative_density_60f`
+  omission; all were resolved and verified closed in Pass 4 with zero remaining
+  actionable findings.
+
+The full 20-group CI matrix, full frontend test matrix, hosted deployment, and
+production financial sign-off were not run locally and remain integration gates.
+Follow-on slices (marine charterparties/voyages/laytime/demurrage, pipeline
+cycle calendars/apportionment/linefill/tariffs, landed-cost/COGS accounting,
+and multi-grade blending) remain unimplemented.
+
+
+## PR #485 parcel integrity corrections (local, pending merge)
+
+On 4 December 2026, checked the follow-up to `51f6045d` using disposable stock
+PostgreSQL 19.0 databases and synthetic data on macOS arm64, .NET SDK 10.0.402,
+Node 24.22.0 and Python 3.13.18. No hosted deployment or production data was used.
+
+- Debug managed builds completed with zero warnings and errors. Managed checks
+  passed for petroleum measurement, crude parcels, crude inventory sales and
+  delivery behaviors; API checks passed for crude parcels and crude lifecycle
+  command validation.
+- The frontend build passed. The five focused web suites (`crude-operations`,
+  `crude-parcels`, `facilities-views`, `assistant-pages`, `pending-command`)
+  passed all 71 tests.
+- `tools/check_crude_parcels.py --no-build` passed (exit 0), including all 479
+  migrations and the live API/Chrome scenarios. New checks cover parcel-first
+  and receipt-first whole-event fulfillment; explicit title and native purchase
+  and sale invoices; 10,000 received, 4,000 dispatched and 6,000 still owned;
+  exact native retries; same-quantity cross-parcel reuse refusal; source-receipt
+  lineage refusal with atomic rollback; historical visibility; replacement-plan
+  link retention; correction refusal for adopted receipts; and immutable private
+  fulfillment storage. Migration drift checks cover the modified native writer.
+- The child-entitlement regressions refuse both a larger schedule and a larger
+  governing measurement while preserving an unselected overage as evidence.
+  HTTP refusal preserves the original child's capacity.
+- Direct-certified measurement regressions reject contradictory GSV/NSV/BS&W
+  in both managed validation and direct SQL admission, accept exact nonzero
+  BS&W including small decimal quantities, and refuse inferred rounding.
+- Historical-fact replay regressions retain the corrected ticket and replacement
+  allocation plan, return original identities without extra physical rows, and
+  preserve exact operation-retry outcomes. Native link-array order is normalized
+  for semantic fact identity.
+- `tools/run_preview.py --no-build --crude-lifecycle-check` passed (exit 0),
+  including receipts, title dispatch, invoice/payment corrections, half-cent
+  allocation, multi-lot sales, reservation concurrency, retained history and
+  current authority. The final queued worker checks passed the crude and mixed
+  crude/futures/gas PV, factor, shock, stress and replay parity assertions.
+- Independent adversarial review identified three follow-up gaps: future plans
+  suppressing retained native choices, preview bypassing deferred receipt-lineage
+  checks, and fulfilled-source replacement/release reusing parcel capacity.
+  Each was reproduced by a failing behavior check, fixed, and re-reviewed with
+  no remaining actionable findings. The final parcel PostgreSQL/API/Chrome run
+  passed (exit 0), including valid and invalid preview rollback, retained choices
+  after a later trade/plan, preserved native-source replacement, and refusal to
+  release, retarget or shrink below fulfilled quantities.
+- Locked Ruff lint/format and ty checks passed for the changed Python harness.
+
+This follow-up does not qualify partial native-event fulfillment, cross-parcel
+receipt reassignment, release or retargeting of fulfilled sources, adopted-receipt
+correction, landed costs, freight true-ups,
+COGS or accounting postings. The full CI and frontend matrices, deployment and
+production financial sign-off remain outside this local verification.
+
+
+## Combined release integration checks (4 December 2026)
+
+The integration revision reserves migrations 0481–0485 and decisions D530–D533
+for the six combined contributions. Earlier branch records above preserve
+what was checked at the time; their provisional numbers and branch status do
+not describe the final integration. Production activation is a separate gate.
+
+Checks performed on macOS with stock PostgreSQL 19 and synthetic disposable data:
+
+- API margin checks passed: exact currency revision/alias refusals and independent
+  maintenance amounts 8 and 9 for explicit ratios 0.8 and 0.9; both receipts change.
+- Full crude native/API/browser checks passed, including PM01–PM16 and explicit
+  native receipt/reservation fulfillment. New two-connection checks covered
+  issuer/table ACLs, payload/context/time binding, timezone parity, preview
+  rollback, repeated issuance while a consume is uncommitted, a new transaction
+  on the same backend, and completed-proof cleanup.
+- Market-date checks passed with 74 browser checks plus historical/current
+  authority, required-pin, policy and recipe-window checks. Factor history passed
+  its API checks and ten browser checks; lifecycle swaps passed 28 browser checks.
+  Facility/physical gas passed 43 and markets/delivery/lazy reads passed 66.
+- Exchange integration passed all 17 API groups and 20 browser checks, including
+  ambiguous-mapping refusal, explicit compatible statement/book selection,
+  missing VM coverage and all three margin methodologies. The hosted UI check
+  separately passed with null position VM and incomplete coverage.
+- The complete frontend suite passed 2,832 tests with no failures or skips.
+  Managed programmatic API token, bearer, scope, context, limiter and schema
+  checks passed. The Python suite passed 298 checks. Standalone dependency and
+  rendered deployment checks passed.
+
+These are correctness checks, not a general throughput benchmark.
+Official clearing-house conformance, live exchange qualification, native daily VM
+reconstruction and production activation are not established by these results.

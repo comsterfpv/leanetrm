@@ -794,8 +794,11 @@ internal sealed partial class ExchangeIntakeStore(PreviewDatabase database, Futu
             .ToHashSet();
         var valued = snap.Positions.Where(p => p.Holding is not null).ToArray();
 
+        MarginAnalyticsStore.RequireExactCurrencyReferences(valued.Select(p =>
+            (NormalizeIsoCurrency(p.CurrencyDisplayCode, p.CurrencyCode), p.Binding.Quote.Currency)));
+
         // Project each valued internal future onto its explicit mapped statement coordinates or exact verbatim native coordinates.
-        var projected = new List<(string Exchange, string Product, string Contract, string Maturity, string Currency, ExactDecimal SignedLots, ExactDecimal MarkPrice, ExactDecimal ExecPnl)>();
+        var projected = new List<(string Exchange, string Product, string Contract, string Maturity, string Currency, ExactDecimal SignedLots, ExactDecimal MarkPrice)>();
         foreach (var p in valued)
         {
             var isoCurrency = ConnectorValidation.IsIsoCurrency(p.CurrencyDisplayCode)
@@ -814,9 +817,12 @@ internal sealed partial class ExchangeIntakeStore(PreviewDatabase database, Futu
                 latestMappingsBySeries.TryGetValue((p.DefinitionRevisionId, sid), out var candidates) &&
                 candidates.Length > 0)
             {
-                var matchedToStmt = candidates.FirstOrDefault(m =>
-                    statementKeys.Contains((m.ExchangeCode, m.ProductCode, m.ContractCode, m.MaturityPeriod)));
-                var chosen = matchedToStmt ?? (candidates.Length == 1 ? candidates[0] : null);
+                var coordinates = candidates.DistinctBy(m => (m.ExchangeCode, m.ProductCode, m.ContractCode, m.MaturityPeriod)).ToArray();
+                var matches = coordinates.Where(m =>
+                    statementKeys.Contains((m.ExchangeCode, m.ProductCode, m.ContractCode, m.MaturityPeriod))).ToArray();
+                if (matches.Length > 1)
+                    throw new MarketDataException("exchange_reconcile_mapping", "Several clearing contracts map to the same internal position. Select an unambiguous mapping before reconciliation.");
+                var chosen = matches.SingleOrDefault() ?? (coordinates.Length == 1 ? coordinates[0] : null);
                 if (chosen is not null)
                 {
                     exch = chosen.ExchangeCode;
@@ -828,8 +834,7 @@ internal sealed partial class ExchangeIntakeStore(PreviewDatabase database, Futu
 
             projected.Add((
                 exch, prod, cont, mat, isoCurrency,
-                p.SignedLots, p.Holding!.Mark.Value,
-                ExactDecimal.Parse(p.Holding.ExecutionPnl.Amount.ToString())));
+                p.SignedLots, p.Holding!.Mark.Value));
         }
 
         var bookPositionsBuilder = ImmutableArray.CreateBuilder<ClearingStatementPosition>();
@@ -851,11 +856,11 @@ internal sealed partial class ExchangeIntakeStore(PreviewDatabase database, Futu
                     $"Internal books hold conflicting mark prices on clearing contract {g.Key.Exchange}/{g.Key.Product}/{g.Key.Contract}/{g.Key.Maturity}; filter to a single book or curve scope.");
             var longSum = items.Where(x => x.SignedLots.CompareTo(default) > 0).Aggregate(ExactDecimal.Parse("0"), (a, x) => a + x.SignedLots);
             var shortSum = items.Where(x => x.SignedLots.CompareTo(default) < 0).Aggregate(ExactDecimal.Parse("0"), (a, x) => a + (-x.SignedLots));
-            var vmSum = items.Aggregate(ExactDecimal.Parse("0"), (a, x) => a + x.ExecPnl);
+            // Execution-to-mark P&L is not a settlement-day VM determination.
             bookPositionsBuilder.Add(new ClearingStatementPosition(
                 g.Key.Exchange, g.Key.Product, g.Key.Contract, g.Key.Maturity,
                 ExecutionInstrumentKind.Future, null, null,
-                longSum, shortSum, marks[0], currencies[0], vmSum));
+                longSum, shortSum, marks[0], currencies[0], null));
         }
         var bookPositions = bookPositionsBuilder.ToImmutable();
 
@@ -945,16 +950,6 @@ internal sealed partial class ExchangeIntakeStore(PreviewDatabase database, Futu
                 throw new MarketDataException("exchange_reconcile_input",
                     "Cannot infer an unambiguous Variation Margin currency from this clearing statement; supply explicit assessedRequirements with currency codes.");
             AddRequirement(new(ClearingMarginComponent.VariationMargin, vmCurrencies[0], vm, "operator_vm", null));
-        }
-        else if (!seenReqKeys.Any(k => k.Component == ClearingMarginComponent.VariationMargin) && !bookPositions.IsEmpty)
-        {
-            foreach (var g in bookPositions.GroupBy(p => p.CurrencyCode, StringComparer.Ordinal))
-            {
-                if (statementCurrencies.Count > 0 && !statementCurrencies.Contains(g.Key)) continue;
-                var vmTotal = g.Where(p => p.VariationMarginAmount is not null)
-                    .Aggregate(ExactDecimal.Parse("0"), (a, p) => a + p.VariationMarginAmount!.Value);
-                AddRequirement(new(ClearingMarginComponent.VariationMargin, g.Key, vmTotal, "native_futures_execution_pnl", null));
-            }
         }
 
         var report = ClearingStatementReconciler.Reconcile(

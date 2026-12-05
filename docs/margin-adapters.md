@@ -8,8 +8,8 @@ boundary proposed in
 [cross-trade netting and cross margining](cross-trade-netting-margin-design.md#margin-methodology-adapters).
 Merged on master in PR #471 (D527), persisted clearing statements and
 local-only synthetic CME SPAN 2 / ICE IRM 2 statement reconciliation are wired
-into `Markets → Exchange intake` (gated off in hosted mode). Implemented on
-local branch `exchange-hosted-importer-margin-ui` (D532), the hosted-safe **`Risk → Margin`** analytics workbench
+into `Markets → Exchange intake` (gated off in hosted mode). Implemented
+in this revision (D532), the hosted-safe **`Risk → Margin`** analytics workbench
 (`MarginAnalyticsStore`, `MarginAnalyticsRoutes`, `web/src/margin-workbench.ts`)
 and live `InternalBooks` clearing-statement reconciliation evaluate booked
 native futures across `NativeScenarioScan`, `LocalSpanRiskArray` and
@@ -121,7 +121,7 @@ Malformed records, wrong scenario counts, duplicate contracts, invalid cover
 fractions or undeclared combined commodities fail closed with
 `margin_parameter_format`.
 
-## Hosted-safe `Risk → Margin` analytics workbench (D532, local branch `exchange-hosted-importer-margin-ui`)
+## Hosted-safe `Risk → Margin` analytics workbench (D532)
 
 [`MarginAnalyticsStore`](../src/OpenEtrm.Api/MarginAnalyticsStore.cs),
 [`MarginAnalyticsRoutes`](../src/OpenEtrm.Api/MarginAnalyticsRoutes.cs) and
@@ -165,3 +165,18 @@ Key contracts enforced by D532:
   (Phase G).
 - Dedicated bilateral/cleared margin-call and collateral operations UI screens
   and scheduled/queued margin assessment jobs.
+
+### Exact currency and receipt boundaries
+
+Live native margin refuses aggregation of distinct currency references or
+revisions under one currency code (`margin_currency_reference`). Display-code
+normalization cannot make two financial currency contracts equivalent. Native
+scenario-scan currency receipts include their child position receipts, gross/net
+basis and explicit maintenance ratio in the input digest. The output digest
+covers the complete currency summary, including maintenance margin, so a changed
+ratio cannot retain an earlier calculation receipt.
+
+Internal-book clearing reconciliation does not infer daily variation margin
+from execution P&L. Missing settlement evidence remains incomplete coverage;
+explicit aggregate assessments remain aggregate. See the
+[exchange reconciliation contract](exchange-connectors.md#hosted-safe-retained-file-import-and-live-internal-book-clearing-reconciliation-d532).

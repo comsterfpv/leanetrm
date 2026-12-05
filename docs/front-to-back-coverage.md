@@ -34,14 +34,16 @@ A final quantity does not make a price final; a bill does not prove payment.
 | --- | --- | --- |
 | Gas | Fixed/indexed purchases and sales; nominations, confirmations, scheduled/allocated quantities; imbalance statements/cash-out; transport capacity/routes, park-and-loan, custody, storage and owned gas | Operator statement matching, WACOG, inventory/imbalance cost reconciliation, complete shadow P&L, pipeline connectivity and broader storage/transport financial close |
 | Power | Physical/virtual PPAs, capacity agreements, shaped energy, captured DA/RT prices, thermal/battery/solar rights, heat-rate calls and REC quantities | ISO schedules and dispatch, DA/RT deviations, ancillary-service and uplift settlements, transmission/admin charges, resettlements/disputes, FTR/ARR and other congestion products, INC/DEC and virtual bids |
-| Crude | Certified standard-volume receipts, title, owned receipt lots, reservations/dispatch to sales, fixed cash and assessment-indexed provisional/final purchase cash | Parcel/lifting allocation, tank and in-transit positions, pipeline batches/linefill, commingling/blending, quality adjustments, landed cost, voyage expenses, laytime/demurrage and cost-based realised margins |
+| Crude | Certified standard-volume receipts, title, owned receipt lots, reservations/dispatch to sales, fixed cash and assessment-indexed provisional/final purchase cash (`master`); plus Slice 1 independent marine/landborne parcels, monotonic scheduling stages, parent-to-child splits, API MPMS Ch. 11.1-2004 Ad2 observed-to-60°F custody measurement, discrepancy tracking, governing quantity bases and many-to-many trade/owned-inventory allocations in this revision (D533; see [crude parcels and measurement](crude-parcels-and-measurement.md)) | Parcel combinations, full tank and in-transit inventory accounting, pipeline carrier cycles/apportionment/linefill/tolls, commingling/blending, quality differentials, landed cost/COGS, voyages/charters, laytime/demurrage and cost-based realised margins |
 | LNG | Forecast cargo terms, separate load/discharge certificates, explicit energy conversion, fixed certified cash, freight/handling, documents and allocated payments | Cargo/parcel splits, heel and boil-off accounting, gas-up/cool-down, ship/shore and energy reconciliation, terminal inventory, send-out/regasification, diversion/reload, voyage costs and cargo cost/P&L |
 | NGLs | Non-executable publication placeholder and proposed physical-lifecycle extension points | Qualified Y-grade/purity-product booking, component measurement, processing/fractionation yields, residue gas/fuel/shrinkage allocation, storage/movements, settlement and inventory accounting |
 
 These remaining terms describe the coverage to specify, not executable contract
-defaults. Crude receipt allocation is not parcel accounting. LNG certificates
+defaults. Crude receipt allocation and Slice 1 physical parcel scheduling are
+not landed-cost or COGS accounting. LNG certificates
 do not create terminal stock or infer voyage loss. NGL product names in a catalog
 do not supply composition, conversion or processing economics. See
+[crude parcels and measurement](crude-parcels-and-measurement.md),
 [parcel, cargo and NGL accounting](parcel-cargo-accounting.md) and
 [Scheduling contributions](scheduling-roadmap.md).
 
@@ -84,8 +86,8 @@ determinants, formulas, versions and source rights differ by market and method.
   strict role separation and reviewed atomic native futures booking via
   `FuturesStore.Book` are merged in PR #477 (D529). Hosted-safe retained-file
   import (`OperatorRetainedFile`) and live `InternalBooks` clearing-statement
-  reconciliation (`0484_exchange_contract_mappings_read.sql`) are implemented on
-  local branch `exchange-hosted-importer-margin-ui` (D532). STP booking for
+  reconciliation (`0484_exchange_contract_mappings_read.sql`) are implemented
+  in this revision (D532). STP booking for
   options/swaps and live exchange qualification remain planned.
 - [ISO settlement modules](iso-settlement-charges.md): statements, charge codes,
   billing determinants, supported estimates, resettlement, disputes and cash
@@ -100,8 +102,7 @@ determinants, formulas, versions and source rights differ by market and method.
   SIMM HTTP proxy clients with synthetic loopback proxies are merged in PR #468
   (D519); D527 (merged in PR #471) exposes local synthetic CME SPAN 2 / ICE
   IRM 2 clearing-statement reconciliation inside `Markets → Exchange intake`
-  (disabled in hosted mode); D532 (local branch
-  `exchange-hosted-importer-margin-ui`) adds the hosted-safe `Risk → Margin`
+  (disabled in hosted mode); D532 (in this revision) adds the hosted-safe `Risk → Margin`
   analytics workbench across `NativeScenarioScan`, `LocalSpanRiskArray` and
   `BcbsIoscoSchedule`. Persisted margin calls, collateral and official clearing
   conformance remain planned.

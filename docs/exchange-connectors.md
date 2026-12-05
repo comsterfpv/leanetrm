@@ -20,8 +20,7 @@ Status:
   4 MiB Kestrel/Nginx request body limits and drag-and-drop UI) and live
   internal-book clearing reconciliation (`Mode = "InternalBooks"`,
   `db/migrations/0484_exchange_contract_mappings_read.sql`, dual ECharts
-  comparison charts) are **implemented on local branch
-  `exchange-hosted-importer-margin-ui`** (D532).
+  comparison charts) are **implemented in this revision** (D532).
 - Reviewed STP booking for futures options and cleared swaps, persistent FIX
   sessions, scheduled connector polling jobs, live exchange sandbox
   qualification and hosted deployment remain **planned** work.
@@ -251,7 +250,7 @@ mappings and reviewed atomic booking into the native futures ledger:
   D238 replay runs before frame pinning so retries with identical
   whitespace-normalized memos succeed across rotated `snapshotId` values.
 
-## Hosted-safe retained-file import and live internal-book clearing reconciliation (D532, local branch `exchange-hosted-importer-margin-ui`)
+## Hosted-safe retained-file import and live internal-book clearing reconciliation (D532)
 
 Unlike `/api/exchange-intake/synthetic/*` and `SyntheticMarginProxy` (which
 remain disabled in `hosted-pilot` mode), D532 adds hosted-safe intake and live
@@ -284,6 +283,22 @@ reconciliation paths available in **both hosted and local preview** modes:
   exclusions in `unvaluedBookPositions`, and renders dual ECharts comparison
   charts (`Stated vs Assessed Margin` and `Statement vs Book Lots`) above the
   reconciliation grids.
+
+Latest mapping selection resolves each external coordinate's latest visible
+revision before filtering by native series. Retargeting a mapping therefore
+removes it from the former series in current views while preserving the former
+revision at an earlier cutoff. More than one distinct matching external contract
+is refused with `exchange_reconcile_mapping`; repeated provider aliases for one
+external coordinate do not make it ambiguous.
+
+Internal-book reconciliation compares position quantities and marks. Execution
+P&L is not daily variation margin. Without settlement-day evidence or an explicit
+assessed VM input, position VM remains absent and VM coverage is incomplete.
+An explicitly supplied aggregate VM stays aggregate; it is not allocated to
+positions. The current UI submits positions only. Native settlement-day VM
+reconstruction remains an integration gap. Positions sharing a display currency
+must use the same exact currency reference and revision, including aliases that
+normalize to the same ISO code; otherwise `margin_currency_reference` is raised.
 
 ### API routes (D527, D529, D532)
 

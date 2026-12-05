@@ -32,7 +32,7 @@ BEGIN
  SELECT coalesce(jsonb_agg(row_json ORDER BY provider_code,exchange_code,contract_code,maturity_period),'[]') INTO result
  FROM (
   SELECT DISTINCT ON (m.provider_code,m.exchange_code,m.product_code,m.contract_code,m.maturity_period,m.instrument_kind,coalesce(m.option_right,''),coalesce(m.strike_price,-1))
-   m.provider_code,m.exchange_code,m.contract_code,m.maturity_period,
+   m.provider_code,m.exchange_code,m.contract_code,m.maturity_period,m.series_id,
    jsonb_build_object(
     'id',m.id,'providerCode',m.provider_code,'exchangeCode',m.exchange_code,'productCode',m.product_code,
     'contractCode',m.contract_code,'maturityPeriod',m.maturity_period,'instrumentKind',m.instrument_kind,
@@ -41,11 +41,11 @@ BEGIN
     'referenceCatalogId',m.reference_catalog_id,'referenceRevisionId',m.reference_revision_id,
     'sourceCode',m.source_code,'publicationOrder',m.publication_order) AS row_json
   FROM market_data.exchange_contract_mappings m
-  WHERE m.catalog_id=catalog AND m.series_id=ANY(series_ids)
+  WHERE m.catalog_id=catalog
    AND (NOT is_pinned OR (m.publication_order<=pinned_through AND EXISTS(
     SELECT 1 FROM trading.knowledge_receipts k WHERE(k.catalog_id,k.publication_order)=(catalog,m.publication_order) AND k.known_from<=pinned_known_at)))
   ORDER BY m.provider_code,m.exchange_code,m.product_code,m.contract_code,m.maturity_period,m.instrument_kind,coalesce(m.option_right,''),coalesce(m.strike_price,-1),m.revision DESC
- ) sub;
+ ) sub WHERE sub.series_id=ANY(series_ids);
 
  IF security.market_access(catalog,'ReadMarketData') IS NOT TRUE THEN
   RAISE EXCEPTION 'exchange_denied' USING ERRCODE='42501';
