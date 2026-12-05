@@ -11543,8 +11543,8 @@ Rejected:
 
 ## D524 — Fair lifecycle dispatch and observed permission waits
 
-Status: implemented on `codex/lifecycle-eod` on 2026-12-03, pending review and
-merge. Migration 0476 changes queue traversal; it does not activate a hosted worker.
+Status: merged on master in PR #469. Migration 0476 changes queue traversal;
+it does not activate a hosted worker.
 
 Each registered scheduler keeps its own bounded traversal observations. A task
 that its current service or owner cannot authorize advances that scheduler's
@@ -11570,8 +11570,8 @@ while holding a job lock.
 
 ## D525 — Operational end-of-day status with explicit enrollment scope
 
-Status: implemented on `codex/lifecycle-eod` on 2026-12-03, pending review and
-merge. Migration 0477 and `POST /api/jobs/end-of-day` provide a current operational
+Status: merged on master in PR #469. Migration 0477 and
+`POST /api/jobs/end-of-day` provide a current operational
 read for an explicitly selected business day; they do not retain financial sign-off.
 
 The backend reports registered sessions, their published calendar/cutoff, the
@@ -11602,8 +11602,8 @@ completeness, heartbeats and retained sign-off remain separate work. See
 
 ## D526 — Executable synthetic end-of-day seed
 
-Status: implemented and qualified locally on `codex/lifecycle-eod`, pending
-merge. This extends D492's explicit demo setup, not installation defaults or
+Status: merged on master in PR #469 after local qualification. This extends
+D492's explicit demo setup, not installation defaults or
 hosted scheduler deployment.
 
 Both example catalogs seed supported product configuration and EOD enrollment
@@ -11900,7 +11900,7 @@ transaction.
 
 ## D530 — Scoped observation-window reads and bounded close visibility and header-only discovery
 
-Status: implemented in this revision. Initial local qualification was on
+Status: merged on master in PR #484. Initial local qualification was on
 `fix/hosted-scale-observation-and-close-reads` on 2026-12-04; deployment
 qualification is recorded separately.
 
@@ -11960,7 +11960,7 @@ sub-2-second synthetic execution rather than a general production latency SLA.
 
 ## D531 — Scoped programmatic API tokens, stateless temporal read/risk surface and OpenAPI 3.1 contract
 
-- **Status:** Implemented in this revision (deployment qualification is separate). Migration `0483_programmatic_api_tokens.sql`.
+- **Status:** Merged on master in PR #484 (deployment qualification is separate). Migration `0483_programmatic_api_tokens.sql`.
 - **Token custody, authority clamping and risk-job fencing.**
   Adds `security.api_tokens` and append-only `security.api_token_audit` owned by
   `openetrm_security_owner` with forced RLS and zero direct table privileges for

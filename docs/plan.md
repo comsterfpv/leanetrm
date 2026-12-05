@@ -1,7 +1,8 @@
 # Delivery plan and acceptance criteria
 
-This revision combines PRs #482–#485 and #487–#488 under distinct
-migration identities 0481–0485 and decisions D530–D533. Review corrections
+PRs #482–#484 merged via PR #484 at `ad8feb33`, with migrations 0481–0483
+and decisions D530–D531. This branch integrates pending PRs #485 and #487–#488
+under migrations 0484–0485 and decisions D532–D533. Review corrections
 cover exact currency aggregation, incomplete daily VM coverage, temporal mapping
 retargeting, authenticated crude calculation admission and its exact transient
 transaction classification in major-version upgrade preparation. CI, merge and
@@ -10,9 +11,9 @@ Native settlement-day VM reconstruction remains open.
 
 The signed preview integration selects its explicit source frame or chosen-session
 close; exact P&L display accepts the managed formatter's bounded fractions.
-Merge and hosted deployment remain separate gates.
+The signed changes are merged; hosted deployment remains a separate gate.
 
-D531 is implemented in this revision (deployment qualification is separate):
+D531 merged in PR #484 (deployment qualification is separate):
 admin-issued scoped bearer tokens for `human` and `service`
 principals (`0483_programmatic_api_tokens.sql`), cookie-isolated `/api/v1/*`
 stateless read/risk endpoints and machine-readable OpenAPI 3.1.0 schema
@@ -47,14 +48,14 @@ pipeline carrier cycle calendars/apportionment/linefill/tariffs, parcel
 landed-cost/COGS accounting, multi-grade tank blending, and automatic invoice
 generation from parcel allocations.
 
-D524/D525 are implemented locally on `codex/lifecycle-eod`, pending review: fair
+D524/D525 merged on master in PR #469: fair
 lifecycle traversal, expiry independent of financial execution permissions, scoped
 waiting reasons and a visual [end-of-day status page](end-of-day.md). Remaining:
 trade-level setup completeness, deployment provisioning and retained sign-off.
 
 D526 wires both synthetic example markets through the real EOD scheduler under
 the existing modes, including post-exercise future discovery and recurring daily
-gas review. Implemented and qualified locally on the branch, pending merge. Physical
+gas review. Merged on master in PR #469 after local qualification. Physical
 crude futures continuation remains an explicit adapter gap; general installation
 provisioning, full trade-level setup coverage and financial sign-off remain open.
 

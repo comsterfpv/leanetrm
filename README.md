@@ -150,13 +150,13 @@ are included in the implemented inventory.
   futures margin, option expiry and swap determinations, with occurrence outcomes
   in Jobs. Interactive previews start the lifecycle worker; hosted scheduler
   installation remains separate. See [close-driven sweeps](docs/automation.md#close-triggered-lifecycle-sweeps-d493).
-  On branch `codex/lifecycle-eod` (pending merge), Administration → End of day
+  Administration → End of day (merged in PR #469)
   adds visual close/session status, missing enrollments and exception drill-downs;
   fair worker-specific polling and scoped waiting reasons address stalled jobs.
   See [end-of-day operations and setup coverage](docs/end-of-day.md).
-  The local D526 seed connects both synthetic markets to this workflow with
+  The D526 seed connects both synthetic markets to this workflow with
   automatic listed-gas expiry and margin, swap and daily gas billing reviews;
-  see the [seed walkthrough](docs/end-of-day.md#seeded-end-of-day-walkthrough-d526-pending-merge).
+  see the [seed walkthrough](docs/end-of-day.md#seeded-end-of-day-walkthrough-d526).
 
 ### Gas trading, scheduling and storage
 
@@ -639,7 +639,7 @@ statement reconciliation and financial-accounting work for each.
   see [coverage and limits](docs/async-reads.md)
 - **Access control:** roles enforced by PostgreSQL row-level security, with people
   and AI agents as separate principals; agent actions require an explicit delegation
-- **Programmatic API (v1, D531, in this revision):**
+- **Programmatic API (v1, D531, merged PR #484):**
   admin-issued, SHA-256-hashed, expiring, revocable scoped bearer tokens for
   `human` and `service` principals (live scope-and-role intersection; no write
   or admin scopes), cookie-isolated stateless `/api/v1/*` endpoints for context
