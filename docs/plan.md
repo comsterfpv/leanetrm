@@ -1,8 +1,11 @@
 # Delivery plan and acceptance criteria
 
+D534 raises the workspace booking ceiling and futures Blotter pivot bound to 100,000 trades in this revision. Performance above 256 trades remains unqualified.
+
+
 PRs #482–#484 merged via PR #484 at `ad8feb33`, with migrations 0481–0483
-and decisions D530–D531. This branch integrates pending PRs #485 and #487–#488
-under migrations 0484–0485 and decisions D532–D533. Review corrections
+and decisions D530–D531. PR #490 merged the integrated work from PRs #485
+and #487–#488 under migrations 0484–0485 and decisions D532–D533. Review corrections
 cover exact currency aggregation, incomplete daily VM coverage, temporal mapping
 retargeting, authenticated crude calculation admission and its exact transient
 transaction classification in major-version upgrade preparation. CI, merge and

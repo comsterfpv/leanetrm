@@ -378,6 +378,14 @@ class CheckAllTests(unittest.TestCase):
             self.assertEqual(set(selected),flags if group=='managed' else set())
             self.assertEqual(len(selected),len(flags) if group=='managed' else 0)
 
+    def test_workspace_trade_ceiling_upgrade_runs_once_in_database_partition(self):
+        for group in ALL_GROUPS:
+            commands=[]
+            run_checks(Path('/pg'),Path('/dotnet'),Path('/browser'),group=group,
+                       run=lambda command,**options:commands.append(command))
+            selected=[command for command in commands if 'tools/check_workspace_trade_ceiling.py' in command]
+            self.assertEqual(len(selected),int(group=='database'))
+
     def test_migration_chain_has_unique_contiguous_versions(self):
         migrations = sorted((ROOT / 'db/migrations').glob('*.sql'))
         versions = [int(migration.name.split('_', 1)[0]) for migration in migrations]
