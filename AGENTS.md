@@ -46,6 +46,41 @@ choices. Update the decision record when a decision changes.
   Selecting a row opens its details, with charts or summary figures where they
   help. Drop-downs choose input values in forms. Totals and summaries come from
   the backend.
+- Render every actual UTC instant in the user's selected display time zone via
+  the shared helpers (`web/src/user-time-display.ts`, `web/src/market-view.ts`,
+  `web/src/evidence-display.ts`) and refresh them live when the profile time
+  zone changes (`refreshUserTimes` and view `.refresh()` hooks). Never display
+  raw ISO `...Z` strings, hardcode `'UTC'` on user-zone timestamps or mislabel
+  a user-zone timestamp as `UTC`. Pure contractual calendar, operating and
+  payment dates (`UtcPaymentDay` / `YYYY-MM-DD`, `web/src/payment-date.ts`)
+  remain date-only without timezone conversion; printed counterparty legal
+  documents and machine CSV interchange keep their explicit documented UTC
+  format.
+- Never force users to type raw UTC ISO-8601 strings in GUI forms. Server-
+  stamped audit and "known when" timestamps (`known_from`, `recorded_at`,
+  `booked_at`) and provider-supplied feed timestamps are read-only in the GUI.
+  Historical replay "Knowledge cutoff" / "As known on" query filters stay behind
+  an explicit "Current knowledge" vs "Historical cutoff" choice on screens that
+  support current working reads. Editable operational and effective instants
+  must use `zonedInput` / `zonedField` (`web/src/user-time.ts`) in the user's
+  selected time zone with a dynamic `<span data-user-time-zone>` label and
+  DST-safe backend resolution (`POST /api/time/inspect`), never silent
+  browser-clock prefills; an explicit "Use current time" button may populate
+  the local clock only when clicked.
+- The GUI is built for humans, not developers or raw wire inspection. Every
+  visible heading, field label, column header, badge, status, reason, dropdown
+  option, tooltip, empty state and error message must use plain domain language
+  — never raw `snake_case` or `PascalCase` wire enums, uncapitalized
+  `.replaceAll('_', ' ')`, raw permission identifiers, internal class/method
+  names, internal decision numbers (`D238`, `D359`), API paths or storage
+  jargon (`MiB`, `Write head`). Use explicit domain label maps and shared
+  helpers (`web/src/display-labels.ts`, `friendly()`, `displayName()`,
+  `referenceName()`, `clockLabel()`, `publicText()`) while retaining exact wire
+  values on option values and API payloads. Show human references (trade
+  reference, contract/series label, book/party name, statement number) in
+  primary columns and headings, and place raw UUIDs, SHA-256 digests and
+  adapter/software versions inside a collapsible "Audit & technical details"
+  disclosure (`<details>`).
 
 - Use TDD for new behavior and bug fixes: write a meaningful failing behavior
   check first, implement the smallest correct change, then refactor with checks

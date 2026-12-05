@@ -8,8 +8,8 @@ export async function run({command,evaluate,wait,click,set,persona,check,shot,id
  await click('#nav-exchange-intake');
  await wait("!document.querySelector('#exchange-intake-page').hidden&&"+idle,20000);
 
- await check('Exchange intake shows explicit synthetic proxy warning and summary tiles',
-  "!document.querySelector('[data-exchange=\"synthetic-bar\"]').hidden&&document.querySelector('[data-exchange=\"synthetic-bar\"]').textContent.includes('Synthetic loopback proxy')&&document.querySelector('#error').hidden");
+ await check('Exchange intake shows explicit test-data warning and summary tiles',
+  "!document.querySelector('[data-exchange=\"synthetic-bar\"]').hidden&&document.querySelector('[data-exchange=\"synthetic-bar\"]').textContent.includes('Offline test data')&&document.querySelector('#error').hidden");
 
  // Import CME Rev 1 on default preview business date (2020-12-18 -> SYN_NG_202101)
  await click('[data-exchange="import-cme-1"]');

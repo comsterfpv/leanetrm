@@ -1,5 +1,6 @@
 import {displayPaymentDate} from './payment-date.js';
 import {zonedInput} from './user-time.js';
+import {userZone} from './user-time-display.js';
 import {displayExactInstant} from './market-view.js';
 import {crudeOperationBase,crudeReceipt,crudeAllocation,crudeDispatch,crudeInvoice,crudePayment,crudeSaleProfile,crudeOperationKinds,crudeRoundingPolicy,crudeRecordCorrection,crudeRecordCorrectionPolicy} from './crude-operations-model.js';
 import type {RequestCommand} from './pending-command.js';
@@ -14,7 +15,7 @@ export function setupCrudeOperations(o:{api:Api;act:(f:()=>Promise<void>)=>Promi
  function field(name:string,label:string,choices?:[string,string][]){const n=choices?el('select'):el('input');n.id=`crude-operation-${name}`;if(n instanceof HTMLSelectElement)n.append(new Option('Choose…',''),...choices!.map(([v,t])=>new Option(t,v)));const l=el('label',label);l.htmlFor=n.id;const wrap=el('div');wrap.append(l,n);form.append(wrap);fields[name]=n;return n;}
  field('kind','Operation',[]);
  field('profile','Operational profile',[]);
- field('businessKey','Business reference');const effective=field('effectiveAt','Effective instant') as HTMLInputElement;effective.type='datetime-local';effective.step='1';const effectiveTime=zonedInput(effective,o.zone,o.api);field('evidence','Evidence reference');
+ field('businessKey','Business reference');const effective=field('effectiveAt','Effective time · ') as HTMLInputElement;effective.parentElement!.querySelector('label')!.append(userZone(o.zone()));effective.type='datetime-local';effective.step='1';const effectiveTime=zonedInput(effective,o.zone,o.api,{allowNow:true});field('evidence','Evidence reference');
  field('quantity','Certified / reserved / dispatched standard volume');field('disposition','Receipt disposition',[['owned_inventory','Owned inventory at retained custody'],['onward_delivery','Reserved for exact onward sale']]);
  field('sale','Booked onward sale revision',[]);field('receipt','Accepted receipt lot',[]);field('allocation','Owned inventory reservation',[]);field('dispatch','Title-transferred sale dispatch',[]);
  (field('title','Title transferred at this acceptance / dispatch') as HTMLInputElement).type='checkbox';
@@ -30,7 +31,7 @@ export function setupCrudeOperations(o:{api:Api;act:(f:()=>Promise<void>)=>Promi
  const saleView=()=>detail?.profile===crudeSaleProfile;
  const key=()=>JSON.stringify([o.actor(),o.context()]);const mounted=()=>root.parentElement!==shelf;const val=(k:string)=>fields[k].value;
  const writable=()=>!!detail?.canWrite&&scope===key()&&!o.pending();
- function sync(){if(displayZone!==o.zone()){displayZone=o.zone();effectiveTime.refresh();editVersion++;prepared=undefined;issue.hidden=true;review.textContent='';renderLedger();}effective.parentElement!.querySelector('label')!.textContent='Effective instant · '+o.zone();for(const n of form.querySelectorAll<HTMLInputElement|HTMLSelectElement|HTMLButtonElement>('input,select,button'))n.disabled=!writable()||o.busy();refresh.disabled=o.busy()||!!o.pending();}
+ function sync(){if(displayZone!==o.zone()){displayZone=o.zone();effectiveTime.refresh();editVersion++;prepared=undefined;issue.hidden=true;review.textContent='';renderLedger();}for(const n of root.querySelectorAll<HTMLElement>('[data-user-time-zone]'))n.textContent=o.zone();for(const n of form.querySelectorAll<HTMLInputElement|HTMLSelectElement|HTMLButtonElement>('input,select,button'))n.disabled=!writable()||o.busy();refresh.disabled=o.busy()||!!o.pending();}
  function offer(name:string,rows:[string,string][]){const n=fields[name] as HTMLSelectElement,old=n.value;n.replaceChildren(new Option('Choose…',''),...rows.map(([v,t])=>new Option(t,v)));n.value=rows.some(([v])=>v===old)?old:'';}
  const direction=(r:Row)=>String(r.direction)==='-1'?'Pay':String(r.direction)==='1'?'Receive':String(r.direction??'—');
  function choices(){

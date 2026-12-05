@@ -1,5 +1,26 @@
 import {renderDataGrid,emptyGridLayout,type GridHandle,type GridLayout} from './data-grid.js';
-import {displayInstant} from './market-view.js';
+import {displayExactInstant,friendly} from './market-view.js';
+import {zonedField} from './user-time.js';
+import {userTime} from './user-time-display.js';
+import {
+ accountClassLabel,
+ auditDetails,
+ clearingMethodLabel,
+ clearingProgramLabel,
+ connectorLabel,
+ executionPositionEffectLabel,
+ executionStatusLabel,
+ formatContractKeyLabel,
+ instrumentKindLabel,
+ intakeKindLabel,
+ marginComponentLabel,
+ marginResultKindLabel,
+ positionReconciliationLabel,
+ provenanceLabel,
+ publicationStateLabel,
+ reconciliationStatusLabel,
+ settlementRoleLabel,
+} from './display-labels.js';
 
 type Api=<T>(path:string,body?:unknown)=>Promise<T>;
 
@@ -115,37 +136,20 @@ export type ExchangeClearingReconciliationResult={
 type TabName='settlements'|'mappings'|'executions'|'account-mappings'|'statements'|'batches';
 type TableName='settlements'|'mappings'|'executions'|'account-mappings'|'statements'|'batches'|'statement-positions'|'statement-requirements'|'reconcile-positions'|'reconcile-margins';
 
-const provenanceLabels:Record<string,string>={
- OfficialExchangeApi:'Official exchange API',
- OperatorRetainedFile:'Operator retained file',
- SyntheticProxy:'Synthetic proxy (offline fixture)',
- OperatorSuppliedInputs:'Operator-supplied inputs',
-};
-const roleLabels:Record<string,string>={
- daily_settlement:'Daily settlement',
- final_contract_settlement:'Final contract settlement',
- index_fixing:'Index fixing',
-};
-const reconciliationLabels:Record<string,string>={
- Matched:'Matched',
- VarianceObserved:'Variance observed',
- CoverageIncomplete:'Coverage incomplete',
-};
-
 const node=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string,css?:string)=>{
  const n=document.createElement(tag);
  if(text!==undefined)n.textContent=text;
  if(css)n.className=css;
  return n;
 };
-const shortHash=(hex:string)=>hex.length>16?hex.slice(0,16)+'…':hex;
+const appendFact=(dl:HTMLDListElement,dt:string,dd:string|HTMLElement)=>{
+ const value=node('dd');
+ if(typeof dd==='string')value.textContent=dd;
+ else value.append(dd);
+ dl.append(node('dt',dt),value);
+};
 const shortIdTag=(prefix:string,id:string)=>`${prefix}${id.replaceAll('-','').slice(0,12)}`;
 const rawNum=(value:string|null|undefined)=>value?value.replace(/^\+/,''):'';
-const parseNonNegInt=(text:string)=>{
- if(!/^\d+$/.test(text))return Number.NaN;
- const n=Number(text);
- return Number.isSafeInteger(n)&&n<=2147483647?n:Number.NaN;
-};
 let requestSeq=0;
 const newRequestId=()=>{
  const c=globalThis.crypto as Partial<Crypto>|undefined;
@@ -159,12 +163,13 @@ const newRequestId=()=>{
  requestSeq=(requestSeq+1)&0xffff;
  return `00000000-0000-4000-8000-${String(Date.now()).padStart(8,'0').slice(-8)}${requestSeq.toString(16).padStart(4,'0')}`;
 };
-const labelOf=(map:Record<string,string>,value:string)=>map[value]??value;
 
 /** Persisted exchange settlement, STP trade-capture and clearing-statement intake, explicit mappings, native observation promotion and reviewed futures booking (D527, D529). */
 export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>string;zone:()=>string;busy:()=>boolean}){
  let epoch=0,actionToken=0,activeTab:TabName='settlements',workspace:ExchangeIntakeWorkspace|undefined;
- let selectedSettlementId:string|undefined,selectedStatementId:string|undefined,selectedExecutionId:string|undefined;
+ let selectedSettlementId:string|undefined,selectedStatementId:string|undefined,selectedExecutionId:string|undefined,selectedBatchId:string|undefined;
+ let editingMapping:ExchangeContractMappingView|undefined;
+ let editingAccountMapping:ExchangeAccountMappingView|undefined;
  let reconciliation:ExchangeClearingReconciliationResult|undefined;
  let working=false;
  let syntheticDateValue='';
@@ -180,7 +185,7 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
  root.replaceChildren();
  root.classList.add('exchange-intake');
 
- const intro=node('p','Raw exchange intake stays staged and never activates products, books trades or publishes closes on its own. Promoting a staged settlement writes a native observation; booking a staged STP future requires explicit account mapping and trade-booking authority.','exchange-intake-intro');
+ const intro=node('p','Raw exchange intake stays staged and never activates products, books trades or publishes closes on its own. Promoting a staged settlement writes a market observation; booking a staged execution requires an account mapping and trade-booking permission.','exchange-intake-intro');
  const tiles=node('div',undefined,'exchange-intake-tiles');tiles.dataset.exchange='summary';
  const message=node('p',undefined,'exchange-intake-message');message.dataset.exchange='message';message.setAttribute('role','status');
  const syntheticBar=node('section',undefined,'exchange-intake-synthetic');syntheticBar.dataset.exchange='synthetic-bar';syntheticBar.hidden=true;
@@ -206,7 +211,7 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
  root.append(intro,tiles,message,syntheticBar,tabBar,body);
 
  const isDisabled=()=>o.busy()||working;
- const formatTime=(iso:string)=>displayInstant(iso.replace(/(\.\d{3})\d+/,'$1'),o.zone());
+ const formatTime=(iso:string)=>displayExactInstant(iso,o.zone());
  const canSeeStp=()=>Boolean(workspace?.canReadStp);
  const canSeeTrades=()=>Boolean(workspace?.canReadTrades);
  const canBook=()=>Boolean(workspace?.canBookTrades);
@@ -226,7 +231,7 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
   const section=node('section',undefined,'exchange-intake-table');
   const host=node('div');host.dataset.exchangeTable=name;host.setAttribute('aria-label',title);
   section.append(node('h4',title),host);parent.append(section);
-  tables.set(name,renderDataGrid(host,'exchange-intake-'+name,JSON.stringify([name,workspace?.catalogId,activeTab,selectedStatementId]),headers,rows,numeric,isDisabled,{
+  tables.set(name,renderDataGrid(host,'exchange-intake-'+name,JSON.stringify([name,workspace?.catalogId,activeTab,selectedStatementId,o.zone()]),headers,rows,numeric,isDisabled,{
    keys,rowKeys,searchText:(displayRows??rows).map(r=>r.join(' ')),pageSize:rows.length>25?25:undefined,rowHeight:41,
    layout:layouts.get(name)??emptyGridLayout(),onLayout:next=>layouts.set(name,next),stretch:true,
    ...displayRows?{displayRows}:{},
@@ -282,7 +287,7 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
    syntheticBar.hidden=true;return;
   }
   syntheticBar.hidden=false;
-  const badge=node('p','Synthetic loopback proxy · invented offline fixtures · never live exchange data','exchange-intake-synthetic-badge');
+  const badge=node('p','Offline test data · simulated exchange files (not live market data)','exchange-intake-synthetic-badge');
   const controls=node('div',undefined,'exchange-intake-synthetic-controls');
   const dateLabel=node('label','Business date');
   const dateInput=node('input');dateInput.type='date';dateInput.dataset.exchange='synthetic-date';
@@ -299,52 +304,52 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
 
   controls.append(
    dateLabel,
-   mkBtn('Import CME Rev 1','import-cme-1',()=>runAction('Importing synthetic CME settlements (Rev 1)…',async()=>{
+   mkBtn('Import CME Rev 1','import-cme-1',()=>runAction('Importing test CME settlements (Rev 1)…',async()=>{
     const res=await o.api<{insertedCount:number;duplicateCount:number;replayed:boolean}>('exchange-intake/synthetic/settlements',{
      requestId:newRequestId(),snapshotId:o.snapshotId(),venue:'CME',businessDate:currentDate(),role:'DailySettlement',revisionNumber:1});
     return `CME Rev 1 imported (${res.insertedCount} new, ${res.duplicateCount} unchanged).`;
    })),
-   mkBtn('Import CME Rev 2 correction','import-cme-2',()=>runAction('Importing synthetic CME settlement correction (Rev 2)…',async()=>{
+   mkBtn('Import CME Rev 2 correction','import-cme-2',()=>runAction('Importing test CME settlement correction (Rev 2)…',async()=>{
     const res=await o.api<{insertedCount:number;duplicateCount:number;replayed:boolean}>('exchange-intake/synthetic/settlements',{
      requestId:newRequestId(),snapshotId:o.snapshotId(),venue:'CME',businessDate:currentDate(),role:'DailySettlement',revisionNumber:2});
     return `CME Rev 2 correction imported (${res.insertedCount} new, ${res.duplicateCount} unchanged).`;
    })),
-   mkBtn('Import ICE Rev 1','import-ice-1',()=>runAction('Importing synthetic ICE settlement (Rev 1)…',async()=>{
+   mkBtn('Import ICE Rev 1','import-ice-1',()=>runAction('Importing test ICE settlement (Rev 1)…',async()=>{
     const res=await o.api<{insertedCount:number;duplicateCount:number;replayed:boolean}>('exchange-intake/synthetic/settlements',{
      requestId:newRequestId(),snapshotId:o.snapshotId(),venue:'ICE',businessDate:currentDate(),role:'FinalContractSettlement',revisionNumber:1});
     return `ICE Rev 1 imported (${res.insertedCount} new, ${res.duplicateCount} unchanged).`;
    })),
-   mkBtn('Import ICE Rev 2 correction','import-ice-2',()=>runAction('Importing synthetic ICE settlement correction (Rev 2)…',async()=>{
+   mkBtn('Import ICE Rev 2 correction','import-ice-2',()=>runAction('Importing test ICE settlement correction (Rev 2)…',async()=>{
     const res=await o.api<{insertedCount:number;duplicateCount:number;replayed:boolean}>('exchange-intake/synthetic/settlements',{
      requestId:newRequestId(),snapshotId:o.snapshotId(),venue:'ICE',businessDate:currentDate(),role:'FinalContractSettlement',revisionNumber:2});
     return `ICE Rev 2 correction imported (${res.insertedCount} new, ${res.duplicateCount} unchanged).`;
    })),
-   mkBtn('Import CME clearing statement','import-stmt-cme',()=>runAction('Importing synthetic CME clearing statement…',async()=>{
+   mkBtn('Import CME clearing statement','import-stmt-cme',()=>runAction('Importing test CME clearing statement…',async()=>{
     const res=await o.api<{insertedCount:number;duplicateCount:number}>('exchange-intake/synthetic/clearing-statements',{
      requestId:newRequestId(),snapshotId:o.snapshotId(),venue:'CME',businessDate:currentDate(),revisionNumber:1,clearingFirmCode:'FCM-01',accountCode:'ACCT-01'});
     return `CME clearing statement imported (${res.insertedCount} new, ${res.duplicateCount} unchanged).`;
    })),
-   mkBtn('Import ICE clearing statement','import-stmt-ice',()=>runAction('Importing synthetic ICE clearing statement…',async()=>{
+   mkBtn('Import ICE clearing statement','import-stmt-ice',()=>runAction('Importing test ICE clearing statement…',async()=>{
     const res=await o.api<{insertedCount:number;duplicateCount:number}>('exchange-intake/synthetic/clearing-statements',{
      requestId:newRequestId(),snapshotId:o.snapshotId(),venue:'ICE',businessDate:currentDate(),revisionNumber:1,clearingFirmCode:'FCM-02',accountCode:'ACCT-ICE-01'});
     return `ICE clearing statement imported (${res.insertedCount} new, ${res.duplicateCount} unchanged).`;
    })),
-   mkBtn('Import CME STP (Rev 1)','import-stp-cme-1',()=>runAction('Importing synthetic CME STP executions (FIXML Rev 1)…',async()=>{
+   mkBtn('Import CME STP (Rev 1)','import-stp-cme-1',()=>runAction('Importing test CME STP executions (Rev 1)…',async()=>{
     const res=await o.api<{insertedCount:number;duplicateCount:number}>('exchange-intake/synthetic/executions',{
      requestId:newRequestId(),snapshotId:o.snapshotId(),venue:'CME',tradeDate:currentDate(),revisionMode:'Initial'});
     return `CME STP Rev 1 imported (${res.insertedCount} new, ${res.duplicateCount} unchanged).`;
    })),
-   mkBtn('Import CME STP (Rev 2)','import-stp-cme-2',()=>runAction('Importing synthetic CME STP amendment (FIXML Rev 2)…',async()=>{
+   mkBtn('Import CME STP (Rev 2)','import-stp-cme-2',()=>runAction('Importing test CME STP amendment (Rev 2)…',async()=>{
     const res=await o.api<{insertedCount:number;duplicateCount:number}>('exchange-intake/synthetic/executions',{
      requestId:newRequestId(),snapshotId:o.snapshotId(),venue:'CME',tradeDate:currentDate(),revisionMode:'Amendment'});
     return `CME STP Rev 2 imported (${res.insertedCount} new, ${res.duplicateCount} unchanged).`;
    })),
-   mkBtn('Import ICE STP (FIX 4.4)','import-stp-ice',()=>runAction('Importing synthetic ICE STP executions (FIX 4.4)…',async()=>{
+   mkBtn('Import ICE STP (FIX 4.4)','import-stp-ice',()=>runAction('Importing test ICE STP executions (FIX 4.4)…',async()=>{
     const res=await o.api<{insertedCount:number;duplicateCount:number}>('exchange-intake/synthetic/executions',{
      requestId:newRequestId(),snapshotId:o.snapshotId(),venue:'ICE',tradeDate:currentDate(),revisionMode:'Initial'});
     return `ICE STP imported (${res.insertedCount} new, ${res.duplicateCount} unchanged).`;
    })),
-   mkBtn('Import Broker drop-copy','import-stp-broker',()=>runAction('Importing synthetic Broker JSON drop-copy…',async()=>{
+   mkBtn('Import Broker drop-copy','import-stp-broker',()=>runAction('Importing test Broker drop-copy…',async()=>{
     const res=await o.api<{insertedCount:number;duplicateCount:number}>('exchange-intake/synthetic/executions',{
      requestId:newRequestId(),snapshotId:o.snapshotId(),venue:'BROKER',tradeDate:currentDate(),revisionMode:'Initial'});
     return `Broker drop-copy imported (${res.insertedCount} new, ${res.duplicateCount} unchanged).`;
@@ -374,14 +379,14 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
   }
   const rows=list.map(s=>[
    s.providerCode,s.exchangeCode,s.productCode,s.contractCode,s.maturityPeriod,s.businessDate,
-   labelOf(roleLabels,s.role),String(s.revisionNumber),s.price,rawNum(s.previousRevisionPrice),rawNum(s.priceDelta),
-   s.currencyCode,labelOf(provenanceLabels,s.provenanceKind),
+   settlementRoleLabel(s.role),String(s.revisionNumber),s.price,rawNum(s.previousRevisionPrice),rawNum(s.priceDelta),
+   s.currencyCode,provenanceLabel(s.provenanceKind),
    s.promotion?'Promoted':'Staged'
   ]);
   const displayRows=list.map(s=>[
    s.providerCode,s.exchangeCode,s.productCode,s.contractCode,s.maturityPeriod,s.businessDate,
-   labelOf(roleLabels,s.role),String(s.revisionNumber),s.price,s.previousRevisionPrice??'—',s.priceDelta??'—',
-   s.currencyCode,labelOf(provenanceLabels,s.provenanceKind),
+   settlementRoleLabel(s.role),String(s.revisionNumber),s.price,s.previousRevisionPrice??'—',s.priceDelta??'—',
+   s.currencyCode,provenanceLabel(s.provenanceKind),
    s.promotion?'Promoted':'Staged'
   ]);
   drawTable('settlements',body,'Staged settlement revisions',
@@ -400,43 +405,51 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
   host.replaceChildren();
   host.append(node('h3',`${s.providerCode} · ${s.exchangeCode} · ${s.contractCode} (Rev ${s.revisionNumber})`));
   const facts=node('dl',undefined,'exchange-intake-facts');
-  const addFact=(dt:string,dd:string)=>{facts.append(node('dt',dt),node('dd',dd));};
-  addFact('Business date',s.businessDate);
-  addFact('Role / state',`${labelOf(roleLabels,s.role)} · ${s.publicationState}`);
-  addFact('Price',`${s.price} ${s.currencyCode}/${s.quoteUnitCode}`);
-  if(s.optionRight&&s.strikePrice)addFact('Option',`${s.optionRight} · strike ${s.strikePrice}`);
-  if(s.previousRevisionPrice!==null)addFact('Previous revision',`${s.previousRevisionPrice} (Δ ${s.priceDelta})`);
-  if(s.volume!==null||s.openInterest!==null)addFact('Volume / OI',`${s.volume??'—'} / ${s.openInterest??'—'}`);
-  addFact('Provenance',`${labelOf(provenanceLabels,s.provenanceKind)} · ${s.connectorId}`);
-  addFact('Document SHA-256',s.documentSha256);
-  host.append(facts);
+  appendFact(facts,'Business date',s.businessDate);
+  appendFact(facts,'Role / state',`${settlementRoleLabel(s.role)} · ${publicationStateLabel(s.publicationState)}`);
+  appendFact(facts,'Price',`${s.price} ${s.currencyCode}/${s.quoteUnitCode}`);
+  if(s.observedAtUtc)appendFact(facts,'Feed cut time',userTime(s.observedAtUtc,o.zone()));
+  if(s.optionRight&&s.strikePrice)appendFact(facts,'Option',`${s.optionRight} · strike ${s.strikePrice}`);
+  if(s.previousRevisionPrice!==null)appendFact(facts,'Previous revision',`${s.previousRevisionPrice} (Δ ${s.priceDelta})`);
+  if(s.volume!==null||s.openInterest!==null)appendFact(facts,'Volume / OI',`${s.volume??'—'} / ${s.openInterest??'—'}`);
+  appendFact(facts,'Source',`${provenanceLabel(s.provenanceKind)} · ${connectorLabel(s.connectorId)}`);
+  host.append(facts,auditDetails('Audit & technical details',[
+   ['Connector ID',s.connectorId],
+   ['Document SHA-256',s.documentSha256],
+  ]));
 
+  const seriesById=new Map(workspace!.seriesChoices.map(c=>[c.seriesId,c]));
   if(s.promotion){
    const p=s.promotion;
    const promoBox=node('div',undefined,'exchange-intake-promoted');promoBox.dataset.exchange='promotion-receipt';
-   promoBox.append(node('h4','Promoted native observation'));
+   promoBox.append(node('h4','Published market observation'));
    const pf=node('dl',undefined,'exchange-intake-facts');
-   const addP=(dt:string,dd:string)=>{pf.append(node('dt',dt),node('dd',dd));};
-   addP('Observation ID',p.observationId);
-   addP('Series ID',p.seriesId);
-   addP('Source',p.sourceCode);
-   addP('Observed UTC',p.observedAtUtc);
-   if(p.correctsObservationId)addP('Corrects observation',p.correctsObservationId);
-   promoBox.append(pf);host.append(promoBox);
+   appendFact(pf,'Market series',seriesById.get(p.seriesId)?.label??shortIdTag('Series ',p.seriesId));
+   appendFact(pf,'Source',friendly(p.sourceCode));
+   appendFact(pf,'Observed time',userTime(p.observedAtUtc,o.zone()));
+   appendFact(pf,'Publication type',p.correctsObservationId?'Correction to earlier observation':'Initial observation');
+   const auditRows:[string,string][]=[
+    ['Observation ID',p.observationId],
+    ['Series ID',p.seriesId],
+   ];
+   if(p.correctsObservationId)auditRows.push(['Corrects observation',p.correctsObservationId]);
+   promoBox.append(pf,auditDetails('Observation audit IDs',auditRows));
+   host.append(promoBox);
    return;
   }
 
   if(!workspace!.canEdit){
-   host.append(node('p',workspace!.working?'Read-only identity: observation import permission is required to promote settlements.':'Historical context is read-only. Return to working data to promote settlements.','exchange-intake-note'));
+   host.append(node('p',workspace!.working?'Read-only account: market-data import permission is required to promote settlements.':'Historical view is read-only. Return to working data to promote settlements.','exchange-intake-note'));
    return;
   }
 
   const matchingMappings=workspace!.mappings.filter(m=>s.matchingMappingIds.includes(m.id));
   if(!matchingMappings.length){
    const box=node('div',undefined,'exchange-intake-action-box');
-   box.append(node('p','No native contract mapping exists for this exchange contract yet. Save an explicit mapping first.'));
+   box.append(node('p','No contract mapping exists for this exchange contract yet. Save an explicit mapping first.'));
    const btn=node('button','Create mapping for this contract','secondary');btn.type='button';btn.dataset.exchange='prefill-mapping';btn.disabled=isDisabled();
    btn.onclick=()=>{
+    editingMapping=undefined;
     prefillMapping={
      providerCode:s.providerCode,exchangeCode:s.exchangeCode,productCode:s.productCode,
      contractCode:s.contractCode,maturityPeriod:s.maturityPeriod,instrumentKind:s.instrumentKind,
@@ -448,36 +461,46 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
   }
 
   const form=node('form',undefined,'exchange-intake-form');form.dataset.exchange='promote-form';form.noValidate=true;
-  form.append(node('h4','Promote to native observation'));
+  form.append(node('h4','Promote to market observation'));
   const fields=node('div',undefined,'exchange-intake-fields');
   const mapLabel=node('label','Contract mapping');
   const mapSelect=node('select');mapSelect.dataset.exchange='promote-mapping';
-  const seriesById=new Map(workspace!.seriesChoices.map(c=>[c.seriesId,c]));
   for(const m of matchingMappings){
    const ser=seriesById.get(m.seriesId);
-   mapSelect.append(new Option(`Rev ${m.revision} → ${ser?ser.label:shortIdTag('Series ',m.seriesId)} (${m.sourceCode})`,m.id));
+   mapSelect.append(new Option(`Rev ${m.revision} → ${ser?ser.label:shortIdTag('Series ',m.seriesId)} (${friendly(m.sourceCode)})`,m.id));
   }
   mapLabel.append(mapSelect);
+  fields.append(mapLabel);
 
-  const obsLabel=node('label','Explicit UTC cut instant');
-  const obsInput=node('input');obsInput.type='text';obsInput.dataset.exchange='promote-observed';
-  obsInput.value=s.observedAtUtc??(s.businessDate===workspace!.defaultBusinessDate?workspace!.defaultObservedAtUtc:'');
-  obsInput.placeholder=`${s.businessDate}T16:00:00Z`;
-  obsLabel.append(obsInput);
+  let obsControl:ReturnType<typeof zonedField>|undefined;
+  let obsInput:HTMLInputElement|undefined;
+  if(s.observedAtUtc){
+   const roWrap=node('div');roWrap.dataset.exchange='promote-observed-readonly';
+   roWrap.append(node('span','Cut time (supplied by feed)','label'),userTime(s.observedAtUtc,o.zone()));
+   fields.append(roWrap);
+  }else{
+   const obsLabel=node('label','Cut time');
+   obsInput=node('input');obsInput.dataset.exchange='promote-observed';
+   obsLabel.append(obsInput);
+   obsControl=zonedField(obsInput,o.zone,o.api,{allowNow:true});
+   if(s.businessDate===workspace!.defaultBusinessDate&&workspace!.defaultObservedAtUtc){
+    obsControl.set(workspace!.defaultObservedAtUtc);
+   }
+   fields.append(obsLabel);
+  }
 
-  const submit=node('button','Promote to native observation');submit.type='submit';submit.dataset.exchange='promote-submit';submit.disabled=isDisabled();
-  fields.append(mapLabel,obsLabel);
+  const submit=node('button','Promote to market observation');submit.type='submit';submit.dataset.exchange='promote-submit';submit.disabled=isDisabled();
   form.append(fields,submit);
   form.onsubmit=event=>{
    event.preventDefault();if(isDisabled())return;
-   const observedAtUtc=obsInput.value.trim();
-   if(!observedAtUtc){message.textContent='Supply an explicit UTC cut instant before promoting.';return;}
-   void runAction('Promoting staged settlement into native market observations…',async()=>{
+   if(!s.observedAtUtc&&!obsInput?.value){message.textContent='Choose an explicit cut time before promoting.';return;}
+   void runAction('Promoting staged settlement into market observations…',async()=>{
+    const observedAtUtc=s.observedAtUtc??await obsControl!.instant();
     const res=await o.api<{observationId:string;correctsObservationId:string|null}>('exchange-intake/settlements/promote',{
      requestId:newRequestId(),snapshotId:o.snapshotId(),stagedSettlementId:s.id,mappingId:mapSelect.value,observedAtUtc});
     return res.correctsObservationId
-     ?`Promoted correction observation ${res.observationId} (corrects ${res.correctsObservationId}).`
-     :`Promoted native observation ${res.observationId}.`;
+     ?'Published settlement correction to market observations.'
+     :'Published settlement price to market observations.';
    });
   };
   host.append(form);
@@ -488,28 +511,37 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
   const seriesById=new Map(workspace!.seriesChoices.map(c=>[c.seriesId,c]));
   if(list.length){
    drawTable('mappings',body,'Explicit exchange contract mappings',
-    ['Provider','Exchange','Product','Contract','Maturity','Kind','Rev','Native series','Source'],
+    ['Provider','Exchange','Product','Contract','Maturity','Kind','Rev','Market series','Source'],
     ['provider','exchange','product','contract','maturity','kind','rev','series','source'],
     list.map(m=>[
      m.providerCode,m.exchangeCode,m.productCode,m.contractCode,m.maturityPeriod,
-     m.optionRight&&m.strikePrice?`${m.instrumentKind} (${m.optionRight} ${m.strikePrice})`:m.instrumentKind,
-     String(m.revision),seriesById.get(m.seriesId)?.label??shortIdTag('Series ',m.seriesId),m.sourceCode
+     m.optionRight&&m.strikePrice?`${instrumentKindLabel(m.instrumentKind)} (${m.optionRight} ${m.strikePrice})`:instrumentKindLabel(m.instrumentKind),
+     String(m.revision),seriesById.get(m.seriesId)?.label??shortIdTag('Series ',m.seriesId),friendly(m.sourceCode)
     ]),
-    list.map(m=>m.id),[6]);
+    list.map(m=>m.id),[6],workspace!.canEdit?index=>{
+     editingMapping=list[index];prefillMapping=undefined;renderActiveTab();return true;
+    }:undefined);
   }else{
    body.append(node('p','No exchange contract mappings have been saved in this context yet.','exchange-intake-empty'));
   }
 
   if(!workspace!.canEdit)return;
   const form=node('form',undefined,'exchange-intake-form');form.dataset.exchange='mapping-form';form.noValidate=true;
-  form.append(node('h4','Save exchange contract mapping'));
+  const formHead=node('div',undefined,'exchange-intake-action-box');
+  formHead.append(node('h4',editingMapping?`Update contract mapping (revision ${editingMapping.revision})`:'New contract mapping'));
+  if(editingMapping){
+   const newBtn=node('button','Start new mapping','secondary');newBtn.type='button';newBtn.dataset.exchange='mapping-new';
+   newBtn.onclick=()=>{editingMapping=undefined;prefillMapping=undefined;renderActiveTab();};
+   formHead.append(newBtn);
+  }
+  form.append(formHead);
   const fields=node('div',undefined,'exchange-intake-fields');
   const mkInput=(label:string,key:string,initial:string,placeholder='')=>{
    const l=node('label',label),inp=node('input');inp.type='text';inp.dataset.exchange=key;inp.value=initial;
    if(placeholder)inp.placeholder=placeholder;
    l.append(inp);fields.append(l);return {label:l,input:inp};
   };
-  const firstUnmapped=prefillMapping??workspace!.settlements.find(s=>!s.matchingMappingIds.length);
+  const firstUnmapped=editingMapping??prefillMapping??workspace!.settlements.find(s=>!s.matchingMappingIds.length);
   const provider=mkInput('Provider code','map-provider',firstUnmapped?.providerCode??'','e.g. CME').input;
   const exchange=mkInput('Exchange code','map-exchange',firstUnmapped?.exchangeCode??'','e.g. NYMEX').input;
   const product=mkInput('Product code','map-product',firstUnmapped?.productCode??'','e.g. NG').input;
@@ -518,7 +550,7 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
 
   const kindLabel=node('label','Instrument kind');
   const kindSel=node('select');kindSel.dataset.exchange='map-kind';
-  for(const k of ['Future','FuturesOption','ClearedSwap'])kindSel.append(new Option(k,k));
+  for(const k of ['Future','FuturesOption','ClearedSwap'])kindSel.append(new Option(instrumentKindLabel(k),k));
   if(firstUnmapped?.instrumentKind)kindSel.value=firstUnmapped.instrumentKind;
   kindLabel.append(kindSel);fields.append(kindLabel);
 
@@ -537,30 +569,32 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
   kindSel.onchange=syncOptionFields;
   syncOptionFields();
 
-  const seriesLabel=node('label','Native quoted series');
+  const seriesLabel=node('label','Market quoted series');
   const seriesSel=node('select');seriesSel.dataset.exchange='map-series';
   for(const c of workspace!.seriesChoices)seriesSel.append(new Option(c.label,`${c.definitionRevisionId}|${c.seriesId}`));
+  if(editingMapping)seriesSel.value=`${editingMapping.definitionRevisionId}|${editingMapping.seriesId}`;
   seriesLabel.append(seriesSel);fields.append(seriesLabel);
 
   const sourceLabel=node('label','Reference source');
   const sourceSel=node('select');sourceSel.dataset.exchange='map-source';
-  for(const src of workspace!.sourceChoices)sourceSel.append(new Option(`${src.code} (${src.kind})`,src.code));
+  for(const src of workspace!.sourceChoices)sourceSel.append(new Option(`${friendly(src.code)} (${friendly(src.kind)})`,src.code));
+  if(editingMapping)sourceSel.value=editingMapping.sourceCode;
   sourceLabel.append(sourceSel);fields.append(sourceLabel);
 
-  const expRev=mkInput('Expected revision','map-expected-revision','0').input;
-  const submit=node('button','Save contract mapping');submit.type='submit';submit.dataset.exchange='mapping-save';submit.disabled=isDisabled();
-  form.append(fields,submit);
+  const expectedRevision=editingMapping?.revision??0;
+  const modeNote=node('p',editingMapping?`Updating revision ${expectedRevision} (select a row above to edit another mapping).`:'Creating a new mapping (click any saved row above to update an existing mapping).','exchange-intake-note');
+  const submit=node('button',editingMapping?'Update contract mapping':'Save contract mapping');submit.type='submit';submit.dataset.exchange='mapping-save';submit.disabled=isDisabled();
+  form.append(fields,modeNote,submit);
   form.onsubmit=event=>{
    event.preventDefault();if(isDisabled())return;
    const [defRev,seriesId]=(seriesSel.value||'').split('|');
-   const expectedRevision=parseNonNegInt(expRev.value.trim());
-   if(!defRev||!seriesId||!Number.isInteger(expectedRevision)||expectedRevision<0){
-    message.textContent='Select a native series and enter a non-negative integer expected revision.';return;
+   if(!defRev||!seriesId){
+    message.textContent='Select a market series before saving.';return;
    }
    const isOption=kindSel.value==='FuturesOption';
    const strikeText=strikeField.input.value.trim();
    if(isOption&&!strikeText){
-    message.textContent='Supply an explicit strike price for FuturesOption contract mappings.';return;
+    message.textContent='Enter an explicit strike price for futures option contract mappings.';return;
    }
    void runAction('Saving exchange contract mapping…',async()=>{
     const res=await o.api<{id:string;revision:number}>('exchange-intake/mappings/save',{
@@ -570,7 +604,7 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
      optionRight:isOption?optRightSel.value:null,strikePrice:isOption?strikeText:null,
      definitionRevisionId:defRev,seriesId,sourceCode:sourceSel.value
     });
-    prefillMapping=undefined;
+    prefillMapping=undefined;editingMapping=undefined;
     return `Saved contract mapping revision ${res.revision}.`;
    });
   };
@@ -584,10 +618,10 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
    body.append(node('p','No external clearing statements are visible in this context.','exchange-intake-empty'));
    return;
   }
-  drawTable('statements',body,'Persisted clearing statements',
-   ['Clearing house','Firm','Account','Class','Statement ID','Rev','Business date','Provenance'],
+  drawTable('statements',body,'Clearing statements',
+   ['Clearing house','Firm','Account','Account class','Statement','Rev','Business date','Source'],
    ['ch','firm','account','class','statement','rev','date','provenance'],
-   list.map(cs=>[cs.clearingHouseCode,cs.clearingFirmCode,cs.accountCode,cs.accountClass,cs.statementId,String(cs.revisionNumber),cs.businessDate,labelOf(provenanceLabels,cs.provenanceKind)]),
+   list.map(cs=>[cs.clearingHouseCode,cs.clearingFirmCode,cs.accountCode,accountClassLabel(cs.accountClass),cs.statementId,String(cs.revisionNumber),cs.businessDate,provenanceLabel(cs.provenanceKind)]),
    list.map(cs=>cs.id),[5],index=>{
     selectedStatementId=list[index].id;reconciliation=undefined;renderStatementDetail(detailHost,list[index]);return true;
    });
@@ -603,15 +637,15 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
   host.replaceChildren();
   host.append(node('h3',`${cs.clearingHouseCode} · ${cs.accountCode} · ${cs.statementId} (Rev ${cs.revisionNumber})`));
   const facts=node('dl',undefined,'exchange-intake-facts');
-  const addF=(dt:string,dd:string)=>{facts.append(node('dt',dt),node('dd',dd));};
-  addF('Clearing firm',cs.clearingFirmCode);
-  addF('Account class',cs.accountClass);
-  addF('Business date',cs.businessDate);
-  addF('As-of',formatTime(cs.asOfUtc));
-  addF('Source version',cs.sourceVersion);
-  addF('Provenance',labelOf(provenanceLabels,cs.provenanceKind));
-  addF('Document SHA-256',cs.documentSha256);
-  host.append(facts);
+  appendFact(facts,'Clearing firm',cs.clearingFirmCode);
+  appendFact(facts,'Account class',accountClassLabel(cs.accountClass));
+  appendFact(facts,'Business date',cs.businessDate);
+  appendFact(facts,'As-of time',userTime(cs.asOfUtc,o.zone()));
+  appendFact(facts,'Source',provenanceLabel(cs.provenanceKind));
+  host.append(facts,auditDetails('Audit & technical details',[
+   ['Source version',cs.sourceVersion],
+   ['Document SHA-256',cs.documentSha256],
+  ]));
 
   drawTable('statement-positions',host,'Statement positions',
    ['Exchange','Product','Contract','Maturity','Long lots','Short lots','Settle price','Currency','Variation margin'],
@@ -623,18 +657,18 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
   drawTable('statement-requirements',host,'Stated margin requirements',
    ['Component','Currency','Amount','Method','Program'],
    ['component','currency','amount','method','program'],
-   cs.requirements.map(r=>[r.component,r.currencyCode,r.amount,r.methodCode,r.programCode??'—']),
+   cs.requirements.map(r=>[marginComponentLabel(r.component),r.currencyCode,r.amount,clearingMethodLabel(r.methodCode),r.programCode?clearingProgramLabel(r.programCode):'—']),
    cs.requirements.map((r,i)=>`${r.component}:${r.currencyCode}:${i}`),[2]);
 
   const controls=node('div',undefined,'exchange-intake-reconcile-controls');controls.dataset.exchange='reconcile-controls';
   const resultHost=node('div',undefined,'exchange-intake-reconcile-result');resultHost.dataset.exchange='reconcile-result';
 
   if(workspace!.syntheticImportEnabled){
-   const vmLabel=node('label','Assessed variation margin (leave blank to test CoverageIncomplete)');
+   const vmLabel=node('label','Assessed variation margin (optional — leave blank if not assessed)');
    const vmInput=node('input');vmInput.type='text';vmInput.dataset.exchange='reconcile-vm';
    vmInput.value='';vmInput.placeholder='e.g. 1600.00';
    vmLabel.append(vmInput);
-   const synthBtn=node('button','Reconcile via synthetic margin proxy','secondary');
+   const synthBtn=node('button','Reconcile via simulated margin proxy','secondary');
    synthBtn.type='button';synthBtn.dataset.exchange='reconcile-synthetic';synthBtn.disabled=isDisabled();
    synthBtn.onclick=()=>{
     if(isDisabled())return;
@@ -669,7 +703,7 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
    const res=await o.api<ExchangeClearingReconciliationResult>('exchange-intake/clearing-statements/reconcile',buildPayload(sid));
    if(ticket!==epoch)return;
    reconciliation=res;
-   message.textContent=`Reconciliation status: ${labelOf(reconciliationLabels,res.status)} (${labelOf(provenanceLabels,res.provenanceKind)}).`;
+   message.textContent=`Reconciliation status: ${reconciliationStatusLabel(res.status)} (${provenanceLabel(res.provenanceKind)}).`;
    renderReconciliation(resultHost,res);
   }catch(error){
    if(ticket===epoch)message.textContent=error instanceof Error?error.message:String(error);
@@ -681,14 +715,14 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
  function renderReconciliation(host:HTMLElement,res:ExchangeClearingReconciliationResult){
   clearTable('reconcile-positions');clearTable('reconcile-margins');
   host.replaceChildren();
-  const statusLine=node('p',`Status: ${labelOf(reconciliationLabels,res.status)} · Provenance: ${labelOf(provenanceLabels,res.provenanceKind)}`,'exchange-intake-reconcile-status');
+  const statusLine=node('p',`Status: ${reconciliationStatusLabel(res.status)} · Source: ${provenanceLabel(res.provenanceKind)}`,'exchange-intake-reconcile-status');
   statusLine.dataset.exchange='reconcile-status';statusLine.dataset.status=res.status;
   host.append(statusLine);
 
   const basisNote=node('p',
    res.positionBasis==='StatementReportedPositionsOnly'
-    ?'Position basis: statement-reported positions only (synthetic margin proxy check; not compared against internal book positions).'
-    :'Position basis: explicit caller-supplied inputs (baseline self-check from UI, or custom book positions via API).',
+    ?'Position basis: statement-reported positions only (simulated margin check; not compared against internal book positions).'
+    :'Position basis: margin inputs supplied for this check.',
    res.positionBasis==='StatementReportedPositionsOnly'?'exchange-intake-synthetic-badge':'exchange-intake-note');
   basisNote.dataset.exchange='reconcile-position-basis';basisNote.dataset.basis=res.positionBasis;
   host.append(basisNote);
@@ -696,28 +730,30 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
   if(res.marginProxySummary){
    const m=res.marginProxySummary;
    const mf=node('dl',undefined,'exchange-intake-facts');mf.dataset.exchange='reconcile-margin-summary';
-   const addM=(dt:string,dd:string)=>{mf.append(node('dt',dt),node('dd',dd));};
-   addM('Margin adapter',`${m.adapterId} · ${m.methodVersion}`);
-   addM('Result kind',labelOf(provenanceLabels,m.resultKind));
-   addM('Initial / Maintenance',`${m.initialMargin} / ${m.maintenanceMargin} ${m.currencyCode}`);
-   addM('Total requirement',`${m.totalRequirement} ${m.currencyCode}`);
-   addM('Output SHA-256',shortHash(m.outputSha256));
-   host.append(mf);
+   appendFact(mf,'Margin model',clearingMethodLabel(m.adapterId));
+   appendFact(mf,'Assessment type',marginResultKindLabel(m.resultKind));
+   appendFact(mf,'Initial / Maintenance',`${m.initialMargin} / ${m.maintenanceMargin} ${m.currencyCode}`);
+   appendFact(mf,'Total requirement',`${m.totalRequirement} ${m.currencyCode}`);
+   host.append(mf,auditDetails('Margin calculation audit details',[
+    ['Adapter ID',m.adapterId],
+    ['Method version',m.methodVersion],
+    ['Output SHA-256',m.outputSha256],
+   ]));
   }
 
   drawTable('reconcile-positions',host,'Position reconciliation',
    ['Contract','Status','Stmt long','Stmt short','Book long','Book short','Stmt price','Book price','Stmt VM','Book VM'],
    ['contract','status','slong','sshort','blong','bshort','sprice','bprice','svm','bvm'],
-   res.positionDifferences.map(p=>[p.contractKey,p.status,rawNum(p.statementLongLots),rawNum(p.statementShortLots),rawNum(p.bookLongLots),rawNum(p.bookShortLots),rawNum(p.statementPrice),rawNum(p.bookPrice),rawNum(p.statementVariationMargin),rawNum(p.bookVariationMargin)]),
+   res.positionDifferences.map(p=>[formatContractKeyLabel(p.contractKey),positionReconciliationLabel(p.status),rawNum(p.statementLongLots),rawNum(p.statementShortLots),rawNum(p.bookLongLots),rawNum(p.bookShortLots),rawNum(p.statementPrice),rawNum(p.bookPrice),rawNum(p.statementVariationMargin),rawNum(p.bookVariationMargin)]),
    res.positionDifferences.map(p=>p.contractKey),[2,3,4,5,6,7,8,9],undefined,
-   res.positionDifferences.map(p=>[p.contractKey,p.status,p.statementLongLots??'—',p.statementShortLots??'—',p.bookLongLots??'—',p.bookShortLots??'—',p.statementPrice??'—',p.bookPrice??'—',p.statementVariationMargin??'—',p.bookVariationMargin??'—']));
+   res.positionDifferences.map(p=>[formatContractKeyLabel(p.contractKey),positionReconciliationLabel(p.status),p.statementLongLots??'—',p.statementShortLots??'—',p.bookLongLots??'—',p.bookShortLots??'—',p.statementPrice??'—',p.bookPrice??'—',p.statementVariationMargin??'—',p.bookVariationMargin??'—']));
 
   drawTable('reconcile-margins',host,'Margin reconciliation',
    ['Component','Currency','Stated','Assessed','Variance','Matched','Coverage'],
    ['component','currency','stated','assessed','variance','matched','coverage'],
-   res.marginDifferences.map(m=>[m.component,m.currencyCode,rawNum(m.statedAmount),rawNum(m.assessedAmount),rawNum(m.variance),m.matched?'Yes':'No',m.coverageComplete?'Complete':'Incomplete']),
+   res.marginDifferences.map(m=>[marginComponentLabel(m.component),m.currencyCode,rawNum(m.statedAmount),rawNum(m.assessedAmount),rawNum(m.variance),m.matched?'Yes':'No',m.coverageComplete?'Complete':'Incomplete']),
    res.marginDifferences.map(m=>`${m.component}:${m.currencyCode}`),[2,3,4],undefined,
-   res.marginDifferences.map(m=>[m.component,m.currencyCode,m.statedAmount??'—',m.assessedAmount??'—',m.variance??'—',m.matched?'Yes':'No',m.coverageComplete?'Complete':'Incomplete']));
+   res.marginDifferences.map(m=>[marginComponentLabel(m.component),m.currencyCode,m.statedAmount??'—',m.assessedAmount??'—',m.variance??'—',m.matched?'Yes':'No',m.coverageComplete?'Complete':'Incomplete']));
  }
 
  function executionBookingStatus(e:ExchangeStagedExecutionView){
@@ -737,8 +773,8 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
    return;
   }
   const rows=list.map(e=>[
-   e.providerCode,e.exchangeCode,e.executionId,String(e.revisionNumber),e.status,
-   e.optionRight&&e.strikePrice?`${e.instrumentKind} (${e.optionRight} ${e.strikePrice})`:e.instrumentKind,
+   e.providerCode,e.exchangeCode,e.executionId,String(e.revisionNumber),executionStatusLabel(e.status),
+   e.optionRight&&e.strikePrice?`${instrumentKindLabel(e.instrumentKind)} (${e.optionRight} ${e.strikePrice})`:instrumentKindLabel(e.instrumentKind),
    e.productCode,e.contractCode,e.maturityPeriod,e.side,rawNum(e.quantityLots),rawNum(e.executionPrice),
    e.currencyCode,e.accountCode,e.clearingFirmCode,executionBookingStatus(e)
   ]);
@@ -758,44 +794,51 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
   host.replaceChildren();
   host.append(node('h3',`${e.providerCode} · ${e.exchangeCode} · ${e.executionId} (Rev ${e.revisionNumber})`));
   const facts=node('dl',undefined,'exchange-intake-facts');
-  const addF=(dt:string,dd:string)=>{facts.append(node('dt',dt),node('dd',dd));};
-  addF('Trade date / Executed',`${e.tradeDate} · ${formatTime(e.executedAtUtc)}`);
-  addF('Status / Revision',`${e.status} · Rev ${e.revisionNumber} of ${e.highestVisibleRevision}${e.supersedesExecutionId?` (supersedes ${e.supersedesExecutionId})`:''}`);
-  addF('Instrument',`${e.instrumentKind} · ${e.productCode} · ${e.contractCode} (${e.maturityPeriod})${e.optionRight&&e.strikePrice?` · ${e.optionRight} ${e.strikePrice}`:''}`);
-  addF('Economics',`${e.side} ${e.quantityLots} lots @ ${e.executionPrice} ${e.currencyCode}/${e.priceUnitCode}${e.positionEffect?` · ${e.positionEffect}`:''}`);
-  addF('Clearing / Account',`${e.clearingHouseCode} · ${e.clearingFirmCode} · ${e.accountCode}`);
-  if(e.executingBrokerCode||e.counterpartyCode)addF('External broker / Cpty',`${e.executingBrokerCode??'—'} / ${e.counterpartyCode??'—'}`);
-  addF('Provenance',`${labelOf(provenanceLabels,e.provenanceKind)} · ${e.connectorId}`);
-  addF('Document SHA-256',e.documentSha256);
-  addF('Economic payload SHA-256',shortHash(e.economicPayloadSha256));
-  host.append(facts);
+  appendFact(facts,'Trade date',e.tradeDate);
+  appendFact(facts,'Execution time',userTime(e.executedAtUtc,o.zone()));
+  appendFact(facts,'Status / Revision',`${executionStatusLabel(e.status)} · Rev ${e.revisionNumber} of ${e.highestVisibleRevision}${e.supersedesExecutionId?` (supersedes ${e.supersedesExecutionId})`:''}`);
+  appendFact(facts,'Instrument',`${instrumentKindLabel(e.instrumentKind)} · ${e.productCode} · ${e.contractCode} (${e.maturityPeriod})${e.optionRight&&e.strikePrice?` · ${e.optionRight} ${e.strikePrice}`:''}`);
+  appendFact(facts,'Economics',`${e.side} ${e.quantityLots} lots @ ${e.executionPrice} ${e.currencyCode}/${e.priceUnitCode}${e.positionEffect?` · ${executionPositionEffectLabel(e.positionEffect)}`:''}`);
+  appendFact(facts,'Clearing / Account',`${e.clearingHouseCode} · ${e.clearingFirmCode} · ${e.accountCode}`);
+  if(e.executingBrokerCode||e.counterpartyCode)appendFact(facts,'External broker / Counterparty',`${e.executingBrokerCode??'—'} / ${e.counterpartyCode??'—'}`);
+  appendFact(facts,'Source',`${provenanceLabel(e.provenanceKind)} · ${connectorLabel(e.connectorId)}`);
+  host.append(facts,auditDetails('Audit & technical details',[
+   ['Connector ID',e.connectorId],
+   ['Document SHA-256',e.documentSha256],
+   ['Economic payload SHA-256',e.economicPayloadSha256],
+  ]));
 
   if(e.booking){
    const bk=e.booking;
    const box=node('div',undefined,'exchange-intake-promoted');box.dataset.exchange='booking-receipt';
-   box.append(node('h4','Booked native futures trade'));
+   box.append(node('h4','Booked futures trade'));
    const bf=node('dl',undefined,'exchange-intake-facts');
-   const addB=(dt:string,dd:string)=>{bf.append(node('dt',dt),node('dd',dd));};
-   addB('Trade ID',bk.tradeId);
-   addB('Trade revision',String(bk.tradeRevision));
-   addB('Book',bk.bookName);
-   addB('Curve / Contract',`${bk.curveCode} · ${bk.contractId}`);
-   addB('Signed lots / Price',`${bk.signedLots} lots @ ${bk.executionPrice}`);
-   addB('Account mapping',bk.accountMappingId);
-   box.append(bf);host.append(box);
+   const mappedContract=workspace!.bookingDirectory?.futuresContracts.find(c=>c.contractId===bk.contractId);
+   const mappedAccount=(workspace!.accountMappings??[]).find(m=>m.id===bk.accountMappingId);
+   appendFact(bf,'Book',bk.bookName);
+   appendFact(bf,'Trade revision',String(bk.tradeRevision));
+   appendFact(bf,'Contract',mappedContract?mappedContract.label:`${bk.curveCode} · ${shortIdTag('Contract ',bk.contractId)}`);
+   appendFact(bf,'Signed lots / Price',`${bk.signedLots} lots @ ${bk.executionPrice}`);
+   appendFact(bf,'Account mapping',mappedAccount?`${mappedAccount.clearingHouseCode} · ${mappedAccount.accountCode} (Rev ${mappedAccount.revision})`:shortIdTag('Mapping ',bk.accountMappingId));
+   box.append(bf,auditDetails('Booking audit IDs',[
+    ['Trade ID',bk.tradeId],
+    ['Contract ID',bk.contractId],
+    ['Account mapping ID',bk.accountMappingId],
+   ]));
+   host.append(box);
    return;
   }
 
   if(!canSeeTrades()){
-   host.append(node('p','Staging view only: trade-read and trade-booking authority are required to map external accounts or book native trades.','exchange-intake-note'));
+   host.append(node('p','Staging view only: trade-read and trade-booking authority are required to map external accounts or book trades.','exchange-intake-note'));
    return;
   }
   if(!canBook()){
-   host.append(node('p',workspace!.working?'Read-only identity: trade-booking permission is required to book staged executions.':'Historical context is read-only. Return to working data to book staged executions.','exchange-intake-note'));
+   host.append(node('p',workspace!.working?'Read-only account: trade-booking permission is required to book staged executions.':'Historical view is read-only. Return to working data to book staged executions.','exchange-intake-note'));
    return;
   }
   if(e.streamBooked){
-   host.append(node('p','Another revision of this external execution stream is already booked into a native trade. Use explicit native trade amendment for later revisions.','exchange-intake-note'));
+   host.append(node('p','Another revision of this external execution stream is already booked into a trade. Use explicit trade amendment for later revisions.','exchange-intake-note'));
    return;
   }
   if(e.revisionNumber<e.highestVisibleRevision){
@@ -803,11 +846,11 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
    return;
   }
   if(e.status!=='New'&&e.status!=='Amended'){
-   host.append(node('p',`${e.status} executions cannot be booked into native trades.`,'exchange-intake-note'));
+   host.append(node('p',`${executionStatusLabel(e.status)} executions cannot be booked into trades.`,'exchange-intake-note'));
    return;
   }
   if(e.instrumentKind!=='Future'){
-   host.append(node('p',`Reviewed STP booking currently supports native Future executions only (${e.instrumentKind} remains staged for review).`,'exchange-intake-note'));
+   host.append(node('p',`Reviewed STP booking currently supports Future executions only (${instrumentKindLabel(e.instrumentKind)} remains staged for review).`,'exchange-intake-note'));
    return;
   }
 
@@ -818,6 +861,7 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
    const btn=node('button','Create account mapping for this execution','secondary');
    btn.type='button';btn.dataset.exchange='prefill-account-mapping';btn.disabled=isDisabled();
    btn.onclick=()=>{
+    editingAccountMapping=undefined;
     prefillAccountMapping={
      providerCode:e.providerCode,exchangeCode:e.exchangeCode,clearingHouseCode:e.clearingHouseCode,
      clearingFirmCode:e.clearingFirmCode,accountCode:e.accountCode
@@ -828,19 +872,19 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
   }
 
   const form=node('form',undefined,'exchange-intake-form');form.dataset.exchange='book-execution-form';form.noValidate=true;
-  form.append(node('h4','Book native future'));
+  form.append(node('h4','Book future'));
   const fields=node('div',undefined,'exchange-intake-fields');
 
   const acctLabel=node('label','External account mapping');
   const acctSel=node('select');acctSel.dataset.exchange='book-account-mapping';
   for(const m of matchingAccounts){
-   acctSel.append(new Option(`Rev ${m.revision} → ${m.bookName} (${m.legalEntityCode} / ${m.counterpartyCode} / CB ${m.clearingBrokerCode})`,m.id));
+   acctSel.append(new Option(`Rev ${m.revision} → ${m.bookName} (${m.legalEntityName} / ${m.counterpartyName} / CB ${m.clearingBrokerName})`,m.id));
   }
   acctLabel.append(acctSel);
 
-  const contractLabel=node('label','Target native futures contract');
+  const contractLabel=node('label','Target futures contract');
   const contractSel=node('select');contractSel.dataset.exchange='book-contract';
-  contractSel.append(new Option('— Select native futures contract —',''));
+  contractSel.append(new Option('— Select futures contract —',''));
   for(const c of workspace!.bookingDirectory?.futuresContracts??[]){
    contractSel.append(new Option(c.label,`${c.definitionRevisionId}|${c.curveCode}|${c.contractId}`));
   }
@@ -851,21 +895,21 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
   memoInput.placeholder=`STP ${e.providerCode}/${e.exchangeCode} ${e.executionId} rev ${e.revisionNumber}`;
   memoLabel.append(memoInput);
 
-  const submit=node('button','Book native future');submit.type='submit';submit.dataset.exchange='book-execution-submit';submit.disabled=isDisabled();
+  const submit=node('button','Book future');submit.type='submit';submit.dataset.exchange='book-execution-submit';submit.disabled=isDisabled();
   fields.append(acctLabel,contractLabel,memoLabel);
   form.append(fields,submit);
   form.onsubmit=event=>{
    event.preventDefault();if(isDisabled())return;
    const [defRev,curveCode,contractId]=(contractSel.value||'').split('|');
    if(!acctSel.value||!defRev||!curveCode||!contractId){
-    message.textContent='Select an explicit account mapping and target native futures contract before booking.';return;
+    message.textContent='Select an explicit account mapping and target futures contract before booking.';return;
    }
-   void runAction('Booking staged STP future into native trading ledger…',async()=>{
+   void runAction('Booking staged STP future into trading ledger…',async()=>{
     const res=await o.api<{tradeId:string;bookName:string;signedLots:string;executionPrice:string}>('exchange-intake/executions/book',{
      requestId:newRequestId(),snapshotId:o.snapshotId(),stagedExecutionId:e.id,accountMappingId:acctSel.value,
      definitionRevisionId:defRev,curveCode,contractId,memo:memoInput.value.trim()||null
     });
-    return `Booked native futures trade ${res.tradeId} in ${res.bookName} (${res.signedLots} lots @ ${res.executionPrice}).`;
+    return `Booked futures trade in ${res.bookName} (${res.signedLots} lots @ ${res.executionPrice}).`;
    });
   };
   host.append(form);
@@ -883,7 +927,9 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
      `${m.counterpartyName} (v${m.counterpartyRevision})`,`${m.clearingBrokerName} (v${m.clearingBrokerRevision})`,
      m.executingBrokerName?`${m.executingBrokerName} (v${m.executingBrokerRevision})`:'—'
     ]),
-    list.map(m=>m.id),[5]);
+    list.map(m=>m.id),[5],canBook()&&workspace!.bookingDirectory?index=>{
+     editingAccountMapping=list[index];prefillAccountMapping=undefined;renderActiveTab();return true;
+    }:undefined);
   }else{
    body.append(node('p','No external account-to-book mappings have been saved in this context yet.','exchange-intake-empty'));
   }
@@ -891,14 +937,21 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
   if(!canBook()||!workspace!.bookingDirectory)return;
   const dir=workspace!.bookingDirectory;
   const form=node('form',undefined,'exchange-intake-form');form.dataset.exchange='account-mapping-form';form.noValidate=true;
-  form.append(node('h4','Save external account-to-book mapping'));
+  const formHead=node('div',undefined,'exchange-intake-action-box');
+  formHead.append(node('h4',editingAccountMapping?`Update account mapping (revision ${editingAccountMapping.revision})`:'New account-to-book mapping'));
+  if(editingAccountMapping){
+   const newBtn=node('button','Start new account mapping','secondary');newBtn.type='button';newBtn.dataset.exchange='account-mapping-new';
+   newBtn.onclick=()=>{editingAccountMapping=undefined;prefillAccountMapping=undefined;renderActiveTab();};
+   formHead.append(newBtn);
+  }
+  form.append(formHead);
   const fields=node('div',undefined,'exchange-intake-fields');
   const mkInput=(label:string,key:string,initial:string,placeholder='')=>{
    const l=node('label',label),inp=node('input');inp.type='text';inp.dataset.exchange=key;inp.value=initial;
    if(placeholder)inp.placeholder=placeholder;
    l.append(inp);fields.append(l);return inp;
   };
-  const src=prefillAccountMapping;
+  const src=editingAccountMapping??prefillAccountMapping;
   const provider=mkInput('Provider code','acct-map-provider',src?.providerCode??'','e.g. CME');
   const exchange=mkInput('Exchange code','acct-map-exchange',src?.exchangeCode??'','e.g. NYMEX');
   const clearingHouse=mkInput('Clearing house','acct-map-clearing-house',src?.clearingHouseCode??'','e.g. CME_CLEARING');
@@ -909,44 +962,50 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
   const bookSel=node('select');bookSel.dataset.exchange='acct-map-book';
   bookSel.append(new Option('— Select book —',''));
   for(const b of dir.books)bookSel.append(new Option(`${b.name} (${b.portfolio})`,b.id));
+  if(editingAccountMapping)bookSel.value=editingAccountMapping.bookId;
   bookLabel.append(bookSel);fields.append(bookLabel);
 
   const entityLabel=node('label','Legal entity');
   const entitySel=node('select');entitySel.dataset.exchange='acct-map-entity';
   entitySel.append(new Option('— Select legal entity —',''));
   for(const le of dir.legalEntities)entitySel.append(new Option(`${le.name} (${le.code} · v${le.revision})`,`${le.id}|${le.revision}`));
+  if(editingAccountMapping)entitySel.value=`${editingAccountMapping.legalEntityId}|${editingAccountMapping.legalEntityRevision}`;
   entityLabel.append(entitySel);fields.append(entityLabel);
 
   const cptyLabel=node('label','Counterparty');
   const cptySel=node('select');cptySel.dataset.exchange='acct-map-counterparty';
   cptySel.append(new Option('— Select counterparty —',''));
   for(const cp of dir.counterparties)cptySel.append(new Option(`${cp.name} (${cp.code} · v${cp.revision})`,`${cp.id}|${cp.revision}`));
+  if(editingAccountMapping)cptySel.value=`${editingAccountMapping.counterpartyId}|${editingAccountMapping.counterpartyRevision}`;
   cptyLabel.append(cptySel);fields.append(cptyLabel);
 
   const cbLabel=node('label','Clearing broker');
   const cbSel=node('select');cbSel.dataset.exchange='acct-map-clearing-broker';
   cbSel.append(new Option('— Select clearing broker —',''));
   for(const cp of dir.counterparties)cbSel.append(new Option(`${cp.name} (${cp.code} · v${cp.revision})`,`${cp.id}|${cp.revision}`));
+  if(editingAccountMapping)cbSel.value=`${editingAccountMapping.clearingBrokerId}|${editingAccountMapping.clearingBrokerRevision}`;
   cbLabel.append(cbSel);fields.append(cbLabel);
 
   const ebLabel=node('label','Executing broker (optional)');
   const ebSel=node('select');ebSel.dataset.exchange='acct-map-executing-broker';
   ebSel.append(new Option('— None —',''));
   for(const cp of dir.counterparties)ebSel.append(new Option(`${cp.name} (${cp.code} · v${cp.revision})`,`${cp.id}|${cp.revision}`));
+  if(editingAccountMapping?.executingBrokerId&&editingAccountMapping.executingBrokerRevision)
+   ebSel.value=`${editingAccountMapping.executingBrokerId}|${editingAccountMapping.executingBrokerRevision}`;
   ebLabel.append(ebSel);fields.append(ebLabel);
 
-  const expRev=mkInput('Expected revision','acct-map-expected-revision','0');
-  const submit=node('button','Save account mapping');submit.type='submit';submit.dataset.exchange='account-mapping-save';submit.disabled=isDisabled();
-  form.append(fields,submit);
+  const expectedRevision=editingAccountMapping?.revision??0;
+  const modeNote=node('p',editingAccountMapping?`Updating revision ${expectedRevision} (select a row above to edit another mapping).`:'Creating a new account mapping (click any saved row above to update an existing mapping).','exchange-intake-note');
+  const submit=node('button',editingAccountMapping?'Update account mapping':'Save account mapping');submit.type='submit';submit.dataset.exchange='account-mapping-save';submit.disabled=isDisabled();
+  form.append(fields,modeNote,submit);
   form.onsubmit=event=>{
    event.preventDefault();if(isDisabled())return;
-   const expectedRevision=parseNonNegInt(expRev.value.trim());
    const [leId,leRev]=(entitySel.value||'').split('|');
    const [cpId,cpRev]=(cptySel.value||'').split('|');
    const [cbId,cbRev]=(cbSel.value||'').split('|');
    const [ebId,ebRev]=ebSel.value?ebSel.value.split('|'):['',''];
-   if(!bookSel.value||!leId||!cpId||!cbId||!Number.isInteger(expectedRevision)||expectedRevision<0){
-    message.textContent='Select an internal book, legal entity, counterparty, clearing broker and non-negative integer expected revision.';return;
+   if(!bookSel.value||!leId||!cpId||!cbId){
+    message.textContent='Select an internal book, legal entity, counterparty and clearing broker before saving.';return;
    }
    void runAction('Saving external account-to-book mapping…',async()=>{
     const res=await o.api<{id:string;revision:number}>('exchange-intake/account-mappings/save',{
@@ -958,7 +1017,7 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
      clearingBrokerId:cbId,clearingBrokerRevision:Number(cbRev),
      executingBrokerId:ebId||null,executingBrokerRevision:ebRev?Number(ebRev):null
     });
-    prefillAccountMapping=undefined;
+    prefillAccountMapping=undefined;editingAccountMapping=undefined;
     return `Saved external account mapping revision ${res.revision}.`;
    });
   };
@@ -967,15 +1026,40 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
 
  function renderBatchesTab(){
   const list=workspace!.batches;
+  const detailHost=node('section',undefined,'exchange-intake-detail');detailHost.dataset.exchange='batch-detail';
   if(!list.length){
    body.append(node('p','No exchange intake batches have been recorded in this context.','exchange-intake-empty'));
    return;
   }
-  drawTable('batches',body,'Persisted exchange intake batches',
-   ['Order','Connector','Provider','Kind','Provenance','Records','Completed','Request ID','Output SHA-256','Trading enabled'],
-   ['order','connector','provider','kind','provenance','records','completed','request','sha','trading'],
-   list.map(b=>[String(b.publicationOrder),b.connectorId,b.providerCode,b.intakeKind,labelOf(provenanceLabels,b.provenanceKind),String(b.recordCount),formatTime(b.completedAtUtc),shortIdTag('req_',b.requestId),shortHash(b.outputSha256),b.tradingEnabled?'Yes':'No']),
-   list.map(b=>b.id),[0,5]);
+  drawTable('batches',body,'Exchange intake batches',
+   ['Order','Source feed','Provider','Data type','Provenance','Records','Completed','Auto-trading enabled'],
+   ['order','connector','provider','kind','provenance','records','completed','trading'],
+   list.map(b=>[String(b.publicationOrder),connectorLabel(b.connectorId),b.providerCode,intakeKindLabel(b.intakeKind),provenanceLabel(b.provenanceKind),String(b.recordCount),formatTime(b.completedAtUtc),b.tradingEnabled?'Yes':'No']),
+   list.map(b=>b.id),[0,5],index=>{
+    selectedBatchId=list[index].id;renderBatchDetail(detailHost,list[index]);return true;
+   });
+  body.append(detailHost);
+  const current=list.find(b=>b.id===selectedBatchId)??list[0];
+  selectedBatchId=current.id;
+  renderBatchDetail(detailHost,current);
+ }
+
+ function renderBatchDetail(host:HTMLElement,b:ExchangeIntakeBatchView){
+  host.replaceChildren();
+  host.append(node('h3',`${connectorLabel(b.connectorId)} · ${intakeKindLabel(b.intakeKind)} (#${b.publicationOrder})`));
+  const facts=node('dl',undefined,'exchange-intake-facts');
+  appendFact(facts,'Provider',b.providerCode);
+  appendFact(facts,'Source',provenanceLabel(b.provenanceKind));
+  appendFact(facts,'Records',String(b.recordCount));
+  appendFact(facts,'Started',userTime(b.startedAtUtc,o.zone()));
+  appendFact(facts,'Completed',userTime(b.completedAtUtc,o.zone()));
+  appendFact(facts,'Auto-trading enabled',b.tradingEnabled?'Yes':'No');
+  host.append(facts,auditDetails('Batch audit & technical details',[
+   ['Connector ID',b.connectorId],
+   ['Request ID',b.requestId],
+   ['Input SHA-256',b.inputSha256],
+   ['Output SHA-256',b.outputSha256],
+  ]));
  }
 
  async function runAction(progressText:string,work:()=>Promise<string>){
@@ -1039,7 +1123,8 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
 
  function reset(){
   epoch++;actionToken++;working=false;activeTab='settlements';
-  workspace=undefined;selectedSettlementId=undefined;selectedStatementId=undefined;selectedExecutionId=undefined;
+  workspace=undefined;selectedSettlementId=undefined;selectedStatementId=undefined;selectedExecutionId=undefined;selectedBatchId=undefined;
+  editingMapping=undefined;editingAccountMapping=undefined;
   reconciliation=undefined;prefillMapping=undefined;prefillAccountMapping=undefined;syntheticDateValue='';
   clearAllTables();layouts.clear();
   tiles.replaceChildren();syntheticBar.replaceChildren();syntheticBar.hidden=true;body.replaceChildren();message.textContent='';

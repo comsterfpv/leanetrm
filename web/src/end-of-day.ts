@@ -1,4 +1,5 @@
 import {renderRegularTable} from './regular-table.js';
+import {friendly} from './market-view.js';
 
 type Work={jobId:string;name:string;state:string;action?:string;actions?:string[];scanned?:boolean;outcome?:string|null;error?:string|null;dispatch?:{reason:string;worker:string;observedAt:string}|null};
 type Session={session:string;name:string;businessDate:string;dueAt:string|null;closeId:string|null;closeState:string;configurationState:string;processingState:string;issues:number;exceptions:{action:string;state:string;reason:string|null}[];enrollments:Work[];tasks:Work[]};
@@ -8,7 +9,7 @@ const labels:Record<string,string>={recorded:'Prices recorded',missing:'Close ov
  not_enrolled:'No sweep enrolled',awaiting_close:'Waiting for close',attention:'Needs attention',review_required:'Review required',pending:'Processing pending',assessed:'Enrolled scope assessed',
  owner_permission_missing:'Owner or delegation needs permission',worker_permission_missing:'Worker needs permission',
  'futures.margin':'Futures margin','option.expiry':'Option expiry','swap.determine':'Swap determination',manual:'Manual action',review:'Review proposal',automatic:'Executed'};
-const label=(v:string)=>labels[v]??v.replaceAll('_',' ');
+const label=(v:string)=>labels[v]??friendly(v);
 const el=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
 
 export function setupEndOfDay(host:HTMLElement,o:{api:<T>(path:string,body?:unknown)=>Promise<T>;act:(w:()=>Promise<void>)=>Promise<void>;busy:()=>boolean;identity:()=>string;instant:(at:string)=>string;openJobs:()=>void}){
