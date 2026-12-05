@@ -3,7 +3,8 @@
 This revision combines PRs #482–#485 and #487–#488 under distinct
 migration identities 0481–0485 and decisions D530–D533. Review corrections
 cover exact currency aggregation, incomplete daily VM coverage, temporal mapping
-retargeting and authenticated crude calculation admission. CI, merge and
+retargeting, authenticated crude calculation admission and its exact transient
+transaction classification in major-version upgrade preparation. CI, merge and
 production deployment have separate evidence gates.
 Native settlement-day VM reconstruction remains open.
 

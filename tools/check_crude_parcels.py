@@ -44,6 +44,7 @@ def before(query: QueryFn, migration: Path) -> None:
         guard="crude_parcel_upgrade",
         signatures=(
             "assistant.is_prompt_page(text)",
+            "security.prepare_postgresql_upgrade(uuid,text,text)",
             "security.record_crude_lifecycle(uuid,text,jsonb,timestamptz,uuid)",
         ),
     )

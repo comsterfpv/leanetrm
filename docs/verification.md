@@ -11573,3 +11573,14 @@ Checks performed on macOS with stock PostgreSQL 19 and synthetic disposable data
 These are correctness checks, not a general throughput benchmark.
 Official clearing-house conformance, live exchange qualification, native daily VM
 reconstruction and production activation are not established by these results.
+
+
+The first combined Linux recovery check exposed an unclassified transient
+transaction binding in the new crude measurement proof table. After adding that
+exact column in migration 0485, the stock PostgreSQL 18→19 qualification passed
+in an isolated Docker Desktop container using the pinned public images. It
+preserved an orphan proof referring to an aborted transaction without inventing
+a commit time, refused an added unknown XID column, and rejected mutated proof
+bytes during admission. Existing rows, source lineage, retained risk/occurrence
+owners and their post-upgrade continuation checks also passed. Native migration
+checks refused changed helper definitions, owners, privileges and settings.

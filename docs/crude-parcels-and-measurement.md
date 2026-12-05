@@ -118,6 +118,9 @@ Security and data integrity guarantees:
   worker roles cannot issue or inspect proofs. UTC canonicalization makes the
   effective instant independent of connection timezone. Preview rolls proof
   consumption back with its savepoint; each issuance has a fresh identity.
+  Major-version upgrade preparation classifies only the pending proof's exact
+  transaction binding as ephemeral while retaining all proof rows in its full
+  data-preservation witness. Unknown transaction columns remain refused.
 - All nine `trading.crude_parcel*` tables are owned by `openetrm_security_owner` with `FORCE ROW LEVEL SECURITY` (`owner_access` only, zero direct runtime table access) and `guard_knowledge_receipt()` immutability triggers blocking `UPDATE` and `DELETE`.
 - `security.read_crude_parcel(catalog, parcel)` exposes only the two-argument committed-facts read; `trading.read_crude_parcel_snapshot` is private (`REVOKE ALL FROM PUBLIC`).
 - Writes isolate temporary context binding inside rolled-back `PZ343` subtransactions so `security.current_write_context()` stays `TRUE` through commit admission, serialize on advisory lock `730849102`, recheck authority before/after locking and at transaction commit (`authority_until`), verify forward-effective monotonicity (`observedAt <= effectiveAt`, cross-entity effective-time ordering), enforce closed JSON key schemas plus SQL-level measurement integrity fences, and enforce D238 idempotency (exact retry returns first outcome with `changed: false`; conflicting `operationId` returns `409`; identical semantic `fact` with a new `operationId` returns the existing visible historical fact with `changed: false`, even after correction, release or cancellation; it never reactivates that fact).

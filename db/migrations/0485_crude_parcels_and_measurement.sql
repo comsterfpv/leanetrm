@@ -1233,6 +1233,25 @@ ALTER TABLE security.pending_crude_measurement_attestations FORCE ROW LEVEL SECU
 CREATE POLICY attest ON security.pending_crude_measurement_attestations TO openetrm_security_owner USING(true) WITH CHECK(true);
 GRANT SELECT,INSERT,DELETE ON security.pending_crude_measurement_attestations TO openetrm_security_owner;
 
+-- This is a transient transaction binding, not publication-time evidence.
+-- Preserve its rows in the upgrade data proof; classify only this exact xid8 field.
+DO $upgrade_inventory$
+DECLARE helper pg_proc;definition text;
+ marker text:='(''risk'',''pending_clock_attestations'',''transaction_id'')) THEN CONTINUE;END IF;';
+BEGIN
+ SELECT * INTO STRICT helper FROM pg_proc WHERE oid='security.prepare_postgresql_upgrade(uuid,text,text)'::regprocedure;
+ definition=pg_get_functiondef(helper.oid);
+ IF encode(sha256(convert_to(definition,'UTF8')),'hex')<>'544c94f773b65d88cc5733f5490c5ea61dfbcf9e88360e0f7538518505df7a83'
+ OR helper.proowner<>(SELECT relowner FROM pg_class WHERE oid='security.postgresql_upgrade_source'::regclass)
+ OR(SELECT count(*)=1 AND bool_and(grantee=helper.proowner AND grantor=helper.proowner
+   AND privilege_type='EXECUTE' AND NOT is_grantable)
+   FROM aclexplode(coalesce(helper.proacl,acldefault('f',helper.proowner)))) IS NOT TRUE
+ OR(length(definition)-length(replace(definition,marker,'')))/length(marker)<>1
+ THEN RAISE EXCEPTION 'crude_parcel_upgrade: unexpected helper security.prepare_postgresql_upgrade(uuid,text,text)';END IF;
+ EXECUTE replace(definition,marker,
+  '(''risk'',''pending_clock_attestations'',''transaction_id''),(''security'',''pending_crude_measurement_attestations'',''transaction_id'')) THEN CONTINUE;END IF;');
+END$upgrade_inventory$;
+
 CREATE FUNCTION trading.crude_parcel_measurement_proof(catalog uuid,context uuid,operation uuid,body jsonb,computed jsonb,effective_at timestamptz)
 RETURNS bytea LANGUAGE sql IMMUTABLE STRICT SET search_path=pg_catalog AS $$
  SELECT sha256(convert_to(jsonb_build_array($1,$2,$3,$4,$5,to_char($6 AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))::text,'UTF8'))
