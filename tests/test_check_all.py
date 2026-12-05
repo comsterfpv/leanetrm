@@ -1105,6 +1105,67 @@ class CheckAllTests(unittest.TestCase):
             self.assertEqual(native, [[sys.executable, 'tools/check_permission_dispatch.py', '--pg-bin', '/pg']]
                 if group in ('all', 'database') else [], group)
 
+    def test_observation_window_reads_check_runs_in_gate(self) -> None:
+        for group in ("all", *ALL_GROUPS):
+            commands = []
+            run_checks(
+                Path("/pg"),
+                Path("/sdk"),
+                Path("/browser"),
+                group=group,
+                run=lambda command, **options: commands.append(command),
+            )
+            native = [
+                command
+                for command in commands
+                if "tools/check_observation_window_reads.py" in command
+            ]
+            self.assertEqual(
+                native,
+                [
+                    [
+                        sys.executable,
+                        "tools/check_observation_window_reads.py",
+                        "--pg-bin",
+                        "/pg",
+                    ]
+                ]
+                if group in ("all", "database")
+                else [],
+                group,
+            )
+
+    def test_close_visibility_scale_check_runs_in_gate(self) -> None:
+        for group in ("all", *ALL_GROUPS):
+            commands = []
+            run_checks(
+                Path("/pg"),
+                Path("/sdk"),
+                Path("/browser"),
+                group=group,
+                run=lambda command, **options: commands.append(command),
+            )
+            native = [
+                command
+                for command in commands
+                if "tools/check_close_visibility_scale.py" in command
+            ]
+            self.assertEqual(
+                native,
+                [
+                    [
+                        sys.executable,
+                        "tools/check_close_visibility_scale.py",
+                        "--pg-bin",
+                        "/pg",
+                    ]
+                ]
+                if group in ("all", "database")
+                else [],
+                group,
+            )
+
+
     def test_programmatic_api_v1_check_runs_in_gate(self) -> None:
         for group in ("all", *ALL_GROUPS):
             commands: list[list[str]] = []

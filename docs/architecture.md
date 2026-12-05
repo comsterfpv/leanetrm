@@ -75,8 +75,8 @@ owned booked schedules and the existing accounting-policy boundary remain in for
 
 ## Decision and contract record
 
-D530 (**implemented on branch `programmatic-api-v1`**, pending review and merge;
-not deployed; migration `0481_programmatic_api_tokens.sql`) adds admin-issued,
+D531 (**implemented on branch `programmatic-api-v1`**, pending review and merge;
+not deployed; migration `0483_programmatic_api_tokens.sql`) adds admin-issued,
 SHA-256-hashed, expiring, revocable programmatic API bearer tokens for `human`
 and `service` principals (`security.api_tokens`, immutable
 `security.api_token_audit`, automatic disable revocation triggers, live
@@ -89,7 +89,7 @@ trading directory/positions/blotter/trade reads, portfolio risk catalog/calculat
 idempotent durable risk jobs and an OpenAPI 3.1.0 contract at `GET /api/v1/schema`.
 Write/booking/amendment endpoints, token-management UI, `security.access_audit`
 unioning and external OIDC/OAuth federation remain future work. See
-[D530](decisions.md#d530--scoped-programmatic-api-tokens-stateless-temporal-readrisk-surface-and-openapi-31-contract)
+[D531](decisions.md#d531--scoped-programmatic-api-tokens-stateless-temporal-readrisk-surface-and-openapi-31-contract)
 and [programmatic API (v1)](programmatic-api.md).
 
 D529 (**implemented on branch `exchange-stp-intake`**; migration

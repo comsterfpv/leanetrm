@@ -1,6 +1,6 @@
 # Programmatic API (v1)
 
-> **Status:** Implemented on local branch `programmatic-api-v1` (pending review and merge; not deployed). Migration `0481_programmatic_api_tokens.sql`, the `/api/admin/tokens*` administration endpoints, the `/api/v1/*` stateless read/risk surface and the OpenAPI 3.1 schema contract are verified locally against PostgreSQL 19 in both disposable preview and hosted HTTPS modes.
+> **Status:** Implemented on local branch `programmatic-api-v1` (pending review and merge; not deployed). Migration `0483_programmatic_api_tokens.sql`, the `/api/admin/tokens*` administration endpoints, the `/api/v1/*` stateless read/risk surface and the OpenAPI 3.1 schema contract are verified locally against PostgreSQL 19 in both disposable preview and hosted HTTPS modes.
 
 ## 1. Purpose and design boundary
 
@@ -25,7 +25,7 @@ In hosted mode, `POST /api/admin/create` continues to refuse `kind: "human"` (`4
 
 ### 2.2 Storage, hashing and database isolation
 
-Migration `0481_programmatic_api_tokens.sql` adds two private tables owned by `openetrm_security_owner` with `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY` and zero direct grants to `openetrm_runtime`, `openetrm_authenticator` or `PUBLIC`:
+Migration `0483_programmatic_api_tokens.sql` adds two private tables owned by `openetrm_security_owner` with `ENABLE ROW LEVEL SECURITY` and `FORCE ROW LEVEL SECURITY` and zero direct grants to `openetrm_runtime`, `openetrm_authenticator` or `PUBLIC`:
 
 - `security.api_tokens`: stores only `token_prefix` (`oet_<8 hex>`) and `token_digest` (64-character lowercase SHA-256 hex digest of the ASCII bearer token), bound via foreign keys to `security.workspaces`, `security.workspace_memberships` and `security.identity_bindings(issuer, subject)`. Token names and revocation reasons require plain text without control characters. A `guard_control_change` trigger serializes changes on `security.epoch`.
 - `security.api_token_audit`: append-only, immutable audit log (`issued`, `revoked`, `disabled`) guarded by `market_data.guard_knowledge_receipt()` against `UPDATE` and `DELETE`.

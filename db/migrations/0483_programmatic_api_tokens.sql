@@ -1,4 +1,4 @@
--- Admin-issued scoped programmatic API tokens for human and service principals (D530).
+-- Admin-issued scoped programmatic API tokens for human and service principals (D531).
 -- Tokens are stored only as SHA-256 digests under openetrm_security_owner with forced RLS.
 -- Effective authority is always the live intersection of the token's explicit v1 read/risk
 -- scopes, the principal's current role grants, active membership, and unexpired/unrevoked state.
