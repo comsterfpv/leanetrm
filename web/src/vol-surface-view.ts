@@ -393,7 +393,7 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
  }
  function failed(cause:unknown){
   root.dataset.state='error';error.hidden=false;
-  error.textContent=publicText(`${messageOf(cause)}${codeOf(cause)&&!messageOf(cause).includes(codeOf(cause)!)?` (${codeOf(cause)})`:''}`);
+  error.textContent=publicText(messageOf(cause));
   views.hidden=true;clearViews();
  }
  function clearViews(){

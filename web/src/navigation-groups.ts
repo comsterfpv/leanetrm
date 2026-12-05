@@ -22,7 +22,7 @@ export const navigationGroups:readonly NavigationGroup[]=[
  {id:'overview',label:'Overview',pages:['dashboard']},
  {id:'trading',label:'Trading',pages:['new-trade','futures','options','lifecycle','physical-power'],opened:['ppa','gas','crude']},
  {id:'markets',label:'Markets',pages:['market','delivery','interval-series','exchange-intake','curve-marks','vol-surfaces','interval-curves']},
- {id:'risk',label:'Risk',pages:['risk','risk-pnl','risk-scenarios','risk-var','risk-runs']},
+ {id:'risk',label:'Risk',pages:['risk','risk-pnl','risk-scenarios','risk-var','margin','risk-runs']},
  {id:'scheduling',label:'Scheduling',pages:['facilities-position','physical-operations','facilities-transport','facilities','facilities-crude','rec-inventory']},
  {id:'settlements',label:'Settlements',pages:['settlement-statements','settlement-documents']},
  {id:'reference',label:'Reference Data',pages:['reference'],opened:['curve-definitions','vol-surface-definitions','custom-curves','configuration','schedules','power','parties','gas-setup','crude-setup']},
@@ -49,7 +49,7 @@ export function pageAvailable(page:string,permissions:string[]):boolean{
   case 'dashboard':case 'market':case 'exchange-intake':case 'curve-marks':case 'custom-curves':case 'curve-definitions':case 'vol-surface-definitions':case 'delivery':case 'interval-series':case 'interval-curves':
   case 'configuration':case 'schedules':case 'power':case 'gas-setup':case 'crude-setup':case 'reference':return has('ReadMarketData');
   case 'parties':return has('ReadMarketData','ReadTradeParties');
-  case 'risk':case 'risk-pnl':case 'risk-scenarios':case 'risk-var':case 'risk-runs':return has('ReadMarketData','ReadTrades','RunScenario');
+  case 'risk':case 'risk-pnl':case 'risk-scenarios':case 'risk-var':case 'margin':case 'risk-runs':return has('ReadMarketData','ReadTrades','RunScenario');
   // Statements and counterparty documents read trades and their parties under the statements' own permission (D515, D523).
   case 'settlement-statements':case 'settlement-documents':return has('ReadMarketData','ReadTrades','ReadTradeParties','ReadSettlementStatements');
   case 'end-of-day':return has('ReadJobs','ReadMarketData');

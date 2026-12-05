@@ -24,7 +24,7 @@ type Directory={workerPool:WorkerPool|null;canReadWorkerLogs:boolean;page:number
 export function setupJobs(options:{api:<T>(path:string,body?:unknown)=>Promise<T>;act:(work:()=>Promise<void>)=>Promise<void>;busy:()=>boolean;identity:()=>string;instant:(at:string)=>string;zone:()=>string;contextReady:()=>boolean;openLifecycle?:()=>void}){
   const get=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
   const field=(id:string)=>get<HTMLInputElement|HTMLSelectElement>(id);
-  const dueInput=zonedInput(get<HTMLInputElement>('job-due'),options.zone,options.api),expiryInput=zonedInput(get<HTMLInputElement>('job-expires'),options.zone,options.api);
+  const dueInput=zonedInput(get<HTMLInputElement>('job-due'),options.zone,options.api,{allowNow:true}),expiryInput=zonedInput(get<HTMLInputElement>('job-expires'),options.zone,options.api,{allowNow:true});
   const pending=new JobRequest();
   let directory:Directory|undefined;
   let selected:Job|undefined,selectedCollection:CollectionJob|undefined,generation=0;
@@ -196,4 +196,4 @@ export function setupJobs(options:{api:<T>(path:string,body?:unknown)=>Promise<T
   return{load,locateJob,showJob,shown:()=>selected?.id??null,sync,unconfirmed:()=>!!pending.command,contextChanged(){gasScope.reset();closeSweep.reset();volSurfaceSweep.reset();volSweepReport.reset();pilotClose.reset();pilotReport.reset();},refresh(){dueInput.refresh();expiryInput.refresh();gasScope.refresh();closeSweep.refresh();volSurfaceSweep.refresh();volSweepReport.refresh();pilotClose.refresh();pilotReport.refresh();lifecycleReport.refresh();render();sync();},reset(){generation++;clear();pending.clear();gasScope.reset();closeSweep.reset();volSurfaceSweep.reset();volSweepReport.reset();pilotClose.reset();pilotReport.reset();try{const stored=sessionStorage.getItem(key());if(stored){const value=JSON.parse(stored);if(['jobs/create','jobs/update','jobs/control','jobs/collection/update','jobs/pilot-close/create','gas/billing/enroll','lifecycle/sweeps/enroll','vol-surfaces/sweeps/enroll',...closeCapturePaths,'infrastructure/availability','infrastructure/resolve','infrastructure/pool/scale'].includes(value.path)&&typeof value.operationId==='string'&&value.body&&typeof value.body==='object')pending.command={...value,uncertain:true};}}catch{/* Invalid browser state cannot grant authority. */}fields();get('job-pending').hidden=!pending.command;sync();}};
 }
 
-const dispatchReason=(code:string)=>({owner_permission_missing:'Owner or delegation needs permission',worker_permission_missing:'Worker needs permission'}[code]??code);
+const dispatchReason=(code:string)=>({owner_permission_missing:'Owner or delegation needs permission',worker_permission_missing:'Worker needs permission'}[code]??friendly(code));

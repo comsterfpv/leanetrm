@@ -19,6 +19,14 @@ public sealed record SyntheticExecutionImportRequest(
     [property: JsonRequired] string RevisionMode);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record ImportRetainedExecutionsRequest(
+    [property: JsonRequired] Guid RequestId,
+    [property: JsonRequired] string Format,
+    string? ProviderCode,
+    [property: JsonRequired] string FileName,
+    [property: JsonRequired] string RawPayload);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ExchangeAccountMappingSaveRequest(
     [property: JsonRequired] Guid RequestId,
     [property: JsonRequired] Guid SnapshotId,
@@ -344,6 +352,45 @@ internal sealed partial class ExchangeIntakeStore
             throw new MarketDataException("exchange_intake_input", "Synthetic STP execution intake supports venue CME, ICE or BROKER.");
         }
 
+        return await PersistExecutionBatch(connection, request.RequestId, batch, ct);
+    }
+
+    internal async Task<JsonElement> ImportRetainedExecutions(
+        NpgsqlConnection connection, ImportRetainedExecutionsRequest request, CancellationToken ct)
+    {
+        if (request is null || request.RequestId == Guid.Empty)
+            throw new MarketDataException("exchange_intake_input", "Supply a valid requestId, format (CmeFixml, IceFix44 or BrokerDropCopyJson), fileName and rawPayload.");
+
+        TradeCaptureBatch batch = request.Format switch
+        {
+            "CmeFixml" => string.IsNullOrWhiteSpace(request.ProviderCode) || string.Equals(request.ProviderCode, "CME", StringComparison.Ordinal)
+                ? CmeStpTradeCaptureAdapter.ParseRetainedDocument(request.RequestId, request.FileName, request.RawPayload)
+                : throw new MarketDataException("exchange_intake_input", "CmeFixml retained files must use providerCode 'CME' or omit providerCode."),
+            "IceFix44" => string.IsNullOrWhiteSpace(request.ProviderCode) || string.Equals(request.ProviderCode, "ICE", StringComparison.Ordinal)
+                ? IceTradeCaptureAdapter.ParseRetainedDocument(request.RequestId, request.FileName, request.RawPayload)
+                : throw new MarketDataException("exchange_intake_input", "IceFix44 retained files must use providerCode 'ICE' or omit providerCode."),
+            "BrokerDropCopyJson" => !string.IsNullOrWhiteSpace(request.ProviderCode) && IsIntakeCode(request.ProviderCode) && request.ProviderCode.Length <= 44
+                ? BrokerDropCopyTradeCaptureAdapter.ParseRetainedDocument(request.RequestId, request.ProviderCode, request.FileName, request.RawPayload)
+                : throw new MarketDataException("exchange_intake_input", "BrokerDropCopyJson retained files require an explicit providerCode (1-44 characters without '/')."),
+            _ => throw new MarketDataException("exchange_intake_input", "Unsupported STP file format. Select CmeFixml, IceFix44 or BrokerDropCopyJson.")
+        };
+
+        return await PersistExecutionBatch(connection, request.RequestId, batch, ct);
+    }
+
+    private async Task<JsonElement> PersistExecutionBatch(
+        NpgsqlConnection connection, Guid requestId, TradeCaptureBatch batch, CancellationToken ct)
+    {
+        if (!IsIntakeCode(batch.Receipt.ConnectorId) || !IsIntakeCode(batch.Receipt.ProviderCode))
+            throw new MarketDataException("connector_response", "Execution batch connectorId and providerCode must be 1-64 intake code characters.");
+        foreach (var e in batch.Executions)
+        {
+            if (!IsIntakeCode(e.ProviderCode) || !IsIntakeCode(e.ExchangeCode) || !IsIntakeCode(e.ClearingHouseCode) ||
+                !IsIntakeCode(e.ClearingFirmCode) || !IsIntakeCode(e.AccountCode) || !IsIntakeCode(e.ProductCode) ||
+                !IsIntakeCode(e.ContractCode) || !IsIntakeCode(e.PriceUnitCode) ||
+                e.ExecutionId.Length is < 1 or > 128 || !IsIntakeDate(e.TradeDate) || e.RevisionNumber is < 1 or > 10000)
+                throw new MarketDataException("connector_response", "Staged execution row violates intake code (1-64 chars without '/'), date (1970-2100) or revision (1-10000) bounds.");
+        }
         var body = JsonSerializer.Serialize(new
         {
             receipt = SerializeReceipt(batch.Receipt),
@@ -382,7 +429,7 @@ internal sealed partial class ExchangeIntakeStore
 
         await using var command = ScheduleStore.Command(connection,
             "SELECT market_data.record_exchange_execution_batch($1,$2,$3::jsonb)::text",
-            database.Manifest.CatalogId, request.RequestId, body);
+            database.Manifest.CatalogId, requestId, body);
         using var doc = JsonDocument.Parse((string)(await command.ExecuteScalarAsync(ct))!);
         return doc.RootElement.Clone();
     }

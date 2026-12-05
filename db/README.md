@@ -2001,6 +2001,22 @@ SHA-256).
 See [exact observation reads](../docs/exact-observation-reads.md#bounded-close-visibility-and-header-only-discovery-d530)
 and [historical context](../docs/context.md#bounded-close-visibility-and-header-only-discovery).
 
+## Integration migration identities (D530–D533)
+
+The combined migration chain reserves 0481–0482 for observation/close reads,
+0483 for programmatic API tokens, 0484 for exchange mapping reads and 0485 for
+crude parcels and measurement. These supersede colliding numbers used by the
+original unmerged branches.
+
+Migration 0485 admits managed API MPMS results through an authenticator-only
+attestation bound to the runtime backend, transaction and complete command.
+Runtime roles cannot issue proofs or read the private pending-proof table.
+The proof is consumed with the command; a preview savepoint rollback restores
+it. Fresh proof identities avoid a second issuance blocking on an uncommitted
+consumption in the same runtime transaction. Completed-transaction proofs are
+removed on later issuance. Direct-certified measurements retain their native
+exact consistency checks without needing a computed-result attestation.
+
 
 ## Migration 0483 — scoped programmatic API tokens
 

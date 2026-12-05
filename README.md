@@ -6,7 +6,7 @@ The product scope spans **power, gas, crude, LNG and NGLs, in multiple currencie
 trade capture, physical operations, valuation and risk, settlements, inventory
 costing and financial accounting. Current implementation covers bounded parts
 of that workflow. NGL operations, full parcel/cargo accounting, ISO charge
-reconciliation and portfolio margin methodologies remain planned, alongside
+reconciliation and official margin conformance remain planned, alongside
 the accounting gaps below. See the [practitioner coverage map](docs/front-to-back-coverage.md).
 
 LeanETRM runs on a standard, unmodified PostgreSQL database. Exact quantity and
@@ -35,6 +35,13 @@ are the only Side-free products; all others must compose concrete Sides that own
 their schedules and PV. Independent signed memberships and trade quantities remain
 separate. Implemented composition and remaining qualification work are
 recorded in [the plan](docs/plan.md).
+
+This revision combines scoped API access, bounded market reads,
+exchange file intake and margin views, crude parcels and custody measurement,
+and timezone presentation. Margin estimates
+retain exact currency versions; daily VM requires explicit evidence. Computed
+crude measurements require trusted service attestation at the native write
+boundary. Merge and deployment are tracked separately in [the plan](docs/plan.md).
 
 ## Core architecture
 
@@ -143,13 +150,13 @@ are included in the implemented inventory.
   futures margin, option expiry and swap determinations, with occurrence outcomes
   in Jobs. Interactive previews start the lifecycle worker; hosted scheduler
   installation remains separate. See [close-driven sweeps](docs/automation.md#close-triggered-lifecycle-sweeps-d493).
-  On branch `codex/lifecycle-eod` (pending merge), Administration → End of day
+  Administration → End of day (merged in PR #469)
   adds visual close/session status, missing enrollments and exception drill-downs;
   fair worker-specific polling and scoped waiting reasons address stalled jobs.
   See [end-of-day operations and setup coverage](docs/end-of-day.md).
-  The local D526 seed connects both synthetic markets to this workflow with
+  The D526 seed connects both synthetic markets to this workflow with
   automatic listed-gas expiry and margin, swap and daily gas billing reviews;
-  see the [seed walkthrough](docs/end-of-day.md#seeded-end-of-day-walkthrough-d526-pending-merge).
+  see the [seed walkthrough](docs/end-of-day.md#seeded-end-of-day-walkthrough-d526).
 
 ### Gas trading, scheduling and storage
 
@@ -325,9 +332,18 @@ are included in the implemented inventory.
   receipt/invoicing does not waive the remainder. Monthly
   assessment-indexed purchases add provisional/final receipt pricing, correction
   documents, allocated payments, refunds and reviewed same-component credits;
-  see [indexed crude cash](docs/indexed-crude-cash.md). See
-  [the contract](docs/physical-crude.md) and [operations](docs/physical-crude-operations.md).
-  Inventory costing, COGS and cost-based realised margins remain open.
+  see [indexed crude cash](docs/indexed-crude-cash.md). In this revision (D533), Slice 1 adds
+  independent marine and landborne parcels, monotonic scheduling stages,
+  parent-to-child splits, multi-role API MPMS Ch. 11.1-2004 (Ad2) / ASTM D1250
+  and direct 60°F custody measurement, discrepancy reconciliation, independent
+  FOB/DES governing quantity bases, and many-to-many trade and owned-inventory
+  allocations with explicit whole-event native receipt/reservation fulfillment,
+  retaining title, dispatch and invoicing while counting fulfilled quantities
+  once, under **Scheduling → Crude → Receipts & dispatches → Parcels &
+  movements**; see [crude parcels and measurement](docs/crude-parcels-and-measurement.md).
+  See [the contract](docs/physical-crude.md) and [operations](docs/physical-crude-operations.md).
+  Marine voyages/laytime/demurrage, pipeline apportionment/linefill, tank
+  blending, inventory costing, COGS and cost-based realised margins remain open.
 - **Physical LNG:** future cargo booking with separate loading/discharge terms,
   explicit discharge-energy quantity or retained mass-to-energy conversion,
   Incoterms and fixed consideration. Retained trading views and interactive/queued
@@ -416,7 +432,7 @@ statement reconciliation and financial-accounting work for each.
   and assisted external lookup remain separate work. See
   [reference data](docs/reference-data.md) and
   [workspace scope](docs/reference-data-workspace.md).
-- **Exchange connectors, persisted intake workspace and margin adapters (D519 merged PR #468; D527 merged PR #471; D529 branch `exchange-stp-intake`):**
+- **Exchange connectors, persisted intake workspace and margin analytics (D519 merged PR #468; D527 merged PR #471; D529 merged PR #477; D532 in this revision):**
   unified managed interfaces, centralized contract-enforcement facades
   (`ExchangeConnectors`, `MarginAssessment`) and clean-room wire adapters for CME
   STP (FIXML), ICE Trade Capture (FIX 4.4), generic broker drop-copy, CME/ICE
@@ -432,15 +448,20 @@ statement reconciliation and financial-accounting work for each.
   with D375 temporal visibility, D238 idempotency, explicit contract mappings,
   atomic reviewed promotion into native `market_data.observations` (with linked
   `corrects_id` chains) and clearing-statement reconciliation (synthetic proxy
-  routes gated off in hosted mode). On branch `exchange-stp-intake` (D529),
-  migration `0480_exchange_stp_intake.sql` adds private RLS persistence for STP
+  routes gated off in hosted mode). Merged in PR #477 (D529), migration
+  `0480_exchange_stp_intake.sql` adds private RLS persistence for STP
   trade-capture executions (CME FIXML, ICE FIX 4.4, broker JSON), explicit
   external account-to-book mappings with exact party/broker revisions, strict
   role separation (`viewer`/`editor`/`risk`/`trader`) and reviewed atomic
-  native futures booking via `FuturesStore.Book`. STP booking for
-  options/swaps, live internal-book clearing reconciliation, margin
-  calls/collateral and live exchange/clearing qualification remain planned. See
-  [exchange connectors](docs/exchange-connectors.md) and
+  native futures booking via `FuturesStore.Book`. In this revision (D532), hosted-safe retained-file /
+  payload import (`OperatorRetainedFile` with 4 MiB route caps and drag-and-drop
+  UI), live `InternalBooks` clearing reconciliation
+  (`0484_exchange_contract_mappings_read.sql` + ECharts comparison charts), and
+  the dedicated **`Risk → Margin`** workbench (`NativeScenarioScan`,
+  `LocalSpanRiskArray`, `BcbsIoscoSchedule`) operate in both hosted and local
+  modes without synthetic loopback proxies. STP booking for options/swaps,
+  persisted margin calls/collateral and live exchange/clearing qualification
+  remain planned. See [exchange connectors](docs/exchange-connectors.md) and
   [margin adapters](docs/margin-adapters.md).
 
 ### P&L, scenarios and portfolio risk
@@ -618,7 +639,7 @@ statement reconciliation and financial-accounting work for each.
   see [coverage and limits](docs/async-reads.md)
 - **Access control:** roles enforced by PostgreSQL row-level security, with people
   and AI agents as separate principals; agent actions require an explicit delegation
-- **Programmatic API (v1, D531, branch `programmatic-api-v1`, pending merge):**
+- **Programmatic API (v1, D531, merged PR #484):**
   admin-issued, SHA-256-hashed, expiring, revocable scoped bearer tokens for
   `human` and `service` principals (live scope-and-role intersection; no write
   or admin scopes), cookie-isolated stateless `/api/v1/*` endpoints for context
@@ -723,10 +744,14 @@ handoffs. Importing an official amount, independently calculating it and matchin
 cash are separate capabilities; none is established by an LMP feed alone.
 
 **Crude parcel and LNG cargo accounting:** receipt lots and certified cash are
-implemented foundations. Parcel/lifting splits, in-transit and terminal inventory,
-landed costs, voyage/charter charges, laytime/demurrage, LNG heel/boil-off and
-inventory-to-sales cost allocation remain open. See
-[parcel and cargo accounting](docs/parcel-cargo-accounting.md).
+implemented foundations on `master`; Slice 1 independent crude/liquids parcels,
+splits, API MPMS 11.1 custody measurement and many-to-many trade allocations
+are implemented in this revision (D533,
+see [crude parcels and measurement](docs/crude-parcels-and-measurement.md)).
+Parcel combinations, full in-transit/terminal inventory, pipeline apportionment
+and linefill, tank blending, landed costs, voyage/charter charges,
+laytime/demurrage, LNG heel/boil-off and inventory-to-sales cost allocation
+remain open. See [parcel and cargo accounting](docs/parcel-cargo-accounting.md).
 
 **NGLs:** no qualified NGL booking, operating or settlement workflow is implemented.
 The publication placeholder is non-executable. Y-grade and purity-product trading,
@@ -911,7 +936,7 @@ automatically enrolled or ready to net.
 - [Heat-rate call options](docs/heat-rate-call-option.md) and [commercial gas storage](docs/gas-storage-contract.md)
 - [Structured power operating rights, hedges and REC inventory](docs/structured-power-trading.md)
 - [Physical gas booking and quantities](docs/physical-gas-side.md) and [Transport rights](docs/gas-transport-financial.md)
-- [Physical crude booking](docs/physical-crude.md) and [delivery-to-cash operations](docs/physical-crude-operations.md)
+- [Physical crude booking](docs/physical-crude.md), [delivery-to-cash operations](docs/physical-crude-operations.md) and [parcels, scheduling & API MPMS 11.1 measurement](docs/crude-parcels-and-measurement.md)
 - [Physical LNG cargo booking and valuation](docs/physical-lng.md)
 - [Native curve definition authoring and publication](docs/curve-definitions.md)
 - [Market dashboard and saved risk runs](docs/market-dashboard.md)

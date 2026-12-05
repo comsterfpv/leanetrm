@@ -70,8 +70,8 @@ The authentication adapter must verify signature/credentials, issuer, audience,
 expiry and permitted login flow before supplying verified claims. Invited human
 login and password-reset flows are implemented in the private pilot.
 Admin-issued scoped programmatic API bearer tokens for enabled `human` and
-`service` principals are implemented on branch `programmatic-api-v1` (D531,
-pending review/merge; not deployed). External OIDC/OAuth workload federation,
+`service` principals are merged on master in PR #484 (D531,
+deployment qualification is separate). External OIDC/OAuth workload federation,
 mTLS and automated credential rotation remain work; credential rotation should
 preserve principal identity. Never log raw credentials or capability tokens.
 There are no seeded users, passwords, grants or universal administrator accounts

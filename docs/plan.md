@@ -1,28 +1,61 @@
 # Delivery plan and acceptance criteria
 
-The signed integration branch combines pending PRs #482–#484. Observation
-windows and bounded close visibility retain migrations 0481–0482 (D530);
-programmatic tokens follow as migration 0483 (D531). Preview setup now uses an
-explicit source frame or chosen-session close, and exact P&L display accepts
-the managed formatter's bounded fractions. These changes are implemented on
-the branch; merge, full CI and hosted deployment remain separate gates.
+PRs #482–#484 merged via PR #484 at `ad8feb33`, with migrations 0481–0483
+and decisions D530–D531. This branch integrates pending PRs #485 and #487–#488
+under migrations 0484–0485 and decisions D532–D533. Review corrections
+cover exact currency aggregation, incomplete daily VM coverage, temporal mapping
+retargeting, authenticated crude calculation admission and its exact transient
+transaction classification in major-version upgrade preparation. CI, merge and
+production deployment have separate evidence gates.
+Native settlement-day VM reconstruction remains open.
 
-D531 is implemented locally on `programmatic-api-v1` (pending review and merge;
-not deployed): admin-issued scoped bearer tokens for `human` and `service`
+The signed preview integration selects its explicit source frame or chosen-session
+close; exact P&L display accepts the managed formatter's bounded fractions.
+The signed changes are merged; hosted deployment remains a separate gate.
+
+D531 merged in PR #484 (deployment qualification is separate):
+admin-issued scoped bearer tokens for `human` and `service`
 principals (`0483_programmatic_api_tokens.sql`), cookie-isolated `/api/v1/*`
 stateless read/risk endpoints and machine-readable OpenAPI 3.1.0 schema
 ([programmatic API](programmatic-api.md)). Remaining: dedicated `Users & access`
 token UI, `security.access_audit` export union, external OIDC/OAuth workload
 federation, and any future explicitly scoped programmatic write endpoints.
 
-D524/D525 are implemented locally on `codex/lifecycle-eod`, pending review: fair
+D533 corrections on PR #485 add exact native receipt/reservation fulfillment,
+so parcel allocations and native physical events share capacity without duplicate
+stock or cash records. Split children cannot exceed their carved entitlement;
+direct certified BS&W/GSV/NSV must reconcile exactly; repeated historical facts
+return their original identity without reactivation. Whole-event fulfillment is
+supported; fulfilled sources must remain in replacement plans and cannot be
+released. Partial links and correction of adopted receipts remain unsupported.
+Deployment qualification is separate. See
+[the owning contract](crude-parcels-and-measurement.md#native-receipt-and-sales-fulfillment).
+
+D533 is implemented in this revision (migration
+`0485_crude_parcels_and_measurement.sql`, deployment qualification is separate):
+independent physical crude and liquids parcels across six marine and landborne
+modes, monotonic stage scheduling, parent-to-child splitting, multi-role
+custody measurements (`direct_certified_nsv_v1` and API MPMS Ch. 11.1-2004 Ad2 /
+ASTM D1250 observed-to-60°F conversion), ship/shore and load/discharge
+discrepancy assessment, independent supply/disposition governing quantity bases
+with explicit stale detection, complete-replacement many-to-many trade and
+owned-inventory allocations conserving combined trade capacity with legacy
+crude receipts, `CrudeParcelDeliveryBehavior` (`crude_parcel_movement_v1`), and
+the presentation-only **Scheduling → Crude → Receipts & dispatches → Parcels &
+movements** workspace. See [crude parcels and measurement](crude-parcels-and-measurement.md).
+Remaining follow-on slices: marine charterparties/voyages/port calls/laytime/demurrage,
+pipeline carrier cycle calendars/apportionment/linefill/tariffs, parcel
+landed-cost/COGS accounting, multi-grade tank blending, and automatic invoice
+generation from parcel allocations.
+
+D524/D525 merged on master in PR #469: fair
 lifecycle traversal, expiry independent of financial execution permissions, scoped
 waiting reasons and a visual [end-of-day status page](end-of-day.md). Remaining:
 trade-level setup completeness, deployment provisioning and retained sign-off.
 
 D526 wires both synthetic example markets through the real EOD scheduler under
 the existing modes, including post-exercise future discovery and recurring daily
-gas review. Implemented and qualified locally on the branch, pending merge. Physical
+gas review. Merged on master in PR #469 after local qualification. Physical
 crude futures continuation remains an explicit adapter gap; general installation
 provisioning, full trade-level setup coverage and financial sign-off remain open.
 
@@ -132,8 +165,8 @@ explicit. Planned delivery areas include:
   statements/determinants, bounded charge estimates, corrections, disputes and
   cash reconciliation before broader charge coverage.
 - [Exchange and clearing connectors](exchange-connectors.md) (D519, merged in
-  PR #468; D527, merged in PR #471; D529 implemented on branch
-  `exchange-stp-intake`):
+  PR #468; D527, merged in PR #471; D529, merged in PR #477; D532 implemented
+  in this revision):
   D519 provides managed interfaces, clean-room wire adapters and synthetic
   loopback proxies for trade capture STP (CME FIXML, ICE FIX 4.4, generic
   broker drop-copy), CME/ICE settlements, unified ISO power interval and
@@ -146,8 +179,11 @@ explicit. Planned delivery areas include:
   `0480_exchange_stp_intake.sql` (private RLS staging for STP executions,
   external account-to-book mappings and booking receipts), strict role privacy,
   reviewed atomic native futures booking via `FuturesStore.Book`, and
-  role-gated **Executions (STP)** and **Account mappings** tabs. Reviewed STP
-  booking for options/swaps, live internal book-position reconciliation,
+  role-gated **Executions (STP)** and **Account mappings** tabs. D532 (local
+  branch) adds hosted-safe retained-file / payload import (`OperatorRetainedFile`,
+  4 MiB Kestrel/Nginx route caps, drag-and-drop UI) and live `InternalBooks`
+  clearing-statement reconciliation (`0484_exchange_contract_mappings_read.sql`,
+  dual ECharts comparison charts). Reviewed STP booking for options/swaps,
   scheduled polling workers, persistent FIX sessions and live venue
   qualification remain planned.
 - [Margin method integration](margin-adapters.md)
@@ -159,8 +195,13 @@ explicit. Planned delivery areas include:
   external CME SPAN 2 / ICE IRM 1–2 / SIMM proxy clients and synthetic loopback
   proxies; D527 (merged in PR #471) exposes local synthetic CME SPAN 2 / ICE
   IRM 2 statement reconciliation inside `Markets → Exchange intake` (gated off in
-  hosted mode). Persisted bilateral/cleared margin sets, calls, collateral and
-  official clearing conformance remain planned.
+  hosted mode); D532 (in this revision) adds
+  the hosted-safe **`Risk → Margin`** workbench (`POST /api/margin/catalog`,
+  `POST /api/margin/evaluate`) evaluating real booked native futures across
+  `NativeScenarioScan`, `LocalSpanRiskArray` and `BcbsIoscoSchedule` under
+  `InternalEstimate` provenance and certified D375 `known_from` cutoffs.
+  Persisted bilateral/cleared margin sets, calls, collateral and official
+  clearing conformance remain planned.
 - [Settlements view](#settlements-view-d507) (D507, P47): one cross-product read
   of determined obligations and recorded cash in P46's Settlements group, then
   agent-proposed extraction from received documents and futures broker statements.

@@ -30,6 +30,62 @@ internal static class ClearingStatementFeedClient
             "connector_authentication", "connector_entitlement", "connector_rate_limit",
             "connector_unavailable", "connector_limit", "connector_proxy_not_permitted", ct);
 
+        var statements = ParseStatements(bytes, sha256, query.MaximumStatements, query);
+
+        var completed = ConnectorValidation.UtcNowMicros();
+        var doc = new ConnectorEvidenceDocument(queryUri.AbsoluteUri, receivedAt, sha256, "application/json",
+            settings.AllowSyntheticLoopback ? "synthetic_loopback_http" : "http_response", bytes.Length);
+        var inputSha = ConnectorValidation.CanonicalJsonSha256(new
+        {
+            query.RequestId, query.ClearingHouseCode, query.ClearingFirmCode, query.AccountCode,
+            businessDate = query.BusinessDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            query.MaximumStatements
+        });
+        var outputSha = ConnectorValidation.CanonicalJsonSha256(statements.Select(s => new { s.StatementId, s.RevisionNumber, s.DocumentSha256 }));
+        var receipt = new ConnectorBatchReceipt(
+            ConnectorBatchReceipt.IntakeSchema, descriptor.ConnectorId, descriptor.ProviderCode,
+            descriptor.ProvenanceKind, query.RequestId, started, completed, inputSha, outputSha, [doc], tradingEnabled: false);
+
+        return new(receipt, statements);
+    }
+
+    public static ClearingStatementBatch ParseRetainedDocument(
+        Guid requestId,
+        string providerCode,
+        string connectorId,
+        string fileName,
+        string rawPayload,
+        int maximumStatements = 50)
+    {
+        if (requestId == Guid.Empty)
+            throw new MarketDataException("exchange_intake_input", "Supply a non-empty requestId.");
+        if (!ConnectorValidation.IsCode(providerCode) || !ConnectorValidation.IsCode(connectorId))
+            throw new MarketDataException("exchange_intake_input", "Supply valid providerCode and connectorId codes.");
+        var started = ConnectorValidation.UtcNowMicros();
+        var (safeFile, sourceUri, bytes, sha256) = ConnectorHttpGuard.ValidateRetainedDocument(fileName, rawPayload);
+        var receivedAt = ConnectorValidation.UtcNowMicros();
+        var statements = ParseStatements(bytes, sha256, maximumStatements, scopeQuery: null);
+        if (statements.IsEmpty)
+            throw new MarketDataException("connector_response", "Clearing statement file must contain at least one statement.");
+        var completed = ConnectorValidation.UtcNowMicros();
+        var doc = new ConnectorEvidenceDocument(sourceUri, receivedAt, sha256, "application/json", "operator_retained_file", bytes.Length);
+        var inputSha = ConnectorValidation.CanonicalJsonSha256(new
+        {
+            requestId, providerCode, connectorId, fileName = safeFile, documentSha256 = sha256, maximumStatements
+        });
+        var outputSha = ConnectorValidation.CanonicalJsonSha256(statements.Select(s => new { s.StatementId, s.RevisionNumber, s.DocumentSha256 }));
+        var receipt = new ConnectorBatchReceipt(
+            ConnectorBatchReceipt.IntakeSchema, connectorId, providerCode,
+            ConnectorProvenanceKind.OperatorRetainedFile, requestId, started, completed, inputSha, outputSha, [doc], tradingEnabled: false);
+        return new(receipt, statements);
+    }
+
+    private static ImmutableArray<ExternalClearingStatement> ParseStatements(
+        byte[] bytes,
+        string sha256,
+        int maximumStatements,
+        ClearingStatementQuery? scopeQuery)
+    {
         using var json = ConnectorHttpGuard.ParseStrictJson(bytes, "connector_response");
         var root = json.RootElement;
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("statements", out var arr) || arr.ValueKind != JsonValueKind.Array)
@@ -38,7 +94,7 @@ internal static class ClearingStatementFeedClient
         var statements = ImmutableArray.CreateBuilder<ExternalClearingStatement>();
         foreach (var item in arr.EnumerateArray())
         {
-            if (statements.Count >= query.MaximumStatements)
+            if (statements.Count >= maximumStatements)
                 throw new MarketDataException("connector_limit", "Clearing statement payload exceeded requested statement limit.");
             if (item.ValueKind != JsonValueKind.Object)
                 throw new MarketDataException("connector_response", "Clearing statement item must be a JSON object.");
@@ -49,13 +105,13 @@ internal static class ClearingStatementFeedClient
             var ch = ConnectorHttpGuard.RequiredString(item, "clearingHouseCode", "connector_response");
             var firm = ConnectorHttpGuard.RequiredString(item, "clearingFirmCode", "connector_response");
             var acct = ConnectorHttpGuard.RequiredString(item, "accountCode", "connector_response");
-            if (ch != query.ClearingHouseCode || firm != query.ClearingFirmCode || acct != query.AccountCode)
+            if (scopeQuery is not null && (ch != scopeQuery.ClearingHouseCode || firm != scopeQuery.ClearingFirmCode || acct != scopeQuery.AccountCode))
                 throw new MarketDataException("connector_response", "Clearing statement scope disagrees with requested clearing house, firm or account.");
 
             var acctClass = ParseEnum<ClearingAccountClass>(ConnectorHttpGuard.RequiredString(item, "accountClass", "connector_response"));
             if (!DateOnly.TryParseExact(ConnectorHttpGuard.RequiredString(item, "businessDate", "connector_response"), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var bizDate) ||
-                bizDate != query.BusinessDate)
-                throw new MarketDataException("connector_response", "Clearing statement businessDate disagrees with requested date.");
+                (scopeQuery is not null && bizDate != scopeQuery.BusinessDate))
+                throw new MarketDataException("connector_response", "Clearing statement businessDate is invalid or disagrees with requested date.");
             var asOfUtc = ConnectorValidation.ParseStrictUtc(
                 ConnectorHttpGuard.RequiredString(item, "asOfUtc", "connector_response"), "connector_response");
             var sourceVer = ConnectorHttpGuard.RequiredString(item, "sourceVersion", "connector_response");
@@ -65,6 +121,8 @@ internal static class ClearingStatementFeedClient
                 throw new MarketDataException("connector_response", "Clearing statement requires 'positions' array.");
             foreach (var p in posArr.EnumerateArray())
             {
+                if (positions.Count >= 500)
+                    throw new MarketDataException("connector_limit", "Clearing statement exceeded the 500-position line bound.");
                 if (p.ValueKind != JsonValueKind.Object)
                     throw new MarketDataException("connector_response", "Clearing statement position entry must be a JSON object.");
                 var kind = ParseEnum<ExecutionInstrumentKind>(ConnectorHttpGuard.RequiredString(p, "instrumentKind", "connector_response"));
@@ -88,6 +146,8 @@ internal static class ClearingStatementFeedClient
                 throw new MarketDataException("connector_response", "Clearing statement requires 'requirements' array.");
             foreach (var m in reqArr.EnumerateArray())
             {
+                if (requirements.Count >= 64)
+                    throw new MarketDataException("connector_limit", "Clearing statement exceeded the 64-requirement line bound.");
                 if (m.ValueKind != JsonValueKind.Object)
                     throw new MarketDataException("connector_response", "Clearing statement requirement entry must be a JSON object.");
                 requirements.Add(new(
@@ -101,28 +161,13 @@ internal static class ClearingStatementFeedClient
             statements.Add(new(stmtId, rev, pred, ch, firm, acct, acctClass, bizDate, asOfUtc, sourceVer, sha256,
                 positions.ToImmutable(), requirements.ToImmutable()));
         }
-
-        var completed = ConnectorValidation.UtcNowMicros();
-        var doc = new ConnectorEvidenceDocument(queryUri.AbsoluteUri, receivedAt, sha256, "application/json",
-            settings.AllowSyntheticLoopback ? "synthetic_loopback_http" : "http_response", bytes.Length);
-        var inputSha = ConnectorValidation.CanonicalJsonSha256(new
-        {
-            query.RequestId, query.ClearingHouseCode, query.ClearingFirmCode, query.AccountCode,
-            businessDate = query.BusinessDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            query.MaximumStatements
-        });
-        var outputSha = ConnectorValidation.CanonicalJsonSha256(statements.Select(s => new { s.StatementId, s.RevisionNumber, s.DocumentSha256 }));
-        var receipt = new ConnectorBatchReceipt(
-            ConnectorBatchReceipt.IntakeSchema, descriptor.ConnectorId, descriptor.ProviderCode,
-            descriptor.ProvenanceKind, query.RequestId, started, completed, inputSha, outputSha, [doc], tradingEnabled: false);
-
-        return new(receipt, statements.ToImmutable());
+        return statements.ToImmutable();
     }
 
     private static TEnum ParseEnum<TEnum>(string text) where TEnum : struct, Enum =>
-        Enum.TryParse<TEnum>(text, ignoreCase: false, out var parsed) && Enum.IsDefined(parsed)
+        text.Length > 0 && char.IsAsciiLetter(text[0]) && Enum.TryParse<TEnum>(text, ignoreCase: false, out var parsed) && Enum.IsDefined(parsed)
             ? parsed
-            : throw new MarketDataException("connector_response", $"Unsupported value '{text}' for {typeof(TEnum).Name}.");
+            : throw new MarketDataException("connector_response", $"Unsupported value for {typeof(TEnum).Name}.");
 }
 
 public sealed class CmeClearingStatementAdapter : IClearingStatementConnector

@@ -1,4 +1,4 @@
-"""End-to-end PostgreSQL + API verification for persisted exchange intake (D527) and STP booking (D529).
+"""End-to-end PostgreSQL + API verification for persisted exchange intake (D527), STP booking (D529), and hosted importer + Risk -> Margin analytics (D532).
 
 Verifies:
 - RLS private_storage refusal and immutability triggers on all 9 exchange intake and STP tables.
@@ -11,8 +11,14 @@ Verifies:
   direct-SQL publication_xid freshness enforcement (H1), effective-time party filtering (H2), and cross-endpoint requestId collision (409).
 - D375 commit-certified historical cutoff isolation and historical write refusal.
 - Persisted clearing statement intake and reconciliation (Matched, VarianceObserved, CoverageIncomplete)
-  across both SyntheticMarginProxy (CME SPAN 2 & ICE IRM 2) and ExplicitInputs modes.
+  across SyntheticMarginProxy (CME SPAN 2 & ICE IRM 2), ExplicitInputs, and live InternalBooks modes (D532).
+- Hosted-safe OperatorRetainedFile document import (settlements, clearing statements, CME FIXML, ICE FIX 4.4,
+  Broker JSON drop-copy) with SHA-256 receipts, path-traversal/XXE/checksum refusals, and D238 idempotency (D532).
+- Live Risk -> Margin analytics (/api/margin/catalog & /api/margin/evaluate) across NativeScenarioScan,
+  LocalSpanRiskArray, and BcbsIoscoSchedule with independent exact arithmetic, RBAC, and D375 cutoff isolation (D532).
 """
+from decimal import Decimal, ROUND_HALF_EVEN
+import hashlib
 import json
 import time
 from uuid import uuid4
@@ -779,4 +785,923 @@ def run_checks(url, query, manifest):
     trader.call('market/current', {})
     print('PASS D529 adversarial regressions: H1 (publication_xid/rev=1), H2 (effective_at filtering), M2 (superseded account mapping 409), cross-endpoint requestId collision (409) & rotated-snapshotId whitespace-normalized replay', flush=True)
 
+    # 15. D532 Hosted-safe OperatorRetainedFile imports (Settlements JSON, Clearing Statements JSON, CME FIXML, ICE FIX 4.4, Broker JSON)
+    def _build_fix44(fields: list[tuple[int, str]]) -> str:
+        soh = "\x01"
+        body = "".join(f"{tag}={val}{soh}" for tag, val in fields)
+        header_and_body = f"8=FIX.4.4{soh}9={len(body.encode('utf-8'))}{soh}{body}"
+        checksum = sum(header_and_body.encode("utf-8")) & 0xFF
+        return f"{header_and_body}10={checksum:03d}{soh}"
 
+    ret_settle_payload = json.dumps(
+        {
+            "settlements": [
+                {
+                    "exchangeCode": "NYMEX",
+                    "productCode": "SYN_NG",
+                    "contractCode": "SYN_NG_202102",
+                    "maturityPeriod": "2021-02",
+                    "instrumentKind": "Future",
+                    "businessDate": intake_date,
+                    "observedAtUtc": obs_cut,
+                    "role": "DailySettlement",
+                    "publicationState": "Final",
+                    "revisionNumber": 1,
+                    "price": "3.310",
+                    "currencyCode": "USD",
+                    "quoteUnitCode": "MMBtu",
+                    "volume": "900",
+                    "openInterest": "14000",
+                }
+            ]
+        }
+    )
+    ret_settle_sha = hashlib.sha256(ret_settle_payload.encode("utf-8")).hexdigest()
+
+    # Unauthorized callers refused (403)
+    for denied_client in (viewer, trader, risk):
+        denied_client.call(
+            "exchange-intake/import/settlements",
+            {
+                "requestId": str(uuid4()),
+                "providerCode": "CME",
+                "fileName": "op-settle.json",
+                "rawPayload": ret_settle_payload,
+            },
+            expected=403,
+        )
+        denied_client.call(
+            "exchange-intake/import/clearing-statements",
+            {
+                "requestId": str(uuid4()),
+                "providerCode": "CME",
+                "fileName": "op-stmt.json",
+                "rawPayload": '{"statements":[]}',
+            },
+            expected=403,
+        )
+        denied_client.call(
+            "exchange-intake/import/executions",
+            {
+                "requestId": str(uuid4()),
+                "format": "CmeFixml",
+                "providerCode": "CME",
+                "fileName": "op-stp.xml",
+                "rawPayload": "<FIXML/>",
+            },
+            expected=403,
+        )
+
+    # Path traversal and malformed XML/FIX refused (422)
+    assert (
+        editor.call(
+            "exchange-intake/import/settlements",
+            {
+                "requestId": str(uuid4()),
+                "providerCode": "CME",
+                "fileName": "../escape.json",
+                "rawPayload": ret_settle_payload,
+            },
+            expected=422,
+        )["code"]
+        == "exchange_intake_input"
+    )
+    assert (
+        editor.call(
+            "exchange-intake/import/executions",
+            {
+                "requestId": str(uuid4()),
+                "format": "CmeFixml",
+                "providerCode": "ICE",
+                "fileName": "mismatch.xml",
+                "rawPayload": "<FIXML/>",
+            },
+            expected=422,
+        )["code"]
+        == "exchange_intake_input"
+    )
+    assert (
+        editor.call(
+            "exchange-intake/import/executions",
+            {
+                "requestId": str(uuid4()),
+                "format": "CmeFixml",
+                "providerCode": "CME",
+                "fileName": "xxe.xml",
+                "rawPayload": '<!DOCTYPE foo [<!ENTITY x SYSTEM "file:///etc/passwd">]><FIXML/>',
+            },
+            expected=422,
+        )["code"]
+        == "connector_response"
+    )
+
+    # Stage retained settlements JSON -> OperatorRetainedFile provenance, exact SHA-256, D238 replay & conflict 409, zero phantom batches
+    ret_req_1 = str(uuid4())
+    ret_settle_body = {
+        "requestId": ret_req_1,
+        "providerCode": "CME",
+        "fileName": "op-settle-20201218.json",
+        "rawPayload": ret_settle_payload,
+    }
+    ret_s1 = editor.call("exchange-intake/import/settlements", ret_settle_body)
+    assert (
+        ret_s1["insertedCount"] == 1
+        and ret_s1["duplicateCount"] == 0
+        and ret_s1["replayed"] is False
+    ), ret_s1
+    ret_s1_replay = editor.call("exchange-intake/import/settlements", ret_settle_body)
+    assert (
+        ret_s1_replay["replayed"] is True
+        and ret_s1_replay["batchId"] == ret_s1["batchId"]
+    ), ret_s1_replay
+    ret_s1_conflict = editor.call(
+        "exchange-intake/import/settlements",
+        {**ret_settle_body, "fileName": "different-name.json"},
+        expected=409,
+    )
+    assert ret_s1_conflict["code"] == "exchange_request_conflict", ret_s1_conflict
+    batches_before_dup = int(
+        query(
+            f"SELECT count(*) FROM market_data.exchange_intake_batches WHERE catalog_id='{manifest['catalogId']}';"
+        ).strip()
+    )
+    ret_s1_dup = editor.call(
+        "exchange-intake/import/settlements",
+        {**ret_settle_body, "requestId": str(uuid4())},
+    )
+    assert (
+        ret_s1_dup["insertedCount"] == 0
+        and ret_s1_dup["duplicateCount"] == 1
+        and ret_s1_dup["batchId"] == ret_s1["batchId"]
+    ), ret_s1_dup
+    batches_after_dup = int(
+        query(
+            f"SELECT count(*) FROM market_data.exchange_intake_batches WHERE catalog_id='{manifest['catalogId']}';"
+        ).strip()
+    )
+    assert batches_after_dup == batches_before_dup, (
+        "Duplicate retained settlement file created phantom batch"
+    )
+
+    # H2 regression: >32 KiB retained payload (exceeding Kestrel's default 32 KiB limit) uploads cleanly within the 4 MiB route cap
+    padded_settle_payload = json.dumps(
+        {
+            "settlements": [
+                {
+                    "exchangeCode": "NYMEX",
+                    "productCode": "SYN_NG",
+                    "contractCode": "SYN_NG_202103",
+                    "maturityPeriod": "2021-03",
+                    "instrumentKind": "Future",
+                    "businessDate": intake_date,
+                    "observedAtUtc": f"{intake_date}T16:00:00Z",
+                    "role": "DailySettlement",
+                    "publicationState": "Final",
+                    "revisionNumber": 1,
+                    "price": "3.310",
+                    "currencyCode": "USD",
+                    "quoteUnitCode": "MMBtu",
+                }
+            ]
+        }
+    ) + (" " * 42000)
+    assert len(padded_settle_payload.encode("utf-8")) > 40000
+    assert (
+        editor.call(
+            "exchange-intake/import/settlements",
+            {
+                "requestId": str(uuid4()),
+                "providerCode": "CME",
+                "fileName": "op-settle-large-42k.json",
+                "rawPayload": padded_settle_payload,
+            },
+        )["insertedCount"]
+        == 1
+    )
+
+    # Stage retained STP executions in all 3 formats (CME FIXML, ICE FIX 4.4, Broker Drop-Copy JSON)
+    ret_fixml = f"""<FIXML><Batch Complete="true">
+      <TrdCaptRpt ExecID="OP-CME-RET-01" Rev="1" TransTyp="0" TrdDt="{intake_date}" TxnTm="{intake_date}T15:20:00Z" LastQty="2" LastPx="3.275" Ccy="USD" PxUOM="MMBtu" ClrHouse="CME_CLEARING">
+        <Instrmt Sym="SYN_NG" ID="SYN_NG_202101" Exch="NYMEX" SecTyp="FUT" MMY="202101" />
+        <RptSide Side="1" Acct="ACCT-01" PosEfct="O"><Pty ID="FCM-01" R="4" /></RptSide>
+      </TrdCaptRpt>
+    </Batch></FIXML>"""
+    assert (
+        editor.call(
+            "exchange-intake/import/executions",
+            {
+                "requestId": str(uuid4()),
+                "format": "CmeFixml",
+                "providerCode": "CME",
+                "fileName": "op-cme-stp.xml",
+                "rawPayload": ret_fixml,
+            },
+        )["insertedCount"]
+        == 1
+    )
+
+    ret_ice_fix = _build_fix44(
+        [
+            (35, "AE"),
+            (17, "OP-ICE-RET-01"),
+            (571, "TR-OP-ICE-01"),
+            (487, "0"),
+            (75, "20201218"),
+            (60, "20201218-15:25:00.000"),
+            (55, "SYN_H"),
+            (48, "SYN_H_202101"),
+            (207, "IFED"),
+            (9002, "ICE_CLEAR_EUROPE"),
+            (167, "FUT"),
+            (200, "202101"),
+            (54, "2"),
+            (32, "3"),
+            (31, "3.185"),
+            (15, "USD"),
+            (996, "MMBtu"),
+            (1, "ACCT-ICE-01"),
+            (439, "FCM-02"),
+            (77, "O"),
+        ]
+    )
+    assert (
+        editor.call(
+            "exchange-intake/import/executions",
+            {
+                "requestId": str(uuid4()),
+                "format": "IceFix44",
+                "providerCode": "ICE",
+                "fileName": "op-ice-stp.fix",
+                "rawPayload": ret_ice_fix,
+            },
+        )["insertedCount"]
+        == 1
+    )
+
+    ret_broker_json = json.dumps(
+        {
+            "complete": True,
+            "executions": [
+                {
+                    "executionId": "OP-BRK-RET-01",
+                    "revisionNumber": 1,
+                    "tradeDate": intake_date,
+                    "executedAtUtc": f"{intake_date}T16:10:00Z",
+                    "exchangeCode": "SYNTH_EEX",
+                    "clearingHouseCode": "SYNTH_ECC",
+                    "instrumentKind": "Future",
+                    "productCode": "SYN_DE_BASE",
+                    "contractCode": "SYN_DE_BASE_202101",
+                    "maturityPeriod": "2021-01",
+                    "side": "Buy",
+                    "quantityLots": "1",
+                    "executionPrice": "74.50",
+                    "currencyCode": "EUR",
+                    "priceUnitCode": "MWh",
+                    "accountCode": "ACCT-EU-01",
+                    "clearingFirmCode": "FCM-09",
+                    "status": "New",
+                }
+            ],
+        }
+    )
+    assert (
+        editor.call(
+            "exchange-intake/import/executions",
+            {
+                "requestId": str(uuid4()),
+                "format": "BrokerDropCopyJson",
+                "providerCode": "BROKER",
+                "fileName": "op-broker-dc.json",
+                "rawPayload": ret_broker_json,
+            },
+        )["insertedCount"]
+        == 1
+    )
+
+    # Verify OperatorRetainedFile provenance & exact SHA-256 on staged settlement
+    after_ret = editor.call(f"exchange-intake?snapshotId={snap_id}")
+    op_settle_row = next(
+        s for s in after_ret["settlements"] if s["contractCode"] == "SYN_NG_202102"
+    )
+    assert (
+        op_settle_row["provenanceKind"] == "OperatorRetainedFile"
+        and op_settle_row["documentSha256"] == ret_settle_sha
+    ), op_settle_row
+
+    # Historical context blocks all 3 retained-file import endpoints (422 exchange_intake_historical)
+    editor.call(
+        "market/context",
+        {
+            "effectiveOn": "2020-12-18",
+            "knownAt": cutoff_before_stp_book,
+            "mode": "at",
+            "selection": "latest_correction",
+        },
+    )
+    for h_path, h_body in (
+        (
+            "exchange-intake/import/settlements",
+            {
+                "requestId": str(uuid4()),
+                "providerCode": "CME",
+                "fileName": "hist.json",
+                "rawPayload": ret_settle_payload,
+            },
+        ),
+        (
+            "exchange-intake/import/clearing-statements",
+            {
+                "requestId": str(uuid4()),
+                "providerCode": "CME",
+                "fileName": "hist-cs.json",
+                "rawPayload": '{"statements":[]}',
+            },
+        ),
+        (
+            "exchange-intake/import/executions",
+            {
+                "requestId": str(uuid4()),
+                "format": "CmeFixml",
+                "providerCode": "CME",
+                "fileName": "hist.xml",
+                "rawPayload": ret_fixml,
+            },
+        ),
+    ):
+        assert (
+            editor.call(h_path, h_body, expected=422)["code"]
+            == "exchange_intake_historical"
+        ), h_path
+    editor.call("market/current", {})
+    print(
+        "PASS D532 OperatorRetainedFile imports: Settlements JSON (incl. >42 KiB upload), Clearing Statements JSON, CME FIXML, ICE FIX 4.4 & Broker JSON verified with SHA-256, RBAC, D238 dedup and historical block",
+        flush=True,
+    )
+
+    # 16. D532 Live InternalBooks clearing reconciliation + 17. Risk -> Margin analytics (/api/margin/catalog & /api/margin/evaluate)
+    # First inspect live Risk -> Margin catalog & RBAC
+    margin_ctx_r = {
+        "snapshotId": r_snap,
+        "convention": manifest["futuresConvention"],
+        "knowledgeMode": "current",
+        "contextId": None,
+    }
+    for denied_client, d_snap in (
+        (viewer, v_snap),
+        (editor, snap_id),
+        (trader, t_snap),
+    ):
+        d_ctx = {
+            "snapshotId": d_snap,
+            "convention": manifest["futuresConvention"],
+            "knowledgeMode": "current",
+            "contextId": None,
+        }
+        denied_client.call("margin/catalog", {"context": d_ctx}, expected=403)
+        denied_client.call(
+            "margin/evaluate",
+            {
+                "context": d_ctx,
+                "methodology": "NativeScenarioScan",
+                "shockFraction": "0.10",
+            },
+            expected=403,
+        )
+
+    m_cat = risk.call("margin/catalog", {"context": margin_ctx_r})
+    assert m_cat["working"] is True and m_cat["valuedFuturesPositions"] >= 3, m_cat
+    assert [m["id"] for m in m_cat["methodologies"]] == [
+        "NativeScenarioScan",
+        "LocalSpanRiskArray",
+        "BcbsIoscoSchedule",
+    ], m_cat["methodologies"]
+    assert any(b["id"] == book_a["id"] for b in m_cat["books"]), m_cat["books"]
+
+    # Evaluate NativeScenarioScan on Book A with explicit 0.10 shock and 0.90 maintenance ratio
+    def _q2(val: Decimal) -> Decimal:
+        return val.quantize(Decimal("0.01"), rounding=ROUND_HALF_EVEN)
+
+    native_eval = risk.call(
+        "margin/evaluate",
+        {
+            "context": margin_ctx_r,
+            "methodology": "NativeScenarioScan",
+            "bookIds": [book_a["id"]],
+            "grossPositionMargined": False,
+            "shockFraction": "0.10",
+            "maintenanceRatio": "0.90",
+        },
+    )
+    assert (
+        native_eval["resultKind"] == "InternalEstimate"
+        and native_eval["isOfficialClearingStatement"] is False
+    ), native_eval
+    assert (
+        len(native_eval["currencySummaries"]) >= 1
+        and len(native_eval["contracts"]) >= 1
+    ), native_eval
+    usd_sum = next(
+        s for s in native_eval["currencySummaries"] if s["currencyCode"] == "usd"
+    )
+    assert len(usd_sum["inputSha256"]) == 64 and len(usd_sum["outputSha256"]) == 64, (
+        usd_sum
+    )
+
+    # Independent exact arithmetic verification on Book A USD futures contracts:
+    # For linear futures under ±10% quote shock: StandaloneIM == round(|grossNotional| * 0.10, 0.01)
+    # and PortfolioIM == max(0, -(sum DownPV - sum BasePV), -(sum UpPV - sum BasePV)), Maintenance == round(PortfolioIM * 0.90, 0.01).
+    usd_contracts = [c for c in native_eval["contracts"] if c["currencyCode"] == "usd"]
+    gas_c = next(
+        c for c in usd_contracts if c["futuresSeriesCode"] == "test_gas_202101"
+    )
+    assert Decimal(gas_c["longLots"]) >= Decimal(20) and Decimal(
+        gas_c["shortLots"]
+    ) >= Decimal(4), gas_c
+    for c in usd_contracts:
+        expected_im = _q2(Decimal(c["grossNotional"]) * Decimal("0.10"))
+        assert Decimal(c["standaloneIm"]) == expected_im, (c, expected_im)
+        delta_down = Decimal(c["downShockPv"]) - Decimal(c["basePv"])
+        delta_up = Decimal(c["upShockPv"]) - Decimal(c["basePv"])
+        assert delta_down == -delta_up, (c, delta_down, delta_up)
+        assert abs(delta_down) == expected_im, (c, delta_down, expected_im)
+
+    sum_base = sum((Decimal(c["basePv"]) for c in usd_contracts), Decimal(0))
+    sum_down = sum((Decimal(c["downShockPv"]) for c in usd_contracts), Decimal(0))
+    sum_up = sum((Decimal(c["upShockPv"]) for c in usd_contracts), Decimal(0))
+    expected_port_im = max(Decimal(0), -(sum_down - sum_base), -(sum_up - sum_base))
+    assert Decimal(usd_sum["portfolioInitialMargin"]) == _q2(expected_port_im), (
+        usd_sum,
+        expected_port_im,
+    )
+    assert Decimal(usd_sum["maintenanceMargin"]) == _q2(
+        Decimal(usd_sum["portfolioInitialMargin"]) * Decimal("0.90")
+    ), usd_sum
+
+    # High-precision decimal shockFraction still produces a valid <=64-char parameterSetVersion
+    hi_prec_eval = risk.call(
+        "margin/evaluate",
+        {
+            "context": margin_ctx_r,
+            "methodology": "NativeScenarioScan",
+            "bookIds": [book_a["id"]],
+            "shockFraction": "0.123456789012345678",
+        },
+    )
+    assert len(hi_prec_eval["parameterSetVersion"]) <= 64, hi_prec_eval[
+        "parameterSetVersion"
+    ]
+
+    # Gross position margined on Book A (which holds both long +20+ and short -4 on test_gas_202101) strictly exceeds netted IM!
+    gross_eval = risk.call(
+        "margin/evaluate",
+        {
+            "context": margin_ctx_r,
+            "methodology": "NativeScenarioScan",
+            "bookIds": [book_a["id"]],
+            "grossPositionMargined": True,
+            "shockFraction": "0.10",
+        },
+    )
+    gross_usd = next(
+        s for s in gross_eval["currencySummaries"] if s["currencyCode"] == "usd"
+    )
+    assert Decimal(gross_usd["portfolioInitialMargin"]) > Decimal(
+        usd_sum["portfolioInitialMargin"]
+    ), (gross_usd, usd_sum)
+    assert gross_usd["maintenanceMargin"] is None, gross_usd
+
+    # Evaluate Clean-Room 16-Scenario Local SPAN on Book A:
+    # With extremeMoveMultiplier=3.0 and extremeMoveCoverFraction=0.35, extreme loss = 0.35 * 3.0 = 1.05x per-lot scan (> 1.0x),
+    # InitialMargin = round(MaintenanceMargin * 1.10, 0.01), StandaloneImSum >= PortfolioInitialMargin, and zero duplicate component rows!
+    span_eval = risk.call(
+        "margin/evaluate",
+        {
+            "context": margin_ctx_r,
+            "methodology": "LocalSpanRiskArray",
+            "bookIds": [book_a["id"]],
+            "grossPositionMargined": False,
+            "priceScanFraction": "0.10",
+            "intraCommoditySpreadRate": "0",
+            "extremeMoveMultiplier": "3.0",
+            "extremeMoveCoverFraction": "0.35",
+            "initialToMaintenanceRatio": "1.10",
+        },
+    )
+    assert (
+        span_eval["adapterId"] == "span_clean_room_local"
+        and span_eval["resultKind"] == "InternalEstimate"
+    ), span_eval
+    span_usd = next(
+        s for s in span_eval["currencySummaries"] if s["currencyCode"] == "usd"
+    )
+    assert span_usd["maintenanceMargin"] is not None, span_usd
+    assert Decimal(span_usd["portfolioInitialMargin"]) == _q2(
+        Decimal(span_usd["maintenanceMargin"]) * Decimal("1.10")
+    ), span_usd
+    assert Decimal(span_usd["standaloneImSum"]) >= Decimal(
+        span_usd["portfolioInitialMargin"]
+    ), span_usd
+    assert Decimal(span_usd["nettingBenefit"]) == Decimal(
+        span_usd["standaloneImSum"]
+    ) - Decimal(span_usd["portfolioInitialMargin"]), span_usd
+    span_comp_keys = [
+        (c["currencyCode"], c["component"], c["groupCode"])
+        for c in span_eval["components"]
+    ]
+    assert len(span_comp_keys) == len(set(span_comp_keys)), (
+        "Duplicate SPAN component rows emitted",
+        span_comp_keys,
+    )
+
+    # Evaluate BCBS-IOSCO Standardized Schedule on Book A:
+    # Exact GrossIM = sum(Notional * 0.15) rounded once, NetIM = round(GrossIM * (0.4 + 0.6 * 0.60), 0.01) = round(GrossIM * 0.76, 0.01),
+    # PV fields are explicitly null (not misleadingly populated with margin figures), and NGR=1 gives exact Standalone==Portfolio!
+    sched_eval = risk.call(
+        "margin/evaluate",
+        {
+            "context": margin_ctx_r,
+            "methodology": "BcbsIoscoSchedule",
+            "bookIds": [book_a["id"]],
+            "grossPositionMargined": False,
+            "direction": "Posted",
+            "commodityAddOnRate": "0.15",
+            "netToGrossRatio": "0.60",
+        },
+    )
+    assert (
+        sched_eval["adapterId"] == "bilateral_standardized_schedule"
+        and sched_eval["resultKind"] == "InternalEstimate"
+    ), sched_eval
+    sched_usd = next(
+        s for s in sched_eval["currencySummaries"] if s["currencyCode"] == "usd"
+    )
+    expected_gross_sched = _q2(
+        sum(
+            (Decimal(c["grossNotional"]) * Decimal("0.15") for c in usd_contracts),
+            Decimal(0),
+        )
+    )
+    expected_net_sched = _q2(expected_gross_sched * Decimal("0.76"))
+    assert Decimal(sched_usd["standaloneImSum"]) == expected_gross_sched, (
+        sched_usd,
+        expected_gross_sched,
+    )
+    assert Decimal(sched_usd["portfolioInitialMargin"]) == expected_net_sched, (
+        sched_usd,
+        expected_net_sched,
+    )
+    assert all(
+        c["basePv"] is None and c["downShockPv"] is None and c["upShockPv"] is None
+        for c in sched_eval["contracts"]
+    ), sched_eval["contracts"]
+    sched_ngr1 = risk.call(
+        "margin/evaluate",
+        {
+            "context": margin_ctx_r,
+            "methodology": "BcbsIoscoSchedule",
+            "bookIds": [book_a["id"]],
+            "grossPositionMargined": False,
+            "direction": "Posted",
+            "commodityAddOnRate": "0.15",
+            "netToGrossRatio": "1",
+        },
+    )
+    sched_ngr1_usd = next(
+        s for s in sched_ngr1["currencySummaries"] if s["currencyCode"] == "usd"
+    )
+    assert sched_ngr1_usd["standaloneImSum"] == sched_ngr1_usd[
+        "portfolioInitialMargin"
+    ] and Decimal(sched_ngr1_usd["nettingBenefit"]) == Decimal(0), sched_ngr1_usd
+
+    # Missing/invalid margin parameters fail closed (422), including omitted initialToMaintenanceRatio (H6: zero silent default!)
+    for bad_req in (
+        {
+            "context": margin_ctx_r,
+            "methodology": "NativeScenarioScan",
+            "shockFraction": "",
+        },
+        {
+            "context": margin_ctx_r,
+            "methodology": "LocalSpanRiskArray",
+            "priceScanFraction": "0.10",
+            "intraCommoditySpreadRate": "0",
+            "extremeMoveMultiplier": "3.0",
+            "extremeMoveCoverFraction": "0.35",
+        },
+        {
+            "context": margin_ctx_r,
+            "methodology": "LocalSpanRiskArray",
+            "priceScanFraction": "0.10",
+            "intraCommoditySpreadRate": "0",
+            "extremeMoveMultiplier": "3.0",
+            "extremeMoveCoverFraction": "0.35",
+            "initialToMaintenanceRatio": "0.95",
+        },
+        {
+            "context": margin_ctx_r,
+            "methodology": "BcbsIoscoSchedule",
+            "grossPositionMargined": True,
+            "direction": "Posted",
+            "commodityAddOnRate": "0.15",
+            "netToGrossRatio": "0.60",
+        },
+        {"context": margin_ctx_r, "methodology": "UnknownMethod"},
+    ):
+        risk.call("margin/evaluate", bad_req, expected=422)
+
+    # D375 Historical Cutoff isolation on Risk -> Margin: cutoff BEFORE STP & manual bookings sees fewer positions & smaller IM!
+    risk.call(
+        "market/context",
+        {
+            "effectiveOn": "2020-12-18",
+            "knownAt": cutoff_before_stp_book,
+            "mode": "at",
+            "selection": "latest_correction",
+        },
+    )
+    r_hist_ws = risk.call("workspace")
+    r_hist_snap = initial_frame(r_hist_ws, "2020-12-18")["id"]
+    r_hist_ctx = {
+        "snapshotId": r_hist_snap,
+        "convention": manifest["futuresConvention"],
+        "knowledgeMode": "retained",
+        "contextId": r_hist_ws["context"]["contextId"],
+    }
+    m_cat_hist = risk.call("margin/catalog", {"context": r_hist_ctx})
+    assert (
+        m_cat_hist["working"] is False
+        and m_cat_hist["totalFuturesPositions"] < m_cat["totalFuturesPositions"]
+    ), (m_cat_hist, m_cat)
+    risk.call("market/current", {})
+    print(
+        "PASS D532 Risk -> Margin analytics: NativeScenarioScan, LocalSpanRiskArray & BcbsIoscoSchedule verified with independent exact math, RBAC, fail-closed validation and D375 cutoff isolation",
+        flush=True,
+    )
+
+    # 16b. Map an explicit clearing contract to the gas series and retain a matching position statement.
+    # Its stated VM deliberately equals execution P&L: reconciliation must still report unavailable book VM.
+    editor.call(
+        "exchange-intake/mappings/save",
+        {
+            "requestId": str(uuid4()),
+            "snapshotId": snap_id,
+            "expectedRevision": 0,
+            "providerCode": "CME",
+            "exchangeCode": "NYMEX",
+            "productCode": "SYN_NG",
+            "contractCode": "SYN_NG_LIVE_202101",
+            "maturityPeriod": "2021-01",
+            "instrumentKind": "Future",
+            "optionRight": None,
+            "strikePrice": None,
+            "definitionRevisionId": gas_series["definitionRevisionId"],
+            "seriesId": gas_series["seriesId"],
+            "sourceCode": "fixture",
+        },
+    )
+    live_stmt_payload = json.dumps(
+        {
+            "statements": [
+                {
+                    "statementId": "OP-LIVE-BOOK-A-01",
+                    "revisionNumber": 1,
+                    "clearingHouseCode": "CME_CLEARING",
+                    "clearingFirmCode": "FCM-01",
+                    "accountCode": "ACCT-01",
+                    "accountClass": "CustomerSegregated",
+                    "businessDate": intake_date,
+                    "asOfUtc": f"{intake_date}T22:00:00Z",
+                    "sourceVersion": "operator_live_reconcile_v1",
+                    "positions": [
+                        {
+                            "exchangeCode": "NYMEX",
+                            "productCode": "SYN_NG",
+                            "contractCode": "SYN_NG_LIVE_202101",
+                            "maturityPeriod": "2021-01",
+                            "instrumentKind": "Future",
+                            "longLots": gas_c["longLots"],
+                            "shortLots": gas_c["shortLots"],
+                            "settlementPrice": gas_c["markPrice"],
+                            "currencyCode": "USD",
+                            "variationMarginAmount": gas_c["executionPnl"],
+                        }
+                    ],
+                    "requirements": [
+                        {
+                            "component": "InitialMargin",
+                            "currencyCode": "USD",
+                            "amount": usd_sum["portfolioInitialMargin"],
+                            "methodCode": "INTERNAL_SCAN",
+                        },
+                        {
+                            "component": "VariationMargin",
+                            "currencyCode": "USD",
+                            "amount": gas_c["executionPnl"],
+                            "methodCode": "DAILY_MTM",
+                        },
+                    ],
+                }
+            ]
+        }
+    )
+    assert (
+        editor.call(
+            "exchange-intake/import/clearing-statements",
+            {
+                "requestId": str(uuid4()),
+                "providerCode": "CME",
+                "fileName": "op-live-book-a-stmt.json",
+                "rawPayload": live_stmt_payload,
+            },
+        )["insertedCount"]
+        == 1
+    )
+    live_stmt_rec = next(
+        cs
+        for cs in risk.call(f"exchange-intake?snapshotId={r_snap}")[
+            "clearingStatements"
+        ]
+        if cs["statementId"] == "OP-LIVE-BOOK-A-01"
+    )
+    assert live_stmt_rec["provenanceKind"] == "OperatorRetainedFile", live_stmt_rec
+
+    # viewer & editor lack ReadTrades -> 403 on InternalBooks
+    for denied_client, d_snap in ((viewer, v_snap), (editor, snap_id)):
+        denied_client.call(
+            "exchange-intake/clearing-statements/reconcile",
+            {
+                "snapshotId": d_snap,
+                "statementRecordId": live_stmt_rec["id"],
+                "mode": "InternalBooks",
+                "bookIds": [book_a["id"]],
+            },
+            expected=403,
+        )
+
+    # trader (ReadTrades, NO RunScenario) compares positions without inventing VM, but gets 403 if shockFraction supplied!
+    t_live_rec = trader.call(
+        "exchange-intake/clearing-statements/reconcile",
+        {
+            "snapshotId": t_snap,
+            "statementRecordId": live_stmt_rec["id"],
+            "mode": "InternalBooks",
+            "bookIds": [book_a["id"]],
+        },
+    )
+    assert (
+        t_live_rec["positionBasis"] == "InternalFuturesBooks"
+        and t_live_rec["bookScopeLabel"] == "Book A"
+    ), t_live_rec
+    gas_pos_diff = next(
+        p
+        for p in t_live_rec["positionDifferences"]
+        if "SYN_NG_LIVE_202101" in p["contractKey"]
+    )
+    assert (
+        gas_pos_diff["status"] == "VariationMarginMismatch"
+        and gas_pos_diff["bookLongLots"] == gas_c["longLots"]
+        and gas_pos_diff["bookShortLots"] == gas_c["shortLots"]
+    ), gas_pos_diff
+    trader.call(
+        "exchange-intake/clearing-statements/reconcile",
+        {
+            "snapshotId": t_snap,
+            "statementRecordId": live_stmt_rec["id"],
+            "mode": "InternalBooks",
+            "bookIds": [book_a["id"]],
+            "scenarioShockFraction": "0.10",
+        },
+        expected=403,
+    )
+
+    # risk (ReadTrades + RunScenario) succeeds WITH shockFraction=0.10 -> native RiskEngine IM matches stated portfolioInitialMargin!
+    r_live_rec = risk.call(
+        "exchange-intake/clearing-statements/reconcile",
+        {
+            "snapshotId": r_snap,
+            "statementRecordId": live_stmt_rec["id"],
+            "mode": "InternalBooks",
+            "bookIds": [book_a["id"]],
+            "scenarioShockFraction": "0.10",
+        },
+    )
+    assert (
+        r_live_rec["positionBasis"] == "InternalFuturesBooks"
+        and r_live_rec["provenanceKind"] == "InternalEstimate"
+    ), r_live_rec
+    assert (
+        r_live_rec["marginProxySummary"]["adapterId"]
+        == "native_futures_pv_scenario_scan"
+        and r_live_rec["marginProxySummary"]["initialMargin"]
+        == usd_sum["portfolioInitialMargin"]
+    ), r_live_rec
+    im_line = next(
+        m for m in r_live_rec["marginDifferences"] if m["component"] == "InitialMargin"
+    )
+    assert (
+        im_line["matched"] is True
+        and im_line["coverageComplete"] is True
+        and Decimal(im_line["variance"]) == Decimal(0)
+    ), im_line
+
+    # A position's execution P&L is not a daily variation-margin determination.
+    vm_line = next(m for m in r_live_rec["marginDifferences"] if m["component"] == "VariationMargin")
+    assert vm_line["coverageComplete"] is False and vm_line["assessedAmount"] is None, vm_line
+    assert gas_pos_diff["bookVariationMargin"] is None, gas_pos_diff
+    explicit_vm = trader.call("exchange-intake/clearing-statements/reconcile", {
+        "snapshotId": t_snap, "statementRecordId": live_stmt_rec["id"],
+        "mode": "InternalBooks", "bookIds": [book_a["id"]], "assessedVariationMargin": "123.45"})
+    explicit_line = next(m for m in explicit_vm["marginDifferences"] if m["component"] == "VariationMargin")
+    assert Decimal(explicit_line["assessedAmount"]) == Decimal("123.45"), explicit_line
+
+    assert r_live_rec["status"] == "CoverageIncomplete", r_live_rec
+    assert all(p["bookVariationMargin"] is None for p in explicit_vm["positionDifferences"]), explicit_vm
+
+    # Distinct clearing contracts for one internal series cannot be selected by row order.
+    alias_mapping = {"requestId": str(uuid4()), "snapshotId": snap_id, "expectedRevision": 0,
+        "providerCode": "CME", "exchangeCode": "NYMEX", "productCode": "SYN_NG",
+        "contractCode": "SYN_AMBIGUOUS_202101", "maturityPeriod": "2021-01", "instrumentKind": "Future",
+        "optionRight": None, "strikePrice": None, "definitionRevisionId": gas_series["definitionRevisionId"],
+        "seriesId": gas_series["seriesId"], "sourceCode": "fixture"}
+    editor.call("exchange-intake/mappings/save", alias_mapping)
+    ambiguous_payload = json.loads(live_stmt_payload)
+    ambiguous_statement = ambiguous_payload["statements"][0]
+    ambiguous_statement["statementId"] = "OP-AMBIGUOUS-BOOK-A-01"
+    original_position = ambiguous_statement["positions"][0]
+    ambiguous_statement["positions"].append({**original_position, "contractCode": alias_mapping["contractCode"]})
+    editor.call("exchange-intake/import/clearing-statements", {
+        "requestId": str(uuid4()), "providerCode": "CME", "fileName": "op-ambiguous-book-a-stmt.json",
+        "rawPayload": json.dumps(ambiguous_payload)})
+    ambiguous_record = next(cs for cs in trader.call(f"exchange-intake?snapshotId={t_snap}")["clearingStatements"]
+        if cs["statementId"] == ambiguous_statement["statementId"])
+    ambiguous_error = trader.call("exchange-intake/clearing-statements/reconcile", {
+        "snapshotId": t_snap, "statementRecordId": ambiguous_record["id"],
+        "mode": "InternalBooks", "bookIds": [book_a["id"]]}, expected=422)
+    assert ambiguous_error["code"] == "exchange_reconcile_mapping", ambiguous_error
+
+    # Duplicate provider aliases for one coordinate stay unambiguous, despite the other mapping.
+    editor.call("exchange-intake/mappings/save", {**alias_mapping, "requestId": str(uuid4()),
+        "providerCode": "SYN_PROVIDER", "contractCode": "SYN_NG_LIVE_202101"})
+    unique_match = trader.call("exchange-intake/clearing-statements/reconcile", {
+        "snapshotId": t_snap, "statementRecordId": live_stmt_rec["id"],
+        "mode": "InternalBooks", "bookIds": [book_a["id"]]})
+    assert unique_match["status"] == "CoverageIncomplete", unique_match
+    assert any("SYN_NG_LIVE_202101" in p["contractKey"] and p["bookLongLots"] == gas_c["longLots"]
+        for p in unique_match["positionDifferences"]), unique_match
+
+    # Latest mapping selection precedes filtering by its native target, including historical reads.
+    retarget = {"requestId": str(uuid4()), "snapshotId": snap_id, "expectedRevision": 0,
+        "providerCode": "CME", "exchangeCode": "NYMEX", "productCode": "SYN_NG",
+        "contractCode": "SYN_RETARGET_202101", "maturityPeriod": "2021-01", "instrumentKind": "Future",
+        "optionRight": None, "strikePrice": None, "definitionRevisionId": gas_series["definitionRevisionId"],
+        "seriesId": gas_series["seriesId"], "sourceCode": "fixture"}
+    editor.call("exchange-intake/mappings/save", retarget)
+    before_retarget = query("SELECT clock_timestamp();").strip()
+    other_series = next(x for x in e_read["seriesChoices"] if x["seriesId"] != gas_series["seriesId"])
+    editor.call("exchange-intake/mappings/save", {**retarget, "requestId": str(uuid4()), "expectedRevision": 1,
+        "definitionRevisionId": other_series["definitionRevisionId"], "seriesId": other_series["seriesId"]})
+    def target_mappings(series, cutoff=None):
+        bind = "" if cutoff is None else (
+            f"SELECT security.use_market_context('{manifest['catalogId']}',"
+            f"security.resolve_operation_context('{manifest['catalogId']}','2020-12-18','{cutoff}'));")
+        return json.loads(_run_as_trader_sql(bind +
+            f"SELECT market_data.read_latest_exchange_contract_mappings('{manifest['catalogId']}',ARRAY['{series}'::uuid])::text;").strip().splitlines()[-1])
+    assert not any(x["contractCode"] == retarget["contractCode"] for x in target_mappings(gas_series["seriesId"]))
+    assert any(x["contractCode"] == retarget["contractCode"] and x["revision"] == 2 for x in target_mappings(other_series["seriesId"]))
+    assert any(x["contractCode"] == retarget["contractCode"] and x["revision"] == 1 for x in target_mappings(gas_series["seriesId"], before_retarget))
+
+    # InternalBooks mode rejects caller-supplied bookPositions, synthetic proxy flags, or conflicting assessedRequirements + scenarioShockFraction (422)
+    for bad_rec in (
+        {
+            "snapshotId": r_snap,
+            "statementRecordId": live_stmt_rec["id"],
+            "mode": "InternalBooks",
+            "useStatementPositionsForMarginProxy": True,
+        },
+        {
+            "snapshotId": r_snap,
+            "statementRecordId": live_stmt_rec["id"],
+            "mode": "InternalBooks",
+            "bookIds": [book_a["id"]],
+            "scenarioShockFraction": "0.10",
+            "assessedRequirements": [
+                {
+                    "component": "InitialMargin",
+                    "currencyCode": "USD",
+                    "amount": "100",
+                    "methodCode": "MANUAL",
+                }
+            ],
+        },
+    ):
+        assert (
+            risk.call(
+                "exchange-intake/clearing-statements/reconcile", bad_rec, expected=422
+            )["code"]
+            == "exchange_reconcile_input"
+        )
+    print(
+        "PASS D532 live InternalBooks clearing reconciliation: Book A live futures & native RiskEngine IM match clearing statement with RBAC split (trader positions-only vs risk scenario scan)",
+        flush=True,
+    )
