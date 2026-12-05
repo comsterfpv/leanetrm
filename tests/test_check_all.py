@@ -1165,7 +1165,6 @@ class CheckAllTests(unittest.TestCase):
                 group,
             )
 
-
     def test_programmatic_api_v1_check_runs_in_gate(self) -> None:
         for group in ("all", *ALL_GROUPS):
             commands: list[list[str]] = []

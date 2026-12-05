@@ -2000,3 +2000,14 @@ SHA-256).
 
 See [exact observation reads](../docs/exact-observation-reads.md#bounded-close-visibility-and-header-only-discovery-d530)
 and [historical context](../docs/context.md#bounded-close-visibility-and-header-only-discovery).
+
+
+## Migration 0483 — scoped programmatic API tokens
+
+After the observation and close-read migrations, this adds private token custody
+and append-only audit tables, live token/role scope intersection, and durable
+risk-job token fencing. Revocation, expiry and principal disablement retain
+current-authority checks; no write or administration scope is exposed through
+programmatic tokens. Installation pins the replaced native helper contracts.
+See [programmatic API](../docs/programmatic-api.md) and
+[security](../docs/security.md#programmatic-api-tokens-d531).
