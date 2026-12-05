@@ -11868,3 +11868,127 @@ Not run: `tools/check_all.py`, the Docker release qualification
 (`tools/check_postgresql_upgrade.py`), a published release, an installed host
 and Linux CI. These are branch checks. CI, merge and production deployment are
 separate gates.
+
+
+## Packager read-back (5 December 2026)
+
+D540 makes the release packager read back the bundle it writes, as an installed
+updater would, before the bundle takes its output name. The checks in
+`tests/test_release_packaging.py` run the packager's entry point with a
+synthetic saved image in place of Docker's. The first version of the change had
+fourteen. Against the packager at `231999f9` three of them failed: a migration
+of 1 MiB + 1 byte and a manifest above 1 MiB as written were each packaged and
+reported as a release, and no line of measures was printed. Eight more ended in
+errors for want of the read-back, its bound or its line of measures. The three
+that passed cover what the change keeps: an admitted bundle handed over alone
+and reported, the present inventory, and bundle members that name no owner or
+time of the build. With the read-back all fourteen pass:
+
+- An admitted bundle is alone in the output directory and reported with its
+  hash. It is read back inside the output's directory while nothing is at the
+  output path, and the file read back is the file that takes the output's name.
+  Its members name no owner or time of the build. The present inventory, 489
+  migrations when these checks ran, is packaged and read back with every
+  migration under its own name and bytes.
+- A migration of exactly 1 MiB is admitted. A migration of 1 MiB + 1 byte, a
+  manifest above 1 MiB (5,800 synthetic migration names) and a bundle above the
+  download bound are refused, each with the output directory left empty and no
+  release reported. A bundle above the download bound is refused for its size
+  even when the reader would refuse it too, as an updater refuses it before the
+  download. The line of measures is in a buffered log before the refusal ends
+  the run.
+- A bundle read back for another run id or attempt is refused. So is one whose
+  manifest names another image configuration digest, which the reader alone
+  admits.
+- The download bound admits a bundle of exactly its size and refuses one byte
+  more. An updater polled for a published bundle of exactly the packager's
+  bound starts its download under that bound, and refuses one byte more as
+  `unexpected release asset`.
+
+The change was then revised for a clean cutover. The 768 MiB bound now has one
+definition, `MAXIMUM_BUNDLE_BYTES` in `tools/deploy_release.py`, which the
+packager imports, and the image is inspected only at the read-back. A fifteenth
+check packages an image labelled with another commit. Against the first version
+it failed: the packager refused the image before it wrote a bundle, without the
+read-back's reason. With the revision the bundle is written and measured,
+refused at the read-back as an installed updater would refuse it, and the
+output directory is left empty. The two updater polls now pin 768 MiB itself,
+and a sixteenth check gives the packager a sparse bundle one byte above
+768 MiB, which it refuses for its size. The checks that were already there pass
+with the revision.
+
+Single-change variants of the first version were run against its fourteen
+checks in scratch copies: 29 written with the change and 40 written for its
+independent review, which overlap. They moved or dropped the download bound or
+checked it after the read-back; left out or reordered the read-back; read the
+bundle back at the output path or in the system's temporary directory, or
+copied it to the output; stopped comparing the run; left out the image
+inspection; kept the build's owners and times on members; and changed the
+refusal's reason, the measures, their flush or the success line. Of the first
+set 28 failed at least one check, and of the second 38. The three that passed
+make one of two changes. One passes the reader a larger expansion bound, which
+only a bundle above 2 GiB reaches. The other writes the bundle under another
+name before the rename, which changes only the name in its gzip header.
+
+Seven single-change variants of the revision were run against the sixteen
+checks. An updater that allows one byte more or one byte less than 768 MiB, an
+updater whose bound is raised to 1 GiB, a packager with its own bound one byte
+larger, a packager that inspects the saved image again before packing and a
+read-back without the image inspection each failed at least one check. A
+packager that keeps its own literal of the same number passed them: the single
+definition is kept by the code, not by a check.
+
+With the first version, the expansion bound was run once through the entry
+point with a synthetic image on each side of 2 GiB: a bundle expanding to
+2,147,434,262 bytes was admitted, and one expanding to 2,147,495,702 bytes was
+refused as `release expansion limit exceeded` with the output directory left
+empty.
+
+With synthetic publish outputs and a fixed clock, the packager at `231999f9`
+and the first version of the change wrote byte-identical bundles under Python
+3.13 and under 3.9, and gave the output the same mode under umasks 077 and 000.
+An error raised during the read-back left the output directory empty. A
+packager killed by SIGTERM, SIGHUP or SIGKILL during the read-back, or by
+SIGTERM while it was writing the bundle, left that bundle in the directory
+beside the output, under another name, and exited with a failure. With a 320 MB
+synthetic image that version took 6.5 seconds against 6.2 before the change, at
+the same peak memory.
+
+In a throwaway copy of the tree, the API and worker were published and the
+browser built with the publisher job's commands, and the first version of the
+packager ran against a local Docker 29.9.3 under a synthetic repository name,
+commit and run. It
+admitted the bundle: 494 files, 130,006,758 bytes expanded with headers,
+120,178,203 bytes compressed (14.9% of the download bound), and a migration of
+156,681 bytes as the largest member besides the image. The packager took 13
+seconds, and reading that bundle back takes a quarter of a second. Read back
+for another run id or attempt, the same bundle was refused. The packager at
+`231999f9` on the same outputs wrote the same 494 members in the same order,
+with the same archive metadata and the same name in the gzip header. Only the
+image and its hash in the manifest differed, under the same configuration
+digest: the two builds share the image configuration and every layer, and
+differ in three blobs of under 1.4 kB, the build's manifest list among them,
+and the index. The image was removed from the local Docker afterwards.
+
+With the revision, the unit discovery that the `repository` group runs passed
+(330 tests) on `master` at `2f085db2`, which merges D538. After the change was
+rebased onto `master` at `7fe1c7ed`, which merges D539, it passed again (345
+tests), and so did the release and packaging checks (78 tests). The locked
+`ruff` and `ty` report nothing on the new test file or on the definitions added
+or changed in `tools/package_release.py`, whose earlier findings on unchanged
+lines remain. On `tools/deploy_release.py`, `ruff` reports nothing on the
+changed lines, and `ty` reports the same thirteen diagnostics as on `master` at
+`7fe1c7ed`, none on a changed line.
+
+Independent adversarial review of the first version found no bundle that the
+packager and an installation with its reader and updater decide differently on
+the bundle alone. Its findings on the documents, and on two claims that no
+check enforced, were corrected. A second independent review covered the
+revision. Its findings, on where the bound is defined, on pinning the number
+and on crediting the Docker build, were resolved, and a re-review confirmed
+them resolved.
+
+Not run: `tools/check_all.py`, the Docker release qualification
+(`tools/check_release_docker.py`), the publisher job, a publication, an
+installed host and Linux CI. These are branch checks. CI, merge and production
+deployment are separate gates.

@@ -12650,7 +12650,7 @@ What the 513th file stops, in order:
   push fails it instead.
 - **Publication, by consequence.** The publisher job needs the aggregate check
   job, so a failing check on `master` skips it: no release for that head or a
-  later one. The packager checks none of the envelope's bounds.
+  later one. Until D540, the packager checked none of the envelope's bounds.
 - **Installed readers, only once the repository's bound is raised.** From the
   first release above 512 files, a reader from before the raise refuses the
   release and its updater quarantines that head.
@@ -12719,7 +12719,8 @@ Consequences and limits.
   release carries it. The packager still does not read back the bundle it
   builds. The published bundle's image, its manifest as written, its expansion
   as a whole and its size against the updater's 768 MiB download bound are
-  first read on an installation.
+  first read on an installation. D540 closes this: the packager reads the
+  bundle back before publication.
 - Verified with synthetic bundles in the unit checks, including the deployer's
   quarantine of a release past the bound. Not run: the Docker release
   qualification (`tools/check_release_docker.py`), a published release or an
@@ -12830,3 +12831,110 @@ Consequences and limits.
   beside this one; see the verification record. Not run: the Docker release
   qualification, the PostgreSQL upgrade check, a published release or an
   installed host.
+
+## D540 — The packager reads back the bundle it builds
+
+Date: 2026-12-05. Status: implemented with unit checks, and with one local
+Docker build of its first version; not exercised by a publication or on Linux
+CI.
+
+Context. The publisher job runs `tools/package_release.py`, attests the bundle
+it writes and publishes it (D135). The packager wrote the bundle and never read
+it. Only an installed updater (`tools/deploy_release.py`) and the manual Docker
+qualification read a built bundle with the strict reader, and the repository
+checks read synthetic bundles without an image. D538 recorded what that left to
+an installation: the image as the bundle carries it, the manifest as written
+against its 1 MiB bound, the expansion as a whole against 2 GiB, and the
+compressed size against the updater's 768 MiB download bound. A bundle that
+fails one of these is refused on every installation. Each quarantines the head,
+and the release stays published.
+
+Decision.
+- After it writes a bundle, the packager admits it as an installed updater
+  does, with what an updater applies to the bundle alone and in the updater's
+  order. The compressed size is at most 768 MiB. The strict reader unpacks the
+  bundle for this repository, commit, run and attempt. The image inspection
+  passes on the unpacked image under the manifest's tag and configuration
+  digest.
+- The bundle is written and read in a directory of its own beside the output
+  path, and gets the output's name only once it is admitted, by one rename. A
+  refused bundle is therefore never at the output path, where the job's attest
+  and publish steps read. The directory is removed with whatever it still holds.
+  Only a packager killed while it writes or reads back the bundle leaves it,
+  beside the output and under another name, in a step that has failed.
+- A refusal ends the packager with the reader's or the updater's reason. Above
+  it, the packager prints one line with the bundle's file count, its largest
+  member besides the image, its expansion with headers and its compressed size,
+  so that the job's log shows which bound was passed.
+- The 768 MiB bound has one definition, `MAXIMUM_BUNDLE_BYTES` in
+  `tools/deploy_release.py`, where the updater applies it, and the packager
+  imports it from there. The number is unchanged, and so is the reader. Unit
+  checks pin the number: an updater polled for a published bundle of exactly
+  768 MiB starts to download it under that bound and refuses one a byte larger,
+  and the packager refuses a bundle a byte larger for its size.
+- The image is inspected once, at the read-back, on the copy that the bundle
+  carries. The packager no longer inspects the saved image before it writes the
+  bundle: that inspection had the same inputs and only failed sooner.
+
+Considered and rejected.
+- Reading the bundle back in a separate step of the job or in the publisher
+  script. The packager would still report a refused bundle as built and leave
+  it at the output path, and the publisher script runs only after the attest
+  step.
+- Repeating the bound in the packager, with a unit check that holds it equal to
+  the updater's literal, so that the updater stays as it was installed. That
+  keeps two definitions of one bound to spare a change that costs an
+  installation nothing: the number is the same, and an installed updater keeps
+  its own.
+- Defining the bound in the reader and importing it into the updater and the
+  packager. An updater would then need a reader at least as new as itself.
+  D538's step installs the reader alone from any commit that contains D538, so
+  it could pair a newer updater with an older reader, which fails at import
+  before the updater can report anything.
+
+Consequences and limits.
+- A bundle that an installation would refuse now stops publication. The job
+  fails and that head has no release. Installations print
+  `DEPLOYMENT_WAITING_FOR_RELEASE`, keep the image they serve and quarantine
+  nothing. Every later head fails the same way until the cause is removed.
+- A cause that follows the migration inventory (the file count, a migration
+  above 1 MiB, the manifest's size) fails in the pull request. When two passing
+  pull requests merge past a bound together, it fails in the `master` push
+  instead, whose failing check job also stops publication (D538). The
+  repository checks now run the packager itself on the present inventory with a
+  synthetic image (`tests/test_release_packaging.py`), beside the reader's check
+  on names and sizes. A cause that follows the image (the expansion as a whole,
+  the compressed size) is first seen in the publisher job, after the merge.
+- The packager uses the reader of the commit it publishes. An installation with
+  an earlier reader can refuse a bundle that the packager admits; D538's
+  operator step covers that.
+- An installed updater keeps its own copy of the number until it is replaced,
+  and the reader is unchanged, so this decision needs no visit to an
+  installation and changes nothing in how the updater and the reader are
+  installed. A larger bound would have to reach every installation before a
+  larger bundle is published; the unit checks pin the number so that a raise is
+  a deliberate change.
+- Not read at packaging: the attestation, which a later step creates and the
+  updater bounds at 4 MiB (about 11 KB in the releases of 2026-12-05); whether
+  the run succeeded; an installation's migration baseline and Compose file;
+  Docker's load of the image; and the candidate checks.
+- There is still no earlier warning. The packager, like the repository checks,
+  fails only once a bound is exceeded. Its line of measures records how near
+  each publication is, and nothing reads it. A warning needs a place to appear
+  that does not fail a check, a threshold for each bound, and the reader's
+  1 MiB bound on a member, which has no name in the reader to import. Left
+  open.
+- The read-back unpacks the bundle once more, so the job needs room for a
+  second copy of the image and the time to read it. On real publish outputs and
+  a local Docker 29.9.3 build, the bundle held 494 files, 130,006,758 bytes
+  expanded with headers and 120,178,203 bytes compressed, its largest member
+  besides the image was a migration of 156,681 bytes, and reading it back took
+  under a second. That Docker saves layers compressed, so the expansion on the
+  publisher job's runner may be larger. The bundles published on 2026-12-05 are
+  about 117.7 MB compressed, about 15% of the download bound.
+- Verified with synthetic images and inventories in the unit checks. The first
+  version of the change was also run with one local Docker build on real
+  publish outputs and with a synthetic image on each side of the 2 GiB bound;
+  see [verification](verification.md). Not run: the publisher job,
+  a publication, the Docker release qualification
+  (`tools/check_release_docker.py`), an installed host and Linux CI.
