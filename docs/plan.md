@@ -29,8 +29,7 @@ principals (`0483_programmatic_api_tokens.sql`), cookie-isolated `/api/v1/*`
 stateless read/risk endpoints and machine-readable OpenAPI 3.1.0 schema
 ([programmatic API](programmatic-api.md)). Dedicated `Users & access` token
 management and OpenAPI 3.1 contract browsing (`web/src/api-tokens-view.ts`,
-`GET /api/admin/tokens/schema`) are implemented on branch
-`practitioner-uis-and-no-marketing`. Remaining: `security.access_audit` export
+`GET /api/admin/tokens/schema`) are implemented in this revision. Remaining: `security.access_audit` export
 union, external OIDC/OAuth workload federation, and any future explicitly
 scoped programmatic write endpoints.
 

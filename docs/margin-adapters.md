@@ -153,7 +153,7 @@ Key contracts enforced by D532:
   ladders and per-contract standalone IM, and Tabulator grids
   (`renderDataGrid`) present contract attribution, component breakdown and
   excluded/unvalued positions with clean `leave()` / `reset()` disposal.
-  Implemented on branch `practitioner-uis-and-no-marketing`, clearing statements
+  Implemented in this revision, clearing statements
   inspected in **Markets → Exchange intake** can be opened directly in
   **Risk → Margin** (`Open in Risk → Margin`), and **Risk → Margin** can load
   staged statements on demand (`Compare with clearing statement`) to chart and

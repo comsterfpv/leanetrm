@@ -77,6 +77,7 @@ test('Programmatic API token console issues, reveals once, revokes, explores Ope
    window.__profile='admin-1';
    window.__calls=[];
    window.__failNextIssue=false;
+   window.__failNextRead=false;
    window.__tokens=${JSON.stringify(initialTokens)};
    window.__audit=[
     {id:1,tokenId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',principalId:'22222222-2222-4222-8222-222222222222',event:'issued',at:'2026-12-01T15:00:00Z',operationId:'cccccccc-cccc-4ccc-8ccc-cccccccccccc',actor:'Admin User',detail:{name:'Existing market feed',tokenPrefix:'oet_12345678',scopes:['ReadMarketData'],expiresAt:'2027-01-01T15:00:00Z'}},
@@ -84,19 +85,23 @@ test('Programmatic API token console issues, reveals once, revokes, explores Ope
    ];
    window.__api=async(path,body)=>{
     __calls.push({path,body});
-    if(path==='admin/tokens'&&body===undefined)return {allowedScopes:['ReadMarketData','ReadTrades','RunScenario'],maxLifetimeDays:366,tokens:structuredClone(__tokens),audit:structuredClone(__audit)};
+    if(path==='admin/tokens'&&body===undefined){if(__failNextRead){const failure=__failNextRead;__failNextRead=false;if(failure==='denied')throw Object.assign(new Error('Access denied'),{code:'access_denied'});throw new TypeError('Synthetic directory refresh failure');}return {allowedScopes:['ReadMarketData','ReadTrades','RunScenario'],maxLifetimeDays:366,tokens:structuredClone(__tokens),audit:structuredClone(__audit)};}
     if(path==='admin/tokens/schema')return ${JSON.stringify(openApiSchema)};
     if(path==='time/inspect'){
      const off=body.timeZone==='America/Chicago'?'-06:00':'+00:00';
      const utc=body.timeZone==='America/Chicago'?'2027-02-01T18:30:25Z':'2027-02-01T12:30:25Z';
-     return {candidates:[{instant:utc,offset:off}]};
+     const inspected={candidates:[{instant:utc,offset:off}]};
+     if(window.__delayTime)return await new Promise(resolve=>{window.__resolveTime=()=>resolve(inspected);});
+     return inspected;
     }
     if(path==='admin/tokens'&&body!==undefined){
      if(__failNextIssue){__failNextIssue=false;throw new TypeError('Synthetic dropped token reply');}
      const rec={id:'dddddddd-dddd-4ddd-8ddd-dddddddddddd',name:body.name,tokenPrefix:'oet_abcdef01',principalId:body.principalId,principalLogin:'alice_trader',principalName:'Alice Trader',principalKind:'human',loginKind:'human_interactive',scopes:body.scopes,createdAt:'2026-12-05T10:00:00Z',expiresAt:body.expiresAt,revokedAt:null,revocationReason:null,createdBy:'Admin User',revokedBy:null,active:true};
      __tokens=[rec,...__tokens];
      __audit=[{id:3,tokenId:rec.id,principalId:rec.principalId,event:'issued',at:'2026-12-05T10:00:00Z',operationId:body.operationId,actor:'Admin User',detail:{name:body.name,tokenPrefix:rec.tokenPrefix,scopes:body.scopes,expiresAt:body.expiresAt}},...__audit];
-     return {token:'oet_'+'a1b2c3d4'.repeat(8),replayed:false,record:rec};
+     const receipt={token:'oet_'+'a1b2c3d4'.repeat(8),replayed:false,record:rec};
+     if(window.__delayIssue)return await new Promise(resolve=>{window.__resolveIssue=()=>resolve(receipt);});
+     return receipt;
     }
     if(path.startsWith('admin/tokens/')&&path.endsWith('/revoke')){
      const id=path.split('/')[2];
@@ -109,7 +114,7 @@ test('Programmatic API token console issues, reveals once, revokes, explores Ope
    };
    window.__view=setupApiTokens(document.getElementById('host'),{
     run:work=>window.__action=work(),api:__api,busy:()=>false,zone:()=>__zone,profile:()=>__profile,
-    members:()=>${JSON.stringify(members)},onDenied:()=>{}
+    members:()=>${JSON.stringify(members)},onDenied:()=>{window.__denied=(window.__denied??0)+1;}
    });
    await __view.load();
   })()`);
@@ -143,17 +148,23 @@ test('Programmatic API token console issues, reveals once, revokes, explores Ope
    exp.value='2027-02-01T12:30:25';
    exp.dispatchEvent(new Event('input',{bubbles:true}));
    __failNextIssue=true;
+   window.__savedStorageSetItem=Storage.prototype.setItem;Storage.prototype.setItem=function(key,value){if(key.startsWith('openetrm.admin.tokens.request.'))throw new Error('Synthetic storage failure');return __savedStorageSetItem.call(this,key,value);};
    document.querySelector('[data-api-tokens=issue-form]').requestSubmit();
   })()`);
   await evaluate('__action.catch(()=>{})');
   assert.equal(await evaluate("!document.querySelector('[data-api-tokens=pending]').hidden"),true,'Transport loss retains D238 retry banner');
+  await evaluate('__view.load()');
+  assert.equal(await evaluate("!document.querySelector('[data-api-tokens=pending]').hidden"),true,'Refresh retains an uncertain request when browser storage fails');
+  await evaluate('Storage.prototype.setItem=__savedStorageSetItem');
 
-  await evaluate("document.querySelector('[data-api-tokens=retry]').click();__action");
+  await evaluate("__failNextRead=true;document.querySelector('[data-api-tokens=retry]').click();__action.catch(()=>{})");
   const issueCalls=await evaluate("__calls.filter(c=>c.path==='admin/tokens'&&c.body)");
   assert.equal(issueCalls.length,2);
   assert.equal(issueCalls[0].body.operationId,issueCalls[1].body.operationId,'Retry reuses exact D238 operationId');
   assert.equal(issueCalls[1].body.expiresAt,'2027-02-01T18:30:25Z','Local Chicago expiry resolved to canonical UTC');
   assert.match(await evaluate("document.querySelector('[data-api-tokens=secret]').textContent"),/oet_a1b2c3d4/,'Freshly issued token secret is shown once');
+  assert.equal(await evaluate("document.querySelector('[data-api-tokens=pending]').hidden"),true,'Successful issuance is no longer pending after a refresh failure');
+  await evaluate('__view.load()');
 
   await evaluate("document.querySelector('[data-api-tokens=load-schema]').click();__action");
   const schemaText=await evaluate("document.querySelector('[data-api-tokens=schema-host]').innerText");
@@ -181,6 +192,59 @@ test('Programmatic API token console issues, reveals once, revokes, explores Ope
   assert.equal(await evaluate("document.querySelector('[data-api-tokens=secret]').hidden"),true,'Leaving page wipes one-time secret immediately');
   await evaluate('__view.clear()');
   assert.doesNotMatch(await evaluate('document.body.innerText'),/oet_a1b2c3d4/);
+
+  await evaluate(`(async()=>{
+   await __view.load();__delayIssue=true;
+   document.querySelector('[data-api-tokens=principal]').value='11111111-1111-4111-8111-111111111111';
+   document.querySelector('[data-api-tokens=name]').value='Delayed script';
+   document.querySelector('[data-api-tokens=scopes] input[value=ReadMarketData]').checked=true;
+   const exp=document.querySelector('[data-api-tokens=expires]');exp.value='2027-02-01T12:30:25';exp.dispatchEvent(new Event('input',{bubbles:true}));
+   document.querySelector('[data-api-tokens=issue-form]').requestSubmit();
+   while(!window.__resolveIssue)await new Promise(resolve=>setTimeout(resolve,10));
+   __view.leave();__resolveIssue();await __action;
+  })()`);
+  assert.equal(await evaluate("document.querySelector('[data-api-tokens=secret]').hidden"),true,'An issuance that finishes after leaving must not reveal a secret');
+  assert.doesNotMatch(await evaluate('document.body.innerText'),/oet_a1b2c3d4/);
+  await evaluate('__view.load()');
+  assert.equal(await evaluate("!document.querySelector('[data-api-tokens=pending]').hidden"),true,'Leaving during issuance retains the exact request for reconciliation');
+  await evaluate("document.querySelector('[data-api-tokens=discard]').click()");
+
+  await evaluate(`(async()=>{
+   __view.reset();await __view.load();__delayIssue=false;__failNextRead='denied';
+   document.querySelector('[data-api-tokens=principal]').value='11111111-1111-4111-8111-111111111111';
+   document.querySelector('[data-api-tokens=name]').value='Denied refresh';
+   document.querySelector('[data-api-tokens=scopes] input[value=ReadMarketData]').checked=true;
+   const exp=document.querySelector('[data-api-tokens=expires]');exp.value='2027-02-01T12:30:25';exp.dispatchEvent(new Event('input',{bubbles:true}));
+   document.querySelector('[data-api-tokens=issue-form]').requestSubmit();await __action.catch(()=>{});
+  })()`);
+  assert.equal(await evaluate('__denied'),1,'A denied refresh clears administrative access');
+  assert.equal(await evaluate("document.querySelector('[data-api-tokens=secret]').hidden"),true,'A denied refresh wipes the secret');
+
+  await evaluate(`(async()=>{
+   __view.reset();await __view.load();__delayIssue=true;window.__resolveIssue=undefined;
+   document.querySelector('[data-api-tokens=principal]').value='11111111-1111-4111-8111-111111111111';
+   document.querySelector('[data-api-tokens=name]').value='Old actor request';
+   document.querySelector('[data-api-tokens=scopes] input[value=ReadMarketData]').checked=true;
+   const exp=document.querySelector('[data-api-tokens=expires]');exp.value='2027-02-01T12:30:25';exp.dispatchEvent(new Event('input',{bubbles:true}));
+   document.querySelector('[data-api-tokens=issue-form]').requestSubmit();
+   while(!window.__resolveIssue)await new Promise(resolve=>setTimeout(resolve,10));
+   __profile='admin-2';__view.reset();__resolveIssue();await __action;
+  })()`);
+  assert.equal(await evaluate("document.querySelector('[data-api-tokens=secret]').hidden"),true,'An old actor response cannot reveal a secret');
+  assert.equal(await evaluate("sessionStorage.getItem('openetrm.admin.tokens.request.admin-2')"),null,'An old actor response cannot retain a request for the new actor');
+
+  const posts=await evaluate("__calls.filter(c=>c.path==='admin/tokens'&&c.body).length");
+  await evaluate(`(async()=>{
+   __view.reset();await __view.load();__delayIssue=false;__delayTime=true;
+   document.querySelector('[data-api-tokens=principal]').value='11111111-1111-4111-8111-111111111111';
+   document.querySelector('[data-api-tokens=name]').value='Abandoned request';
+   document.querySelector('[data-api-tokens=scopes] input[value=ReadMarketData]').checked=true;
+   const exp=document.querySelector('[data-api-tokens=expires]');exp.value='2027-02-01T12:30:25';exp.dispatchEvent(new Event('input',{bubbles:true}));
+   document.querySelector('[data-api-tokens=issue-form]').requestSubmit();
+   while(!window.__resolveTime)await new Promise(resolve=>setTimeout(resolve,10));
+   __view.leave();__resolveTime();await __action;
+  })()`);
+  assert.equal(await evaluate("__calls.filter(c=>c.path==='admin/tokens'&&c.body).length"),posts,'Leaving while expiry resolves cannot start issuance');
  }
 ));
 

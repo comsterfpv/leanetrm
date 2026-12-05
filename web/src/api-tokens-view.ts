@@ -1,7 +1,7 @@
 import {renderRegularTable} from './regular-table.js';
 import {auditDetails} from './display-labels.js';
 import {displayInstant,displayName,friendly,publicText} from './market-view.js';
-import {PendingCommand,type RequestCommand} from './pending-command.js';
+import {actorTransport,PendingCommand,type RequestCommand} from './pending-command.js';
 import {zonedInput} from './user-time.js';
 import {userZone} from './user-time-display.js';
 import type {Member} from './access-log.js';
@@ -228,7 +228,7 @@ export function setupApiTokens(root:HTMLElement,o:{
  let loadSeq=0,clearSeq=0;
 
  const pending=new PendingCommand(knownApiTokenRejection);
- const storageKey=()=>`openetrm.admin.tokens.request.${o.profile()}`;
+ const transport=actorTransport<RequestCommand>(()=>`openetrm.admin.tokens.request.${o.profile()}`,()=>sessionStorage);
 
  root.replaceChildren();
  root.classList.add('api-tokens-panel');
@@ -323,28 +323,19 @@ export function setupApiTokens(root:HTMLElement,o:{
  root.append(head,pendingBox,privilegedBody);
 
  function restorePending(){
-  try{
-   const raw=sessionStorage.getItem(storageKey());
-   if(!raw){pending.clear();return;}
-   const parsed=JSON.parse(raw) as Partial<RequestCommand>|null;
-   if(parsed&&typeof parsed==='object'
-    &&typeof parsed.operationId==='string'&&parsed.operationId
-    &&typeof parsed.path==='string'&&(parsed.path==='admin/tokens'||/^admin\/tokens\/[^/]+\/revoke$/.test(parsed.path))
-    &&parsed.body&&typeof parsed.body==='object'&&!Array.isArray(parsed.body)){
-    pending.command={path:parsed.path,operationId:parsed.operationId,body:parsed.body as Record<string,unknown>,uncertain:true};
-   }else{
-    pending.clear();
-    sessionStorage.removeItem(storageKey());
-   }
-  }catch{pending.clear();}
+  const parsed=transport.read();
+  if(parsed&&typeof parsed==='object'
+   &&typeof parsed.operationId==='string'&&parsed.operationId
+   &&typeof parsed.path==='string'&&(parsed.path==='admin/tokens'||/^admin\/tokens\/[^/]+\/revoke$/.test(parsed.path))
+   &&parsed.body&&typeof parsed.body==='object'&&!Array.isArray(parsed.body)){
+   pending.command={path:parsed.path,operationId:parsed.operationId,body:parsed.body,uncertain:true};
+  }else{
+   pending.clear();
+   if(parsed)transport.write(undefined);
+  }
  }
 
- function storePending(){
-  try{
-   if(pending.command)sessionStorage.setItem(storageKey(),JSON.stringify(pending.command));
-   else sessionStorage.removeItem(storageKey());
-  }catch{/* Retain pending identity in memory if storage is unavailable. */}
- }
+ function storePending(){transport.write(pending.command);}
  function syncPending(){
   const busy=o.busy(),hasPending=!!pending.command,hasDirectory=!!directory;
   root.hidden=!hasDirectory&&!hasPending;
@@ -626,9 +617,9 @@ export function setupApiTokens(root:HTMLElement,o:{
   syncPending();
  }
 
- async function load():Promise<boolean>{
+ async function load(preserveSecret=false):Promise<boolean>{
   const ticket=++loadSeq,actor=o.profile();
-  wipeSecret();
+  if(!preserveSecret)wipeSecret();
   try{
    const read=await o.api<ApiTokenDirectory>('admin/tokens');
    if(ticket!==loadSeq||actor!==o.profile())return false;
@@ -654,7 +645,7 @@ export function setupApiTokens(root:HTMLElement,o:{
    result=await o.api<IssueResponse|RevokeResponse>(command.path,{...command.body,operationId:command.operationId});
    if(owner!==o.profile()||pending.command!==command||sessionEpoch!==clearSeq)return;
   }catch(error){
-   if(owner!==o.profile()||pending.command!==command)return;
+   if(owner!==o.profile()||pending.command!==command||sessionEpoch!==clearSeq)return;
    const code=(error as {code?:string}).code;
    pending.failed(code,previouslyUncertain);storePending();
    if(code==='access_denied'){clear();o.onDenied();}
@@ -664,19 +655,22 @@ export function setupApiTokens(root:HTMLElement,o:{
   pending.clear();storePending();
   const issued=command.path==='admin/tokens'?result as IssueResponse:undefined;
   selectedTokenId=result.record?.id??selectedTokenId;
-  const loaded=await load();
-  if(!loaded||owner!==o.profile()||sessionEpoch!==clearSeq||!directory)return;
   if(issued){
+   // The one-time secret must be visible before any optional directory refresh can fail.
    revealedSecret={token:issued.token??null,name:issued.record.name,prefix:issued.record.tokenPrefix,replayed:issued.replayed};
    renderSecret();
    issueForm.reset();expiryControl.clear();renderPrincipals();renderScopes();
   }
+  syncPending();
+  const loaded=await load(!!issued);
+  if(!loaded||owner!==o.profile()||sessionEpoch!==clearSeq||!directory)return;
   syncPending();
  }
 
  issueForm.onsubmit=event=>{
   event.preventDefault();
   void o.run(async()=>{
+   const owner=o.profile(),sessionEpoch=clearSeq;
    if(pending.command)throw Error('Reconcile the retained token request before issuing another token.');
    if(!directory)throw Error('Refresh tokens to verify current administrative access.');
    const principalId=principalSelect.value;
@@ -686,6 +680,7 @@ export function setupApiTokens(root:HTMLElement,o:{
    const scopes=[...scopesList.querySelectorAll<HTMLInputElement>('input:checked')].map(i=>i.value);
    if(!scopes.length)throw Error('Select at least one explicit API scope.');
    const expiresAt=await expiryControl.instant();
+   if(owner!==o.profile()||sessionEpoch!==clearSeq)return;
    const command=pending.begin('admin/tokens',{principalId,name,scopes,expiresAt});
    storePending();syncPending();
    await sendCommand(command);
@@ -716,7 +711,7 @@ export function setupApiTokens(root:HTMLElement,o:{
  return {
   load,
   clear,
-  leave(){wipeSecret();},
+  leave(){loadSeq++;clearSeq++;wipeSecret();},
   sync(){syncPending();},
   reset(){pending.clear();clear();},
   refresh(){expiryZoneTag.textContent=o.zone();expiryControl.refresh();if(directory)render();},
