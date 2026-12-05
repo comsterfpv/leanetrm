@@ -11597,3 +11597,18 @@ runs the existing assertion that unsupported pages dispatch no read. The focused
 locally on the corrected integration, including the page assertion. This corrects
 the test only; the assistant's access and documented parcel boundary are
 unchanged. Full Linux CI remains a merge gate.
+
+
+## Curve-mark absence message checks (4 December 2026)
+
+The combined standard CI run found a browser assertion that still expected the
+old capitalization of the absent-publication message. The assertion now checks
+the current sentence while retaining the disabled-review requirement. A related
+actor/context-change guard matches the phrase case-insensitively, so it continues
+to detect an incorrectly retained absence message. Neither change alters product
+behavior or the exact retry, proof and receipt assertions.
+
+The owned PostgreSQL 19.0 preview qualification passed its native and HTTP
+checks plus all 30 curve-mark browser checks; its disposable database was
+removed. All 15 focused curve-mark browser unit tests passed. Full Linux CI
+remains a merge gate.
