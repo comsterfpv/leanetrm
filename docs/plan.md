@@ -1,5 +1,10 @@
 # Delivery plan and acceptance criteria
 
+Hosted failed-bearer qualification uses a bounded short burst that tolerates
+weighted minute rollover, with controlled-clock checks preserving exact
+threshold and decay expectations. Repository CI, attested release publication
+and hosted deployment retain their separate evidence gates.
+
 D534 merged the supported workspace booking ceiling of 100,000 trades and the futures Blotter pivot bound of 100,000 position rows. PR #492 merged a validation-only audit of the published migration result; performance above 256 trades or positions remains unqualified.
 
 
