@@ -11584,3 +11584,16 @@ a commit time, refused an added unknown XID column, and rejected mutated proof
 bytes during admission. Existing rows, source lineage, retained risk/occurrence
 owners and their post-upgrade continuation checks also passed. Native migration
 checks refused changed helper definitions, owners, privileges and settings.
+
+
+## Crude parcel assistant page regression (4 December 2026)
+
+The combined managed CI run exposed a stale closed-page-set expectation: it
+omitted the new `crude_parcels` page even though the page is deliberately
+unsupported for assistant reads. Adding it to the independent expected set also
+runs the existing assertion that unsupported pages dispatch no read. The focused
+`OpenEtrm.Api.Checks --assistant-prompts` suite passed locally with .NET SDK
+10.0.402. The complete `tools/check_all.py --group managed` group then passed
+locally on the corrected integration, including the page assertion. This corrects
+the test only; the assistant's access and documented parcel boundary are
+unchanged. Full Linux CI remains a merge gate.
