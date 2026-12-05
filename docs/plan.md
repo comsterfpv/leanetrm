@@ -1103,6 +1103,10 @@ remain the person's, and no option booking or lifecycle command is discoverable.
 Remaining: fills for dynamic book, party and broker choices on any ticket, and
 verification of model adherence against a real provider.
 
+D536 adds a bounded assistant read of the person's saved P&L report on this
+integration branch, pending merge and deployment. Running comparisons through
+the assistant, reading unsaved results and P&L walkthrough targets remain open.
+
 D343 adds the [common physical delivery view](physical-delivery-view.md): explicit
 native intervals, exact membership/source references, quantity tracks and declared
 capabilities. Gas, crude and LNG reuse one grid over their native reads; commodity
