@@ -11,10 +11,8 @@ not in public issues.
 ## Project stewardship
 
 Trusty Genius LLC, the Maintainer named in the [Core Contributor Agreement](CLA.md),
-stewards the Project. Joe Isaac ([@zerodrift](https://github.com/zerodrift))
-leads it and decides scope, architecture, releases and what is merged. The
-Maintainer designates core contributors as described under
-[Core contributors](#core-contributors).
+stewards the Project, and Joe Isaac ([@zerodrift](https://github.com/zerodrift))
+leads it. [GOVERNANCE.md](GOVERNANCE.md) describes how decisions are made.
 
 ## Sign off your contributions
 

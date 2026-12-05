@@ -1,0 +1,45 @@
+# Governance
+
+LeanETRM uses a single-steward model. This document describes how decisions
+are made today. It is consistent with the [Core Contributor Agreement](CLA.md)
+and [CONTRIBUTING.md](CONTRIBUTING.md), which govern contribution rights.
+
+## Steward and lead
+
+Trusty Genius LLC, the "Maintainer" named in the
+[Core Contributor Agreement](CLA.md), stewards the Project. Joe Isaac ([@zerodrift](https://github.com/zerodrift)) leads
+the Project and makes final decisions on scope, architecture, releases and what
+is merged.
+
+## How decisions are made
+
+- Technical decisions are made in public pull requests and issues. Architectural
+  decisions and their rationale are recorded in the
+  [decision record](docs/decisions.md), and planned work in the
+  [delivery plan](docs/plan.md).
+- Anyone may propose a change, comment on one or object to it. The lead
+  considers that input and decides.
+- The Project's license is the [Apache License, Version 2.0](LICENSE). This
+  document gives no one a vote over licensing. Licensing rights are those of
+  the copyright holders under their contribution terms.
+
+## Core contributors
+
+The Maintainer designates core contributors in writing before granting commit
+access or ongoing responsibility for a module, after any employer permission
+has been cleared and the [Core Contributor Agreement](CLA.md) has been signed.
+These designations are handled privately, as described in
+[CONTRIBUTING.md](CONTRIBUTING.md#core-contributors).
+
+## Participation
+
+Anyone may use LeanETRM, report issues and contribute under
+[CONTRIBUTING.md](CONTRIBUTING.md), whether or not they are a customer of the
+Maintainer. Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+Security reports follow the [security policy](SECURITY.md).
+
+## Changes to this model
+
+The Maintainer may change this document by pull request. If the Project moves
+to a neutral foundation, this document will be replaced by that foundation's
+technical charter.
