@@ -12,7 +12,8 @@ not in public issues.
 
 Trusty Genius LLC, the Maintainer named in the [Core Contributor Agreement](CLA.md),
 stewards the Project, and Joe Isaac ([@zerodrift](https://github.com/zerodrift))
-leads it. [GOVERNANCE.md](GOVERNANCE.md) describes how decisions are made.
+leads it. [GOVERNANCE.md](GOVERNANCE.md) describes how decisions are made, and
+[MAINTAINERS.md](MAINTAINERS.md) lists individuals with commit access.
 
 ## Sign off your contributions
 

@@ -29,7 +29,8 @@ The Maintainer designates core contributors in writing before granting commit
 access or ongoing responsibility for a module, after any employer permission
 has been cleared and the [Core Contributor Agreement](CLA.md) has been signed.
 These designations are handled privately, as described in
-[CONTRIBUTING.md](CONTRIBUTING.md#core-contributors).
+[CONTRIBUTING.md](CONTRIBUTING.md#core-contributors). Individuals with commit
+access are listed in [MAINTAINERS.md](MAINTAINERS.md).
 
 ## Participation
 
@@ -40,6 +41,8 @@ Security reports follow the [security policy](SECURITY.md).
 
 ## Changes to this model
 
-The Maintainer may change this document by pull request. If the Project moves
-to a neutral foundation, this document will be replaced by that foundation's
-technical charter.
+The Maintainer may change this document by pull request. LeanETRM intends to
+transition to vendor-neutral open governance under a neutral open-source
+foundation as the community grows. Upon joining a foundation, this document
+and the Project's contribution terms will be replaced by the foundation's
+technical charter and contribution policy.
