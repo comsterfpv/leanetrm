@@ -978,6 +978,11 @@ under the [Developer Certificate of Origin](https://developercertificate.org/).
 See [the contribution guide](CONTRIBUTING.md); designated core contributors also
 sign the [Core Contributor Agreement](CLA.md).
 
+Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+[GOVERNANCE.md](GOVERNANCE.md) explains how decisions are made, and
+[MAINTAINERS.md](MAINTAINERS.md) lists who makes them. Report security
+vulnerabilities privately under the [security policy](SECURITY.md).
+
 ## License
 
 Copyright (c) 2026 Trusty Genius LLC.

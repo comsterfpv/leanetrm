@@ -4,6 +4,12 @@ Contributions are welcome, including small bug fixes and documentation updates.
 The Project and ordinary contributions are licensed under the
 [Apache License, Version 2.0](LICENSE).
 
+Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+[GOVERNANCE.md](GOVERNANCE.md) describes roles and decision making, and
+[MAINTAINERS.md](MAINTAINERS.md) lists the current maintainers. Report
+security vulnerabilities privately as described in [SECURITY.md](SECURITY.md),
+not in public issues.
+
 ## Sign off your contributions
 
 Every contributor must certify the [Developer Certificate of Origin, version 1.1](https://developercertificate.org/)
