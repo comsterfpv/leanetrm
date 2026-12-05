@@ -656,7 +656,7 @@ statement reconciliation and financial-accounting work for each.
   search of your own chat history for an individual question. Walkthroughs use
   supported native controls and stop at unsaved edits. They can fill an unsaved
   futures, swap or futures option ticket from terms you state (option tickets:
-  D534, pending merge); booking stays with you. See
+  D535, pending merge); booking stays with you. See
   [workspace operations](docs/assistant-workspace.md) and
   [walkthrough limits](docs/assistant-walkthroughs.md)
 - **Agent curve drafts:** authorized agents can read curve ingredients, prepare a

@@ -323,7 +323,7 @@ schemas, validators, events and grants were unchanged by D344, whose runtime
 was `turns_v20`. Later increments use the current runtime named above.
 
 
-## Option ticket assistance (D534)
+## Option ticket assistance (D535)
 
 Status: implemented on branch `claude/peaceful-keller-9wnid5`; not merged or deployed.
 
@@ -366,7 +366,7 @@ The person chooses the book, legal entity, counterparty, clearing and executing 
 and memo, and books through the ordinary Book option control. No fill field exists for
 any of them.
 
-Migration `0486_assistant_option_ticket.sql` adds the page to the navigation-target check
+Migration `0487_assistant_option_ticket.sql` adds the page to the navigation-target check
 and the six fields to the stored-walkthrough check. Navigate's page list and the controls
 digest's entry pages gain the page. No tool is added and no event shape, grant or runtime
 contract changes, so the runtime set is unchanged: a stored plan with these steps is

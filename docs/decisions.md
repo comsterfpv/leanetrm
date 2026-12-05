@@ -12244,7 +12244,38 @@ ownership and native authorization and consistency checks. See the owning
 [exchange](exchange-connectors.md), [margin](margin-adapters.md) and
 [crude measurement](crude-parcels-and-measurement.md) contracts.
 
-## D534 — Assistant opens and fills the unsaved futures option ticket
+## D534 — A workspace books up to 100,000 trades
+
+Date: 2026-12-05. Status: implemented on branch `claude/project-thread-7n8fng`
+(pending review; not merged or deployed).
+
+Context. Every booking path for futures, listed futures options, financial
+swaps and PPAs refused a new trade once its catalog held 256 trades of any
+product (`futures_limit`, `option_limit`, `swap_limit`, `ppa_booking`). The
+ceiling came from the first futures bookings (0011) and was copied into each
+later path. Because it counted every trade in the workspace, physical gas,
+crude and LNG included, a workspace that had booked 256 trades of anything
+could book no further futures. The futures Blotter pivot refused more than 256
+positions. The futures domain itself already admitted 100,000 trades per
+valuation.
+
+Decision.
+- Migration `0486_workspace_trade_ceiling.sql` changes the stated ceiling in
+  every installed booking path from 256 to 100,000 trades. It finds each path
+  by its exact ceiling text, requires that text exactly once per definition,
+  replaces only that text, and refuses the upgrade if no path, or any
+  remaining 256-trade ceiling, is found. Refusal codes are unchanged.
+- `FuturesHoldings.MaximumTrades` (100,000) names the futures domain's existing
+  bound; the Blotter pivot now admits that many positions instead of 256.
+
+Remaining limits. No benchmark has been run above 256 trades: Blotter,
+valuation, risk and close timings at thousands of trades are unmeasured.
+Revisions per trade stay at 256. Other reads keep their own bounds, including
+the settlement statement's 256 active gas trades, the crude position
+directory's latest 256 revisions and risk's explicit selection of up to 256
+trades (all trades remain selectable).
+
+## D535 — Assistant opens and fills the unsaved futures option ticket
 
 Date: 2026-12-05. Status: implemented on branch `claude/peaceful-keller-9wnid5`;
 not merged or deployed.
@@ -12279,7 +12310,7 @@ Decision.
 - **No book, party or broker field.** These identify who trades and where the
   trade is held. They stay the person's choice until a source-bound adapter
   exists for them, as D335 decided for swaps.
-- **No runtime-set change.** Migration `0486_assistant_option_ticket.sql`
+- **No runtime-set change.** Migration `0487_assistant_option_ticket.sql`
   widens two closed vocabularies in guarded helper functions. The Navigate
   tool's page list and the controls digest's entry pages each gain the one
   page; no tool is added, and no event shape, grant or turn contract changes,
