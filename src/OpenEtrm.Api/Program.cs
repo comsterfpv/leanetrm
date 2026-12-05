@@ -87,6 +87,11 @@ const string malformed="The request is incomplete or malformed.";
 // The HTTP status, code and message an API failure is reported with: as an error body, or as the error frame of a started Blotter stream.
 (int Status,string Code,string Message) Failure(Exception e,PathString apiPath,HttpContext context)=>e switch
 {
+    ApiTokenUnauthorizedException auth => (401,auth.Code,auth.Message),
+    PostgresException p when p.SqlState=="P0001" && p.MessageText=="api_token_conflict" => (409,p.MessageText,ProgrammaticAccess.Refusal(p.MessageText)),
+    PostgresException p when p.SqlState=="P0001" && p.MessageText=="api_token_not_found" => (404,p.MessageText,ProgrammaticAccess.Refusal(p.MessageText)),
+    PostgresException p when p.SqlState=="P0001" && p.MessageText.StartsWith("api_token_",StringComparison.Ordinal) => (422,p.MessageText,ProgrammaticAccess.Refusal(p.MessageText,p.Hint)),
+    PostgresException p when p.SqlState=="23505" && apiPath.StartsWithSegments("/api/admin/tokens") => (409,"api_token_conflict",ProgrammaticAccess.Refusal("api_token_conflict")),
     MarketDataException m when m.Code=="desk_profile_changed"=>(409,m.Code,m.Message),
     PostgresException p when p.MessageText.StartsWith("netting_",StringComparison.Ordinal) =>
         (p.SqlState=="42501"?403:p.MessageText.Contains("conflict",StringComparison.Ordinal)||p.MessageText=="netting_stale_preview"?409:422,p.MessageText,
@@ -193,6 +198,7 @@ const string malformed="The request is incomplete or malformed.";
     PostgresException p when p.SqlState=="P0001"&&p.MessageText=="proposal_not_ready"=>(409,p.MessageText,"Wait for the assistant answer to complete before reviewing this proposal."),
     // A missing or ended session is session_ended on the assistant's routes, which offer a reload; pages keep access_denied (§8).
     PreviewSessionEnded when apiPath.StartsWithSegments("/api/assistant") => (403,"session_ended",TurnStream.Refusal("session_ended")),
+    PreviewDeniedException when apiPath.StartsWithSegments("/api/v1") => (403,"access_denied","Current authority does not permit this operation."),
     PreviewDeniedException or PreviewSessionEnded => (403,"access_denied","The selected test identity cannot perform this operation."),
     MarketDataException m when m.Code is "gas_location_conflict" or "gas_payment_conflict" or "swap_conflict" or "ppa_conflict" or "pnl_save_conflict" => (409,m.Code,m.Message),
     PostgresException p when p.SqlState=="P0001" && p.MessageText is "cash_payment_conflict" or "cash_payment_revision"
@@ -469,6 +475,8 @@ const string malformed="The request is incomplete or malformed.";
     Exception when context.Items.ContainsKey("power_facility_attempted") && e is NpgsqlException or OperationCanceledException
         => (503,"power_facility_outcome_unknown","The facility save outcome is unknown. Recover the original save command before retrying."),
     PostgresException when context.Items.ContainsKey("administration_attempted") => (503,"administration_outcome_unknown","The administrative outcome cannot be confirmed. Retain the original request and inspect the audit before retrying."),
+    Exception when context.Items.ContainsKey("api_token_attempted") && e is (NpgsqlException and not PostgresException) or OperationCanceledException
+        => (503,"api_token_outcome_unknown","The API token command outcome is unknown. Inspect issued tokens or retry the identical operationId."),
     Exception when context.Items.ContainsKey("model_admin_attempted") && e is NpgsqlException or OperationCanceledException
         => (503,"model_admin_outcome_unknown","The outcome is unknown. Check Settings › AI and its audit, or repeat the identical request."),
     Exception when context.Items.ContainsKey("grant_attempted") && e is NpgsqlException or OperationCanceledException
@@ -506,7 +514,12 @@ app.Use(async (context,next)=>
         context.Request.Host.Host!="127.0.0.1" || context.Request.Host.Port!=port ||
         context.Request.Headers.TryGetValue("Origin",out var supplied) && supplied!=origin)
         || hosted is not null && (!context.Request.IsHttps || context.Request.Host.Value!=hosted.Origin.Authority || context.Request.Headers.TryGetValue("Origin",out var hostedOrigin)&&hostedOrigin!=origin))
-    { context.Response.StatusCode=403; return; }
+    {
+        context.Response.StatusCode=403;
+        if(apiPath.StartsWithSegments("/api/v1"))
+            await context.Response.WriteAsJsonAsync(new{code="origin_denied",message="Request host, scheme or origin is not permitted for this workspace."},CancellationToken.None);
+        return;
+    }
     context.Response.Headers["Content-Security-Policy"]="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
     context.Response.Headers["X-Content-Type-Options"]="nosniff"; context.Response.Headers["Referrer-Policy"]=hosted is null?"no-referrer":"same-origin";
     if(hosted is not null){context.Response.Headers.CacheControl="no-store";context.Response.Headers["Strict-Transport-Security"]="max-age=31536000";context.Response.Headers["X-Robots-Tag"]="noindex, nofollow";}
@@ -545,6 +558,7 @@ app.Use(async (context,next)=>
         }
         if(OpenStream(context) is {} stream){await stream.Error(code,message);return;}
         context.Response.StatusCode=status;
+        if(e is ApiTokenUnauthorizedException)context.Response.Headers.WWWAuthenticate="Bearer realm=\"OpenETRM\"";
         // A role refusal also names the role and permission as fields, so a page never parses its message.
         object body=e is PostgresException{SqlState:"P0001",MessageText:"agent_role_lacks_permission"} lacking&&AgentAdministration.Lacking(lacking.Hint) is {} lack
             ?new {code,message,role=lack.Role,permission=lack.Permission}:new {code,message};
@@ -592,12 +606,46 @@ app.Use((context,next)=>
 });
 
 using var files=new PhysicalFileProvider(webRoot);
-if(hostedAuthentication is not null){app.UseAuthentication();app.UseRateLimiter();}
+var bearerFailureLimiter=hosted is null?null:new BearerFailureLimiter(hosted.Limits.SignInAttemptsPerMinute);
+app.Use(async(c,next)=>
+{
+    if(!c.Request.Path.StartsWithSegments("/api/v1")){await next(c);return;}
+    c.Response.Headers.CacheControl="no-store";
+    var clientKey=BearerFailureLimiter.NormalizeClientKey(c.Connection.RemoteIpAddress);
+    if(bearerFailureLimiter is not null&&bearerFailureLimiter.IsBlocked(clientKey))
+    {
+        c.Response.StatusCode=StatusCodes.Status429TooManyRequests;
+        await c.Response.WriteAsJsonAsync(new{code="rate_limited",message="Too many failed API authentication attempts. Retry later."},CancellationToken.None);
+        return;
+    }
+    if(!ProgrammaticAccess.TryParseBearer(c.Request.Headers,out var rawToken,out var failureCode))
+    {
+        bearerFailureLimiter?.RecordFailure(clientKey);
+        c.Response.StatusCode=StatusCodes.Status401Unauthorized;
+        c.Response.Headers.WWWAuthenticate="Bearer realm=\"OpenETRM\"";
+        await c.Response.WriteAsJsonAsync(new{code=failureCode!,message=ProgrammaticAccess.Refusal(failureCode!)},CancellationToken.None);
+        return;
+    }
+    var digest=ProgrammaticAccess.TokenDigest(rawToken!);
+    var identity=await database.LookupApiToken(digest,c.RequestAborted);
+    if(identity is null)
+    {
+        bearerFailureLimiter?.RecordFailure(clientKey);
+        c.Response.StatusCode=StatusCodes.Status401Unauthorized;
+        c.Response.Headers.WWWAuthenticate="Bearer realm=\"OpenETRM\"";
+        await c.Response.WriteAsJsonAsync(new{code="api_token_invalid",message=ProgrammaticAccess.Refusal("api_token_invalid")},CancellationToken.None);
+        return;
+    }
+    c.Items[typeof(ProgrammaticIdentity)]=identity;
+    await next(c);
+});
 if(hostedAuthentication is not null)
 {
+    app.UseWhen(c=>!c.Request.Path.StartsWithSegments("/api/v1"),branch=>branch.UseAuthentication());
+    app.UseRateLimiter();
     app.Use(async(c,next)=>
     {
-        if(c.Request.Path.StartsWithSegments("/auth")){await next(c);return;}
+        if(c.Request.Path.StartsWithSegments("/auth")||c.Request.Path.StartsWithSegments("/api/v1")){await next(c);return;}
         if(c.User.Identity?.IsAuthenticated!=true)
         {
             if(c.Request.Path.StartsWithSegments("/api")||c.Request.Path.StartsWithSegments("/examples")){c.Response.StatusCode=401;await c.Response.WriteAsJsonAsync(new{code="sign_in_required",message="Sign in to this private workspace."});}
@@ -612,7 +660,7 @@ if(hostedAuthentication is not null)
 
 app.Use(async(c,next)=>
 {
-    if(c.Request.Method is not ("GET" or "HEAD"))
+    if(c.Request.Method is not ("GET" or "HEAD")&&!c.Request.Path.StartsWithSegments("/api/v1"))
     {
         var origin=hosted?.PublicOrigin??$"http://127.0.0.1:{port}";
         if(!c.Request.Headers.TryGetValue("Origin",out var supplied)||supplied!=origin)throw new PreviewDeniedException();
@@ -638,7 +686,7 @@ api.AddEndpointFilter(async(invocation,next)=>
 {
     var http=invocation.HttpContext;
     var untaggedHealth=http.Request.Path.Value!.EndsWith("/health",StringComparison.Ordinal)&&WorkspaceTab(http) is null;
-    if(http.Request.Path.Value.EndsWith("/bootstrap",StringComparison.Ordinal)||untaggedHealth||http.Features.Get<AssistantInvocation>() is not null)
+    if(http.Request.Path.Value.EndsWith("/bootstrap",StringComparison.Ordinal)||untaggedHealth||http.Features.Get<AssistantInvocation>() is not null||http.Request.Path.StartsWithSegments("/api/v1"))
         return await next(invocation);
     var prior=WorkspaceReadContext.Page.Value;
     var priorReads=ReadReferences.Operation.Value;
@@ -3524,9 +3572,18 @@ api.MapPost("/admin/reviews/record",(HttpContext c,JsonElement body)=>body.GetRa
 },c.RequestAborted,admission:Admission.Administration)));
 async Task<IResult> AdminMutation(HttpContext c,object body,string action)=>await Locked(c,async session=>
 {
+    if(hosted is not null&&body is AdminCreate {Kind:"service",Roles:{} createRoles}&&createRoles.Contains("access_administrator",StringComparer.Ordinal))
+        throw new MarketDataException("admin_input","Hosted service accounts cannot hold the access_administrator role.");
     c.Items["administration_attempted"]=true;
     var result=await database.WithIdentity(Profile(session),"ManageAccess",async(connection,ct)=>
     {
+        if(hosted is not null&&body is AdminUpdate {Roles:{} updateRoles} update&&updateRoles.Contains("access_administrator",StringComparer.Ordinal))
+        {
+            await using var dir=ScheduleStore.Command(connection,"SELECT security.administration_directory()::text");
+            using var doc=JsonDocument.Parse((string)(await dir.ExecuteScalarAsync(ct))!);
+            if(doc.RootElement.GetProperty("members").EnumerateArray().Any(m=>m.GetProperty("id").GetGuid()==update.Id&&m.GetProperty("kind").GetString()=="service"))
+                throw new MarketDataException("admin_input","Hosted service accounts cannot hold the access_administrator role.");
+        }
         var request=System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(body,new JsonSerializerOptions{PropertyNamingPolicy=JsonNamingPolicy.CamelCase}))!.AsObject();request["action"]=action;
         await using var command=ScheduleStore.Command(connection,"SELECT security.apply_administration($1::jsonb)::text",request.ToJsonString());
         return JsonSerializer.Deserialize<JsonElement>((string)(await command.ExecuteScalarAsync(ct))!);
@@ -3534,8 +3591,13 @@ async Task<IResult> AdminMutation(HttpContext c,object body,string action)=>awai
     if(result.GetProperty("kind").GetString()=="human")session.CustomProfiles[result.GetProperty("login").GetString()!]=result.GetProperty("name").GetString()!;
     return Results.Ok(result);
 });
-api.MapPost("/admin/create",(HttpContext c,AdminCreate body)=>hosted is null?AdminMutation(c,body,"create"):Task.FromResult<IResult>(Results.Json(new{code="access_denied",message="Hosted accounts require a private invitation."},statusCode:403)));
+api.MapPost("/admin/create",(HttpContext c,AdminCreate body)=>hosted is null||body.Kind=="service"?AdminMutation(c,body,"create"):Task.FromResult<IResult>(Results.Json(new{code="access_denied",message="Hosted accounts require a private invitation."},statusCode:403)));
 api.MapPost("/admin/update",(HttpContext c,AdminUpdate body)=>AdminMutation(c,body,"update"));
+if(turnScope=="api")
+{
+    ProgrammaticApi.MapAdmin(api,database,Locked,Profile);
+    ProgrammaticApi.MapV1(api,database,marketReads,tradeReads,portfolioRisk);
+}
 // Settings › AI administers the page assistant (docs/ai-assistant.md §9, §11).
 var (modelProviders,modelCatalog)=(new ModelProviders(custody,database.Manifest,checkEndpoint),new ModelCatalog());
 Task<IResult> ModelRead(HttpContext c,Func<NpgsqlConnection,CancellationToken,Task<object>> read)=>Locked(c,session=>
