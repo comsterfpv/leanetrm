@@ -346,7 +346,7 @@ internal static class FuturesChecks
             var h=entries[0].Holding;
             FuturesBlotterEntry Copy()=>new(portfolio,h with {TradeId=Guid.NewGuid(),BindingId=Guid.NewGuid()});
             var book=Enumerable.Range(0,257).Select(_=>Copy()).ToImmutableArray();
-            var group=FuturesBlotter.Pivot(book,[],[BlotterDimension.Book],[BlotterMeasure.TradeCount,BlotterMeasure.Lots],FuturesBlotter.Implementation).Single();
+            var group=FuturesBlotter.Pivot(book,[],[BlotterDimension.Book,BlotterDimension.Contract],[BlotterMeasure.TradeCount,BlotterMeasure.Lots],FuturesBlotter.Implementation).Single();
             Equal(group.TradeCount!.Value,257);Equal(group.Lots!.Value.ToString(),(h.Lots*ExactDecimal.Parse("257")).ToString());
             var beyond=Enumerable.Range(0,FuturesHoldings.MaximumTrades+1).Select(_=>Copy()).ToImmutableArray();
             Reject("blotter_view",()=>FuturesBlotter.Pivot(beyond,[],[BlotterDimension.Book],[BlotterMeasure.TradeCount],FuturesBlotter.Implementation));
