@@ -1002,7 +1002,7 @@ export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise
     const entries:{value:string;asOf?:string;text:string}[]=[],runsSeen=new Map<string,Job[]>();
     for(const job of recent){
       if(job.run===undefined)throw Error('The risk job history is inconsistent. Reload it.');
-      if(job.run===null){entries.push({value:job.id,asOf:job.asOf,text:job.state.replaceAll('_',' ')});continue;}
+      if(job.run===null){entries.push({value:job.id,asOf:job.asOf,text:jobLabels[job.state]??friendly(job.state)});continue;}
       const listed=runsSeen.get(job.run.id);
       if(listed){listed.push(job);continue;}
       const parts=[job];runsSeen.set(job.run.id,parts);entries.push({value:'run:'+job.run.id,asOf:job.asOf,text:''});
@@ -1012,7 +1012,7 @@ export function setupRisk(options:{api:Api;act:(work:()=>Promise<void>)=>Promise
       if(!parts)continue;
       const count=parts[0].run!.parts;
       if(parts.some(j=>j.run!.parts!==count))throw Error('The risk job history is inconsistent. Reload it.');
-      const states=new Map<string,number>();for(const job of parts)states.set(job.state.replaceAll('_',' '),(states.get(job.state.replaceAll('_',' '))??0)+1);
+      const states=new Map<string,number>();for(const job of parts){const label=jobLabels[job.state]??friendly(job.state);states.set(label,(states.get(label)??0)+1);}
       entry.text=`run of ${count} parts · ${states.size===1&&parts.length===count?[...states.keys()][0]:[...states].map(([state,n])=>`${n} ${state}`).join(', ')}${parts.length<count?` · ${count-parts.length} not among the recent jobs`:''}`;
     }
     return entries;

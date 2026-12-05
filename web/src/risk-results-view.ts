@@ -89,9 +89,9 @@ export function setupRiskResults(host:HTMLElement,zone:()=>string,reportUrl:(id:
   for(const line of optionValuation(current))head.append(node('p',line));
   if(view.excluded.length){const list=node('ul');for(const p of view.excluded)list.append(node('li',`${p.tradeReference} · ${valuationReason(p.reason,p.instrumentType)}`));status.append(list);}
   for(const gap of view.gaps)status.append(node('p',gap.text));host.append(status);
-  if(view.monteCarlo){renderMonteCarlo(host,view.monteCarlo,monteCarloState,draw,plots);return;}
-  if(view.historical){renderHistorical(host,view.historical,historicalState,draw,plots);return;}
-  if(view.parametric){renderParametric(host,view.parametric,parametricState,draw,plots);return;}
+  if(view.monteCarlo){renderMonteCarlo(host,view.monteCarlo,monteCarloState,draw,plots,zone());return;}
+  if(view.historical){renderHistorical(host,view.historical,historicalState,draw,plots,zone());return;}
+  if(view.parametric){renderParametric(host,view.parametric,parametricState,draw,plots,zone());return;}
   if(view.joint){renderJointResults(host,view.joint,jointState,draw,plots,view.volatilityDynamics);return;}
   if(!view.factors.length&&!view.volatilityFactors.length)return;
   const metricLabels=riskMetricLabelsFor(view.volatilityDynamics);

@@ -188,7 +188,7 @@ export function setupVolSurfaceDefinitionEditor(o:{
  const shockFromStart=el('input');shockFromStart.id='vol-surface-shock-from-start';shockFromStart.type='checkbox';
  const shockEffective=el('input');shockEffective.id='vol-surface-shock-effective';
  const shockEffectiveRow=fieldRow('Effective',shockEffective);
- const shockInstant=zonedField(shockEffective,o.zone,o.api);
+ const shockInstant=zonedField(shockEffective,o.zone,o.api,{allowNow:true});
  const shockReason=el('input');shockReason.id='vol-surface-shock-reason';shockReason.type='text';shockReason.maxLength=500;shockReason.placeholder='Reason for default volatility shock change';
  const shockRecordBtn=el('button','Record shock default revision');shockRecordBtn.type='submit';shockRecordBtn.id='vol-surface-shock-record';
  const shockError=el('p');shockError.className='field-error';shockError.id='vol-surface-shock-error';shockError.hidden=true;
@@ -226,7 +226,7 @@ export function setupVolSurfaceDefinitionEditor(o:{
  const bindingFromStart=el('input');bindingFromStart.id='vol-surface-binding-from-start';bindingFromStart.type='checkbox';
  const bindingEffective=el('input');bindingEffective.id='vol-surface-binding-effective';
  const bindingEffectiveRow=fieldRow('Effective',bindingEffective);
- const bindingInstant=zonedField(bindingEffective,o.zone,o.api);
+ const bindingInstant=zonedField(bindingEffective,o.zone,o.api,{allowNow:true});
  const bindingReason=el('input');bindingReason.id='vol-surface-binding-reason';bindingReason.type='text';bindingReason.maxLength=500;bindingReason.placeholder='Reason for binding this surface definition';
  const bindingRecordBtn=el('button','Record product binding revision');bindingRecordBtn.type='submit';bindingRecordBtn.id='vol-surface-binding-record';
  const bindingError=el('p');bindingError.className='field-error';bindingError.id='vol-surface-binding-error';bindingError.hidden=true;

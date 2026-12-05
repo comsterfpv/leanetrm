@@ -133,7 +133,7 @@ export function setupCurveMarks(root:HTMLElement,o:Options){
  const button=(name:string)=>el<HTMLButtonElement>(name);
  const sourceField=root.querySelector<HTMLSelectElement>('select[name="markSource"]')!;
  const dateField=input('markDate'),instantField=input('markAsOf'),searchField=input('markSearch'),fromField=input('markFrom'),toField=input('markTo');
- const effectiveTime=zonedField(instantField,o.zone,o.api);
+ const effectiveTime=zonedField(instantField,o.zone,o.api,{allowNow:true});
  const reasonField=root.querySelector<HTMLTextAreaElement>('textarea[name="markReason"]')!;
  const guard=el<HTMLDialogElement>('guard'),reviewDialog=el<HTMLDialogElement>('review-dialog');
  const draftEdits=new Map<string,{key:CellKey;value:string}>();
@@ -647,7 +647,7 @@ export function setupCurveMarks(root:HTMLElement,o:Options){
    if(result)await accept(result,command,at);
    else{
     checkedAbsent=true;
-    el('pending-status').textContent='The server found no committed original publication. Retry the exact command or dismiss this checked request.';
+    el('pending-status').textContent='No committed original publication was found. Retry the exact command or dismiss this checked request.';
    }
   }catch(error){if(current(at))el('pending-status').textContent='The original outcome remains unconfirmed. '+problem(error);}
   finally{if(serial===sendSequence&&o.active()){sending=false;drawDesk();changed();}}

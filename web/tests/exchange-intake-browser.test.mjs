@@ -94,14 +94,16 @@ test('exchange intake renders backend deltas, sorts/filters numeric columns clea
  await waitFor(evaluate,`document.querySelectorAll('[data-exchange-table="settlements"] .tabulator-row[data-row-key]').length===2`);
  await settle();
 
- // Verifies backend-supplied summary tiles, synthetic warning, and revision delta cells.
+ // Verifies backend-supplied summary tiles, test-data warning, human labels, and revision delta cells.
  assert.equal(await evaluate("document.querySelector('[data-exchange-tile=\"settlements\"] strong').textContent"),'2');
- assert.match(await evaluate("document.querySelector('[data-exchange=\"synthetic-bar\"]').textContent"),/Synthetic loopback proxy/);
+ assert.match(await evaluate("document.querySelector('[data-exchange=\"synthetic-bar\"]').textContent"),/Offline test data/);
  const gridRows=await evaluate(rows('settlements'));
+ assert.equal(gridRows[0][6],'Daily settlement');
  assert.equal(gridRows[0][7],'2');
  assert.equal(gridRows[0][8],'3.295');
  assert.equal(gridRows[0][9],'3.275');
  assert.equal(gridRows[0][10],'+0.02');
+ assert.equal(gridRows[0][12],'Offline test data (simulated)');
  assert.equal(gridRows[0][13],'Staged');
  assert.equal(gridRows[1][13],'Promoted');
 
@@ -118,7 +120,9 @@ test('exchange intake renders backend deltas, sorts/filters numeric columns clea
  await settle();
  assert.deepEqual(await evaluate('pageErrors'),[]);
 
- // Promotes Rev 2 with explicit UTC cut instant.
+ // Promotes Rev 2 with zoned cut time input (no raw UTC text input).
+ assert.equal(await evaluate("document.querySelector('[data-exchange=\"promote-observed\"]').type"),'datetime-local');
+ assert.ok(await evaluate("!!document.querySelector('[data-exchange=\"promote-form\"] [data-user-time-now]')"));
  await evaluate("document.querySelector('[data-exchange=\"promote-submit\"]').click()");
  await waitFor(evaluate,"calls.some(c=>c.path==='exchange-intake/settlements/promote')");
  const promoCall=await evaluate("calls.find(c=>c.path==='exchange-intake/settlements/promote')");
@@ -152,9 +156,11 @@ test('exchange intake renders backend deltas, sorts/filters numeric columns clea
  assert.equal(mapCall.body.optionRight,'Call');
  assert.equal(mapCall.body.strikePrice,'3.50');
 
- // Switches to Clearing statements, verifies blank VM input, explicit positionBasis opt-in & warning.
+ // Switches to Clearing statements, verifies blank VM input, human labels, explicit positionBasis opt-in & warning.
  await evaluate("document.querySelector('[data-exchange-tab=\"statements\"]').click()");
  await waitFor(evaluate,`document.querySelectorAll('[data-exchange-table="statements"] .tabulator-row[data-row-key]').length===1`);
+ const stmtRows=await evaluate(rows('statements'));
+ assert.equal(stmtRows[0][3],'Customer segregated');
  assert.equal(await evaluate("document.querySelector('[data-exchange=\"reconcile-vm\"]').value"),'');
  await evaluate("document.querySelector('[data-exchange=\"reconcile-vm\"]').value='1600.00';document.querySelector('[data-exchange=\"reconcile-synthetic\"]').click()");
  await waitFor(evaluate,"!!document.querySelector('[data-exchange=\"reconcile-status\"]')");
@@ -164,13 +170,17 @@ test('exchange intake renders backend deltas, sorts/filters numeric columns clea
  assert.equal(await evaluate("document.querySelector('[data-exchange=\"reconcile-status\"]').dataset.status"),'Matched');
  assert.equal(await evaluate("document.querySelector('[data-exchange=\"reconcile-position-basis\"]').dataset.basis"),'StatementReportedPositionsOnly');
  assert.match(await evaluate("document.querySelector('[data-exchange=\"reconcile-margin-summary\"]').textContent"),/27071 \/ 24610 USD/);
+ assert.match(await evaluate("document.querySelector('[data-exchange=\"reconcile-margin-summary\"]').textContent"),/Synthetic proxy/);
 
- // Switches to Intake batches and verifies short request tag (not 'internal record') and tradingEnabled=No.
+ // Switches to Intake batches and verifies human labels, auto-trading=No, and audit details disclosure.
  await evaluate("document.querySelector('[data-exchange-tab=\"batches\"]').click()");
  await waitFor(evaluate,`document.querySelectorAll('[data-exchange-table="batches"] .tabulator-row[data-row-key]').length===1`);
  const batchRows=await evaluate(rows('batches'));
- assert.equal(batchRows[0][7],'req_111111111111');
- assert.equal(batchRows[0][9],'No');
+ assert.equal(batchRows[0][1],'CME settlement prices');
+ assert.equal(batchRows[0][3],'Settlements');
+ assert.equal(batchRows[0][4],'Offline test data (simulated)');
+ assert.equal(batchRows[0][7],'No');
+ assert.match(await evaluate("document.querySelector('[data-exchange=\"batch-detail\"] details.audit-details').textContent"),/11111111-1111-1111-1111-111111111111/);
 }));
 
 test('exchange intake hides synthetic proxy controls and VM input in hosted mode and for read-only identities',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage(page,async evaluate=>{
@@ -367,7 +377,7 @@ test('market-data editor sees STP executions staging view only and never account
  assert.match(await evaluate("document.querySelector('[data-exchange=\"execution-detail\"]').textContent"),/trade-read and trade-booking authority are required/);
 }));
 
-test('reset hides gated STP/account-mappings tabs and blank expectedRevision is refused without coercing to 0 (M3, L1)',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage(page,async evaluate=>{
+test('reset hides gated STP/account-mappings tabs and row selection controls mapping update vs new mode (M3)',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage(page,async evaluate=>{
  await evaluate(`(async()=>{
   const {setupExchangeIntake}=await import('/exchange-intake.js');
   window.calls=[];window.mode='trader';
@@ -377,6 +387,8 @@ test('reset hides gated STP/account-mappings tabs and blank expectedRevision is 
     if(window.mode==='trader')return structuredClone(${JSON.stringify(stpFixture({canEdit:true}))});
     return structuredClone(${JSON.stringify(workspaceFixture({canEdit:false,canReadStp:false,canReadTrades:false,canBookTrades:false}))});
    }
+   if(path==='exchange-intake/mappings/save')return {id:'m-1',revision:2};
+   if(path==='exchange-intake/account-mappings/save')return {id:'am-1',revision:2};
    throw Error('Unexpected write call: '+path);
   };
   window.view=setupExchangeIntake(document.querySelector('#host'),{api,snapshotId:()=>'snap-1',zone:()=>'UTC',busy:()=>false});
@@ -385,33 +397,26 @@ test('reset hides gated STP/account-mappings tabs and blank expectedRevision is 
  assert.equal(await evaluate("document.querySelector('[data-exchange-tab=\"executions\"]').hidden"),true);
  assert.equal(await evaluate("document.querySelector('[data-exchange-tab=\"account-mappings\"]').hidden"),true);
 
- // Load as trader+editor, verify blank expectedRevision is rejected in BOTH contract & account mapping forms (L1).
+ // Load as trader+editor, verify clicking an existing mapping row enters update mode (expectedRevision=1) and Start new resets to 0.
  await evaluate("window.view.load()");
  await waitFor(evaluate,"document.querySelector('[data-exchange-tab=\"account-mappings\"]').hidden===false");
  await evaluate("document.querySelector('[data-exchange-tab=\"mappings\"]').click()");
- await waitFor(evaluate,"!!document.querySelector('[data-exchange=\"mapping-form\"]')");
- await evaluate(`(()=>{
-  document.querySelector('[data-exchange="map-expected-revision"]').value='   ';
-  document.querySelector('[data-exchange="mapping-save"]').click();
- })()`);
- await settle();
- assert.equal(await evaluate("calls.some(c=>c.path==='exchange-intake/mappings/save')"),false);
- assert.match(await evaluate("document.querySelector('[data-exchange=\"message\"]').textContent"),/non-negative integer/);
+ await waitFor(evaluate,"document.querySelectorAll('[data-exchange-table=\"mappings\"] .tabulator-row[data-row-key]').length===1");
+ assert.equal(await evaluate("document.querySelector('[data-exchange=\"map-expected-revision\"]')"),null);
+ await evaluate("document.querySelector('[data-exchange-table=\"mappings\"] .tabulator-row[data-row-key]').click()");
+ await waitFor(evaluate,"!!document.querySelector('[data-exchange=\"mapping-new\"]')");
+ await evaluate("document.querySelector('[data-exchange=\"mapping-save\"]').click()");
+ await waitFor(evaluate,"calls.some(c=>c.path==='exchange-intake/mappings/save')");
+ assert.equal(await evaluate("calls.find(c=>c.path==='exchange-intake/mappings/save').body.expectedRevision"),1);
 
  await evaluate("document.querySelector('[data-exchange-tab=\"account-mappings\"]').click()");
- await waitFor(evaluate,"!!document.querySelector('[data-exchange=\"account-mapping-form\"]')");
- await evaluate(`(()=>{
-  const set=(sel,val)=>{document.querySelector(sel).value=val;};
-  set('[data-exchange="acct-map-book"]','book-a');
-  set('[data-exchange="acct-map-entity"]','le-1|1');
-  set('[data-exchange="acct-map-counterparty"]','cp-1|1');
-  set('[data-exchange="acct-map-clearing-broker"]','cb-1|1');
-  set('[data-exchange="acct-map-expected-revision"]','');
-  document.querySelector('[data-exchange="account-mapping-save"]').click();
- })()`);
- await settle();
- assert.equal(await evaluate("calls.some(c=>c.path==='exchange-intake/account-mappings/save')"),false);
- assert.match(await evaluate("document.querySelector('[data-exchange=\"message\"]').textContent"),/non-negative integer/);
+ await waitFor(evaluate,"document.querySelectorAll('[data-exchange-table=\"account-mappings\"] .tabulator-row[data-row-key]').length===1");
+ assert.equal(await evaluate("document.querySelector('[data-exchange=\"acct-map-expected-revision\"]')"),null);
+ await evaluate("document.querySelector('[data-exchange-table=\"account-mappings\"] .tabulator-row[data-row-key]').click()");
+ await waitFor(evaluate,"!!document.querySelector('[data-exchange=\"account-mapping-new\"]')");
+ await evaluate("document.querySelector('[data-exchange=\"account-mapping-save\"]').click()");
+ await waitFor(evaluate,"calls.some(c=>c.path==='exchange-intake/account-mappings/save')");
+ assert.equal(await evaluate("calls.find(c=>c.path==='exchange-intake/account-mappings/save').body.expectedRevision"),1);
 
  // Calling reset() (as on profile switch) must immediately hide gated tabs and reset activeTab to settlements (M3).
  await evaluate("window.view.reset()");
@@ -426,3 +431,65 @@ test('reset hides gated STP/account-mappings tabs and blank expectedRevision is 
  assert.equal(await evaluate("document.querySelector('[data-exchange-tab=\"account-mappings\"]').hidden"),true);
 }));
 
+test('exchange intake renders feed-supplied cut time read-only and edits absent cut time in user timezone with live refresh',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage(page,async evaluate=>{
+ const tzFixture=workspaceFixture({
+  settlements:[
+   {
+    id:'s-feed',batchId:'b-1',provenanceKind:'SyntheticProxy',connectorId:'cme_settlement_prices',
+    providerCode:'CME',exchangeCode:'NYMEX',productCode:'SYN_NG',contractCode:'SYN_NG_202101',
+    maturityPeriod:'2021-01',instrumentKind:'Future',optionRight:null,strikePrice:null,
+    businessDate:'2020-12-18',observedAtUtc:'2020-12-18T16:00:00Z',role:'daily_settlement',publicationState:'final',
+    revisionNumber:1,price:'3.275',previousRevisionPrice:null,priceDelta:null,
+    currencyCode:'USD',quoteUnitCode:'MMBtu',volume:'1420',openInterest:'38000',
+    documentSha256:'c'.repeat(64),publicationOrder:2,promotion:null,matchingMappingIds:['m-1']
+   },
+   {
+    id:'s-manual',batchId:'b-1',provenanceKind:'SyntheticProxy',connectorId:'cme_settlement_prices',
+    providerCode:'CME',exchangeCode:'NYMEX',productCode:'SYN_NG',contractCode:'SYN_NG_202101',
+    maturityPeriod:'2021-01',instrumentKind:'Future',optionRight:null,strikePrice:null,
+    businessDate:'2020-12-19',observedAtUtc:null,role:'daily_settlement',publicationState:'final',
+    revisionNumber:1,price:'3.285',previousRevisionPrice:null,priceDelta:null,
+    currencyCode:'USD',quoteUnitCode:'MMBtu',volume:'100',openInterest:'500',
+    documentSha256:'d'.repeat(64),publicationOrder:3,promotion:null,matchingMappingIds:['m-1']
+   }
+  ]
+ });
+ await evaluate(`(async()=>{
+  const {setupExchangeIntake}=await import('/exchange-intake.js');
+  window.calls=[];window.currentZone='America/New_York';
+  window.api=async(path,body)=>{
+   calls.push({path,body:body===undefined?null:structuredClone(body)});
+   if(path.startsWith('exchange-intake?'))return structuredClone(${JSON.stringify(tzFixture)});
+   if(path==='time/inspect')return {candidates:[{instant:'2020-12-19T19:30:00Z',offset:'-06:00'}]};
+   if(path==='exchange-intake/settlements/promote')return {observationId:'obs-3',correctsObservationId:null};
+   throw Error('Unexpected API call: '+path);
+  };
+  window.view=setupExchangeIntake(document.querySelector('#host'),{api,snapshotId:()=>'snap-1',zone:()=>window.currentZone,busy:()=>false});
+  await window.view.load();
+ })()`);
+ await waitFor(evaluate,"!!document.querySelector('[data-exchange=\"promote-observed-readonly\"]')");
+ assert.equal(await evaluate("document.querySelector('[data-exchange=\"promote-observed\"]')"),null);
+ assert.match(await evaluate("document.querySelector('[data-exchange=\"promote-observed-readonly\"]').textContent"),/11:00/);
+ assert.doesNotMatch(await evaluate("document.querySelector('[data-exchange=\"promote-observed-readonly\"]').textContent"),/16:00:00Z/);
+
+ // Switching user timezone updates read-only feed cut time live without reloading.
+ await evaluate("window.currentZone='America/Chicago';window.view.refresh();");
+ await waitFor(evaluate,"document.querySelector('[data-exchange=\"promote-observed-readonly\"]')?.textContent.includes('10:00')");
+
+ // Selecting a row with no feed cut time & non-default business date leaves input blank (no silent prefill), shows user zone, resolves via time/inspect.
+ await evaluate("document.querySelectorAll('[data-exchange-table=\"settlements\"] .tabulator-row[data-row-key]')[1].click()");
+ await waitFor(evaluate,"!!document.querySelector('[data-exchange=\"promote-observed\"]')");
+ assert.equal(await evaluate("document.querySelector('[data-exchange=\"promote-observed\"]').value"),'');
+ assert.equal(await evaluate("document.querySelector('[data-exchange=\"promote-form\"] [data-user-time-zone]').textContent"),'America/Chicago');
+ await evaluate(`(()=>{
+  const el=document.querySelector('[data-exchange="promote-observed"]');
+  el.value='2020-12-19T13:30:15';
+  el.dispatchEvent(new Event('input',{bubbles:true}));
+  document.querySelector('[data-exchange="promote-submit"]').click();
+ })()`);
+ await waitFor(evaluate,"calls.some(c=>c.path==='exchange-intake/settlements/promote')");
+ const inspectCall=await evaluate("calls.find(c=>c.path==='time/inspect')");
+ assert.equal(inspectCall.body.timeZone,'America/Chicago');
+ assert.equal(inspectCall.body.localTime,'2020-12-19T13:30:15');
+ assert.equal(await evaluate("calls.find(c=>c.path==='exchange-intake/settlements/promote').body.observedAtUtc"),'2020-12-19T19:30:00Z');
+}));
