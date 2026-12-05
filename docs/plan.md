@@ -1031,6 +1031,14 @@ explicit human terms to valid fill values without guessing internal identifiers.
 Validation and business approval remain unchanged. Model adherence still needs
 real GUI verification; publishing a plan does not confirm browser execution.
 
+D535 (implemented in this revision) makes
+New futures option a page the assistant reads and opens, and adds typed unsaved
+fills for the option series, side, lots, premium, premium payment date and
+premium style under the same explicit-terms contract. Book, parties and brokers
+remain the person's, and no option booking or lifecycle command is discoverable.
+Remaining: fills for dynamic book, party and broker choices on any ticket, and
+verification of model adherence against a real provider.
+
 D343 adds the [common physical delivery view](physical-delivery-view.md): explicit
 native intervals, exact membership/source references, quantity tracks and declared
 capabilities. Gas, crude and LNG reuse one grid over their native reads; commodity

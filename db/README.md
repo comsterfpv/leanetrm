@@ -2001,7 +2001,7 @@ SHA-256).
 See [exact observation reads](../docs/exact-observation-reads.md#bounded-close-visibility-and-header-only-discovery-d530)
 and [historical context](../docs/context.md#bounded-close-visibility-and-header-only-discovery).
 
-## Integration migration identities (D530–D534)
+## Integration migration identities (D530–D535)
 
 The combined migration chain reserves 0481–0482 for observation/close reads,
 0483 for programmatic API tokens, 0484 for exchange mapping reads and 0485 for
@@ -2030,3 +2030,5 @@ See [programmatic API](../docs/programmatic-api.md) and
 
 Migration 0486 raises the workspace booking ceiling to 100,000 trades (D534).
 It pins the seven affected function definitions, owners and grants and refuses drift.
+
+Migration 0487 extends the assistant navigation and walkthrough validators for the unsaved futures option ticket (D535); it does not grant booking authority.

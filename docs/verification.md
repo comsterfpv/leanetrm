@@ -11488,7 +11488,7 @@ cycle calendars/apportionment/linefill/tariffs, landed-cost/COGS accounting,
 and multi-grade blending) remain unimplemented.
 
 
-## PR #485 parcel integrity corrections (local, pending merge)
+## PR #485 parcel integrity corrections (historical branch checks; merged via PR #490)
 
 On 4 December 2026, checked the follow-up to `51f6045d` using disposable stock
 PostgreSQL 19.0 databases and synthetic data on macOS arm64, .NET SDK 10.0.402,
@@ -11659,3 +11659,25 @@ owned synthetic database and application processes were removed.
 All 66 check-routing and three migration-identity unit checks passed. The
 focused calendar result is recorded above. Full Linux CI remains a merge gate;
 these local checks do not establish production deployment or migration.
+
+
+## Trade ceiling and option ticket integration (5 December 2026)
+
+The integration branch renumbers the workspace ceiling migration to 0486 (D534)
+and the assistant option-ticket migration to 0487 (D535). A native .NET run passed
+827 managed core checks, including the independently expected 100,000-position
+pivot boundary and rejection at 100,001. This is a correctness check, not a
+performance qualification.
+
+An isolated unmodified PostgreSQL 19 preview passed the 0487 helper definition,
+owner, grants, configuration and caller-search-path guard checks; 115 assistant
+workspace integration checks; and 48 owned browser checks. The option catalog
+read retained its exact historical frame and context and refused changed frame,
+context or knowledge mode. The browser regression first reproduced the missing
+leave-page warning, then passed after option edit notifications were connected.
+The option ticket and lifecycle browser checks also passed (5 tests). A populated synthetic
+exchange catalog with 261 series refused the full assistant result at its size
+limit; the separately enabled product-and-expiry reader returned the series in
+bounded results.
+
+These are branch checks. CI, merge and production deployment are separate gates.

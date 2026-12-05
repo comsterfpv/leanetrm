@@ -12274,3 +12274,68 @@ Revisions per trade stay at 256. Other reads keep their own bounds, including
 the settlement statement's 256 active gas trades, the crude position
 directory's latest 256 revisions and risk's explicit selection of up to 256
 trades (all trades remain selectable).
+
+
+## D535 — Assistant opens and fills the unsaved futures option ticket
+
+Date: 2026-12-05. Status: implemented in this revision; deployment qualification is separate.
+
+Context. D288 added listed futures options and left their entry page
+(`blotter_new_option`) as one the assistant is asked from but does not read.
+D335 and D344 let a walkthrough fill the unsaved futures and swap tickets from
+terms the question states. A person who asks the assistant to enter an option
+had no equivalent: the assistant could neither open the ticket nor set a term.
+
+Decision.
+- **The option entry page is a workspace page.** `blotter_new_option` is read
+  with `read_workspace_page`, opened by Navigate and by a walkthrough `go`, and
+  listed with the other entry pages in the controls digest. A person needs
+  ReadTrades to have it offered, as for the other entry pages.
+- **One read, no command.** The page's catalog holds `options/catalog`
+  (ReadTrades and ReadMarketData), the read the ticket itself makes.
+  `options/book` and the option ticket's own exercise, assignment, instruction
+  and expiry operations are not in the assistant's catalog, so they can be
+  neither discovered nor proposed. D288's rule stands: booking facts need a
+  human booker. The Lifecycle page's policy-bound, approval-required actions
+  (D401) are a separate, earlier decision that this one does not change.
+- **Six typed fill fields.** `option.series`, `option.side`, `option.lots`,
+  `option.premium`, `option.premiumPaymentDate` and `option.premiumStyle`, under
+  the existing explicit-terms contract (`explicit_ticket_terms_v1`): the literal
+  `Fill unsaved option ticket` form, or the sentence form `Fill the option
+  ticket with …`. The server validates form and that each value is stated in
+  the ask; it resolves no series and applies no price rule.
+- **The ticket resolves the series.** The browser selects the stated series
+  through the ticket's own cascading lists and refuses a code the selected close
+  does not list or lists under more than one definition.
+- **No book, party or broker field.** These identify who trades and where the
+  trade is held. They stay the person's choice until a source-bound adapter
+  exists for them, as D335 decided for swaps.
+- **No runtime-set change.** Migration `0487_assistant_option_ticket.sql`
+  widens two closed vocabularies in guarded helper functions. The Navigate
+  tool's page list and the controls digest's entry pages each gain the one
+  page; no tool is added, and no event shape, grant or turn contract changes,
+  so `turns_v23` is kept. A database without the migration refuses the new
+  target or plan.
+
+Rejected alternatives. Letting the assistant propose `options/book` for
+approval: D288 excludes agent option bookings and nothing here needs it.
+Filling the series by product, expiry, right and strike: that needs the server
+to resolve a listing, which is a read the fill contract deliberately does not
+make. Reusing the futures ticket's `ticket.*` fields: an option's premium is not
+an execution price and one field name must not mean two things.
+
+Verification. The managed walkthrough checks cover both ask forms, unstated,
+changed, negated and repeated terms, malformed values, cross-ticket fields and
+commit-like field names. An in-browser test fills the ticket over a synthetic
+catalog and asserts that no event or request is sent and no book or party is
+chosen. The assistant workspace check exercises page discovery and a stored
+fill plan through the API and database.
+
+Remaining limitations. A listed-series catalog larger than the tool result limit
+is refused as too large, as any oversized read is; the bounded
+`futures_option_catalog` tool remains the read for a long chain. Assistant fills and the person's own typing immediately update the
+leave-page warning while the ticket holds unsaved terms. The fills
+were verified against a scripted model, not
+against a model provider's adherence. Book, legal entity, counterparty, brokers
+and memo are not fillable. The pop-out Blotter window does not host the option
+ticket and so takes no option fill.
