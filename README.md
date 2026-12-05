@@ -100,6 +100,9 @@ are included in the implemented inventory.
   General termination and novation remain open; PPA termination has its own
   supported contract. See the [Blotter workbench](docs/blotter-workbench.md).
   Close-out creates an offsetting trade; it does not terminate the original.
+  The supported futures, option, swap and PPA booking paths admit up to 100,000
+  trades per workspace; the futures Blotter pivot admits up to 100,000 position
+  rows (D534). Performance above 256 trades or positions remains unqualified.
 - **Agreements, credit and confirmations:** versioned legal entities and
   counterparties, executed agreements with retained PDF evidence, product-specific
   credit clearance, and matched/disputed confirmations against the exact trade
@@ -1029,4 +1032,3 @@ grid and analytical charts. The build serves their assets locally and includes
 required license notices under `web/dist/vendor`. Business calculations remain
 in the managed backend; see [implemented capabilities](docs/implementation.md).
 
-The workspace booking ceiling and futures Blotter pivot admit up to 100,000 trades in this revision (D534); performance above 256 trades remains unqualified.

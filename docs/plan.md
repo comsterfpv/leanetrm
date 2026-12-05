@@ -1,6 +1,6 @@
 # Delivery plan and acceptance criteria
 
-D534 raises the workspace booking ceiling and futures Blotter pivot bound to 100,000 trades in this revision. Performance above 256 trades remains unqualified.
+D534 raises the supported workspace booking ceiling to 100,000 trades and the futures Blotter pivot bound to 100,000 position rows in this revision. Performance above 256 trades or positions remains unqualified.
 
 
 PRs #482–#484 merged via PR #484 at `ad8feb33`, with migrations 0481–0483
