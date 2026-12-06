@@ -231,23 +231,48 @@ def run_checks(*, risk, trader, editor, approver, refresh_risk_client, run_worke
             'pricingPolicy': surface_policy, 'volatilityDynamics': 'sticky_moneyness_model_v1', 'detail': 'holdings',
         },
     }, expected=422, timeout=TIMEOUT)
-    ref_joint_curve_only = risk_ref.call('portfolio/risk/jobs', {
-        'requestId': str(uuid4()),
-        'request': {
-            'context': retained_ref, 'bookIds': [book_on], 'portfolioIds': [], 'bumps': [], 'stress': [],
-            'joint': {
-                'convention': 'portfolio_joint_risk_v1',
-                'scenarios': {
-                    'id': 'refuse_curve_only_wing', 'version': '1', 'convention': 'independent_joint_scenarios_v1',
-                    'scenarios': [{'id': 'wing_breach', 'label': 'Curve-only shift crossing refuse wing',
-                                   'shifts': [{'factor': ng_factor['factor'], 'size': '2.50', 'convention': surf_cat['stressConvention']}]}],
+    ref_joint_curve_only = risk_ref.call(
+        "portfolio/risk/jobs",
+        {
+            "requestId": str(uuid4()),
+            "request": {
+                "context": retained_ref,
+                "bookIds": [book_on],
+                "portfolioIds": [],
+                "bumps": [],
+                "stress": [],
+                "joint": {
+                    "convention": "portfolio_joint_risk_v1",
+                    "scenarios": {
+                        "id": "refuse_curve_only_wing",
+                        "version": "1",
+                        "convention": "independent_joint_absolute_curve_scenarios_v1",
+                        "scenarios": [
+                            {
+                                "id": "wing_breach",
+                                "label": "Curve-only shift crossing refuse wing",
+                                "shifts": [
+                                    {
+                                        "factor": ng_factor["factor"],
+                                        "size": "2.50",
+                                        "convention": surf_cat["stressConvention"],
+                                    }
+                                ],
+                            }
+                        ],
+                    },
+                    "derivatives": None,
                 },
-                'derivatives': None,
+                "convention": surf_cat["convention"],
+                "numericalPolicy": surf_cat["numericalPolicy"],
+                "pricingPolicy": surface_policy,
+                "volatilityDynamics": "sticky_moneyness_model_v1",
+                "detail": "holdings",
             },
-            'convention': surf_cat['convention'], 'numericalPolicy': surf_cat['numericalPolicy'],
-            'pricingPolicy': surface_policy, 'volatilityDynamics': 'sticky_moneyness_model_v1', 'detail': 'holdings',
         },
-    }, expected=422, timeout=TIMEOUT)
+        expected=422,
+        timeout=TIMEOUT,
+    )
     jobs_after_refuse = int(query("SELECT count(*) FROM risk.jobs;")) if query is not None else None
     check('refuse wing rule allows small in-range moves and refuses out-of-range curve move, vol-only stressed job, and curve-only joint job without creating a job',
           ref_small['volatilityDynamics'] == 'sticky_moneyness_model_v1'
