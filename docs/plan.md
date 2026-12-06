@@ -3016,9 +3016,11 @@ LNG bookings made before certified cargo terms, which keep forecast-only terms
 ([certified LNG cash](lng-certified-cash.md#operating-screens-and-temporal-admission)),
 and fits and stored surfaces that name no volatility bump basis, read as computed
 under the absolute basis ([option analytics](vol-surfaces.md#option-analytics)).
-The database's fit admission and surface recording still accept a selection that
-names no volatility bump basis (migration 0470), which no current API sends;
-removing that acceptance needs a migration.
+The database still admits forms that no current writer sends, each removable only
+by a migration: fit admission and surface recording accept a selection that names
+no volatility bump basis (migration 0470), and the swap revision check admits the
+`monthly_financial_swap_booking_v1` and `_v2` event schemas, which nothing has
+written since migration 0123 required every swap to be rebooked.
 Each is removed with its transition, recorded as retained business history or
 listed as a supported earlier version, in a change of its own. A change that
 finds another adds it to this list.
