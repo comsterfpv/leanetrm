@@ -22,6 +22,11 @@ from release_bundle import COMMIT, REPOSITORY, ReleaseError, inspect_image, requ
 PROCESS_ENV = {'PATH': '/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', 'LANG': 'C.UTF-8', 'XDG_CACHE_HOME': '/var/cache/openetrm-deploy'}
 BUNDLE_NAME = 'openetrm-release.tar.gz'
 ATTESTATION_NAME = BUNDLE_NAME + '.sigstore.json'
+# The most bytes of a compressed bundle that the updater downloads; the packager
+# imports it and refuses a larger bundle. An installation keeps the bound it was
+# installed with, so a raise must be installed everywhere before a larger bundle
+# is published.
+MAXIMUM_BUNDLE_BYTES = 768 * 1024**2
 
 
 def admitted_run(run, repository, branch, workflow, commit):
@@ -610,7 +615,10 @@ class Deployment:
         try:
             with tempfile.TemporaryDirectory(prefix='candidate-', dir=self.state_root) as temporary:
                 directory = Path(temporary)
-                for name, maximum in [(BUNDLE_NAME, 768 * 1024 ** 2), (ATTESTATION_NAME, 4 * 1024 ** 2)]:
+                for name, maximum in [
+                    (BUNDLE_NAME, MAXIMUM_BUNDLE_BYTES),
+                    (ATTESTATION_NAME, 4 * 1024**2),
+                ]:
                     asset = assets[name]
                     url = asset['browser_download_url']
                     require(url == 'https://github.com/' + s['repository'] + '/releases/download/deploy-' + commit + '/' + name

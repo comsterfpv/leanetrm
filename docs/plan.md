@@ -73,19 +73,21 @@ late freight, accruals, invoice matching, AP/AR, accounting recognition, journal
 reconciliation and bounded financial close. The [cost contract](crude-parcel-cost.md),
 [shared accounting design](accounting-close.md) and [detailed plan](crude-parcel-plan.md)
 own the boundaries. The physical baseline is merged; all added phases remain
-unimplemented. F0 resolves the named book and remaining qualified policy inputs.
+unimplemented. PR #492 integrated the earlier PR #493 design. F0 selections are
+approved for the explicit synthetic book/profile, account map and roles; F1–F2
+can start. Runtime qualification and live-book activation remain separate gates.
 
 | Gate | Required outcome |
 | --- | --- |
-| F0 | Resolve explicit book, fiscal calendar, policy applicability, sources, opening boundary, authority, first-profile restrictions and numerical oracles. Accepted accounting scope is retained. |
+| F0 | Completed design selection: named synthetic USD book, Jan–Dec/Chicago fiscal calendar, opening/account map, authority, visible structural constraints, permitted native void/equal evidence repair and explicit exception boundaries. No runtime or production approval implied. |
 | F1–F2 | Preserve D533/native baselines; pin explicit accounting/trading-book coverage, enroll the owned receipt and sequence each native dispatch ID without duplicate physical facts or added scheduler finance rights. |
-| F3–F4 | Adopt incurred acquisition/freight before or at invoice, retain exact costs, and apply replacement freight adjustments against a complete current quantity manifest. |
-| F5–F6 | Deliver cost components in shared human workflows and qualify the cost phase through CP01–CP23. This alone is not back-office completion. |
+| F3–F4 | Adopt incurred acquisition/freight, retain exact costs, qualify native void and equal acquisition evidence repair, and apply replacement freight adjustments against a complete current quantity manifest. |
+| F5–F6 | Deliver cost components in shared human workflows and qualify the cost phase through CP01–CP26. This alone is not back-office completion. |
 | F7 | Extend F2 book coverage with journals/accruals and fresh openings; deliver required P46 C/P47 shared typed adapter/read contracts and native source participation once. |
-| F8 | Deliver required P46 C/D/E open-item, cash and received-matching slices; exact service-vendor identity, native receipt/dispatch/claim grain and accrual clearing, including unchanged actualization. |
+| F8 | Deliver shared P46 C/D/E open items, cash and matching; qualify service-vendor/native grain, accrual clearing and AP/accrual reconciliation for acquisition void/evidence repair. |
 | F9 | Extend common journals with control-based revenue/COGS, unbilled-to-billed AR including void/reissue and explicit fiscal corrections. Qualify whole-sale cash rounding separately from parcel costs. |
 | F10 | Annual/interim inventory measurement, complete book reconciliation, close fences and controlled reopen/reclose. |
-| F11 | Consolidated cross-asset workspace and equivalent assistant operations; CP01–CP23 and AC01–AC25, populated upgrades, browser/accessibility and independent adversarial review. |
+| F11 | Consolidated cross-asset workspace and equivalent assistant operations; CP01–CP26 and AC01–AC30, populated upgrades, browser/accessibility and independent adversarial review. |
 
 Synthetic acceptance: receive 100,000 standard barrels at 7,000,000 USD acquisition
 cost plus 100,000 incurred estimated inbound freight; dispatch/recognize 40,000 and
@@ -280,6 +282,19 @@ explicit. Planned delivery areas include:
 - [Financial accounting](accounting-policy-boundary.md) and
   [currency workflows](currency-and-price-units.md#front-to-back-currency-workflows):
   selected recognition/cost policies, journals, periods, FX, AP/AR and GL reconciliation.
+- [FTR-scale calculation and storage architecture](ftr-scale-architecture-design.md)
+  (P48, proposed): explicit `deterministic_binary64_v1` risk/option mode alongside
+  an `Int128` exact fast path (P48A), partitioned/BRIN `curve_grid_slabs` and
+  time-series interval tables with statement-level triggers and typed binary reads
+  (P48B), inverted CSR risk dispatch with qualified FTR obligation/option
+  accelerators and low-rank factor Monte Carlo (P48C), and a runtime-agnostic SoA
+  compute-kernel ABI (P48D) using optimized `.NET 10` first (keeping a lean Rust
+  kernel as a Phase 2 option). On PR branch `perf/phase0-quick-wins` (pending
+  review and merge; not deployed or qualified), Phase 0 hot-path fixes and Slice 1A of
+  P48C (2-level inverted CSR `curveNode -> scopes -> bookHoldings` dispatch,
+  sparse `CurveModel.Materialize` and incremental child `RequireInputs`) are
+  implemented; P48A, P48B, remaining P48C items (Side-level CSR, FTR sides,
+  accelerators, low-rank MC) and P48D kernel extraction remain proposed.
 
 These are requirements and proposed delivery boundaries, not implemented modules
 or committed completion dates. First contracts, markets, methods and accounting
@@ -1100,6 +1115,15 @@ explicit human terms to valid fill values without guessing internal identifiers.
 Validation and business approval remain unchanged. Model adherence still needs
 real GUI verification; publishing a plan does not confirm browser execution.
 
+D536's bounded saved P&L assistant summary merged through PR #498 at
+`d21031f9`; deployment qualification is separate. The follow-on D536 change
+(implemented on branch `claude/peaceful-keller-9wnid5`, pending merge) lets
+`read_page_operation` answer a result over the turn's limits by its outline and
+read it in named parts, with no content rule or new limit in code, and gives
+the assistant the saved P&L report directory and report on P&L explain.
+Remaining: sorting and column selection, retiring the D306 VaR summaries, and a
+turn that pins two dates so the assistant can run a P&L comparison.
+
 D535 (merged through PR #491 at `4314b4b8`) makes
 New futures option a page the assistant reads and opens, and adds typed unsaved
 fills for the option series, side, lots, premium, premium payment date and
@@ -1108,9 +1132,8 @@ remain the person's, and no option booking or lifecycle command is discoverable.
 Remaining: fills for dynamic book, party and broker choices on any ticket, and
 verification of model adherence against a real provider.
 
-D536 adds a bounded assistant read of the person's saved P&L report, merged
-through PR #498 at `d21031f9`; deployment qualification is separate. Running comparisons through
-the assistant, reading unsaved results and P&L walkthrough targets remain open.
+Running P&L comparisons through the assistant, reading unsaved P&L results and
+P&L walkthrough targets remain open.
 
 D343 adds the [common physical delivery view](physical-delivery-view.md): explicit
 native intervals, exact membership/source references, quantity tracks and declared
@@ -2963,6 +2986,19 @@ target. Document what was run and what remains unverified.
 Architecture notes are living contracts. Update them when implementation evidence
 changes a proposal, and retain the compatibility consequences of the decision.
 
+There is no legacy support
+([D541](decisions.md#d541--no-bloat-and-no-legacy-support-one-current-state-for-every-installation)):
+a change removes what it replaces, including obsolete tables and superseded
+code. Guides still describe compatibility paths written before D541: the deal
+ticket's reconstruction of fields absent from a retained predecessor command
+format ([gas payment entry](deal-ticket.md#gas-payment-entry-d447)), pooled
+geometry as the compatibility path for direct calls without a source map
+([instrument schedule](instrument-contracts.md#instrument-schedule-d446)) and
+pre-0465 volatility surface revisions read as legacy history
+([surface definitions](vol-surfaces.md#surface-definitions-dated-default-shocks-and-product-bindings-d513--d514--d518--d522)).
+Remove each, or record why it is retained business history rather than legacy
+support, in a change of its own.
+
 The bounded [exchange futures example](exchange-futures.md) extends executable
 booking, amendment, execution P&L and open shocks to explicitly resolved physical,
 variable-lot and quoted-basis contracts. Nineteen sourced product families cover
@@ -2991,11 +3027,9 @@ that reader installed by hand before the poll that is to deploy a head with
 migration `0508` or later; see
 [pilot operations](hosted-pilot.md#automated-release-distribution). It is
 checked with synthetic bundles only, not with a published release or on an
-installed host. Two limits remain open.
-The packager does not read back the bundle it builds, so a bundle that every
-reader refuses, for example one whose expansion passes 2 GiB, can be published.
-The repository check on the present inventory fails only once a bound is
-exceeded.
+installed host. One limit remains open: the repository checks on the present
+inventory, and the packager, fail only once a bound is exceeded; nothing warns
+earlier.
 
 D539 replaces the installed updater's 32 MiB bound on the schema dump. The
 updater reads the dump as it arrives, within 1 GiB and 60 seconds, so the file
@@ -3007,6 +3041,14 @@ that installs the D538 reader can install both files. On a host where the
 present dump takes more than about three seconds, the 60 seconds come before the
 file bound. It is checked with unit checks and a disposable database in the
 pinned image, not with a published release or on an installed host.
+
+D540 makes the packager read back the bundle it builds, as an installed updater
+would, before the publisher job attests or publishes it. A bundle that the
+reader refuses, for example one whose expansion passes 2 GiB, or one above the
+updater's 768 MiB download bound, now stops publication for that head instead
+of being quarantined on every installation. It is checked with synthetic images
+and one local Docker build of its first version, not by a publication or on
+Linux CI.
 
 The standard execution-policy extension (D158) separates real exchange definitions
 from generated price observations and installation seeding. Qualification covers
@@ -4066,3 +4108,33 @@ Each phase updates `README.md`, the
 [coverage map](front-to-back-coverage.md), [frontend wiring](frontend-wiring.md)
 and [assistant workspace](assistant-workspace.md), adds its contract to
 `docs/settlements.md`, and records only the checks actually run.
+
+### Trade statuses (D542)
+
+Owner direction, 2026-12-05: a trade can be saved as a draft or as proposed, as
+a record on the trade ledger with the permissions of any other trade; credit
+and agreement checks apply only when it becomes a booked trade; the Blotter and
+reports show a status that people can filter and group by, with records that
+are not booked trades left out unless asked for; and no official total may
+include one.
+
+| Step | Scope | Status |
+| --- | --- | --- |
+| 0 | Existing trade table names mean official trades: ledger schema, record class, official views, refusal of any other record, boundary check | Implemented on branch `claude/trade-statuses-design-analysis-a11562` (D542, migration 0490); pending review, not merged or deployed |
+| 1 | Reviewed amendment and cancellation of an already-booked exchange execution stream | Not started |
+| 2 | Cancel event for booked futures and swaps, with its own effective and knowledge time; needs a decision on realised P&L, variation margin already exchanged and settlement already recorded | Not started |
+| 3 | Saving a ticket as a draft or as proposed, discarding one, and booking one as a new official trade that records the draft it came from | Not started; blocked on the two conditions below |
+| 4 | Status column, default filter and grouping in the Blotter | Not started |
+| 5 | Inclusion choice in position, P&L and risk reports; settlement, margin, confirmations and end-of-day stay official-only | Not started |
+
+Conditions on step 3, from D542: every trigger on a ledger table is classed as
+applying to every record or to official trades only; every table that
+references a ledger table refuses a reference to a record that is not official;
+and every unique key on a ledger table, with the trade reference number, is
+decided as covering official trades only or every record. Until all three hold,
+the ledger keeps refusing such records. Index-only reads through the official
+views are restored only if a measured workload needs them.
+
+A shared, backend-evaluated trade selection (books or portfolios or explicit
+trades, statuses and typed criteria) for the Blotter, risk and P&L runs, the
+assistant and the programmatic API is proposed and has no decision record yet.

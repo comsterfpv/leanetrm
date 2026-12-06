@@ -48,7 +48,7 @@ internal sealed class AssistantInvocation(PreviewSession session,Func<Npgsql.Npg
             source.GetProperty("catalogId") is {ValueKind:JsonValueKind.String} catalog?catalog.GetGuid():null,source.GetProperty("permission").GetString()!));
     }
 }
-internal sealed record AssistantOperationInput(JsonNode? Body,JsonObject Parameters);
+internal sealed record AssistantOperationInput(JsonNode? Body,JsonObject Parameters,ResultPart? Part=null);
 
 // Adapts the same local endpoint delegate used by the browser. There is no HTTP client, caller-selected host,
 // SQL, controller credential or second implementation of a business operation in this boundary.
@@ -57,11 +57,16 @@ internal sealed class AssistantWorkspace(PreviewDatabase database,string scope,s
 {
     sealed record Owner(PreviewSession Session,string Profile,ClaimsPrincipal User);
     readonly ConcurrentDictionary<Guid,Owner> owners=new();
-    public void Release(Guid turn)=>owners.TryRemove(turn,out _);
+    // The last result a turn read for its parts, kept until the turn ends so parts of one request are cut from one result
+    // and it is not computed again for each. A read that names no part always reads afresh. Every read still passes the
+    // turn's checks before a kept result is used, and a part cut from one states when that result was read.
+    sealed record Kept(string Request,JsonNode? Value,ImmutableArray<ReadAccess> Access,DateTimeOffset ReadAt);
+    readonly ConcurrentDictionary<Guid,Kept> results=new();
+    public void Release(Guid turn){owners.TryRemove(turn,out _);results.TryRemove(turn,out _);}
 
     public void Register(Guid turn,PreviewSession session,ClaimsPrincipal user)
     {
-        foreach(var old in owners.Where(p=>p.Value.Session.Ends<=DateTimeOffset.UtcNow))owners.TryRemove(old.Key,out _);
+        foreach(var old in owners.Where(p=>p.Value.Session.Ends<=DateTimeOffset.UtcNow)){owners.TryRemove(old.Key,out _);results.TryRemove(old.Key,out _);}
         owners[turn]=new(session,session.Profile??throw new PreviewDeniedException(),user.Clone());
     }
 
@@ -80,23 +85,26 @@ internal sealed class AssistantWorkspace(PreviewDatabase database,string scope,s
         e.RoutePattern.RawText==prefix+"/"+operation.Path&&e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains(operation.Method)==true)
         ??throw new ToolRefusal("operation_unavailable");
 
-    static AssistantOperationInput Input(JsonElement json)
+    // A request's body and parameters and, where the caller takes one, the part of the result it asks for.
+    static AssistantOperationInput Input(JsonElement json,bool parts=false)
     {
-        if(json.ValueKind!=JsonValueKind.Object||!json.EnumerateObject().Select(p=>p.Name).Order(StringComparer.Ordinal).SequenceEqual(["body","parameters"])||
-            json.GetProperty("parameters").ValueKind!=JsonValueKind.Object)throw new ToolRefusal("tool_arguments_invalid");
+        if(json.ValueKind!=JsonValueKind.Object)throw new ToolRefusal("tool_arguments_invalid");
+        var names=json.EnumerateObject().Select(p=>p.Name).Order(StringComparer.Ordinal).ToArray();
+        var part=parts&&names.SequenceEqual(["body","parameters","part"]);
+        if(!part&&!names.SequenceEqual(["body","parameters"])||json.GetProperty("parameters").ValueKind!=JsonValueKind.Object)throw new ToolRefusal("tool_arguments_invalid");
         var parameters=JsonNode.Parse(json.GetProperty("parameters").GetRawText())!.AsObject();
         if(parameters.Any(p=>p.Value is not JsonValue v||!v.TryGetValue<string>(out _)))throw new ToolRefusal("tool_arguments_invalid");
-        return new(JsonNode.Parse(json.GetProperty("body").GetRawText()),parameters);
+        return new(JsonNode.Parse(json.GetProperty("body").GetRawText()),parameters,part?ResultPart.Parse(JsonNode.Parse(json.GetProperty("part").GetRawText())):null);
     }
 
-    public static JsonElement ParseInput(string text)
+    public static JsonElement ParseInput(string text,bool parts=false)
     {
         try
         {
             var options=new JsonDocumentOptions{MaxDepth=32,AllowDuplicateProperties=false};
             using var parsed=JsonDocument.Parse(text,options);
             UniqueMembers(parsed.RootElement);
-            _=Input(parsed.RootElement);return parsed.RootElement.Clone();
+            _=Input(parsed.RootElement,parts);return parsed.RootElement.Clone();
         }
         catch(JsonException){throw new ToolRefusal("tool_arguments_invalid");}
     }
@@ -239,7 +247,7 @@ internal sealed class AssistantWorkspace(PreviewDatabase database,string scope,s
         var operations=DiscoverOperations(page,id,permissions,ct);
         if(id is not null&&operations.Count>0&&AssistantOperations.Find(id)!.NeedsFinancialContext)await turn.EnsureContext(ct);
         return new(){["operations"]=operations,["context"]=JsonSerializer.SerializeToNode(id is not null&&operations.Count>0&&AssistantOperations.Find(id)!.NeedsFinancialContext?await Certificate(turn,ct):null,JsonSerializerOptions.Web),["frameId"]=turn.Pin.Frame?.Id.ToString(),
-            ["inputFormat"]=new JsonObject{["body"]="object|null",["parameters"]="object<string,string>"}};
+            ["inputFormat"]=new JsonObject{["body"]="object|null",["parameters"]="object<string,string>",["part"]="absent|{path:array<string|integer>,offset?:integer,limit?:integer}"}};
     }
 
     public async Task<JsonArray> PresentationPages(TurnReads turn,CancellationToken ct)
@@ -279,14 +287,16 @@ internal sealed class AssistantWorkspace(PreviewDatabase database,string scope,s
         return operations;
     }
 
-    public async Task<(JsonObject Value,ImmutableArray<ReadAccess> Access)> Read(TurnReads turn,string id,JsonElement input,CancellationToken ct)
+    // With parts, a result too large for the turn's output limits is answered by its outline, and a request may name one part
+    // of it (D536). Without, a request names no part and a result too large is refused whole, as before.
+    public async Task<(JsonObject Value,ImmutableArray<ReadAccess> Access)> Read(TurnReads turn,string id,JsonElement input,CancellationToken ct,bool parts=false)
     {
         var operation=AssistantOperations.RequireRead(id);var owner=await Reader(turn,ct);
         if(turn.Pin.Operational&&!operation.CurrentOnly)throw new ToolRefusal("context_required");
         if(operation.CurrentOnly&&!turn.Pin.Working)throw new ToolRefusal("historical_read_only");
         var permissions=await Permissions(owner,turn.ReadLimit,ct);
         if(!operation.Permissions.All(permissions.Contains))throw new PreviewDeniedException();
-        var request=Input(input);
+        var request=Input(input,parts);
         if(operation.NeedsFinancialContext)await turn.EnsureContext(ct);
         var certificate=operation.NeedsFinancialContext?await Certificate(turn,ct):null;
         Validate(operation,request,certificate);
@@ -312,9 +322,35 @@ internal sealed class AssistantWorkspace(PreviewDatabase database,string scope,s
         var invocation=new AssistantInvocation(session,operation.NeedsFinancialContext?
             (connection,t)=>turn.Context(connection,database.Manifest.CatalogId,t):null)
             {ReadLimit=turn.ReadLimit,CapturedWorkingRead=turn.Pin.Working};
-        var value=await Invoke(owner,invocation,operation,request,ct);
-        return(new(){["operation"]=id,["data"]=value,["knowledge"]=operation.CurrentOnly?"current_operations_or_definitions":"pinned",
-            ["cutoff"]=turn.Pin.Resolved?turn.Pin.Cutoff.ToString("O",CultureInfo.InvariantCulture):null,["selectedObservationCutoff"]=selectedCutoff?.ToString("O",CultureInfo.InvariantCulture)},[..invocation.Access]);
+        JsonObject Result(JsonNode? data)=>new(){["operation"]=id,["data"]=data,["knowledge"]=operation.CurrentOnly?"current_operations_or_definitions":"pinned",
+            ["cutoff"]=turn.Pin.Resolved?turn.Pin.Cutoff.ToString("O",CultureInfo.InvariantCulture):null,["selectedObservationCutoff"]=selectedCutoff?.ToString("O",CultureInfo.InvariantCulture)};
+        if(!parts)return(Result(await Invoke(owner,invocation,operation,request,ct)),[..invocation.Access]);
+        // A read that names no part reads afresh. Parts of one request in one turn are cut from the result kept for it,
+        // under its recorded access, and say when it was read.
+        var asked=id+"\n"+(request.Body?.ToJsonString()??"null")+"\n"+request.Parameters.ToJsonString();
+        var kept=request.Part is not null&&results.TryGetValue(turn.TurnId,out var last)&&last.Request==asked?last:null;
+        if(kept is null)
+        {
+            var read=await Invoke(owner,invocation,operation,request,ct,AsyncReadChannel.MaximumResultBytes);
+            kept=new(asked,read,[..invocation.Access],DateTimeOffset.UtcNow);
+            if(request.Part is not null)results[turn.TurnId]=kept;else results.TryRemove(turn.TurnId,out _);
+        }
+        ct.ThrowIfCancellationRequested();
+        var (shown,described)=request.Part is {} part?part.Of(kept.Value):(kept.Value,null);
+        var result=Result(null);
+        if(described is not null){result["part"]=described;result["resultReadAt"]=kept.ReadAt.ToString("O",CultureInfo.InvariantCulture);}
+        // Measured where it stands: only a value that can fit is copied into the result.
+        var limits=turn.OutputLimits;
+        if(shown is null||AgentTools.CountRows(shown)<=limits.Rows&&System.Text.Encoding.UTF8.GetByteCount(shown.ToJsonString())<=limits.Bytes)
+        {
+            result["data"]=shown is {Parent:not null}?shown.DeepClone():shown;
+            if(AgentTools.Bounded(result,AgentTools.CountRows(result),limits) is not null)return(result,kept.Access);
+            result["data"]=null;
+        }
+        ct.ThrowIfCancellationRequested();
+        result["outline"]=ResultPart.Outline(shown);
+        result["limits"]=new JsonObject{["rows"]=limits.Rows,["bytes"]=limits.Bytes};
+        return(result,kept.Access);
     }
 
     internal static void RequireFacilityContext(AssistantOperation operation,AssistantOperationInput request,ScheduleContext? certificate,bool command)
@@ -440,7 +476,9 @@ internal sealed class AssistantWorkspace(PreviewDatabase database,string scope,s
         return result;
     }
 
-    async Task<JsonNode?> Invoke(Owner owner,AssistantInvocation invocation,AssistantOperation operation,AssistantOperationInput input,CancellationToken ct)
+    // The response is held up to a ceiling: a tool result's largest size, or for a read answered in parts the result
+    // ceiling of the page's asynchronous read channel.
+    async Task<JsonNode?> Invoke(Owner owner,AssistantInvocation invocation,AssistantOperation operation,AssistantOperationInput input,CancellationToken ct,int ceiling=65536)
     {
         var endpoint=Endpoint(operation);
         Validate(operation,input);
@@ -468,7 +506,7 @@ internal sealed class AssistantWorkspace(PreviewDatabase database,string scope,s
             context.Request.Body=new MemoryStream(bytes);context.Request.ContentType="application/json";context.Request.ContentLength=bytes.Length;
             context.Features.Set<IHttpRequestBodyDetectionFeature>(new HasBody());
         }
-        await using var response=new BoundedResponse();context.Response.Body=response;
+        await using var response=new BoundedResponse(ceiling);context.Response.Body=response;
         var previous=accessor.HttpContext;accessor.HttpContext=context;
         try{await endpoint.RequestDelegate!(context);}
         catch(Exception e) when(operation.RequiresApproval&&e is ToolRefusal or JsonException or IOException)
@@ -485,11 +523,11 @@ internal sealed class AssistantWorkspace(PreviewDatabase database,string scope,s
     }
     sealed class HasBody:IHttpRequestBodyDetectionFeature {public bool CanHaveBody=>true;}
     // Fixed ceiling for the internal operation transport. A turn separately enforces its admitted, possibly smaller output budget.
-    sealed class BoundedResponse:MemoryStream
+    sealed class BoundedResponse(int ceiling):MemoryStream
     {
         public override void Write(byte[] buffer,int offset,int count){Bound(count);base.Write(buffer,offset,count);}
         public override void Write(ReadOnlySpan<byte> buffer){Bound(buffer.Length);base.Write(buffer);}
         public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer,CancellationToken cancellationToken=default){Bound(buffer.Length);return base.WriteAsync(buffer,cancellationToken);}
-        void Bound(int count){if(Length+count>65536)throw new ToolRefusal("result_too_large");}
+        void Bound(int count){if(Length+count>ceiling)throw new ToolRefusal("result_too_large");}
     }
 }
