@@ -3133,12 +3133,14 @@ recovery and coverage qualification remains bounded by the
 [context contract](context.md) and [upgrade contract](postgresql-upgrade.md).
 
 Saved calculations retain immutable input manifests, result schemas and operator
-versions. Historical replay runs only while the recorded implementation version
-is the current one; otherwise it reports that exact replay is unavailable.
-Earlier implementations are not kept for replay
-([D541](decisions.md#d541--no-bloat-and-no-legacy-support-one-current-state-for-every-installation)).
-Revaluation under a newer model is a separately identified result, never a
-rewrite of the old receipt.
+versions, and retained results stay unchanged. Historical replay either uses the
+required retained implementation or reports that exact replay is unavailable. An
+earlier implementation stays in the repository only as a
+[supported earlier version](decisions.md#supported-earlier-versions) (D541);
+otherwise its release tag preserves it, and if exact replay is ever needed it
+runs on that tag against the backup taken before the upgrade, where that backup
+was kept. Revaluation under a newer model is a separately identified result,
+never a rewrite of the old receipt.
 
 Historical data selection does not restore old permissions. Access is checked
 under current policy. Retention/deletion rules, including retained execution
