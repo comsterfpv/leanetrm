@@ -111,7 +111,7 @@ internal static class OptionStrategyRequestChecks
         if(!instants.SequenceEqual(Enumerable.Range(0,5).Select(n=>At.AddDays(n)))||!offered["instantsComplete"]!.GetValue<bool>()||offered["selectedInstants"]!.AsArray().Count!=1||
             DateTimeOffset.Parse(offered["selectedInstants"]![0]!.GetValue<string>(),CultureInfo.InvariantCulture)!=At)throw new Exception($"Offered instants: {offered["instants"]}.");
         if(offer["clock"]!.ToJsonString()!="""{"source":"surface","zone":"UTC"}"""||offered["sensitivities"]!["clock"]!["code"]!.GetValue<string>()!="UTC"||
-            offered["sensitivities"]!["policy"]!.GetValue<string>()!=FuturesOptionSensitivities.Policy||offered["expiryRule"]!.GetValue<string>()!=OptionStrategies.ExerciseRule||
+            offered["sensitivities"]!["policy"]!.GetValue<string>()!=OptionSurfaceAnalytics.ConfiguredPolicy||offered["expiryRule"]!.GetValue<string>()!=OptionStrategies.ExerciseRule||
             offered["volatilityShiftPoints"]!.GetValue<string>()!="0")throw new Exception($"Offered policies: {offered}.");
         // What is offered is what an analysis accepts when it is sent back.
         var sent=new OptionStrategyAnalyzeRequest(Context,"synthetic_on",Expiry,[Leg("c3")],offered["prices"].Deserialize<OptionStrategyPriceRange>(AsyncReadContract.Json)!,

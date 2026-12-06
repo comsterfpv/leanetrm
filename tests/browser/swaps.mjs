@@ -108,6 +108,7 @@ export async function run({command,evaluate,wait,click,set:setValue,submit,perso
  await check('blank agreed pricing fails without requesting par',`window.__swaps.filter(r=>r.path==='/api/swaps/price').length===${priceCalls}&&document.querySelector('#error').textContent.includes('agreed fixed price')`);
  await set('#swap-price-mode','par');await set('#swap-par-places','12');await click('#swaps-draft-price');
  await check('explicit par mode returns a managed fixed price for review before booking',"document.querySelector('#swap-price').value==='3.16'&&document.querySelector('#swap-par-result').textContent.includes('Par fixed rate: 3.16')&&document.querySelector('#swaps-draft-value').textContent==='PV: 0.000 USD'");
+ await set('#swaps-draft-risk-settings','legacy');
  await click('#swaps-draft-risk');await check('risk freezes the reviewed par fixed rate across scenarios',"window.__swaps.filter(r=>r.path==='/api/swaps/draft-risk').at(-1).body.draft.fixed.price==='3.16'&&window.__swaps.filter(r=>r.path==='/api/swaps/draft-risk').at(-1).body.draft.parRatePolicy===null");
  await fill('3');
  const bookingsBefore=await evaluate("window.__swaps.filter(r=>r.path==='/api/swaps/book').length");
@@ -123,6 +124,7 @@ export async function run({command,evaluate,wait,click,set:setValue,submit,perso
  await click('#swaps-draft-price');
  await check('pricing the same draft again reuses the exact curve read',`${shapeReads}===${shapesBefore+curveReads}`);
  await check('temporary pricing writes no user-authored fixing instant or clock resolution',"!('firstFixingAt' in window.__swaps.filter(r=>r.path==='/api/swaps/price').at(-1).body.floating)&&!window.__swaps.some(r=>r.path==='/api/time/inspect')");
+ await set('#swaps-draft-risk-settings','legacy');
  await click('#swaps-draft-risk');await check('daily draft risk displays 31 exact factors with compact unit-aware exposures',"document.querySelector('#swaps-draft-exposure').textContent.includes('3.225806')&&window.__swaps.filter(r=>r.path==='/api/swaps/draft-risk').at(-1).data.factors.length===31&&window.__swaps.filter(r=>r.path==='/api/swaps/draft-risk').at(-1).body.draft.context.contextId===window.__swaps.filter(r=>r.path==='/api/swaps/price').at(-1).data.context.contextId");
  await check('price and risk never submit a booking',`window.__swaps.filter(r=>r.path==='/api/swaps/book').length===${bookingsBefore}`);
  await set('#swap-quantity','101');await check('changing draft terms clears price and exposure and requires repricing',"document.querySelector('#swaps-draft-value').textContent===''&&document.querySelector('#swaps-draft-exposure').children.length===0&&document.querySelector('#swaps-draft-risk').disabled");
@@ -354,6 +356,7 @@ export async function run({command,evaluate,wait,click,set:setValue,submit,perso
  const published=await evaluate("(()=>{const i=window.__swaps.filter(r=>r.path==='/api/swaps/catalog').at(-1).data.indices.find(i=>i.curve==='base_forward'),choice=i.customProjections.find(p=>p.reference.curveId===window.__customProjection.curveId);if(!choice)throw Error('Published compatible projection missing');window.__customProjection=choice.reference;return JSON.stringify(choice.reference);})()");
  await set('#swap-price-source',published);await click('#swaps-draft-price');
  await check('published projection picker sends the exact authorized descriptor to draft pricing',"JSON.stringify(window.__swaps.filter(r=>r.path==='/api/swaps/price').at(-1).body.floating.customProjection)===JSON.stringify(window.__customProjection)&&document.querySelector('#swap-projection-note').textContent.includes('exact published output')&&document.querySelector('#swap-error').hidden");
+ await set('#swaps-draft-risk-settings','legacy');
  await click('#swaps-draft-risk');await check('new custom projection risk uses the same explicitly selected published output',"JSON.stringify(window.__swaps.filter(r=>r.path==='/api/swaps/draft-risk').at(-1).body.draft.floating.customProjection)===JSON.stringify(window.__customProjection)&&document.querySelector('#swaps-draft-exposure').children.length>0");
  await set('#swap-price-source','ordinary');await check('changing the projected price source immediately clears stale custom price and risk',"document.querySelector('#swaps-draft-value').textContent===''&&document.querySelector('#swaps-draft-exposure').children.length===0&&document.querySelector('#swaps-draft-risk').disabled");await set('#swap-price-source',published);
  await submit('#swap-form');await evaluate("document.querySelector('.swap-projection-choice').scrollIntoView({block:'center'})");await shot('swap-custom-projection');await command('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await evaluate("document.querySelector('.swap-projection-choice').scrollIntoView({block:'center'})");await shot('swap-custom-projection-mobile');await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1100,deviceScaleFactor:1,mobile:false});await click('#swap-confirm');await click('#swap-submit',30000);await wait("document.querySelector('#swap-editing').hidden");
@@ -372,6 +375,7 @@ export async function run({command,evaluate,wait,click,set:setValue,submit,perso
  await set('#swap-quantity','20');await click('#swaps-draft-price');
  await check('custom quantity edits preserve the exact published projection in draft Price',"JSON.stringify(window.__swaps.filter(r=>r.path==='/api/swaps/price').at(-1).body.floating.customProjection)===JSON.stringify(window.__customProjection)");
  await check('the saved custom projection is explicitly selected from compatible published outputs',"document.querySelector('#swap-price-source').value===JSON.stringify(window.__customProjection)&&document.querySelector('#swap-projection-note').textContent.includes('exact published output')&&document.querySelector('label[for=swap-projection]').textContent==='Contractual index curve'");
+ await set('#swaps-draft-risk-settings','legacy');
  await click('#swaps-draft-risk');
  await check('draft Risk retains the same custom projection descriptor',"JSON.stringify(window.__swaps.filter(r=>r.path==='/api/swaps/draft-risk').at(-1).body.draft.floating.customProjection)===JSON.stringify(window.__customProjection)");
  await set('#swap-reason','Synthetic custom quantity correction');await submit('#swap-form');

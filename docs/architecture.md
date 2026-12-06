@@ -42,17 +42,43 @@ The Lifecycle workspace uses shared filterable tables with row details for
 agreements, obligations, settlements and their allocation history. Bilateral
 and cleared cross-margining remain separate proposed phases.
 
+D548, implemented on local branch `iso-slice-1-topology-lmp` (migration
+`0503_iso_topology_and_lmp_components.sql`, pending review, merge and
+deployment), implements Slice 1 of the seven-slice
+[FTR and ISO products design](superpowers/specs/2026-12-05-ftr-and-iso-products-design.md):
+sealed 7-ISO market reference contracts (`ref_data.iso_markets`), bitemporal
+versioned network models and pricing nodes, exact-rational acyclic node remaps,
+multi-component LMP storage alongside untouched `power_data.prices` (with
+atomic 4-component identity validation including NYISO `-1` congestion sign and
+ERCOT single SPP), unit-basis-aware auction clearing normalization, and two
+presentation-only screens (**ISO markets & nodes** and **ISO LMPs & auctions**).
+FTR/CRR/TCR/TCC booking, valuation, risk, virtuals, charge-code settlements,
+capacity/ancillary services and DA/RT physical schedules remain Slices 2–7; see
+[ISO market topology and LMPs](iso-topology-and-lmp.md).
+
 ## FX reporting consumer under implementation
+
+## FX tables, reporting translation and regional foundations (D552–D553)
 
 The [FX design](fx-reporting-design.md) extends the currency boundary with typed
 spot/forward inputs and a shared reporting valuation projection, preserving
-native Instrument/Side PV and scenario-based repricing. Its first consumer is
-[lifecycle P&L qualification](pnl-lifecycle-qualification.md), with explicitly
-synthetic zero basis, both knowledge views and separate commission balances.
-The local branch implements managed calculation consumers; authorized FX
-persistence and public reporting integration remain open. FX hedges, basis calibration and cross-currency
-commodity settlement are later consumers. Existing currency contracts remain
-unchanged until implementation and independent qualification.
+native Instrument/Side PV and scenario-based repricing. On local branch
+`fx-native-and-regional-foundations` (pending review; not merged or deployed),
+D552 adds persisted immutable user-supplied FX spot/forward tables and
+currency discount-default / fixing governance RPCs
+(`0518_fx_tables_and_discount_defaults.sql`), connected `fx_convert` recipes and
+`GraphSession<T>.WithOverlay(...)` / `FxShift` scenario layers, exact
+base/up/down reporting FX Delta and Gamma (`FxPortfolioRisk`), Blotter / P&L /
+Portfolio Risk `reportingFx` integration, and the presentation-only
+**Markets → FX markets** workspace. D549 (`0494_regional_multipliers_dst_and_power_currencies.sql`)
+lifts `multiplier = 1` restrictions to strictly positive quote multipliers across
+regional commodity modules (HRCO, certified LNG, crude, gas storage, curve/vol
+marks, power previews and exchange intake), admits captured IANA DST gas-day
+clocks (`ref_data.clock_captures`) for physical gas and gas storage, and
+standardizes backend-owned currency labels and regional reporting clocks.
+Cross-currency `SidedInstrument` legs, quanto/compo payoffs, cross-currency
+correlation marks / `CorrelationShift`, durable background `risk.jobs` FX
+overlays and FX hedges remain future consumers.
 
 ## Front-to-back product scope and proposed extensions
 
@@ -79,10 +105,11 @@ Agreed direction, 2026-12-05: extend merged D533 through landed costs, late frei
 allocation, back office and accounting close. The [cost contract](crude-parcel-cost.md),
 [shared accounting/close contract](accounting-close.md) and
 [delivery plan](crude-parcel-plan.md) specify staged delivery. PR #514 merged the
-F0 review corrections. PR #518 is pending integration and implements F1–F2: exact
+F0 review corrections. PR #518 merged F1–F2: exact
 cost allocation, accepted accounting-book coverage, enrollment and native dispatch
-participation. Cost-source adoption, retained statements, journals and close remain
-F3–F11 work. The named synthetic book, account map, authority and exception
+participation. F3 source adoption and retained cost statements are implemented on
+this branch, pending integration. Freight corrections, shared financial UI,
+journals and close remain F4–F11 work. The named synthetic book, account map, authority and exception
 boundaries are approved design selections; production-book applicability and
 activation remain separate gates. PR #511 merged #499's F0 design, and PR #492
 integrated the earlier #493 design.
@@ -202,15 +229,19 @@ blending remain follow-on slices. See
 [D533](decisions.md#d533--physical-crude-and-liquids-parcels-api-mpms-111-custody-measurement-splits-and-many-to-many-trade-allocations)
 and [crude parcels and measurement](crude-parcels-and-measurement.md).
 
-D544 (**implemented on this branch, pending integration**; migration 0492)
+D544 (**merged in PR #518**; migration 0492)
 adds the pure `CrudeParcelCosts` oracle and an opt-in cost scope over D533's exact
 parcel/fulfillment/receipt relationships. Common accounting-book coverage has
 independent human-accountable approval; native dispatch adds only immutable
 pending participation. Exact trade/book FKs include the official trade class,
 while reads continue through the official views. Native structural constraints
 are visible in existing parcel details and never depend on hidden finance state.
-No cost adoption, financial recognition, journals or close are implemented by this
-phase. See the [F1–F2 boundary](crude-parcel-cost.md#f1f2-implementation-boundary-d544)
+This phase supplies no financial recognition, journals or close.
+D554 (**implemented on this branch, pending integration**; migration 0520) adds
+reviewed acquisition/freight adoption, independent native cost validation,
+immutable determinations/statements and invoice/void participation with explicit
+equal-total evidence repair. Native facts remain governed by native authority.
+See the [F3 boundary](crude-parcel-cost.md#f3-source-adoption-and-statements-d548)
 and [remaining phases](crude-parcel-plan.md).
 
 D531 (**merged on master in PR #484**, deployment qualification is separate;
@@ -3205,7 +3236,10 @@ Every name a reader or writer uses, `trading.trades`,
 rows with the table's original columns. Positions, valuation, risk, P&L,
 margin, settlement and every booking path therefore work on official trades
 by construction, under the calling role's row-level security. The runtime and
-risk worker roles are not granted the ledger schema.
+risk worker roles are not granted the ledger schema. Migration 0517 orders the
+existing plain grants on the sixteen official views by role name, preserving
+owners and permissions so independent installations produce the same dumped
+ACL order. The release schema fingerprint still covers the complete schema.
 
 A record that is not an official trade, such as a saved draft, is refused
 until its operation is built. When it is, a read that must show such records
@@ -3947,3 +3981,15 @@ foreign-key references instead of repeated source matrices. See
 [assistant context and prompts](ai-assistant.md#72-pinned-context).
 
 The [managed risk worker pool](managed-risk-pool.md) uses a registered Docker Swarm service for placement. Each replica runs the existing risk worker and obtains its own PostgreSQL job lease. Jobs exposes workspace-scoped pool status, capacity requests and bounded diagnostics under D429.
+
+
+### Curve risk settings and rate scenario boundary (D551)
+
+[Curve risk settings](curve-risk-settings.md) are immutable dated policy revisions
+under existing curve-edit authority. Configured consumers resolve exact owner
+policies in the backend, retain native bumps and policy references before queued
+execution, and replay under current authority. Price-coordinate overlays remain
+distinct from primitive inputs. Yield scenarios add the same decimal annual rate
+to every tenor of an exact declared curve before ordinary Instrument/Side PV.
+Rate conventions and original observation evidence remain intact; dependency
+declarations select affected work rather than assigning exposure.

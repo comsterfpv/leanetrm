@@ -1,5 +1,11 @@
 # Trading P&L and attribution
 
+The local D551 increment adds configured opening price settings and optional
+parallel yield-curve rho, with full rate-movement evidence and explicit residual
+diagnostics. See [the request and numerical contracts](curve-risk-settings.md#pl-explain)
+and [IR delta/FX delivery plan](curve-risk-settings.md#interest-rate-and-fx-delivery-plan).
+Existing attribution requests retain their original meaning.
+
 ## Lifecycle and currency qualification scope
 
 The [qualification plan](pnl-lifecycle-qualification.md) covers dated lifecycle
@@ -10,9 +16,13 @@ ownership and several other products still lack complete general-report
 integration; component valuation checks do not establish that coverage.
 The [FX design](fx-reporting-design.md) selects curves and reporting P&L first,
 with explicit synthetic zero basis; hedges and basis calibration follow later.
-The local branch implements endpoint knowledge selection and managed FX
-calculation consumers. Native lifecycle integration into the public report,
-FX persistence/ingress, fee balance bridges and population replay remain open.
+On branch `fx-native-and-regional-foundations` (D552–D553, pending review; not
+merged or deployed), Trading P&L supports endpoint knowledge selection,
+persisted user-supplied FX spot/forward tables (`0518`, `fx.table`) alongside
+managed CIP FX curves, and North American/European reporting clocks (`UTC`,
+`America/New_York`, `America/Chicago`, `America/Edmonton`, `Europe/London`,
+`Europe/Amsterdam`, `Europe/Berlin`). Native lifecycle integration into the
+public report, fee balance bridges and population replay remain open.
 These changes have not been merged or deployed.
 
 ## Original and restated endpoint contexts (D510)
@@ -61,6 +71,15 @@ and unexplained changes remain in the residual. Separate vomma, skew-slope /
 model-parameter changes, cross-close correlation, rate, fixing, model and state
 contributions are not a completed attribution decomposition. Stored option
 vega/theta on the Options page does not establish those P&L components.
+
+D551 adds explicit parallel yield rho through
+`opening_central_greeks_with_parallel_rates_v1` or
+`opening_central_greeks_with_volatility_and_parallel_rates_v1`. The request states
+the numerical bump in basis points and rho tolerances. The report shows signed
+currency per +1 bp and attributes only a common evidenced move across the exact
+yield-curve tenors. Nonparallel changes, rate convexity and unavailable movements
+stay residual. Without the rate selection, all rate effects remain residual as
+in the earlier contracts.
 
 Under default `option_implied_volatility_held_v1` (`opening_central_greeks_v1`),
 each listed option series is calibrated from the pinned unshocked base and
@@ -116,7 +135,7 @@ Phase B scheduled close-triggered fitting is merged on `master` via PR #466 unde
 and Increment 3 sticky-moneyness dynamics and opt-in fixed-strike /
 fixed-moneyness option volatility attribution are merged on `master` via PR #466 under
 [D522](decisions.md#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution),
-while model-parameter/per-slice vegas and broader skew/rate/correlation explain
+while model-parameter/per-slice P&L attribution and broader skew/nonparallel-rate/correlation explain
 remain planned). See
 [listed options](futures-options.md), [surfaces](vol-surfaces.md) and
 [heat-rate marks](heat-rate-call-option.md#marks).
@@ -328,8 +347,9 @@ explicit `volatilityDynamics` choice additionally attributes first-order
 continuing listed-option volatility moves (fixed-strike or fixed-moneyness).
 Higher-order volatility (vomma), skew-slope/model-parameter changes, closed
 options without closing surface bindings (`closing_volatility_unavailable`),
-rate, fixing, correlation, model, state and other effects remain in the visible
-residual.
+fixing, correlation, model, state and other effects remain in the visible
+residual. Rate effects remain there unless the explicit D551 parallel-rate
+contract above attributes an evidenced common move.
 
 ## Run and save
 
@@ -534,5 +554,5 @@ required across the selected scope; unsupported futures variation margin,
 exercise transfers and other lifecycle gaps refuse a full report. General
 source composition, non-price worker requests, broader surface models/bindings
 and complete non-price attribution (vomma, skew-slope, closed-option closing
-volatility, rate, fixing and correlation effects) remain later scope. This is
+volatility, nonparallel rates/rate convexity, fixing and correlation effects) remain later scope. This is
 not a production qualification.

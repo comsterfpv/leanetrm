@@ -1,7 +1,10 @@
 # FTR-Scale Calculation and Storage Architecture (Proposal P48)
 
 > **Status:** Proposed design (`P48`), **not merged and not qualified for production**.
-> No database migration or native runtime dependency is activated by this document.
+> Slice 1A (`perf/phase0-quick-wins`) and Slice 1B (`perf/p48b-curve-grid-slabs`,
+> migration [`0502_curve_grid_slabs_and_partitioning.sql`](../db/migrations/0502_curve_grid_slabs_and_partitioning.sql))
+> are implemented on pending PR branches (not merged or deployed); P48A, remaining
+> P48C items and P48D remain proposed.
 > Following Phase 0 measurements on local branch `perf/phase0-quick-wins`, the owner
 > selected **optimized `.NET 10` behind the P48D SoA boundary** for Phase 1/2 first
 > (keeping a lean Rust kernel as a drop-in Phase 2 option if multi-GB GC pauses or
@@ -43,33 +46,66 @@ only as calculation intermediates under an explicit, versioned, persisted numeri
 a deterministic parallel reduction policy, and must never silently replace financial decimal
 arithmetic.
 
-### 2.1 Exact Contractual Mode (`exact_rational_v2`, proposed optimization of `exact_rational_half_even_18_v1`)
+> **Branch status:** The managed `Int128` exact fast path (§2.1) and opt-in
+> `deterministic_binary64_v1` risk/option primitives and `RiskEngine.CalculateBinary64`
+> entry point (§2.2) are **implemented on branch `perf/p48a-int128-binary64`** (pending
+> review and merge; not deployed or qualified). Persisted database/API job-receipt wiring for
+> `deterministic_binary64_v1`, first-class FTR `Side` definitions, binomial-tree `binary64`
+> solvers, and arm64 cross-architecture CI verification remain planned.
 
-- Keep exact decimal/rational semantics for contractual settlement, invoicing, payment rounding
-  and accelerator verification.
-- Replace heap-allocated `BigInteger` inside `ExactDecimal` (scale $10^{18}$) with a zero-allocation
-  `Int128` fixed-point fast path ($\pm 1.7 \times 10^{20}$ at 18 fractional digits), promoting to
-  reduced `SignedRatio` only when an intermediate exceeds `Int128` or becomes non-terminating.
-- Preserve exact wire serialization (canonical decimal/rational strings) and existing rounding
-  conventions (`CashRoundingConvention`).
+### 2.1 Exact Contractual Mode (`Int128` Fast Path inside `ExactDecimal` & `SignedRatio`)
+
+- Keeps exact decimal/rational semantics (`exact_rational_portfolio_repricing_v1` /
+  `exact_rational_half_even_18_v1`) as the default for contractual settlement, invoicing,
+  payment rounding and accelerator verification.
+- **Implemented on `perf/p48a-int128-binary64`:**
+  - `ExactDecimal` stores an inline `Int128` scaled integer (`|scaled| <= Int128.MaxValue`,
+    covering $\pm 1.7014 \times 10^{20}$ at 18 fractional digits with 0 bytes heap allocation)
+    plus `BigInteger? overflow` (null whenever inline), promoting transparently up to $10^{24}$
+    and demoting back canonically whenever results fit in `Int128`. Exact 256-bit `Mul256`
+    multiply-divide, GCD-cancelled `DivideExact` / `/`, `stackalloc char[64]` `TryFormat` /
+    `ToString`, zero-allocation `Parse` / `TryParse`, and canonical `Equals` / `GetHashCode`
+    preserve 100% bit-for-bit parity with `BigInteger`.
+  - `SignedRatio` and `IntegerRounding.RoundQuotient(Int128, ...)` adopt the same inline
+    `Int128` fast path (binary Stein GCD, `TryScaleToInt128`), wired cleanly through
+    `ExactMoney`, `ExactUnitPrice`, `ExactQuantity`, `ExactNumberText`,
+    `ExactDecimalJsonConverter` and `ConnectedCurveExport.DecimalConverter`.
+  - Preserves exact wire serialization (canonical decimal/rational strings) and existing
+    rounding conventions (`CashRoundingConvention`).
 
 ### 2.2 Explicit Risk & Option Mode (`deterministic_binary64_v1`, opt-in)
 
-- Must be explicitly requested and persisted on the valuation/risk job receipt alongside engine
-  version, rounding/reduction policy and bump conventions.
-- **Inputs & outputs:** Retained financial inputs and stored slabs remain exact scaled decimals
-  (`int64` / `ExactDecimal`). Conversion to IEEE-754 `binary64` occurs strictly at the calculation
-  kernel entry boundary.
-- **Cross-architecture transcendental determinism:** Elementary functions (`exp`, `log`, `sqrt`,
-  `erfc` / normal CDF) used in Bachelier, Kirk, Black-76 and binomial trees must use a
-  correctly-rounded (0.5 ULP) implementation (e.g., CORE-MATH algorithms) rather than
-  platform-varying `libm`, so x86_64 and arm64 workers produce bit-identical results.
-- **Deterministic parallel reduction:** Multi-threaded and multi-worker reductions use a fixed
-  canonical index order (tree reduction by sorted `(BookId, InstrumentIndex)` or sorted factor
-  index), independent of thread count or task completion order.
-- **Finite-difference cancellation guard:** Bump sizes are checked against working precision
-  and reported with explicit convergence/cancellation diagnostics; the generic exact-rational
-  path serves as the CI verification oracle within declared policy tolerances.
+- Must be explicitly requested (`DeterministicBinary64.PolicyId = "deterministic_binary64_v1"`)
+  and recorded on the run receipt (`DeterministicBinary64Receipt`) alongside reduction policy
+  (`canonical_pairwise_tree_v1`), transcendental policy (`ieee754_pure_chebyshev_laplace_v1`),
+  cancellation threshold and parallelism degree; never silently defaulted.
+- **Implemented on `perf/p48a-int128-binary64`:**
+  - **Exact boundary conversion:** `DeterministicBinary64.FromExact` and `FromRatio` perform
+    exact 0.5-ULP IEEE-754 conversion strictly at kernel entry, refusing `NaN`/`Infinity` and
+    out-of-range rationals with structured `MarketDataException("numeric_overflow", ...)`.
+  - **Pure IEEE-754 transcendentals & option kernels:** Clean-room `Exp` ($\le 1$ ULP),
+    `Log` ($\le 1$ ULP), split-exponent `NormalPdf` ($< 5 \times 10^{-16}$ rel) and
+    `NormalCdf` (exact-affine Chebyshev Clenshaw on $[0, 1]$, $[1, 2]$, $[2, 4]$ and $[4, 8]$
+    plus Laplace continued fraction on $[8, 38.5]$, $< 5 \times 10^{-16}$ max abs error and
+    strictly bit-adjacent monotone across all branch boundaries) use only IEEE-754 `+`, `-`,
+    `*`, `/`, `sqrt` with zero `libm`/`erfc` calls; `BachelierOptionPrice` (signed/negative
+    spreads, intrinsic limit, cancellation-free deep-OTM tails), `Black76Price`, and
+    `KirkSpreadCallPrice` are verified against 30-digit `LatticeDecimal` / exact-rational
+    oracles.
+  - **Deterministic parallel reduction:** `CanonicalSum` / `CanonicalSumParallel` implement
+    fixed canonical-index binary-counter tree reduction over power-of-2 blocks (1024),
+    guaranteed bit-for-bit identical across 1, 2, 4 and 8 threads and permuted input orderings.
+  - **Finite-difference cancellation guard & opt-in risk entry point:**
+    `FiniteDifferenceCheck` reports `FiniteDifferenceDiagnostic` (`Delta`, `Gamma`,
+    `DeltaDigitsLost`, `GammaDigitsLost`, `RelativeStepDigitsLost`, `CancellationWarning`,
+    `WarningReason`). `RiskEngine.CalculateBinary64` evaluates supported `FinancialSwapInstrument`
+    (fixed/floating and basis/FTR spread obligations), European closed-form `FuturesOptionInstrument`,
+    and `HeatRateCallInstrument` over the shared `ConnectedScenario` graph, and explicitly
+    refuses unsupported policies or instruments (e.g., American lattice options) with
+    `MarketDataException("unsupported_numerical_policy", ...)` — never silently falling back.
+- **Remaining P48A work (not yet implemented):** API/database persistence of
+  `DeterministicBinary64Receipt` on queued risk jobs, binomial-tree `deterministic_binary64_v1`
+  models, and cross-architecture arm64 CI verification.
 
 ---
 
@@ -117,6 +153,7 @@ PostgreSQL 18/19**:
 - **`power_data.prices` & `market_data.interval_series_values`:** Both tables already carry `starts_at` in their primary keys and append monotonically in time. Convert both to monthly `PARTITION BY RANGE (starts_at)` with per-partition B-tree `(source_id, starts_at)` (or `(catalog_id, series_id, starts_at, revision)`) for single-node lookups plus `BRIN (starts_at) WITH (pages_per_range = 32)` for bulk all-node window scans and fast partition archival.
 - **Write triggers:** In [`0002_market_data.sql`](../db/migrations/0002_market_data.sql), `guard_definition` updates `market_data.revisions.generation` on every inserted definition row (creating dead MVCC tuples in bulk loads), while `guard_observation` runs per-row validation lookups against `revisions`, `series`, `quote_specifications`/`value_specifications` and `observations`. Replacing those `BEFORE INSERT ... FOR EACH ROW` triggers with `AFTER INSERT ... FOR EACH STATEMENT` transition-table triggers (`REFERENCING NEW TABLE`) or set-based batch checks updates `revisions.generation` once per statement and validates bulk inserts set-wise.
 - **Typed binary reads:** Replace `SELECT row_to_json(t)::text` + [`ReferenceJson.cs`](../src/OpenEtrm.Api/Presentation/ReferenceJson.cs) triple-JSON parsing on hot market/portfolio paths with binary `NpgsqlDataReader` / `COPY TO STDOUT (FORMAT BINARY)` and cache immutable sealed `CurveModel` revisions in memory by `(catalog_id, revision_id, generation)`.
+  - *Slice 1B implementation on PR branch `perf/p48b-curve-grid-slabs` (pending review and merge; not deployed or qualified):* Migration [`0502_curve_grid_slabs_and_partitioning.sql`](../db/migrations/0502_curve_grid_slabs_and_partitioning.sql) ships `market_data.curve_grids`, RANGE-partitioned LZ4-compressed `market_data.curve_grid_slabs` (`BRIN (business_date, publication_order) WITH (pages_per_range = 16)` + local B-tree lookup), unpartitioned catalog-global `market_data.curve_grid_slab_publications` journal, `market_data.curve_grid_slab_knowledge_receipts` wired into `security.certify_knowledge(uuid)` with full timeline/origin/monotonicity/current-xact guards, D282 set-based RLS + `risk_worker_service` / `risk.require_worker_attempt()` fences + `vol_surface_close_sweep_v1` write-scope triggers, `READ COMMITTED` D238 idempotent `define_curve_grid`/`publish_curve_grid_slab` (full binary header/LE-dimension/trailing-mask verification + preliminary-after-final refusal), D375 `read_curve_grid_slab` & `read_curve_grid_slab_headers` (enforcing `visible_market_revisions()` and bounded 3,660-day range), installation-operator-only (`automation.operator('ManageInfrastructure')`) bounded `ensure_curve_grid_slab_partitions`, D541 populated-database monthly `PARTITION BY RANGE (starts_at)` + `BRIN (starts_at) WITH (pages_per_range = 32)` upgrades for `power_data.prices` and `market_data.interval_series_values` (routing extreme/Dec-9999 rows to `*_p_default`; operators pre-provision active months ahead of ingestion since stock PG 19 does not offer `SPLIT PARTITION`), statement-level transition-table triggers for `market_data.guard_definition`, `market_data.guard_observation`, and `z_record_market_observation`, and D469 PG18→19 continuity updates (`LOCK TABLE` on `relkind IN ('r','p')` and `xid8` inventory classification). Managed [`CurveGridSlabCodec.cs`](../src/OpenEtrm.MarketData/CurveGridSlabCodec.cs) implements `ftr_slab_i64e6_v1` with immutable `EncodedCurveGridSlab.Payload`, expected-dimension checks, explicit `missing_grid_mark` refusal, and exact `ExactDecimal` parity; [`CurveGridSlabStore.cs`](../src/OpenEtrm.Api/CurveGridSlabStore.cs) and `PreviewDatabase.ReadObservationRows` (`ReadObservationPins`, `ReadObservationFacts`, `ReadObservationWindows`, `FactHistory` with `CommandBehavior.SequentialAccess`) use typed binary `NpgsqlDataReader` without `row_to_json`. `PreviewDatabase.ReadFrameObservations` still uses PostgreSQL `to_jsonb`; sealed `CurveModel` revision caching and `COPY TO STDOUT (FORMAT BINARY)` streaming remain proposed.
 - **Optional edge analytics tier (deferred until needed):** Keep PostgreSQL as the sole database for forward FTR closes (2 years of 480k-pt daily closes fits in < 1 GiB LZ4). If multi-year 5-minute/hourly nodal LMP backtesting or multi-million-row risk-cube exploration later outgrows PG, add an immutable Arrow/Parquet read-only tier fed by **Polars** (ISO scrape ETL/TOU shaping into slabs) and queried by **DuckDB** or **Polars** strictly over PG-authorized manifests.
 
 ---
@@ -198,8 +235,9 @@ Outputs (deterministic flat arrays, fixed canonical ordering):
 1. **Phase 0 (PR branch `perf/phase0-quick-wins`, pending review and merge):** Fixed localized algorithmic/allocation regressions in the existing C# engine (`BookValuation` `Books`-mode scan, `MarketSnapshot.HasCoherentSelections` caching, `ExactMoney.Subtract`/`SignedRatio` fast paths, `ExactRepricing.Measure`, `CurveModel.QuoteFactors`/`WithShifts` and `ConnectedCurveExport.VariableSources()` indexing, `FixedSide`/`FloatingSide.GenerateSchedule` caching, `SidePaymentCash` $O(R^2)$ reset loop, `PortfolioRiskPreview.PresentSensitivity` $O(F^2)$ indexing). See [`docs/risk-benchmark.md`](risk-benchmark.md) for verified host, workload, counter and memory tables.
 2. **Phase 1 (P48C inverted CSR → P48B storage → P48A numerical modes & FTR sides):**
    - **Slice 1A — P48C Inverted CSR Risk Dispatch (implemented on PR branch `perf/phase0-quick-wins`, pending review and merge; not deployed or qualified):** Exposed sparse affected graph nodes from `GraphSession`, compiled 2-level inverted CSR `curveNode → scopes → bookHoldings` (`PortfolioRiskIndex`, `PVSparseBooks`, sparse-indexed `Holdings` `PV`), sparse `CurveModel.Materialize`, and incremental `RequireChildInputs` in `.NET 10`, preserving 100% generic black-box repricing and exact rational outputs. See [`docs/risk-benchmark.md`](risk-benchmark.md) and [`docs/verification.md`](verification.md) for verified checks and measurements.
-   - **Slice 1B — P48B PostgreSQL Storage & Hydration:** Ship `curve_grid_slabs` + partitioned/BRIN `power_data.prices` & `interval_series_values`, statement-level triggers, and typed binary reads.
-   - **Slice 1C — P48A Numerical Modes & FTR Sides:** Ship `Int128` exact fast path, explicit `deterministic_binary64_v1`, and first-class FTR Obligation / FTR Option sides.
+   - **Slice 1A-ext — Curves, Graph Overlays & Parallel Bump Dispatch (implemented on PR branch `perf/curves-graph-opt`, pending review and merge; not deployed or qualified):** Replaced anonymous-object/JSON-tree SHA-256 hashing (`ConnectedCurvePlan.ManifestId`, `ConnectedScenario.Id`, `ConnectedIdentity`) with byte-identical streaming `Utf8JsonWriter` + `IncrementalHash` (`StreamingSha256Json`); added compact inline sparse `GraphSession<T>` overlays (`<= 64` affected nodes with zero `MemoPage`/`Dictionary` allocation, mid-BFS promotion at 65, single-node `WithOffset`, and inline `stackalloc Frame[8]` DFS stack); cached immutable `TargetIndex` and `ConnectedInputEvidence` on `ConnectedCurvePlan` (`Volatile.Read` acquire fences) and eliminated redundant compile/prepare/evaluate allocations (`ExactUnitPrice.ToExactDecimal`/`RequireQuoteExact`, empty-`sourceSnapshots` fast path, `ConnectedMarket` cleanup); and added deterministic parallel multi-bump execution in `RiskEngine.CalculateExact` (`totalBumps >= 8 && Environment.ProcessorCount > 1`, non-interval portfolios) with per-worker `ScopeFilterScratch`, pre-allocated output slots, deterministic index-order work reduction, and lowest-index first-exception propagation. See [`docs/verification.md`](verification.md) for executed checks; uncontended Release benchmark runs remain pending integration.
+   - **Slice 1B — P48B PostgreSQL Storage & Hydration (implemented on PR branch `perf/p48b-curve-grid-slabs`, pending review and merge; not deployed or qualified):** Shipped migration `0502_curve_grid_slabs_and_partitioning.sql` (`curve_grids`, RANGE-partitioned LZ4 `curve_grid_slabs` + `curve_grid_slab_knowledge_receipts`, D541 populated monthly RANGE+BRIN upgrades on `power_data.prices` & `market_data.interval_series_values`, statement-level `guard_definition`/`guard_observation` triggers), `CurveGridSlabCodec` (`ftr_slab_i64e6_v1`), typed binary `CurveGridSlabStore`, typed binary `PreviewDatabase.ReadObservationRows`, and disposable PG19 suite `tools/check_curve_grid_slabs.py`. See [`docs/verification.md`](verification.md) for verified checks.
+   - **Slice 1C — P48A Numerical Modes & FTR Sides:** Managed `Int128` exact fast path (`ExactDecimal`, `SignedRatio`, `IntegerRounding`, `ExactMoney`/`ExactUnitPrice`/`ExactQuantity`) and explicit opt-in `deterministic_binary64_v1` primitives + `RiskEngine.CalculateBinary64` are **implemented on branch `perf/p48a-int128-binary64`** (pending review and merge; not deployed or qualified). Persisted risk-job receipt wiring, first-class FTR Obligation / FTR Option `Side` definitions, and arm64 cross-arch CI verification remain planned.
 3. **Phase 2 (P48D + Distributed Scale-Out):** Complete `.NET 10` SoA compute kernel behind P48D (or drop in Rust Arrow workers if Phase 1 GC/CORE-MATH gates trigger), low-rank factor Monte Carlo, distributed single-run factor/path sharding, and server-side paged/searchable UI tables for 20k+ curves.
 4. **Phase 3 (Targeted Accelerators):** Reverse-mode AAD for heavy nonlinear books, optional GPU backend for 100k+ path MC / storage DP, and Polars/DuckDB edge pipelines if multi-year sub-hourly LMP backtesting requires it.
 

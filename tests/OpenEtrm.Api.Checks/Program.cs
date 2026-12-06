@@ -6,6 +6,8 @@ using OpenEtrm.MarketData;
 using var nativeInputs=NativeReadInputs.Open(args);
 if(args is ["--crude-parcel-costs"]){CrudeParcelCostApiChecks.Run();return;}
 if(args is ["--programmatic-api"]){ProgrammaticApiChecks.Run();return;}
+if(args is ["--p48b-slab-store"]){CurveGridSlabStoreChecks.Run();return;}
+if(args is ["--p48b-slab-store-live",var p48bFixture]){await CurveGridSlabStoreChecks.RunLive(p48bFixture);return;}
 if(args is ["--lng-certified-commands"]){LngCashCommandChecks.Run();return;}
 if(args is ["--exchange-connectors"]){await ExchangeConnectorAdapterChecks.Run();return;}
 if(args is ["--margin-proxies"]){await MarginProxyAdapterChecks.Run();return;}
@@ -24,6 +26,7 @@ if(args is ["--curve-mark-editor"]){CurveMarkEditorChecks.Run();return;}
 if(args is ["--delivery-nomination-batch"]){DeliveryNominationBatchChecks.Run();return;}
 if(args is ["--delivery-workbench"]){DeliveryWorkbenchChecks.Run();return;}
 if(args is ["--crude-parcels"]){CrudeParcelApiChecks.Run();return;}
+if(args is ["--iso-topology"]){IsoTopologyApiChecks.Run();return;}
 if(args is ["--gas-transport-financial-commands"]){GasTransportFinancialCommandChecks.Run();return;}
 if(args is ["--gas-transport-financial-source"]){GasTransportFinancialSourceChecks.Run();return;}
 if(args is ["--instrument-side-presentation"]){InstrumentSidePresentationChecks.Run();return;}

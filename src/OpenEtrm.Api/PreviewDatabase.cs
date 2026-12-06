@@ -169,7 +169,8 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
         ("futures_products","code"), ("futures_series","code"),
         ("futures_execution_policies","series_code,implementation"), ("futures_milestones","series_code,milestone"),
         ("futures_lot_resolutions","series_code"), ("futures_product_terms","product_code"), ("futures_basis_settlements","series_code"),
-        ("futures_option_rules","code"), ("futures_option_products","code"), ("trading_close_times","code"), ("futures_option_series","code")];
+        ("futures_option_rules","code"), ("futures_option_products","code"), ("trading_close_times","code"), ("futures_option_series","code"),
+        ("iso_markets","code")];
     public static readonly string[] ReferenceTables = [..ReferenceKeys.Select(r=>r.Table)];
     private static readonly (string Table,string Key)[] DefinitionTables = [("revisions","id"), ("contracts","id"), ("curves","code"), ("series","id"),
         ("curve_members","curve_code,contract_id"), ("curve_inputs","curve_code,slot"), ("constituent_mappings","curve_code,slot,target_contract_id"),
@@ -555,7 +556,7 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
             ObservationReadScope.ExactPins => ReadObservationPins(connection,selectedManifest,
                 observationIds??throw new ArgumentException("Exact observation reads require explicit pins.",nameof(observationIds)),ct),
             ObservationReadScope.FactHistory when observationIds is {} pins => ReadObservationFacts(connection,selectedManifest,pins,ct),
-            ObservationReadScope.FactHistory => Rows(connection, "SELECT row_to_json(t)::text FROM (SELECT * FROM market_data.observations WHERE catalog_id=$1 AND definition_revision_id=$2 ORDER BY observed_at,received_at,id) t", [selectedManifest.CatalogId, selectedManifest.RevisionId], ct),
+            ObservationReadScope.FactHistory => ReadObservationRows(connection, $"SELECT {ObservationColumns} FROM market_data.observations o WHERE o.catalog_id=$1 AND o.definition_revision_id=$2 ORDER BY o.observed_at,o.received_at,o.id", [selectedManifest.CatalogId, selectedManifest.RevisionId], ct),
             _ => throw new ArgumentOutOfRangeException(nameof(observationScope))
         });
         Interlocked.Add(ref observationRowsRead,observations.Length);
@@ -571,6 +572,14 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
         var loaded=new Dictionary<string,ImmutableArray<JsonElement>>();
         var bounded=new HashSet<string>(["futures_series","futures_products","futures_milestones","futures_lot_resolutions",
             "futures_product_terms","futures_basis_settlements","futures_execution_policies","product_evidence","locations","commodity_locations","calendar_days","pipeline_zones","pipeline_delivery_points","gas_delivery_conventions","gas_meter_assignments"]);
+        bool? hasIsoMarkets=null;
+        async Task<bool> HasIsoMarkets()
+        {
+            if(hasIsoMarkets is {} cached)return cached;
+            await using var cmd=ScheduleStore.Command(connection,"SELECT to_regclass('ref_data.iso_markets') IS NOT NULL");
+            hasIsoMarkets=(bool)(await cmd.ExecuteScalarAsync(ct))!;
+            return hasIsoMarkets.Value;
+        }
         async Task<ImmutableArray<JsonElement>> ReadTable(string table,string? column=null,IEnumerable<string>? codes=null)
         {
             // These immutable tables are complete in every read scope. Reuse
@@ -578,6 +587,8 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
             // resolve against this definition's own explicit relationships.
             if(column is null&&!bounded.Contains(table)&&sharedReferences is not null)
                 return sharedReferences.References[table];
+            if(table=="iso_markets"&&!await HasIsoMarkets())
+                return ImmutableArray<JsonElement>.Empty;
             var parameters=new object[]{manifest.ReferenceCatalogId,manifest.ReferenceRevisionId};
             var predicate="";
             if(column is not null)
@@ -599,9 +610,11 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
         var completeTables=ReferenceTables.Where(t=>!bounded.Contains(t));
         if(groupCompleteTables&&sharedReferences is null)
         {
-            var statements=completeTables.Select(table=>(table,ReferenceKey(table),
+            var isoPresent=await HasIsoMarkets();
+            var statements=(isoPresent?completeTables:completeTables.Where(t=>t!="iso_markets")).Select(table=>(table,ReferenceKey(table),
                 $"SELECT * FROM ref_data.{table} WHERE catalog_id=$1 AND revision_id=$2"));
             loaded=await ReadDefinitionGroups(connection,"",statements,[manifest.ReferenceCatalogId,manifest.ReferenceRevisionId],ct);
+            if(!isoPresent)loaded["iso_markets"]=ImmutableArray<JsonElement>.Empty;
         }
         else foreach(var table in completeTables)loaded[table]=await ReadTable(table);
 
@@ -651,11 +664,16 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
     public async Task<ImmutableDictionary<string,ReferenceSourceSelection>> ReadReferenceSources(NpgsqlConnection connection,CancellationToken ct,DateOnly? effectiveOn=null)
     {
         var catalogue=await new CatalogueStore(Manifest.CatalogId).ReadBound(connection,ct,effectiveOn);
-        return ReferenceTables.ToImmutableDictionary(table=>table,table=>
+        var builder=ImmutableDictionary.CreateBuilder<string,ReferenceSourceSelection>();
+        foreach(var table in ReferenceTables)
         {
+            // Catalogues published before 0503 do not declare reference:iso_markets; keep
+            // existing workspaces readable while ReferenceScope still requires it explicitly.
+            if(table=="iso_markets"&&!catalogue.Roles.ContainsKey("reference:iso_markets"))continue;
             var source=catalogue.RequireRole("reference:"+table);
-            return new ReferenceSourceSelection(new(source.ReferenceCatalogId,source.ReferenceRevisionId),source.DefinitionRevisionId);
-        });
+            builder.Add(table,new ReferenceSourceSelection(new(source.ReferenceCatalogId,source.ReferenceRevisionId),source.DefinitionRevisionId));
+        }
+        return builder.ToImmutable();
     }
     // Current read authority over a table's exact reference revision and proof that the
     // selected sealed definition revision names that revision; reads repeat it after reading.
@@ -667,7 +685,7 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
             var selected=await MarketInputSelection.ExactSource(this,connection,exact,ct);
             return(new(selected.ReferenceCatalogId,selected.ReferenceRevisionId),exact);
         }
-        var source=(await ReadReferenceSources(connection,ct,effectiveOn))[table];
+        if(!(await ReadReferenceSources(connection,ct,effectiveOn)).TryGetValue(table,out var source))throw new MarketDataException("catalogue_role",$"The selected catalogue does not declare the reference:{table} role.");
         var revision=source.ReferenceRevision;var definition=source.DefinitionRevisionId;
         await using(var access=ScheduleStore.Command(connection,"SELECT security.reference_access($1,'ReadMarketData')",revision.CatalogId))
             if(!Equals(await access.ExecuteScalarAsync(ct),true))throw new PreviewDeniedException();
@@ -850,8 +868,8 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
         ("locations",["location_code","pipeline_code","zone_code","point_code"]),("location_types",["type_code"]),
         ("exchanges",["exchange_code"]),("clearing_houses",["clearing_house_code"]),
         ("sources",["source_code","qualification_source_code"]),("futures_products",["product_code"]),("futures_series",["series_code"]),
-        ("clock_rules",["clock_code","market_clock_code"]),("calendars",["calendar_code","trading_calendar_code","delivery_calendar_code","settlement_calendar_code"]),
-        ("quantity_specifications",["quantity_code","numerator_quantity_code","denominator_quantity_code"]),
+        ("clock_rules",["clock_code","market_clock_code"]),("calendars",["calendar_code","trading_calendar_code","delivery_calendar_code","settlement_calendar_code","holiday_calendar_code"]),
+        ("quantity_specifications",["quantity_code","numerator_quantity_code","denominator_quantity_code","energy_quantity_code","power_quantity_code"]),
         ("measurement_bases",["basis_code"]),("price_index_definitions",["index_a_code","index_b_code","index_code"])
     ];
 
@@ -861,11 +879,10 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
     private static Task<ImmutableArray<JsonElement>> ReadObservationPins(NpgsqlConnection connection,Guid catalog,Guid revision,ImmutableArray<Guid> pins,CancellationToken ct)
     {
         if(pins.IsEmpty)return Task.FromResult(ImmutableArray<JsonElement>.Empty);
-        return Rows(connection,"""
-            SELECT row_to_json(t)::text FROM (
-                SELECT * FROM security.read_observation_pins($1,$2,$3::uuid[])
-                ORDER BY observed_at,received_at,id
-            ) t
+        return ReadObservationRows(connection,$"""
+            SELECT {ObservationColumns}
+            FROM security.read_observation_pins($1,$2,$3::uuid[]) o
+            ORDER BY o.observed_at,o.received_at,o.id
             """,[catalog,revision,pins.ToArray()],ct);
     }
 
@@ -877,11 +894,10 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
         if(pins.IsEmpty)return Task.FromResult(ImmutableArray<JsonElement>.Empty);
         // One bounded visibility set authorizes both the requested anchors and
         // their same-fact versions. This does not select a newer pricing input.
-        return Rows(connection,"""
-            SELECT row_to_json(t)::text FROM (
-                SELECT * FROM security.read_observation_facts($1,$2,$3::uuid[])
-                ORDER BY observed_at,received_at,id
-            ) t
+        return ReadObservationRows(connection,$"""
+            SELECT {ObservationColumns}
+            FROM security.read_observation_facts($1,$2,$3::uuid[]) o
+            ORDER BY o.observed_at,o.received_at,o.id
             """,[catalog,revision,pins.ToArray()],ct);
     }
 
