@@ -1384,6 +1384,36 @@ class CheckAllTests(unittest.TestCase):
             self.assertEqual(upgrade, [[sys.executable, 'tools/check_unit_reuse_upgrade.py', '--pg-bin', '/pg']]
                 if group in ('all', 'database') else [], group)
 
+    def test_risk_definition_dynamics_upgrade_runs_in_database_gate(self) -> None:
+        for group in ("all", *ALL_GROUPS):
+            commands = []
+            run_checks(
+                Path("/pg"),
+                Path("/sdk"),
+                Path("/browser"),
+                group=group,
+                run=lambda command, **options: commands.append(command),
+            )
+            upgrade = [
+                command
+                for command in commands
+                if "tools/check_risk_definition_dynamics_upgrade.py" in command
+            ]
+            self.assertEqual(
+                upgrade,
+                [
+                    [
+                        sys.executable,
+                        "tools/check_risk_definition_dynamics_upgrade.py",
+                        "--pg-bin",
+                        "/pg",
+                    ]
+                ]
+                if group in ("all", "database")
+                else [],
+                group,
+            )
+
     def test_vol_surface_close_sweep_checks_run_in_gate(self):
         for group in ('all', *ALL_GROUPS):
             commands = []

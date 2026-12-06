@@ -76,6 +76,37 @@ tolling (Slice 8C) pricers remain planned work. See
 [scenario policy](futures-options.md) and
 [P&L explain](trading-pnl.md#current-explain-and-volatility-policy).
 
+A request states the volatility dynamics exactly where the choice applies: the
+books value something from a bound volatility surface (listed options under
+`vol_surface_bound_v1`, or curves bound to a surface's ATM volatility) and any
+listed options they hold are priced from bound surfaces too. The risk catalog
+offers `volatilityDynamicsChoices` exactly there, and the Risk page's **Option
+volatility dynamics** selector starts at Sticky strike (v1), shown and
+changeable ([D522](decisions.md#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution),
+amended 2026-12-06). On every request path (interactive, queued, `/api/v1` and
+assistant) an omitted choice is refused with `vol_dynamics` and is never read as
+sticky strike, and a saved risk definition save always states one. Close-book
+risk automation states none: it refuses surface-bound option pricing, so its
+only surface use is ATM-bound curves, where the choice changes no value.
+Elsewhere a stated choice is refused with `vol_dynamics_policy`, and a
+sensitivity or joint result states no `volatilityDynamics` or dynamics-named
+measures. The parametric, historical and Monte Carlo methods take no choice and
+refuse a stated one with `vol_dynamics_policy`: sticky strike is a fixed term of
+theirs, and their results name `sticky_strike_v1` and the sticky-strike measures
+wherever the choice would apply to the books. The economic method takes none and
+refuses `vol_surface_bound_v1`. Where a book's only surface use is ATM-bound
+curves, both choices give the same values, because an ATM-forward volatility
+keeps its value under either; sticky moneyness also requires the bound
+definition's transport wing rule and fitted slices. A saved risk run definition
+stores the choice (migration 0503) and states it on a run only where it applies
+to the books at that run's context. Trading P&L's option volatility attribution,
+which takes `vol_surface_bound_v1`, states it whatever the books hold. The
+price-only attribution takes none and refuses a stated one
+(`vol_dynamics_policy` under held implied volatility pricing, `pnl_context`
+under `vol_surface_bound_v1`). It values options under sticky strike, a fixed
+term of it, and wherever the choice would apply to its opening holdings its
+report names `sticky_strike_v1` and the sticky-strike measures, with no vega.
+
 Status: Increments 1 and 2 are merged on `master` (not yet deployed); Increment 4
 is merged on `master` (PR #461, D518); Phase B scheduled close-triggered fitting
 (D521) and Increment 3 sticky moneyness (D522) are merged on `master` (PR #462 /
@@ -734,8 +765,8 @@ Request-level codes:
 | `vol_surface_solver_policy` | The option valuation numerical policy does not match the bound surface's `solverPolicy` (for example Leisen-Reimer against a CRR surface) |
 | `vol_surface_stale` | The bound surface's inputs were revised after fitting, its observation pins or valuation instant drifted, a series is missing/duplicated, or its underlying futures, settlement or discount factor drifted |
 | `vol_surface_binding_source` / `vol_surface_binding_stale` / `vol_surface_binding_time` / `vol_surface_binding_request_conflict` | Product binding target is unpublished or cross-product, `expectedRevision` is stale, `effectiveAt` violates monotonicity, or a `requestId` was reused with conflicting content |
-| `vol_dynamics` | Unsupported option volatility dynamics model (expected `sticky_strike_v1` or `sticky_moneyness_model_v1`) |
-| `vol_dynamics_policy` | Option volatility dynamics supplied outside `vol_surface_bound_v1` or paired with an unsupported risk method (`parametric`, `historical`, `monteCarlo`, `economic`) |
+| `vol_dynamics` | A request names no option volatility dynamics where the choice applies, trading P&L's option volatility attribution names none, or a saved risk definition save names none; or a request names one other than `sticky_strike_v1` or `sticky_moneyness_model_v1` |
+| `vol_dynamics_policy` | Option volatility dynamics stated where the choice does not apply (no bound surface in the books, listed options at held volatilities, or a `parametric`, `historical`, `monteCarlo` or `economic` method), or in trading P&L without `vol_surface_bound_v1`; trading P&L's option volatility attribution over an option volatility not taken from a bound surface |
 | `vol_dynamics_wing_rule_missing` | `sticky_moneyness_model_v1` encountered a bound surface definition with `transport_wing_rule IS NULL` |
 | `vol_dynamics_unfitted` | `sticky_moneyness_model_v1` encountered a held solved anchor on an unfitted/gap expiry (`status != 'fitted'`) — refused even at base PV |
 | `vol_dynamics_wing_refused` | Under `transport_wing_rule = 'refuse'`, a futures move placed a held option strike outside the fitted log-moneyness range `[k_min, k_max]` |

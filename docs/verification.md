@@ -62,6 +62,41 @@ checks run on this branch.
   tests passed (346 tests), as did the preview check (1,600 checks) and, with
   its browser scenarios, the assistant workspace check (287 checks, including
   the history search choice saved in the current form).
+- **Option volatility dynamics that a request does not state.** Where the risk
+  catalog offers the choice, a sensitivity or joint request that names none is
+  refused with `vol_dynamics`, and a choice stated elsewhere with
+  `vol_dynamics_policy`; the Risk page and the saved risk definition form start
+  at Sticky strike (v1), shown and changeable. Sticky strike is a fixed term of
+  the parametric, historical and Monte Carlo methods and of price-only trading
+  P&L, named on their results wherever the choice would apply, and migration
+  0503 records it on every saved risk definition version. Each check named here
+  failed before the code it covers: four saved definition unit tests, because
+  the form offered no choice and saved none; the Risk page browser test, because
+  a setup read again for other inputs named the untouched starting value as a
+  choice left out; the sticky moneyness API checks, with the name of sticky
+  strike removed from statistical results as the change's first version had it,
+  because a parametric result on a book with listed options priced from a bound
+  surface did not name it; the P&L page test, because a price-only report naming
+  sticky strike was headed as an option volatility attribution; the assistant's
+  P&L summary check, because the summary left out the vega measure; and the risk
+  results unit test, because the option valuation line named the dynamics by its
+  identifier. After the change they passed, as did the volatility surface sticky
+  moneyness checks (8 managed checks, including a price-only attribution that
+  names sticky strike for its price Greeks and refuses a name its opening
+  scenario does not carry) and the upgrade check (25 checks: migration 0503
+  gives every saved version sticky strike, keeps its other values, books, sizes
+  and save outcomes, and leaves risk jobs as they were, an unfinished one
+  included).
+- **The sticky moneyness API check.** The volatility surface valuation preview,
+  which runs this check and is not part of continuous integration, failed on
+  `master`: since 3 December the check has named a joint scenario convention
+  that no release accepts, and its trading P&L part, which that failure hid,
+  named the trader session's working snapshots in the risk session, which
+  refused them with `snapshot_missing`. Each fix is its own commit. With them
+  and the change above, the preview passed (136 checks), including price-only
+  trading P&L under surface-bound pricing, which names sticky strike on the
+  report and on each price Greek's contributions, and the refusal of a stated
+  choice there.
 
 ## Removal of compatibility paths written before D541 (local)
 

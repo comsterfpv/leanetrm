@@ -256,6 +256,40 @@ the backup taken before the upgrade.
   current form: it starts a profile saved in an earlier form from new
   preferences, says so, and saves nothing until a time zone is chosen and saved
   in Profile. Prerequisite: none.
+- **Risk requests and saved risk definitions that omit the option volatility
+  dynamics (migration 0503).** Where the risk catalog offers
+  `volatilityDynamicsChoices`, `POST /api/portfolio/risk`,
+  `portfolio/risk/jobs`, `/api/v1/risk/calculate` and `/api/v1/risk/jobs` refuse
+  a sensitivity or joint request that names no `volatilityDynamics` with
+  `vol_dynamics`, instead of valuing it under sticky strike; elsewhere they
+  refuse a stated one with `vol_dynamics_policy`. Parametric, historical and
+  Monte Carlo requests still take none: their results name `sticky_strike_v1`
+  wherever the choice would apply, and results whose books hold listed options
+  at held volatilities beside ATM-bound curves no longer name it, in any method;
+  values are unchanged. Under `vol_surface_bound_v1`,
+  `POST /api/portfolio/pnl/run` refuses the option volatility attribution without
+  `volatilityDynamics` with `vol_dynamics` instead of `pnl_context`. The
+  price-only attribution still runs without it under either pricing, and its
+  report now names `sticky_strike_v1` and the sticky-strike measures wherever
+  the choice would apply to its opening holdings, including books whose only
+  surface use is ATM-bound curves under held implied volatility pricing, with
+  unchanged values.
+  `POST /api/risk/definitions` refuses a save that names none; a save first sent
+  before the upgrade returns its first outcome when retried. The migration
+  records `sticky_strike_v1` on every saved definition version, which is how
+  their runs were valued, and keeps their names, presets, books, sizes and save
+  outcomes as recorded. The Risk page and the saved-definition form start the
+  choice at Sticky strike (v1). An API from a release that carries migration
+  0140 but not 0503 records a definition version without the choice, which the
+  upgraded schema refuses, so its saves fail while it serves on the upgraded
+  schema, and a page it served saves definitions without the choice, so those
+  saves are refused until the page is reloaded from a later release. Risk jobs
+  are unchanged: each keeps the engine fingerprint that admitted it, so only
+  workers of the release that queued it run it. Prerequisite: let the portfolio
+  risk jobs the installed release queued finish before the cutover, as the
+  [coordinated cutover](#optional-retained-risk-workers) drains admitted work.
+  A job still queued after it stays queued until it is cancelled; queue it
+  again from this release.
 
 ## Page assistant
 
