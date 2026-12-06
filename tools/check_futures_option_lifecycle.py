@@ -262,8 +262,9 @@ def check_agent_catalog(url, query, manifest, fake):
     refused = {call: json.loads(contents[call])['code'] for call in refusals}
     assert refused == {'toolu_missing': 'tool_arguments_invalid', 'toolu_unknown': 'option_definition', 'toolu_unlisted': 'option_definition'}, refused
     print('PASS the catalog refuses a missing input, an unknown product and an expiry date the product does not list, with no default', flush=True)
-    # The complete native page catalog is deliberately bounded as one tool result;
-    # the product-and-expiry tool above remains the usable read for this populated catalog.
+    # The complete native page catalog exceeds one tool result, so under D536 read_page_operation
+    # returns no inline data and instead returns its outline of kinds, counts and byte sizes;
+    # the product-and-expiry tool above remains the direct bounded read for this populated catalog.
     c.call(f"assistant/turns/{turn['id']}/view",{'selection':'latest_correction'})
     try:
         pin=current['context']['contextId']
@@ -271,7 +272,7 @@ def check_agent_catalog(url, query, manifest, fake):
         body={'snapshotId':historical['id'],'convention':CONVENTION,'knowledgeMode':'retained','contextId':pin}
         operation={'operation':'options.catalog_v1','inputJson':json.dumps({'body':body,'parameters':{}})}
         fake.respond(stream(tool_use(model_name,[('toolu_full_options','read_page_operation',operation)])),
-                     stream(recording(model_name,text='The full catalog is too large.')))
+                     stream(recording(model_name,text='The full catalog is outlined because it exceeds the inline bound.')))
         since=len(fake.received)
         full=c.call('assistant/turns/ask',{'operationId':str(uuid4()),'conversationId':None,'agentId':agent['id'],'version':1,
             'question':'Read the option page catalog.', 'pageReport':{'page':'blotter_new_option','selection':{}},
@@ -282,8 +283,19 @@ def check_agent_catalog(url, query, manifest, fake):
             time.sleep(.05)
         returned={b['tool_use_id']:json.loads(b['content']) for r in fake.received[since:] for m in json.loads(r['body'])['messages'] if m['role']=='user'
                   for b in m['content'] if b['type']=='tool_result'}
-        assert finished['state']=='completed' and returned['toolu_full_options'].get('code')=='result_too_large',returned
-        print('PASS the complete populated workspace option catalog refuses its output bound; the separately enabled product-and-expiry reader succeeds',flush=True)
+        full_result=returned['toolu_full_options']
+        outline=full_result.get('outline') or {}
+        options_outline=(outline.get('members') or {}).get('options') or {}
+        assert (
+            finished['state']=='completed'
+            and full_result.get('data',0) is None
+            and outline.get('kind')=='object'
+            and outline.get('bytes',0)>full_result.get('limits',{}).get('bytes',0)
+            and options_outline.get('kind')=='list'
+            and options_outline.get('count',0)>0
+            and 'series' in ((options_outline.get('rows') or {}).get('members') or {})
+        ), returned
+        print('PASS the complete populated workspace option catalog returns an outline instead of inline data over its output bound (D536); the separately enabled product-and-expiry reader succeeds',flush=True)
     finally:
         c.call('market/current',{})
 

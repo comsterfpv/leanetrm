@@ -35,8 +35,9 @@ These are best-effort targets, not guarantees.
 
 LeanETRM has not yet published versioned releases. Fixes are made on the
 `master` branch and in the current [verified hosted release](docs/hosted-pilot.md#verified-release-baseline).
-Once versioned releases begin, this section will list which receive security
-fixes.
+Fixes are not backported to earlier releases. An installation receives a fix,
+security fixes included, by moving to the latest head
+([D541](docs/decisions.md#d541--no-bloat-and-no-legacy-support-one-current-state-for-every-installation)).
 
 ## Scope
 
