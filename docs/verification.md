@@ -12198,3 +12198,26 @@ preserves exact role and permission-column assertions; all 36 administration
 and operating-settings browser checks pass locally. Independent review found
 no other stale installed-role catalogs. Hosted CI on the updated commit remains
 a separate integration gate.
+
+
+### PR #518 market close-list regression
+
+The standard CI browser exposed an existing timing-dependent curve transition:
+a populated close list disappeared before replacement prices arrived. Waiting
+for the advisory close list made the failure deterministic locally. The fix
+retains and disables that list while prices are pending, removes it when the
+new prices arrive, and guards deferred advisory reads by their original
+navigation and date-selection generation.
+
+Independent review identified a related direct-repricing path: changing the
+close of the same curve could clear its cached close choices without restoring
+them. A new browser check reproduced that failure before the shared post-pricing
+refresh was added. Successful pricing, refusal and recovery now each restore
+the matching available-close choices. No pricing or financial calculation changed.
+
+The frontend build passes. All 71 focused market/delivery/lazy-read browser
+checks and all 16 async-workbench browser checks pass on isolated synthetic
+previews, including retained populated closes, disabled old choices, delayed
+replacement choices, cached direct repricing, refusal and recovery. Independent
+review reports no remaining actionable findings. Hosted CI on the final pushed
+commit remains the integration gate.
