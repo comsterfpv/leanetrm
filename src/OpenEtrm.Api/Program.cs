@@ -3671,7 +3671,6 @@ api.MapGet("/settings/ai/page-prompts",(Func<HttpContext,Task<IResult>>)(c=>Lock
 api.MapPost("/settings/ai/page-prompts/save",(HttpContext c,SavePagePromptRequest body)=>Locked(c,session=>
     database.WithIdentity(Profile(session),"ManageAssistantPrompts",async(connection,ct)=>Results.Ok(await AssistantPagePrompts.Save(connection,body,ct)),c.RequestAborted)));
 api.MapPost("/settings/ai/agents/create",(HttpContext c,CreateAgentRequest body)=>AgentCommand(c,(connection,ct)=>AgentAdministration.Create(connection,body,ct),control:true));
-api.MapPost("/settings/ai/agents/save",(HttpContext c,SaveAgentRequest body)=>AgentCommand(c,(connection,ct)=>AgentAdministration.Save(connection,body,ct)));
 api.MapPost("/settings/ai/agents/save-operating-role",(HttpContext c,SaveAgentOperatingRoleRequest body)=>AgentCommand(c,(connection,ct)=>AgentAdministration.SaveOperatingRole(connection,body,ct)));
 api.MapPost("/settings/ai/agents/publish",(HttpContext c,AgentCommandRequest body)=>AgentCommand(c,(connection,ct)=>AgentAdministration.Publish(connection,body,ct),control:true));
 api.MapPost("/settings/ai/agents/retire",(HttpContext c,AgentCommandRequest body)=>AgentCommand(c,(connection,ct)=>AgentAdministration.Retire(connection,body,ct),control:true));

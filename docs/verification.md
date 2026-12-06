@@ -56,6 +56,29 @@ Each removal is its own local commit on `claude/laughing-gauss-4bbe79`, over
   failed, cancelled and interrupted turns, and requires that afterwards one ask
   entry point remains and no function names `turns_v22`. The assistant runtime
   check then passed again (363 checks).
+- **Original agent-version save.** Every agent-version save names its operating
+  role. The `settings/ai/agents/save` route and its request record are removed,
+  the assistant catalog no longer offers that save as a proposal, and the Agents
+  tab no longer offers a request kept for it. Migration 0494 drops the original
+  `assistant.save_agent_version` signature, which recorded no operating role.
+  Before the change, the agent administration check failed because the removed
+  route still answered (405, not 404), the API workspace check failed because
+  the assistant catalog still offered an agent save, the agent settings unit
+  test failed because the page still treated the removed route as an entry form,
+  and the agent settings browser check failed because a request kept for the
+  removed route was still offered. After it, the agent settings unit tests (14
+  tests) and the API workspace check (26 checks) passed, as did the assistant
+  preview check (912 checks, including agent administration), the assistant
+  workspace check (233 checks), the assistant browser check (396 checks), the
+  agent operating-role settings check (67 checks) and the full web suite (2,837
+  tests). After adversarial review, the API workspace check also requires that
+  authorizing a proposal recorded for the removed save is refused as
+  unavailable; with the save restored to the catalog it failed. The agent
+  administration check also requires a first save to record no operating role,
+  and the database to refuse a save that names none or one the settings page
+  does not offer. The API workspace check then passed again (26 checks), as
+  did the assistant preview check (913 checks). Other preview checks that
+  create agents through the shared assistant fixture were not run.
 
 ## Phase 0 managed hot-path optimizations and P48C Slice 1A inverted CSR risk dispatch (`perf/phase0-quick-wins`, PR branch)
 

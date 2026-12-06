@@ -206,7 +206,7 @@ before metadata work and between operations; the configured read bound is unchan
 | Risk | Interactive calculations, bounded statistical VaR setup, parametric and historical summaries and historical scenario drill-down, retained job directory/reports, submission and cancellation; the saved P&L report directory, bounded report summary and full saved report through named parts (D536) |
 | Interval/delivery data | Source/series catalogs, selected windows, corrections and supported curve/quantity previews |
 | Jobs/infrastructure | Existing directory, job creation/update/control and typed node operations |
-| Administration/AI | Account, provider/model/agent configuration, usage and page guidance |
+| Administration/AI | Account, provider/model configuration, agent creation, Publish and Retire, usage and page guidance |
 | [Issue reports](issue-reports.md#the-assistant) | The person's own reports, and a drafted report for their authorization (D467) |
 
 The browser reports selected retained risk jobs and displayed delivery/interval
@@ -267,7 +267,8 @@ only where explicitly cataloged: gas/crude setup, facility quantities, gas quant
 revisions, manual gas operations and gas cash determinations. Physical operations
 discovery reads retained booking metadata without pricing. Gas/crude/LNG booking
 and crude lifecycle commands are not currently admitted by the assistant catalog;
-native pages retain those operations.
+native pages retain those operations. Nor are agent-version saves, which name an
+operating role; Administration › AI retains them.
 
 The turn's retained operating policy supplies complete-result row/byte bounds
 (the carried-forward baseline is 500 records/64 KiB), alongside existing

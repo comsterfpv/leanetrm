@@ -5683,8 +5683,12 @@ operator, retaining the base reader. Publish activates that role and ends older
 delegations when it changes. Actual delegator authority must independently cover
 every requested gas permission; selecting an operating role does not grant the
 user those permissions. Financial operations retain manual review and the same
-authorized native business handlers. Retained reader-only saves keep their
-original request and replay contract.
+authorized native business handlers. Amended 2026-12-05 under D541:
+every save names its operating role; the API no longer offers the
+reader-only save, migration 0494 dropped its original signature, and the
+assistant catalog offers no agent-version save. This breaking change adds no
+required stop; the [pilot operations guide](hosted-pilot.md#removed-compatibility-entry-points)
+records its prerequisite and recovery.
 
 Whole-book gas projection scope captures every selected original read deadline
 before base-authority work can wait. Exact source admission and its retained

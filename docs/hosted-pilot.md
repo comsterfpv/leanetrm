@@ -117,6 +117,14 @@ restore the backup taken before the upgrade.
   under `turns_v23`. Prerequisite: no `turns_v22` turn is queued, running or
   cancelling. The migration refuses until then; starting the installed release
   once and stopping it ends such turns as interrupted.
+- **Agent-version save without an operating role (migration 0494).**
+  `POST /api/settings/ai/agents/save` and the original
+  `assistant.save_agent_version` signature are removed. Save through
+  `POST /api/settings/ai/agents/save-operating-role`, naming the operating role;
+  `none` saves what the removed route saved. The assistant no longer proposes an
+  agent-version save, and authorizing such a proposal recorded before the upgrade
+  is refused as unavailable. Prerequisite: none; authorize first any pending
+  proposal to save an agent version that should still apply.
 
 ## Page assistant
 
