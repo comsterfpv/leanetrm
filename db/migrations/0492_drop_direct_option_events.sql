@@ -3,8 +3,8 @@
 BEGIN;
 SET LOCAL search_path=pg_catalog;
 SET LOCAL lock_timeout='5s';
+SELECT 1 FROM security.epoch WHERE id=true FOR UPDATE;
 SELECT pg_advisory_xact_lock(730849102);
-SELECT 1 FROM security.epoch FOR UPDATE;
 DO $guard$DECLARE p pg_proc;BEGIN
  SELECT * INTO p FROM pg_proc WHERE oid='security.futures_option_operation_status(uuid,uuid)'::regprocedure;
  IF encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')<>'02bdb3307335396e894736b4e2be70d2d693329e937c7b50b81c0b811d1cec7d'

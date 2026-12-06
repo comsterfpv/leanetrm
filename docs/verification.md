@@ -24,7 +24,9 @@ Each removal is its own local commit on `claude/laughing-gauss-4bbe79`, over
   events. After it, that check passed (81 checks, including migration 0492's
   refusal of a changed status helper). The preview check with the exchange
   futures and options check, which now probes the removed routes, passed
-  (463 checks), as did the full web suite (2,840 tests).
+  (463 checks), as did the full web suite (2,840 tests). Migration 0492 then
+  took the schema epoch before the advisory lock, as request transactions do,
+  and the lifecycle-actions check passed again (81 checks).
 - **Direct swap settlement writes.** Determinations, payments and net settlements
   are recorded only through Lifecycle. The three direct write routes, the store
   methods behind them and the host-facing operations, which only refused, are
