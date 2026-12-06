@@ -190,6 +190,20 @@ Each removal is its own local commit on `claude/laughing-gauss-4bbe79`, over
   confirmed the release ranges the pilot guide names: 156 releases name no
   process limits, the next 91 accept only version 1 and the 93 newest accept
   version 2.
+- **Native gas performances without an original publication.** The gas
+  physical attachment store reads `original_publication_order` as a required
+  member of every native performance, which the database reader has supplied for
+  every performance since migration 0300. A performance that names none is
+  refused when the native result is materialized; before, it was read as
+  unpublished. The gas physical known check materializes the unchanged native
+  result, then requires that refusal once one performance's order is removed.
+  Before the change, the check failed after 99 checks had passed, on a
+  performance read that way. After it, the check passed (101 checks), as did the
+  quantity reconciliation check (109 checks), the physical projection check (37
+  checks, including the managed economic and native risk workers) and the market
+  data checks (827 managed core checks, including the physical lifecycle
+  projections, whose synthetic first-revision performances name their own
+  receipts as their original publications).
 
 ## Phase 0 managed hot-path optimizations and P48C Slice 1A inverted CSR risk dispatch (`perf/phase0-quick-wins`, PR branch)
 
