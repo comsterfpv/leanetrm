@@ -102,7 +102,7 @@ def upgrade_checks(query: Callable[[str], str], migration: Path) -> None:
                 "settlement_data.swap_operation_status(uuid,uuid)",
             )
         ]
-    elif migration.name == "0492_drop_direct_option_events.sql":
+    elif migration.name == "0493_drop_direct_option_events.sql":
         groups = [
             (
                 "option_status_upgrade",

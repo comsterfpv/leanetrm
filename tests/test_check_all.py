@@ -244,8 +244,14 @@ class CheckAllTests(unittest.TestCase):
                 )
             helper_count = sum(helper in command for command in commands)
             self.assertEqual(helper_count, 1 if group == "physical" else 0, group)
-            api_flag_count = sum("--crude-parcels" in command for command in commands)
-            self.assertEqual(api_flag_count, 1 if group == "managed" else 0, group)
+            for flag in ("--crude-parcels", "--crude-parcel-costs"):
+                api_flag_count = sum(flag in command for command in commands)
+                self.assertEqual(api_flag_count, 1 if group == "managed" else 0, group)
+            upgrade_count = sum(
+                "tools/check_crude_parcel_cost_upgrade.py" in command
+                for command in commands
+            )
+            self.assertEqual(upgrade_count, 1 if group == "physical" else 0, group)
 
     def test_financial_transport_requires_native_upgrade_worker_and_actual_browser(self):
         helpers = {f'tools/check_gas_transport_financial{suffix}.py'
@@ -969,6 +975,7 @@ class CheckAllTests(unittest.TestCase):
                     "--gas-payment-split",
                     "--crude-indexed-commands",
                     "--crude-parcels",
+                    "--crude-parcel-costs",
                     "--lng-certified-commands",
                     "--curve-mark-editor",
                     "--historical-risk",

@@ -270,6 +270,10 @@ const string malformed="The request is incomplete or malformed.";
         =>(422,"delivery_workbench_input","Supply compatible exact delivery sources, target occurrences, quantities and evidence."),
     PostgresException p when apiPath.StartsWithSegments("/api/delivery/workbench")&&p.SqlState=="23505"
         =>(409,"delivery_workbench_conflict","The delivery request or source head changed. Reconcile the original command or review its current successor."),
+    MarketDataException m when m.Code.StartsWith("crude_cost_",StringComparison.Ordinal)
+        =>(m.Code=="crude_cost_denied"?403:m.Code is "crude_cost_stale" or "crude_cost_conflict" or "crude_cost_owner_changed"?409:422,m.Code,m.Message),
+    PostgresException p when p.MessageText.StartsWith("crude_cost_",StringComparison.Ordinal)
+        =>(p.SqlState=="42501"?403:p.MessageText is "crude_cost_stale" or "crude_cost_conflict"?409:422,p.MessageText,"Review the selected receipt, coverage, linked reservations and current authority."),
     MarketDataException m when m.Code.StartsWith("crude_parcel_",StringComparison.Ordinal)
         =>(m.Code=="crude_parcel_denied"?403:m.Code is "crude_parcel_stale" or "crude_parcel_conflict" or "crude_parcel_owner_changed"?409:422,m.Code,m.Message),
     MarketDataException m when m.Code.StartsWith("petroleum_measurement_",StringComparison.Ordinal)=>(422,m.Code,m.Message),
@@ -2777,6 +2781,17 @@ api.MapPost("/crude/parcels/record",(HttpContext c,CrudeParcelWriteRequest body)
  database.WithIdentity(Profile(session),"AmendTrade",async(connection,ct)=>Results.Ok(await crudeParcels.Record(connection,body,session.MarketContext,ct)),c.RequestAborted)));
 api.MapPost("/crude/parcels/status",(HttpContext c,FacilityStatusRequest body)=>Locked(c,session=>
  database.WithIdentity(Profile(session),"ReadTrades",async(connection,ct)=>Results.Ok(await crudeParcels.Status(connection,body,ct)),c.RequestAborted)));
+var parcelCosts=new CrudeParcelCostStore(database);
+api.MapPost("/crude/parcels/cost-scope/coverage",(HttpContext c,CrudeParcelCostCoverageRequest body)=>Locked(c,session=>
+ database.WithIdentity(Profile(session),"ReadParcelCosts",async(connection,ct)=>Results.Ok(await parcelCosts.Coverage(connection,body,session.MarketContext,ct)),c.RequestAborted)));
+api.MapPost("/crude/parcels/cost-scope/read",(HttpContext c,CrudeParcelReadRequest body)=>Locked(c,session=>
+ database.WithIdentity(Profile(session),"ReadParcelCosts",async(connection,ct)=>Results.Ok(await parcelCosts.Read(connection,body,session.MarketContext,ct)),c.RequestAborted)));
+api.MapPost("/crude/parcels/cost-scope/preview",(HttpContext c,CrudeParcelWriteRequest body)=>Locked(c,session=>
+ database.WithIdentity(Profile(session),"ReadParcelCosts",async(connection,ct)=>Results.Ok(await parcelCosts.Write(connection,body,session.MarketContext,true,ct)),c.RequestAborted)));
+api.MapPost("/crude/parcels/cost-scope/record",(HttpContext c,CrudeParcelWriteRequest body)=>Locked(c,session=>
+ database.WithIdentity(Profile(session),"ReadParcelCosts",async(connection,ct)=>Results.Ok(await parcelCosts.Write(connection,body,session.MarketContext,false,ct)),c.RequestAborted)));
+api.MapPost("/crude/parcels/cost-scope/status",(HttpContext c,CrudeParcelCostStatusRequest body)=>Locked(c,session=>
+ database.WithIdentity(Profile(session),"ReadParcelCosts",async(connection,ct)=>Results.Ok(await parcelCosts.Status(connection,body,session.MarketContext,ct)),c.RequestAborted)));
 var deliveryNominations=new DeliveryNominationBatchStore(database);
 api.MapPost("/delivery/workbench/gas-transport/nominations/preview",(HttpContext c,DeliveryNominationBatchPreviewRequest body)=>Locked(c,session=>
  database.WithIdentity(Profile(session),"ReadGasOperations",async(connection,ct)=>

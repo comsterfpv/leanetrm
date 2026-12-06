@@ -1,6 +1,6 @@
 # Decisions and unresolved choices
 
-## Parcel F0 review corrections — proposed implementation contract, 2026-12-06
+## Parcel F0 review corrections — merged in PR #514, 2026-12-06
 
 PR #511 integrated the F0 design from #499, whose five review findings remained
 in the merged text. This follow-up resolves those contracts before implementation:
@@ -28,8 +28,8 @@ in the merged text. This follow-up resolves those contracts before implementatio
   relaxed sale-line uniqueness, host timezone fallback or allocation framework.
 
 The synthetic F0 scope and 56 acceptance cases are retained with explicit edge
-cases. F1–F11 remain unimplemented; this design correction is pending merge and
-does not grant live financial authority or claim application qualification.
+cases. This design correction is merged and grants no live financial authority.
+D544 below records subsequent F1–F2 implementation; F3–F11 remain planned.
 The older F0 record below remains history where this correction supersedes it.
 
 ## Parcel and shared accounting F0 — selections approved, 2026-12-05
@@ -232,9 +232,16 @@ Numbering note: two retained records use D271: the Blotter page-report layout in
 the requirements table (see [Blotter workbench](blotter-workbench.md)) and the
 later [fixed-volume physical crude decision](#d271--fixed-volume-physical-crude).
 References must include the subject to distinguish them; the two contracts are
-independent. Two later records also share D429. Use the subject when citing
-[curve catalog hydration and read serialization](#d429--separate-curve-catalog-hydration-and-bound-read-serialization)
-or the [registered risk worker service](#d429--manage-a-registered-risk-worker-service-from-jobs).
+independent. Until 2026-12-06, D363 and D429 also each headed two decisions; the
+one that landed first kept the number. [Contract-date read rules](#d546--contract-date-read-rules-decide-once-per-statement)
+moved from D363 to D546, and [curve catalog hydration and read serialization](#d547--separate-curve-catalog-hydration-and-bound-read-serialization)
+from D429 to D547. The descriptions of pull requests #237 and #321, and #237's
+commit, still cite the former numbers. `tests/test_decision_numbers.py` fails
+when two `## D<number>` headings share a number; it runs in the `repository`
+verification group, which every pull request and `master` push selects. A
+duplicate that reaches `master` fails every push until it is renumbered, and a
+push that fails its checks is not published. Requirements-table rows, such as
+D271's, are outside the check.
 
 ## Proposed cross trade netting and cross margining
 
@@ -4021,7 +4028,7 @@ expression (`contract_materialization`); they stay work.
 The hosted pilot needs a schema window for migration 0217 before this merges. Its
 curves are unchanged: no existing curve names a definition until one is admitted.
 
-## D363 — Contract-date read rules decide once per statement
+## D546 — Contract-date read rules decide once per statement
 
 Decided by the owner (2026-11-08). The read rules on contract-date versions,
 contracts and fields follow D282: migration 0222 adds
@@ -7014,7 +7021,7 @@ measurements do not establish a production latency guarantee. Broader transport,
 projection-size or deployment changes require separate qualification.
 
 
-## D429 — Separate curve catalog hydration and bound read serialization
+## D547 — Separate curve catalog hydration and bound read serialization
 
 The curve page reads its catalog through the existing `workspace/catalog` HTTP
 operation, then requests prices without embedding that catalog in the SSE result.
@@ -7052,7 +7059,7 @@ No schema, stored format, financial input or command-identity change is involved
 
 The logical byte limit is not a heap ceiling. Encoding reservations, evaluation,
 metadata and the complete calendar observation union still consume memory.
-[Qualification](verification.md#curve-hydration-and-read-memory-d429) records
+[Qualification](verification.md#curve-hydration-and-read-memory-d547) records
 separate browser, serializer, catalog and batch workloads; it does not qualify
 arbitrary batch sizes, simultaneous large reads or production latency.
 
@@ -13275,9 +13282,8 @@ are.
 
 ## D542 — Existing trade table names mean official trades
 
-Date: 2026-12-05. Status: implemented on branch
-`claude/trade-statuses-design-analysis-a11562` (pending review; not merged or
-deployed).
+Date: 2026-12-05. Status: implemented; merged in PR #511, which consolidated
+PR #506.
 
 Context. The owner has directed that a trade may be saved as a draft or as
 proposed, as a record on the trade ledger itself with the permissions of any
@@ -13414,9 +13420,8 @@ flows that replay such a chain.
 
 ## D543 — Reviewed application of later exchange revisions to a booked trade
 
-Date: 2026-12-05. Status: implemented on branch
-`claude/exchange-amendments-after-booking` (pending review; not merged or
-deployed). It is step 1 of the trade statuses work (D542).
+Date: 2026-12-05. Status: implemented; merged in PR #513. It is step 1 of the
+trade statuses work (D542).
 
 Context. D529 books the latest revision of a staged exchange execution into a
 native futures trade after review and then refuses every later revision of
@@ -13488,3 +13493,39 @@ transaction time is this decision's reading of a correction and awaits the
 owner's confirmation. An `unchanged` outcome writes no trade revision, so the
 native futures endpoints do not see its request id; reuse of that id there is
 not refused. Only futures executions are covered, as for booking.
+
+
+## D544 — Exact parcel costs and opt-in native source participation
+
+Implemented on this branch, pending integration. `CrudeParcelCosts` uses explicit
+quantity/currency/numerical policy, per-component cumulative ties-to-even rounding,
+and predecessor differences on one manifest. Completeness is conditional on the
+caller supplying every pinned source; F3 owns that admission proof. Versioned count
+and work limits refuse oversized financial evaluation without constraining native
+physical dispatch.
+
+Migration 0492 adds shared accounting-book coverage and independent approval for
+this first consumer, plus enrollment referencing D533's exact fulfilled whole
+owned receipt and native trade/book revisions. It preserves official trade
+relationships through exact FKs and reads through the official views (D542).
+One native dispatch ID creates one immutable pending participation/ordinal and
+internal book generation. Existing physical writers, title and cash remain owners.
+
+The source-authorized structural view reports retained edit constraints separately
+from whether enrollment is active at the business-time read. Known future scope
+protects backdated edits; the knowledge cutoff still excludes later discoveries.
+The constraint revision changes only with the immutable enrollment constraint,
+never costs, approval or period state. Native operations require no finance right.
+Policy proposal/acceptance resolves distinct enabled accountable humans from
+server-authenticated delegation, and recovery retains original plan and delegation.
+The three human finance roles retain the D444/D460 shared trade-reader
+prerequisites (`ReadPhysical`, `ReadRecInventory`, `ReadGasOwnedHoldings`) for
+mixed-asset books. The agent-only role remains narrow; no setup, native write or
+automatic principal assignment is added.
+No account maps, openings, journal policy, statements or financial close are added.
+F7 extends the same book identity; F5/F11 deliver financial UI/assistant integration.
+
+See [the implementation contract](crude-parcel-cost.md#f1f2-implementation-boundary-d544)
+for limits, API capabilities and remaining qualifications. The implementation
+preserves the financial choices in F0; it selects only these bounded engineering
+contracts and no live accounting policy.

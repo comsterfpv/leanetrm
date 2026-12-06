@@ -277,11 +277,11 @@ def checks(query, manifest, case):
             rejected(legacy, conflict, scope=scope)
         print('PASS populated upgrade preserves all three legacy receipts, current authority and exact payloads; fresh/brokered legacy writes and private helper access are denied without changing facts', flush=True)
 
-        # Migration 0495 drops the pre-broker signatures and their admission check. A retried
+        # Migration 0496 drops the pre-broker signatures and their admission check. A retried
         # pre-broker command now names its brokers and conflicts with its receipt; its sender
         # reads the first outcome.
         settled = facts()
-        query((migrations / "0495_execution_broker_commands.sql").read_text())
+        query((migrations / "0496_execution_broker_commands.sql").read_text())
         for sql, scope in [
             (old_book, manifest),
             (old_amend, manifest),
@@ -320,10 +320,10 @@ def checks(query, manifest, case):
             replay(f"SELECT security.{status}::text;", expected, scope)
         assert json.loads(call(fresh)) == prefix_booked
         assert facts() == settled, (
-            "Migration 0495 or a refused retry changed retained facts"
+            "Migration 0496 or a refused retry changed retained facts"
         )
         print(
-            "PASS migration 0495 drops the pre-broker signatures: a retried pre-broker command naming "
+            "PASS migration 0496 drops the pre-broker signatures: a retried pre-broker command naming "
             "its brokers conflicts without changing facts, its sender reads the first outcome, and a "
             "brokered command still replays",
             flush=True,

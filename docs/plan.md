@@ -1,5 +1,12 @@
 # Delivery plan and acceptance criteria
 
+Merged in PR #516, retained-risk polling receives its lease in an
+explicit transaction. Serving workers retry only uncommitted transient claims;
+an unconfirmed COMMIT exits without another claim or calculation. Disposable
+PostgreSQL checks cover timeouts, shutdown, refusal and lost commit replies.
+Hosted non-GSS connection guidance and release qualification state the transport
+selection explicitly. Production rollout remains a separate gate.
+
 Hosted failed-bearer qualification uses a bounded short burst that tolerates
 weighted minute rollover, with controlled-clock checks preserving exact
 threshold and decay expectations. Repository CI, attested release publication
@@ -72,11 +79,13 @@ The user-approved delivery extends the existing D533 parcel through landed costs
 late freight, accruals, invoice matching, AP/AR, accounting recognition, journals,
 reconciliation and bounded financial close. The [cost contract](crude-parcel-cost.md),
 [shared accounting design](accounting-close.md) and [detailed plan](crude-parcel-plan.md)
-own the boundaries. The physical baseline is merged; all added phases remain
-unimplemented. PR #511 merged #499's F0 design; this follow-up resolves its review
-gaps. PR #492 integrated the earlier #493 design. F0 selections are
-approved for the explicit synthetic book/profile, account map and roles; F1–F2
-can start. Runtime qualification and live-book activation remain separate gates.
+own the boundaries. The physical baseline and F0 corrections are merged through
+PR #514. F1–F2 are implemented on this branch, pending integration: exact cost
+allocation/corrections, accepted book coverage, enrollment, structural guards and
+native dispatch participation. F3–F11 remain planned. PR #511 merged #499's F0
+design. PR #492 integrated the earlier #493 design. F0 selections are approved
+for the explicit synthetic book/profile, account map and roles. Runtime
+qualification and live-book activation remain separate gates.
 
 | Gate | Required outcome |
 | --- | --- |
@@ -762,11 +771,11 @@ the same spread mark or storage plan again at its original effective time return
 the original matching revision, including after a correction. A distinct fact
 still requires the expected current revision.
 
-D429 qualifies separate catalog hydration, bounded asynchronous JSON serialization
+D547 qualifies separate catalog hydration, bounded asynchronous JSON serialization
 and streamed calendar batch decoding in owned synthetic workloads. Larger
 concurrent workloads, first-use request-count costs and production latency remain
 capacity/interaction measurements; the logical response cap is unchanged. See
-[verification](verification.md#curve-hydration-and-read-memory-d429).
+[verification](verification.md#curve-hydration-and-read-memory-d547).
 
 D430 adds an explicit dependency-scoped definition read to curve evaluation.
 [Local qualification](verification.md#curve-definition-dependency-reads-d430)
@@ -4130,8 +4139,8 @@ include one.
 
 | Step | Scope | Status |
 | --- | --- | --- |
-| 0 | Existing trade table names mean official trades: ledger schema, record class, official views, refusal of any other record, boundary check | Implemented on branch `claude/trade-statuses-design-analysis-a11562` (D542, migration 0490); pending review, not merged or deployed |
-| 1 | Reviewed amendment and cancellation of an already-booked exchange execution stream | Amendments, acknowledgement of unchanged revisions and the Changes after booking list implemented on branch `claude/exchange-amendments-after-booking` (D543, migration 0491); pending review. Cancellations and busts are reported and wait for step 2 |
+| 0 | Existing trade table names mean official trades: ledger schema, record class, official views, refusal of any other record, boundary check | Implemented and merged in PR #511 (D542, migration 0490) |
+| 1 | Reviewed amendment and cancellation of an already-booked exchange execution stream | Amendments, acknowledgement of unchanged revisions and the Changes after booking list implemented and merged in PR #513 (D543, migration 0491). Cancellations and busts are reported and wait for step 2 |
 | 2 | Cancel event for booked futures and swaps, with its own effective and knowledge time; needs a decision on realised P&L, variation margin already exchanged and settlement already recorded | Not started |
 | 3 | Saving a ticket as a draft or as proposed, discarding one, and booking one as a new official trade that records the draft it came from | Not started; blocked on the two conditions below |
 | 4 | Status column, default filter and grouping in the Blotter | Not started |

@@ -801,7 +801,7 @@ def main():
                 check_curve_drafts_upgrade(query,migration.read_text())
             if (
                 args.assistant_check or args.assistant_runtime_check
-            ) and migration.name == "0493_current_turn_runtime.sql":
+            ) and migration.name == "0494_current_turn_runtime.sql":
                 from check_agent_turns import check_current_runtime_upgrade
 
                 check_current_runtime_upgrade(query, migration.read_text())

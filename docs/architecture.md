@@ -78,12 +78,14 @@ owned booked schedules and the existing accounting-policy boundary remain in for
 Agreed direction, 2026-12-05: extend merged D533 through landed costs, late freight
 allocation, back office and accounting close. The [cost contract](crude-parcel-cost.md),
 [shared accounting/close contract](accounting-close.md) and
-[delivery plan](crude-parcel-plan.md) specify staged delivery. Nothing in this
-update implements costs, journals or close. F0 design selections are approved:
-the named synthetic book, account map, authority and exception boundaries permit
-F1–F2 to start. Runtime qualification and production-book applicability/onboarding
-remain separate. PR #511 merged the F0 design from #499; this follow-up resolves
-its review gaps. PR #492 integrated the earlier #493 design.
+[delivery plan](crude-parcel-plan.md) specify staged delivery. PR #514 merged the
+F0 review corrections. PR #518 is pending integration and implements F1–F2: exact
+cost allocation, accepted accounting-book coverage, enrollment and native dispatch
+participation. Cost-source adoption, retained statements, journals and close remain
+F3–F11 work. The named synthetic book, account map, authority and exception
+boundaries are approved design selections; production-book applicability and
+activation remain separate gates. PR #511 merged #499's F0 design, and PR #492
+integrated the earlier #493 design.
 
 Reuse parcel IDs, exact plans/fulfillments and native receipt/title/reservation/
 dispatch/invoice/cash facts. One unsplit full fixed-price receipt is the
@@ -199,6 +201,17 @@ apportionment/linefill/tariffs, landed-cost/COGS accounting, and multi-grade
 blending remain follow-on slices. See
 [D533](decisions.md#d533--physical-crude-and-liquids-parcels-api-mpms-111-custody-measurement-splits-and-many-to-many-trade-allocations)
 and [crude parcels and measurement](crude-parcels-and-measurement.md).
+
+D544 (**implemented on this branch, pending integration**; migration 0492)
+adds the pure `CrudeParcelCosts` oracle and an opt-in cost scope over D533's exact
+parcel/fulfillment/receipt relationships. Common accounting-book coverage has
+independent human-accountable approval; native dispatch adds only immutable
+pending participation. Exact trade/book FKs include the official trade class,
+while reads continue through the official views. Native structural constraints
+are visible in existing parcel details and never depend on hidden finance state.
+No cost adoption, financial recognition, journals or close are implemented by this
+phase. See the [F1–F2 boundary](crude-parcel-cost.md#f1f2-implementation-boundary-d544)
+and [remaining phases](crude-parcel-plan.md).
 
 D531 (**merged on master in PR #484**, deployment qualification is separate;
 migration `0483_programmatic_api_tokens.sql`) adds admin-issued,
@@ -647,10 +660,10 @@ D430 lets the curve page load only the exact definition dependencies of the
 selected curve. Pricing, frame validation and publication authorization use
 the original inputs and policies. See [the decision](decisions.md#d430--read-exact-curve-definition-dependencies).
 
-D429 separates first-use curve catalog hydration from its bounded price result
+D547 separates first-use curve catalog hydration from its bounded price result
 and streams owned read bytes and calendar batch input. Existing projections and
-authorization remain authoritative; see [the decision](decisions.md#d429--separate-curve-catalog-hydration-and-bound-read-serialization)
-and [qualified workloads](verification.md#curve-hydration-and-read-memory-d429).
+authorization remain authoritative; see [the decision](decisions.md#d547--separate-curve-catalog-hydration-and-bound-read-serialization)
+and [qualified workloads](verification.md#curve-hydration-and-read-memory-d547).
 
 D427 adds opt-in personal [assistant history search](assistant-workspace.md#personal-chat-history-search-d427)
 and retains walkthrough guidance in conversation history. Search uses current

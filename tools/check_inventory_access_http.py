@@ -10,8 +10,21 @@ from preview_client import PreviewClient, initial_frame
 # The preview's built-in people hold one role each; every other role gets a person created for it.
 BUILT_IN = dict(viewer='viewer', market_data_editor='editor', market_data_approver='approver', trader='trader',
                 risk_analyst='risk')
-READERS = ('trader', 'risk_analyst', 'facility_operator', 'facility_limits_admin', 'gas_operator', 'gas_service_admin',
-           'contracts_officer', 'credit_officer', 'trade_confirmations', 'trade_supervisor')
+READERS = (
+    "trader",
+    "risk_analyst",
+    "facility_operator",
+    "facility_limits_admin",
+    "gas_operator",
+    "gas_service_admin",
+    "contracts_officer",
+    "credit_officer",
+    "trade_confirmations",
+    "trade_supervisor",
+    "parcel_cost_operator",
+    "accounting_policy_editor",
+    "accounting_policy_approver",
+)
 PARTY_READERS = {'trader', 'risk_analyst', 'contracts_officer', 'credit_officer', 'trade_confirmations', 'trade_supervisor'}
 # What a person holding exactly one installed role may do:
 #   certificates        read the REC directory, a certificate account and the outcome of a REC command

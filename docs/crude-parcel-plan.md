@@ -1,11 +1,13 @@
 # Crude parcel delivery through shared back office and financial close
 
-Status: F0 design selections approved on 2026-12-05; F1–F11 remain unimplemented.
+Status: F0 selections and review corrections merged through PR #514. F1–F2
+implementation is on this branch, pending integration; F3–F11 remain planned.
 PR #511 merged the F0 design from PR #499; both #499 and the earlier #493 are
-closed as superseded. This follow-up resolves the five #499 review gaps.
+closed as superseded. PR #514 resolved the five #499 review gaps.
 PR #492 integrated the design from #493; D533 physical identity, measurement and
 fulfillment were merged through PR #490 (migration 0485). PR #485 is superseded.
-F0 permits F1–F2 to start. This document does not qualify executable behavior,
+The F1–F2 implementation boundary and explicit limits are in the
+[cost contract](crude-parcel-cost.md#f1f2-implementation-boundary-d544). This plan does not
 publish a runtime policy, grant access or approve a production accounting book.
 The [cost contract](crude-parcel-cost.md) and
 [shared accounting-close contract](accounting-close.md) define the delivery.
@@ -153,8 +155,9 @@ benchmarks are implementation gates, not missing financial policy choices. A
 finance budget cannot reject an otherwise valid native dispatch/void: its bounded
 source participation still commits and financial completeness stays pending.
 
-F0 is complete as a design selection. Remaining work starts at F1's independent
-behavior checks and F2's native scope/authority contracts, then follows F3–F11.
+F0 is complete as a design selection. This branch implements the F1 oracle and
+F2 enrollment/native participation boundary. Source adoption and retained cost
+statements start at F3; full financial qualification continues through F11.
 Runtime qualification, production-book applicability/onboarding and activation
 remain mandatory and are not implied by this approval or a merged design PR.
 

@@ -346,7 +346,10 @@ are included in the implemented inventory.
   movements**; see [crude parcels and measurement](docs/crude-parcels-and-measurement.md).
   See [the contract](docs/physical-crude.md) and [operations](docs/physical-crude-operations.md).
   Marine voyages/laytime/demurrage, pipeline apportionment/linefill, tank
-  blending, inventory costing, COGS and cost-based realised margins remain open.
+  blending, COGS and cost-based realised margins remain open. This branch adds an
+  exact landed-cost/correction calculator and explicit receipt enrollment with
+  pending native dispatch participation; [source adoption and retained cost
+  statements](docs/crude-parcel-cost.md) remain subsequent work.
 - **Physical LNG:** future cargo booking with separate loading/discharge terms,
   explicit discharge-energy quantity or retained mass-to-energy conversion,
   Incoterms and fixed consideration. Retained trading views and interactive/queued
@@ -462,9 +465,8 @@ statement reconciliation and financial-accounting work for each.
   (`0484_exchange_contract_mappings_read.sql` + ECharts comparison charts), and
   the dedicated **`Risk → Margin`** workbench (`NativeScenarioScan`,
   `LocalSpanRiskArray`, `BcbsIoscoSchedule`) operate in both hosted and local
-  modes without synthetic loopback proxies. On branch
-  `claude/exchange-amendments-after-booking`, pending review (D543, migration
-  `0491_exchange_execution_amendments.sql`), later exchange revisions of a
+  modes without synthetic loopback proxies. Merged in PR #513 (D543, migration
+  `0491_exchange_execution_amendments.sql`): later exchange revisions of a
   booked stream are listed under **Changes after booking** and an amended
   revision is applied to the booked futures trade after review; cancellations
   and busts are listed until booked trades can be cancelled. STP booking for options/swaps,

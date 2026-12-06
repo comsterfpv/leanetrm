@@ -19,15 +19,15 @@ run after the rebase.
   fail. The full market-data suite then passed again (827 checks).
 - **Direct futures-option event routes.** Exercise, assignment, instructions and
   expiry are recorded only through Lifecycle. The four direct routes and their
-  request records are removed. Migration 0492 drops the two SQL producers, which
+  request records are removed. Migration 0493 drops the two SQL producers, which
   had no runtime grant, and the option status read now reports booking operations
   only. The option Details no longer recovers requests sent to the removed routes,
   and the trade window has no lifecycle mode. Before the change, the
   lifecycle-actions check failed because the status read still reported Lifecycle
-  events. After it, that check passed (81 checks, including migration 0492's
+  events. After it, that check passed (81 checks, including migration 0493's
   refusal of a changed status helper). The preview check with the exchange
   futures and options check, which now probes the removed routes, passed
-  (463 checks), as did the full web suite (2,840 tests). Migration 0492 then
+  (463 checks), as did the full web suite (2,840 tests). Migration 0493 then
   took the schema epoch before the advisory lock, as request transactions do,
   and the lifecycle-actions check passed again (81 checks).
 - **Direct swap settlement writes.** Determinations, payments and net settlements
@@ -42,7 +42,7 @@ run after the rebase.
   programmatic API (28 checks) checks and the full web suite (2,837 tests).
 - **Assistant ask history choice and the `turns_v22` runtime.** An ask that names
   its own `searchHistory` choice is refused as malformed and writes nothing, and the
-  panel no longer restores such a kept ask. Migration 0493 drops the replay-only
+  panel no longer restores such a kept ask. Migration 0494 drops the replay-only
   `assistant.ask_turn` overload, narrows the five turn functions that accepted
   `turns_v22` beside `turns_v23` to `turns_v23` alone, and refuses to apply while
   a `turns_v22` turn is queued, running or cancelling.
@@ -50,7 +50,7 @@ run after the rebase.
   was still admitted, the workspace history check failed because an ask carrying
   the choice was accepted, and the kept-ask unit test failed because the panel
   restored one. After it, the assistant runtime check passed (362 checks,
-  including migration 0493's refusal of a changed helper and of each unfinished
+  including migration 0494's refusal of a changed helper and of each unfinished
   `turns_v22` state), as did the assistant workspace check (112 integration
   checks) and the full web suite (2,837 tests). After adversarial review, the
   migration takes the schema epoch before the advisory lock, as request
@@ -62,7 +62,7 @@ run after the rebase.
 - **Original agent-version save.** Every agent-version save names its operating
   role. The `settings/ai/agents/save` route and its request record are removed,
   the assistant catalog no longer offers that save as a proposal, and the Agents
-  tab no longer offers a request kept for it. Migration 0494 drops the original
+  tab no longer offers a request kept for it. Migration 0495 drops the original
   `assistant.save_agent_version` signature, which recorded no operating role.
   Before the change, the agent administration check failed because the removed
   route still answered (405, not 404), the API workspace check failed because
@@ -85,7 +85,7 @@ run after the rebase.
 - **Futures commands without execution brokers.** A futures booking or
   amendment, or a futures-option booking, that names no clearing broker is
   refused by the API with `execution_brokers` before anything is written, a
-  retry included. Migration 0495 drops the three signatures that replayed
+  retry included. Migration 0496 drops the three signatures that replayed
   commands accepted before brokers were required, and their admission check.
   Before the change, the execution broker submission check failed because a
   booking naming no broker was still sent to a replay signature, and the
@@ -99,24 +99,24 @@ run after the rebase.
   was under this branch (it passed after the rebase). After adversarial review,
   an amendment outside current working data is refused as such before its
   brokers are read, as a booking is; the execution broker check failed on that
-  before the fix. The commission regression check now applies 0495 to a
+  before the fix. The commission regression check now applies 0496 to a
   database holding a booking, an amendment and an option booking accepted
   before brokers were required: the old calls no longer exist, a retry naming
   brokers conflicts without changing stored facts, each sender reads its first
   outcome through the status reads, and a brokered command still replays. With
-  0495's drops removed, that check failed. After the fixes, the execution
+  0496's drops removed, that check failed. After the fixes, the execution
   broker submission check passed, as did the execution commissions preview
   check (20 execution broker, 27 commission schedule and 25 commission
   determination checks) and the commission regression check (all four cases).
   The exchange preview was not run again after the amendment fix.
-- **Risk job list without a convention filter.** Migration 0496 drops the
+- **Risk job list without a convention filter.** Migration 0497 drops the
   one-argument `risk.list`; every job list names its convention filter, NULL
   for all conventions. Before the change, the risk jobs preview check failed
   because the one-argument list remained. After it, the risk jobs preview check
   passed with its browser scenarios (457 checks, including 119 risk, 47 risk
   results workspace, 11 risk at the closes of one date and 177 owned browser
   checks).
-- **Worker claims that name no operations.** Migration 0497 drops the two
+- **Worker claims that name no operations.** Migration 0498 drops the two
   `automation.claim_next` signatures that named no operation list. Before the
   change, the automation database check failed because they remained. After
   it, the automation database check passed (10 checks), as did the close risk
@@ -124,7 +124,7 @@ run after the rebase.
   scenarios (129 checks, including 15 generated pilot close and 15 owned browser
   checks). The PostgreSQL upgrade check, whose claim now names its list, was not
   run: it needs a PostgreSQL 18.7 container image that is not present locally.
-- **Margin determination without a delivery continuation.** Migration 0498
+- **Margin determination without a delivery continuation.** Migration 0499
   drops the three-argument `settlement_data.determine_futures_margin`; every
   determination names its delivery continuation, NULL for none. No released API
   called it. Before the change, the futures margin journal check failed only
@@ -136,7 +136,7 @@ run after the rebase.
   both plain and with its economic consumer and native exercised child (85
   checks each), and the cash option application check passed with its browser
   scenarios (91 checks, including 6 per-holding valuation browser checks).
-- **Tool steps recorded without the walkthrough check.** Migration 0499
+- **Tool steps recorded without the walkthrough check.** Migration 0500
   revokes the application's right to call the nine-argument
   `assistant.record_tool_step`; every tool step is recorded through the
   ten-argument entry point, which checks a walkthrough's presentation plan
@@ -148,7 +148,7 @@ run after the rebase.
   including the runtime's permitted application operations and the check that
   a stored walkthrough write still reaches the recorder through the entry
   point).
-- **Permission rules the single-pass dispatch replaced.** Migration 0500
+- **Permission rules the single-pass dispatch replaced.** Migration 0501
   drops `security.has_permission_pre_vol_surface_sweeps`,
   `security.has_permission_pre_lifecycle_jobs` and
   `security.has_pre_pilot_permission`. Since migration 0475,
@@ -218,22 +218,22 @@ run after the rebase.
   projects not restored locally name none of the removed types.
 - **After the rebase onto `805268d4`.** That master carries migrations 0490
   (D542) and 0491 (D543) and the revised D541, so this branch's migrations moved
-  from 0491–0499 to 0492–0500 and its D541 citations no longer mark the revision
+  from 0491–0500 to 0493–0501 and its D541 citations no longer mark the revision
   as pending. Master's trade ledger check read the Blotter without naming a
   booking catalog; it now names `priced_contracts`, as the other checks that
   relied on the omission do. Every restored project built; the four not restored
   locally were not built. The check runner unit tests passed (346 tests,
   including the migration chain test), as did the market data checks (839
   managed core checks), the trade ledger check (29 checks), the commission
-  regression check (99 checks, including migration 0495's drops), the
-  lifecycle-actions check (81 checks, including migration 0492's helper guards),
+  regression check (99 checks, including migration 0496's drops), the
+  lifecycle-actions check (81 checks, including migration 0493's helper guards),
   the permission dispatch check (44 checks), the automation database check (10
   checks), the price publication harness, the futures margin projection-source
   check (40 checks), the gas physical known check (101 checks) and the full web
   suite (2,837 tests). The preview check passed (1,600 checks), as did the
   execution commissions preview check (186 checks) and the desk fields check
   (208 checks). With their browser scenarios, the exchange preview check (618
-  checks), the assistant preview check (1,213 checks, including migration 0493's
+  checks), the assistant preview check (1,213 checks, including migration 0494's
   turn upgrade cases), the assistant workspace check (287 checks), the
   asynchronous workbench check (160 checks), the shared booking workflow check
   (169 checks, including the trade ledger's Blotter read) and the scheduled-swap
@@ -242,6 +242,19 @@ run after the rebase.
   presenting its results as obtained on the rebased branch, which the
   introduction and the execution broker entry now correct. The other checks
   named in this section were not run again after the rebase.
+
+## Decision number uniqueness (local)
+
+Verified on 6 December 2026 over `master` `b832d871`, local and unpublished, with
+Python 3.13 on macOS. `tests/test_decision_numbers.py` failed on the unrepaired
+record, naming D363 at lines 283 and 4011 and D429 at lines 6990 and 7048 of
+`docs/decisions.md`, while its synthetic-record case passed. After the later
+decision of each pair became D546 and D547, both of its tests passed, as did all
+348 repository Python unit tests (`python -m unittest discover -s tests -p
+'test_*.py'`). `ruff check`, `ruff format --check` and `ty check`, at the
+versions `uv.lock` pins, passed on the new file. Each link the renumbering
+changed resolves to a heading of its target document. The check has not yet run
+on hosted runners.
 
 ## Phase 0 managed hot-path optimizations and P48C Slice 1A inverted CSR risk dispatch (`perf/phase0-quick-wins`, PR branch)
 
@@ -10092,7 +10105,7 @@ CI partition now includes both manual gas and billing recovery workflows.
 Independent adversarial review has no outstanding material finding. These are
 local qualification results; hosted rollout remains separate.
 
-## Contract-date set visibility (D363, local)
+## Contract-date set visibility (D546, local)
 
 `tools/check_contract_dates.py` captures the API's real library statement for a
 viewer, editor and approver and counts function calls in its transaction: no
@@ -10810,7 +10823,7 @@ has API parity; its unavailable-input UI states are outside the covered history
 render case. These limits support retaining JSON, not a universal claim about
 binary encoding or a production service-level guarantee.
 
-## Curve hydration and read memory (D429)
+## Curve hydration and read memory (D547)
 
 Release checks on 2026-11-18 reproduce the old behavior before each memory fix:
 serializing an oversized lazy result walks all 8,192 rows before rejecting it;
@@ -12369,3 +12382,108 @@ Not run: `tools/check_all.py`, the Docker release qualification
 (`tools/check_release_docker.py`), the publisher job, a publication, an
 installed host and Linux CI. These are branch checks. CI, merge and production
 deployment are separate gates.
+
+
+## Parcel cost F1–F2 (D544, 6 December 2026, local)
+
+PR #514 merged the F0 corrections. This implementation branch adds the pure cost
+oracle and explicit accounting-book/enrollment/native-participation boundary;
+these results do not qualify source adoption, cost statements, journals or close.
+
+Checks used an isolated disposable PostgreSQL 19.0 database, .NET SDK 10.0.402,
+Node 24.22.3 and the installed Chrome browser, with synthetic data only:
+
+- Managed `--crude-parcel-costs` passes independent 100,000-barrel allocations,
+  positive/negative/equal freight replacements, penny and half-cent rounding,
+  missing versus evidenced zero, exact references, malformed members and
+  accepted/one-over claim, dispatch and allocation-cell limits.
+- API `--crude-parcel-costs` and existing `--crude-parcels` pass. Existing managed
+  parcel, petroleum measurement, fixed receipt cash, inventory sales and indexed
+  cash checks also pass.
+- `tools/check_crude_parcels.py` passes clean migration, predecessor definition/
+  authority drift refusal, native title/quantity/invoice conservation, preview
+  rollback and retries, whole-receipt enrollment, partial-dispatch participation,
+  same-book/quantity/reservation guards and dispatch-before-enrollment refusal.
+  A native operator without finance access can dispatch after policy withdrawal.
+- The same suite passes independent human/agent approval, shared-human and reused-
+  actor refusal, opt-in role boundaries, service refusal, revoked delegation,
+  post-acceptance proposer-revocation no-op replay, original-plan recovery,
+  timezone-independent request identity and expired/current-authority checks.
+  Structural visibility distinguishes known future constraints from financial
+  enrollment active at the selected business date. Browser assertions and a
+  manually inspected capture show the source pins in the existing parcel detail.
+- `tools/check_crude_parcel_cost_upgrade.py` passes a populated 0491-to-0492
+  upgrade: retained parcel/stage/governing/measurement/command/knowledge-receipt
+  rows remain exact, and no accounting book or cost enrollment is inferred.
+- The frontend build and all 2,845 frontend tests pass.
+- All 346 repository Python regressions pass, including CI routing. Pinned Ruff
+  formatting/lint and ty checks pass for new files and the changed Python scope;
+  unrelated pre-existing diagnostics in the large orchestration modules are outside
+  this change. `git diff --check` passes.
+
+Independent adversarial review covered numerical allocation, authorization,
+temporal source selection, approval independence, native structural guards,
+recovery and upgrade boundaries. All reported findings were resolved before
+publication. The full CP/AC financial qualification, populated fixed/indexed
+cost-source upgrades, financial limits beyond the calculator/read boundary,
+cost-correction races and consolidated finance/assistant workflows remain F3–F11.
+
+The full multi-partition `tools/check_all.py` run was not run locally;
+integration, deployment and live-book qualification remain separate gates.
+
+PR #518 CI follow-up found the installed role catalog missing the four new role
+templates and the human finance roles missing D444/D460 mixed-asset read
+prerequisites. The corrected migration grants the three human roles only the
+shared physical, REC inventory and owned-gas reads. Exact role assertions retain
+the narrower agent permissions and prove no automatic principal assignment;
+public administration refuses assigning the agent-only role to a human.
+
+The permission regression first failed against the uncorrected migration. After
+the fix, the full parcel HTTP/browser suite, populated 0491-to-0492 upgrade,
+50 operating-facility checks, native REC inventory suite, and both installed-role
+inventory/operating HTTP matrices pass. Each new human role can read mixed-asset
+positions while setup and mutation remain denied. The 759 preview HTTP checks,
+including the administration catalog and agent-only assignment refusals, pass;
+the complete standard preview check and all 346 repository Python regressions
+also pass. Pinned Ruff/ty checks pass for the changed Python scope.
+Independent adversarial review found no remaining authorization or regression
+findings; two stale migration references in the owning guides were corrected.
+The standard CI browser then exposed the same stale human-role list in its
+administration expectation. Updating only the three explicit human role values
+preserves exact role and permission-column assertions; all 36 administration
+and operating-settings browser checks pass locally. Independent review found
+no other stale installed-role catalogs. Hosted CI on the updated commit remains
+a separate integration gate.
+
+
+### PR #518 market close-list regression
+
+The standard CI browser exposed an existing timing-dependent curve transition:
+a populated close list disappeared before replacement prices arrived. Waiting
+for the advisory close list made the failure deterministic locally. The fix
+retains and disables that list while prices are pending, removes it when the
+new prices arrive, and guards deferred advisory reads by their original
+navigation and date-selection generation.
+
+Independent review identified a related direct-repricing path: changing the
+close of the same curve could clear its cached close choices without restoring
+them. A new browser check reproduced that failure before the shared post-pricing
+refresh was added. Successful pricing, refusal and recovery now each restore
+the matching available-close choices. No pricing or financial calculation changed.
+
+The frontend build passes. All 71 focused market/delivery/lazy-read browser
+checks and all 16 async-workbench browser checks pass on isolated synthetic
+previews, including retained populated closes, disabled old choices, delayed
+replacement choices, cached direct repricing, refusal and recovery. Independent
+review reports no remaining actionable findings. Hosted CI on the final pushed
+commit remains the integration gate.
+
+
+Follow-up browser qualification exposed two fixture assumptions: market-date
+close tests were clicking hidden Markets controls while still on the Power
+page, and the board assertion assumed lazy card prices arrived by navigation
+idle. The checks now navigate to the visible Markets workspace and wait for the
+selected advisory close and priced board cards before their unchanged assertions.
+All 74 market-date browser checks and the 71 focused market/delivery/lazy-read
+checks pass, together with their HTTP suites. Independent review found no
+remaining fixture issues; application behavior was not changed by this follow-up.

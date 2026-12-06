@@ -151,3 +151,13 @@ remain unimplemented.
 - Multi-grade physical blending, tank commingling, and quality-bank differential adjustments.
 - Partial native-event fulfillment, cross-parcel receipt splitting/reassignment, release or retargeting of fulfilled sources, and correction of adopted receipts.
 - Automatic generation of cash invoices from parcel allocations (cash continues through native trade cash contracts).
+
+## Cost-scope integration (D544, pending integration)
+
+The [F1–F2 cost scope](crude-parcel-cost.md#f1f2-implementation-boundary-d544)
+reuses this parcel, plan and native fulfillment. It creates no second physical
+receipt or balance. Opted-in whole receipts expose retained structural constraints
+inside the existing detail; native partial dispatches append pending financial
+participation under native authority. Unenrolled parcels retain this document's
+existing behavior. Cost adoption, retained statements and accounting remain later
+phases. Financial policy approval and withdrawal cannot change native outcomes.

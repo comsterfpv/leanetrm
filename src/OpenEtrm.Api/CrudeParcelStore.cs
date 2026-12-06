@@ -132,7 +132,8 @@ public sealed class CrudeParcelStore(PreviewDatabase database)
         var choices = await Native(c, "SELECT security.crude_parcel_choices($1)::text", ct, Catalog);
         var canWrite = scope.Working && !facts.GetProperty("hasFutureHeads").GetBoolean() &&
                        await PreviewDatabase.HasPermission(c, "AmendTrade", ct);
-        return BuildDetailView(facts, choices, await Owner(c, ct), scope.Context, scope.At, scope.Working, canWrite);
+        var structure = await Native(c, "SELECT security.read_crude_cost_structure($1,$2)::text", ct, Catalog, request.ParcelId);
+        return BuildDetailView(facts, choices, await Owner(c, ct), scope.Context, scope.At, scope.Working, canWrite, structure);
     }
 
     public async Task<object> Status(NpgsqlConnection c, FacilityStatusRequest request, CancellationToken ct)
@@ -268,7 +269,7 @@ public sealed class CrudeParcelStore(PreviewDatabase database)
 
     private static object BuildDetailView(
         JsonElement facts, JsonElement choices, string ownerId,
-        ScheduleContext context, DateTimeOffset at, bool working, bool canWrite)
+        ScheduleContext context, DateTimeOffset at, bool working, bool canWrite, JsonElement? costStructure = null)
     {
         var (assessed, delivery, verifiedMeasurements) = AssessManaged(facts, at);
         var p = facts.GetProperty("parcel");
@@ -285,6 +286,7 @@ public sealed class CrudeParcelStore(PreviewDatabase database)
             stateVersion = facts.GetProperty("stateVersion").GetInt32(),
             hasFutureHeads = facts.GetProperty("hasFutureHeads").GetBoolean(),
             parcel = p,
+            costStructure,
             assessment = delivery,
             assessmentQuantityLabel = p.Text("unitSymbol") + " · standard volume at 60°F",
             balances = BalanceDto(assessed),

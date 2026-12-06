@@ -78,9 +78,17 @@ def run_checks(query, manifest, psql=None, environment=None):
 
     check('setup authority is installed on the Market data editor role alone',
           holders('ManagePhysicalSetup') == {'market_data_editor'})
-    agent_only = {'agent_reader', 'swap_settlement_operator', 'gas_lifecycle_operator'}
-    check('every human role that reads trades, and the setup role, reads operating facilities; no agent-only role does',
-          holders('ReadPhysical') == (holders('ReadTrades') - agent_only) | {'market_data_editor'})
+    agent_only = {
+        "agent_reader",
+        "swap_settlement_operator",
+        "gas_lifecycle_operator",
+        "parcel_cost_agent",
+    }
+    check(
+        "every human role that reads trades, and the setup role, reads operating facilities; no agent-only role does",
+        holders("ReadPhysical")
+        == (holders("ReadTrades") - agent_only) | {"market_data_editor"},
+    )
     migration = (ROOT / 'db/migrations/0389_operating_role_grants.sql').read_text()
     grants = "SELECT count(*) FROM security.role_permissions;"
     installed = query(grants)

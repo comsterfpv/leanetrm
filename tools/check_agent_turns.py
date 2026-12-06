@@ -648,14 +648,14 @@ STATE_VALUES = {
 
 
 def check_current_runtime_upgrade(query: Callable[[str], str], migration: str) -> None:
-    """Before 0493 applies: it refuses a changed helper it narrows to turns_v23, and an unfinished turns_v22 turn.
+    """Before 0494 applies: it refuses a changed helper it narrows to turns_v23, and an unfinished turns_v22 turn.
 
     Applied, it leaves one ask entry point and no function that names turns_v22.
     """
     check_guard(
         query,
         migration,
-        "0493",
+        "0494",
         "current_turn_runtime_upgrade",
         [
             (change, helper)
@@ -727,9 +727,9 @@ def check_current_runtime_upgrade(query: Callable[[str], str], migration: str) -
                 and "Start the installed release once and stop it" in str(error)
             ), error
         else:
-            assert not refuses, f"Migration 0493 applied over a {state} {runtime} turn"
+            assert not refuses, f"Migration 0494 applied over a {state} {runtime} turn"
     print(
-        "PASS migration 0493 refuses, naming the remedy, while a turns_v22 turn is queued, running or cancelling, "
+        "PASS migration 0494 refuses, naming the remedy, while a turns_v22 turn is queued, running or cancelling, "
         "and applies over completed, failed, cancelled and interrupted turns_v22 turns and an unfinished turns_v23 turn",
         flush=True,
     )
@@ -740,7 +740,7 @@ def check_current_runtime_upgrade(query: Callable[[str], str], migration: str) -
     )
     assert "remaining 1 0" in remaining.splitlines(), remaining
     print(
-        "PASS migration 0493 leaves one ask entry point and no function that names turns_v22",
+        "PASS migration 0494 leaves one ask entry point and no function that names turns_v22",
         flush=True,
     )
 
