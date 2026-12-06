@@ -618,6 +618,13 @@ interactive sample-reference budget in the versioned process limits. Retained
 calculations keep their historical engine envelope. [Operational limits](operational-limits.md).
 [Verification](verification.md#nested-custom-curve-previews).
 
+Amended 2026-12-06 under D541: only version 2
+process limits are accepted, so every host names its sample-reference budget;
+version 1, which applied the engine's maximum, is refused when the API starts.
+This breaking change adds no required stop; the
+[pilot operations guide](hosted-pilot.md#removed-compatibility-entry-points)
+records it.
+
 ## Proposed implementation choices
 
 These are working proposals, not additional user requirements. Resolve them

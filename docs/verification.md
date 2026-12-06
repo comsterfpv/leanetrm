@@ -176,6 +176,20 @@ Each removal is its own local commit on `claude/laughing-gauss-4bbe79`, over
   read's refusals), the desk fields check (208 checks) and the risk jobs check
   (280 checks, including the connected curve scenarios). The web unit tests
   passed (2,837).
+- **Process limits version 1.** The API accepts only version 2 process limits.
+  `bounded_process_limits_v1`, which named no recipe preview budget and applied
+  the recipe engine's maximum, is refused when the configuration is read, as
+  are version 2 limits that name no `previewRecipeSampleReferences`. Before the
+  change, the hosted configuration check failed before its first result:
+  version 1 process limits were accepted. After it, the hosted configuration
+  check passed (4 checks, including both refusals and the budget's range), as
+  did the custom-curve preview check (98 checks, with the runner's smaller
+  budget) and the hosted preview check (140 checks). The process limits digest
+  of the check's complete configuration was the same before and after the
+  change. Reading `ProcessLimits.cs` at each of the 340 local `deploy-*` tags
+  confirmed the release ranges the pilot guide names: 156 releases name no
+  process limits, the next 91 accept only version 1 and the 93 newest accept
+  version 2.
 
 ## Phase 0 managed hot-path optimizations and P48C Slice 1A inverted CSR risk dispatch (`perf/phase0-quick-wins`, PR branch)
 

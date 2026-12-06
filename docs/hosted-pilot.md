@@ -93,11 +93,12 @@ record each person's session choice.
 ### Removed compatibility entry points
 
 Under D541, routes, request forms and database
-functions kept for earlier clients are removed. Each removal below breaks an
-integration that still uses what it removes. None adds a required stop: its
-migration applies in sequence after the earlier ones once its named prerequisite
-holds. After the migration, the installed API and workers serve on the upgraded
-schema until the release's own images replace them (see [Automated release
+functions kept for earlier clients, and configuration versions kept for existing
+installations, are removed. Each removal below breaks an integration that still
+uses what it removes. None adds a required stop: its migration applies in
+sequence after the earlier ones once its named prerequisite holds. After the
+migration, the installed API and workers serve on the upgraded schema until the
+release's own images replace them (see [Automated release
 distribution](#automated-release-distribution)). An entry names the earlier
 releases whose images still call what it drops or no longer lets them call;
 those calls fail in that interval. What was recorded through a removed entry
@@ -186,6 +187,39 @@ the backup taken before the upgrade.
   naming a catalog; if such a page is still open when the upgraded API starts,
   its Blotter reads are refused until it is reloaded. Every later page names one.
   Prerequisite: none.
+- **Process limits version 1.** The API refuses to start when `host.json`
+  selects `bounded_process_limits_v1`, which named no recipe preview budget, or
+  names no `previewRecipeSampleReferences`. Select `bounded_process_limits_v2`
+  and name `previewRecipeSampleReferences`; naming the engine policy's maximum,
+  50,000 sample references, keeps the allowance version 1 applied, under a new
+  `PROCESS_LIMITS` digest. No migration, and the gateway needs no change, since
+  no time limit changes. Prerequisite: `host.json` selects version 2 when the
+  head's candidate starts. A candidate that finds version 1 exits during startup,
+  and the deployer quarantines that head while the earlier image keeps serving.
+  Change the file with `openetrm-deployment.timer` stopped and no poll running,
+  as step 1 of [Hosted capacity](#hosted-capacity-d458) stops it, and start the
+  timer again only once the site serves under the new file and its recorded
+  hash: a poll that finds the file changed before its hash is recorded
+  quarantines the head it found.
+  - Every release from `deploy-440a45451b2556872d2c3b1043d18f21a6d7c011` on
+    accepts version 2. Under one of them, install the changed file as step 4.2
+    of Hosted capacity installs changed limits, with that step's check and way
+    back: install `host.json`, record `hostConfigurationSha256` and restart the
+    API.
+  - The 91 releases from `deploy-ac688dd8e6c3df7d88f7dd53c1a90d05cd29593b` to
+    `deploy-7f202f1effe6ff95cc03cff8a483d21bf98d27c2` accept only version 1.
+    Under one of them the host configuration changes last, as for the [page
+    assistant](#page-assistant)'s key files. First bring the recorded baseline up
+    to the head's release, its schema window included, as "Will the updater
+    deploy this head?" under Hosted capacity describes. Then, once the earlier
+    API has started for the last time, install the version 2 `host.json`, record
+    its hash and deploy the head at once with one poll, as Hosted capacity step 3
+    does. Keep the version 1 file and its hash: if the earlier API restarts
+    before the head serves, or to return to the earlier image, restore both
+    first.
+  - Earlier releases name no process limits. Their upgrade goes through the
+    [operating configuration transition](#operating-configuration-transition-d302),
+    whose target `host.json` states version 2 limits.
 
 ## Page assistant
 
@@ -789,9 +823,12 @@ Before starting:
    `composeSha256`. The serving API is unchanged by this step. Way back: reinstall
    the previous three files and record the previous hash.
 3. **Deploy the image with the timer still stopped:** run one poll with
-   `sudo systemctl start openetrm-deployment.service`, leaving `host.json`
-   unchanged; earlier images refuse an ordinary limit above 15 s or an extended
-   limit above 20 s, so the limits wait for step 4. A journal ending
+   `sudo systemctl start openetrm-deployment.service`, leaving the time limits in
+   `host.json` unchanged; earlier images refuse an ordinary limit above 15 s or an
+   extended limit above 20 s, so the limits wait for step 4. The head refuses
+   process limits version 1: if `host.json` still selects it, select version 2
+   before this poll, as [Removed compatibility entry
+   points](#removed-compatibility-entry-points) describes. A journal ending
    `DEPLOYMENT_SUCCEEDED <commit>` means the candidate ran under the new Compose
    limits and promotion recreated the API under them, both checked by the
    deployer. Any other ending leaves the earlier image serving, or, after a
@@ -826,9 +863,10 @@ Before starting:
    `docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' <API container>`
    prints a commit that contains D458 (`git merge-base --is-ancestor <D458 commit> <printed commit>`).
    Way back: there is no automatic rollback. To return to the earlier image, use
-   the D302 paired rollback (its `host.json` is still in place). To return to the
-   earlier memory limit as well, reinstall the previous Compose file, record its
-   hash and recreate the API with
+   the D302 paired rollback: its `host.json` is still in place, unless this step
+   replaced a version 1 file; restore that file and its hash first. To return to
+   the earlier memory limit as well, reinstall the previous Compose file, record
+   its hash and recreate the API with
    `sudo docker compose --env-file /etc/openetrm/compose.env -f /etc/openetrm/release-compose.yaml up -d --no-deps api`.
    Keep the timer stopped until the new Compose file is installed again: every
    later release carries it, so against the previous hash each would be
