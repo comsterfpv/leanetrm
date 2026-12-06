@@ -299,7 +299,12 @@ def run_checks(*, risk, trader, editor, approver, refresh_risk_client, run_worke
     }, timeout=TIMEOUT)
     run_worker()
 
-    risk_pnl, _, _ = refresh_risk_client()
+    # The P&L runs in the risk session, whose frames carry identities of their own: a working snapshot's differs from one
+    # session to the next. It opens on this session's frame at the instant the opening surface was fitted.
+    risk_pnl, pnl_close, _ = refresh_risk_client()
+    pnl_open = next(
+        f for f in risk_pnl.call("workspace")["frames"] if f["at"] == prev_frame["at"]
+    )
     policies = risk_pnl.call('portfolio/pnl/policies')
     check('portfolio/pnl/policies exposes volatilityAttribution, surfaceBoundPricingPolicy, and volatilityDynamicsChoices',
           policies.get('volatilityAttribution') == 'opening_central_greeks_with_volatility_v1'
@@ -308,26 +313,56 @@ def run_checks(*, risk, trader, editor, approver, refresh_risk_client, run_worke
           policies)
 
     # Refresh cutoff after fitting prev_frame surface.
-    cutoff = risk_pnl.call('trading/blotter', {
-        'context': {'snapshotId': val_frame['id'], 'knowledgeMode': 'current', 'convention': TRADING},
-        'view': {'mode': 'trades', 'bookIds': [book_on], 'portfolioIds': [], 'groupBy': [], 'measures': [], 'pivotConvention': None},
-    }, timeout=TIMEOUT)['context']['knownAt']
+    cutoff = risk_pnl.call(
+        "trading/blotter",
+        {
+            "context": {
+                "snapshotId": pnl_close["id"],
+                "knowledgeMode": "current",
+                "convention": TRADING,
+            },
+            "view": {
+                "mode": "trades",
+                "bookIds": [book_on],
+                "portfolioIds": [],
+                "groupBy": [],
+                "measures": [],
+                "pivotConvention": None,
+            },
+        },
+        timeout=TIMEOUT,
+    )["context"]["knownAt"]
     ny_clock = next(c for c in policies['clocks'] if c.get('ianaZone') == 'America/New_York')
-    pnl_time = {'mode': 'one_calendar_day_model_decay_v1', 'policy': policies['clockPolicy'],
-                'clock': None if prev_frame.get('close') else ny_clock}
+    pnl_time = {
+        "mode": "one_calendar_day_model_decay_v1",
+        "policy": policies["clockPolicy"],
+        "clock": None if pnl_open.get("close") else ny_clock,
+    }
     endpoint = lambda f: {'snapshotId': f['id'], 'convention': TRADING, 'knowledgeMode': 'at'}
 
     def pnl_run(dynamics=None):
         body = {
-            'opening': endpoint(prev_frame), 'closing': endpoint(val_frame),
-            'knownAt': None, 'knowledge': {'mode': 'restated_v1', 'openingKnownAt': cutoff, 'closingKnownAt': cutoff},
-            'bookIds': [book_on], 'portfolioIds': [], 'tradeIds': None,
-            'accountingPolicy': policies['accounting'],
-            'attributionPolicy': policies['volatilityAttribution'] if dynamics else policies['attribution'],
-            'factorPolicy': policies['factors'],
-            'factorBump': policies['factorBump']['offered'],
-            'pricingPolicy': policies['surfaceBoundPricingPolicy'] if dynamics else policies['pricingPolicy'],
-            'time': pnl_time,
+            "opening": endpoint(pnl_open),
+            "closing": endpoint(pnl_close),
+            "knownAt": None,
+            "knowledge": {
+                "mode": "restated_v1",
+                "openingKnownAt": cutoff,
+                "closingKnownAt": cutoff,
+            },
+            "bookIds": [book_on],
+            "portfolioIds": [],
+            "tradeIds": None,
+            "accountingPolicy": policies["accounting"],
+            "attributionPolicy": policies["volatilityAttribution"]
+            if dynamics
+            else policies["attribution"],
+            "factorPolicy": policies["factors"],
+            "factorBump": policies["factorBump"]["offered"],
+            "pricingPolicy": policies["surfaceBoundPricingPolicy"]
+            if dynamics
+            else policies["pricingPolicy"],
+            "time": pnl_time,
         }
         if dynamics:
             body['volatilityDynamics'] = dynamics
