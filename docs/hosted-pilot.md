@@ -134,6 +134,13 @@ restore the backup taken before the upgrade.
   required no longer returns its first outcome on retry: without brokers it is
   refused, and with them it conflicts with its receipt. Its sender reads that
   outcome with `futures/status` or `options/status`.
+- **Risk job list without a convention filter (migration 0496).** The migration
+  drops the one-argument `risk.list`, kept beside the filtered list since
+  migration 0074; every job list names its convention filter, NULL for all
+  conventions. An API from a release that carries migration 0073 but not 0080
+  lists futures risk jobs (`GET /api/futures/risk/jobs`) through it, so that
+  list fails while such an API serves on the upgraded schema. No API since the
+  release that first carries migration 0080 calls it. Prerequisite: none.
 
 ## Page assistant
 

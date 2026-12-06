@@ -106,6 +106,13 @@ Each removal is its own local commit on `claude/laughing-gauss-4bbe79`, over
   check (20 execution broker, 27 commission schedule and 25 commission
   determination checks) and the commission regression check (all four cases).
   The exchange preview was not run again after the amendment fix.
+- **Risk job list without a convention filter.** Migration 0496 drops the
+  one-argument `risk.list`; every job list names its convention filter, NULL
+  for all conventions. Before the change, the risk jobs preview check failed
+  because the one-argument list remained. After it, the risk jobs preview check
+  passed with its browser scenarios (457 checks, including 119 risk, 47 risk
+  results workspace, 11 risk at the closes of one date and 177 owned browser
+  checks).
 
 ## Phase 0 managed hot-path optimizations and P48C Slice 1A inverted CSR risk dispatch (`perf/phase0-quick-wins`, PR branch)
 
