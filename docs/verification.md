@@ -1,5 +1,20 @@
 # Local verification and continuous integration
 
+## Removal of compatibility paths written before D541 (local)
+
+Each removal is its own local commit on `claude/laughing-gauss-4bbe79`, over
+`master` `7fe1c7ed`. None is published. Verified on 5 December 2026.
+
+- **Gas physical source maps.** A retained gas Instrument requires its complete
+  physical source map; pooled geometry and the maps derived for direct callers
+  are removed. The new source-geometry check failed before the change, because a
+  missing map was accepted. After it, the full managed market-data suite (827
+  checks) passed, as did the managed gas ticket (239 checks), gas payment split
+  and curve mark editor API checks. After adversarial review, a physical
+  lifecycle check pins the refusal of a program that labels two delivery days
+  with one operating day; replacing that refusal with a skip makes the check
+  fail. The full market-data suite then passed again (827 checks).
+
 ## Phase 0 managed hot-path optimizations and P48C Slice 1A inverted CSR risk dispatch (`perf/phase0-quick-wins`, PR branch)
 
 Verified on 5 December 2026 on PR branch `perf/phase0-quick-wins` (merged with

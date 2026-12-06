@@ -7489,12 +7489,11 @@ relationships to the retained schedule, including contract-quantity payments.
 Lifecycle geometry is per source: another physical entry cannot change its
 quantities or day boundaries. This execution map enters retained schedule
 identity and prepared-context admission while legacy economic bytes stay intact.
-Direct managed callers with quantity terms derive a complete map from their
-declared membership source slots when the map is absent. D448 uses each
-physical entry's native geometry and the declared source of connected cash in
-direct rights calls without a map. Pooled geometry remains for compatible direct
-calls without a map, quantity terms or rights, and in compatible direct rights
-calls for cash without a source slot. Covered payments require a source.
+Amended 2026-12-05 under D541: every caller supplies the
+complete map, and the Instrument refuses a missing one. The maps derived for
+direct callers and the pooled geometry they fell back to were removed: a
+payment's lifecycle geometry comes from its one physical source, and that of
+charges owning their quantities from none. Covered payments require a source.
 Dates never imply a source relationship.
 
 New indexed payments choose `point_publications_v1`, `named_index_daily_v1` or
