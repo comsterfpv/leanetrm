@@ -165,6 +165,8 @@ export async function run({command,evaluate,wait,click,set,check,shot,idle,fitsW
   await set('#snapshot',hubClose);
   await wait(idle+"&&document.querySelector('#curve-chart canvas')&&document.querySelector('#error').hidden&&!document.querySelector('#curve-closes').hidden&&document.querySelector('#curve-closes button[aria-current=true]')?.dataset.close==="+JSON.stringify(hubClose));
   await click('#curve-all-markets');
+  // Repricing at another close invalidates the lazy card shapes; navigation idle does not await them.
+  await wait("!document.querySelector('#market-board').hidden&&document.querySelectorAll('.market-card[data-state=priced]').length>0");
   await check('All markets in the curve\'s header returns to the market board with no curve selected',
    "!document.querySelector('#market-board').hidden&&document.querySelector('#curve-detail').hidden&&!document.querySelector('.curve-button[aria-pressed=true]')&&document.querySelectorAll('.market-card[data-state=priced]').length>0&&document.querySelector('#error').hidden");
   await evaluate("[...document.querySelectorAll('.market-card-open')].find(b=>b.textContent==='Gas futures').click()");await wait(idle);

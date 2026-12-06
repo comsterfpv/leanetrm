@@ -12221,3 +12221,13 @@ previews, including retained populated closes, disabled old choices, delayed
 replacement choices, cached direct repricing, refusal and recovery. Independent
 review reports no remaining actionable findings. Hosted CI on the final pushed
 commit remains the integration gate.
+
+
+Follow-up browser qualification exposed two fixture assumptions: market-date
+close tests were clicking hidden Markets controls while still on the Power
+page, and the board assertion assumed lazy card prices arrived by navigation
+idle. The checks now navigate to the visible Markets workspace and wait for the
+selected advisory close and priced board cards before their unchanged assertions.
+All 74 market-date browser checks and the 71 focused market/delivery/lazy-read
+checks pass, together with their HTTP suites. Independent review found no
+remaining fixture issues; application behavior was not changed by this follow-up.
