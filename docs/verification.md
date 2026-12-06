@@ -25,6 +25,16 @@ Each removal is its own local commit on `claude/laughing-gauss-4bbe79`, over
   refusal of a changed status helper). The preview check with the exchange
   futures and options check, which now probes the removed routes, passed
   (463 checks), as did the full web suite (2,840 tests).
+- **Direct swap settlement writes.** Determinations, payments and net settlements
+  are recorded only through Lifecycle. The three direct write routes, the store
+  methods behind them and the host-facing operations, which only refused, are
+  removed; no schema object goes with them. The trade page no longer restores,
+  checks or names a request kept for the removed routes. Before the change, the
+  scheduled-swap check failed because the removed routes still answered (405,
+  not 404). After it, the scheduled-swap check passed (156 checks, including
+  swap netting, dated-observation settlement and delegated agent settlement),
+  as did the factor swap (96 checks), close-out draft (157 checks) and
+  programmatic API (28 checks) checks and the full web suite (2,837 tests).
 
 ## Phase 0 managed hot-path optimizations and P48C Slice 1A inverted CSR risk dispatch (`perf/phase0-quick-wins`, PR branch)
 

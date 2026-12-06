@@ -3251,32 +3251,8 @@ api.MapPost("/swaps/settlement/pnl",(HttpContext c,SwapPnlRequest body)=>Locked(
  var opening=await TradeView(connection,session,body.Opening,openingFrame,ct);var closing=await TradeView(connection,session,body.Closing,closingFrame,ct);
  return Results.Ok(await new SwapSettlementOperations(database).Reconcile(connection,opening,closing,body,ct));
 },c.RequestAborted)));
-api.MapPost("/swaps/settlement/determine",(HttpContext c,SwapSettlementDetermineRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"AmendTrade",async(connection,ct)=>
-{
- if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Return to working data before determining cash.");
- if(body.Preview?.Context is not {} context||context.Convention!=SwapStore.Convention)throw new MarketDataException("settlement_context","Supply the supported swap calculation context.");
- c.Items["swap_attempted"]=true;
- await using(var gate=ScheduleStore.Command(connection,"SELECT pg_advisory_xact_lock(730849102)"))await gate.ExecuteNonQueryAsync(ct);
- return Results.Ok(await swapStore.DetermineSettlement(connection,await HydrateFrame(connection,session,context.SnapshotId,ct),body,ct));
-},c.RequestAborted)));
 api.MapPost("/swaps/settlement/net-preview",(HttpContext c,SwapNetPreviewRequest body)=>FuturesRead(c,body.Context??throw new MarketDataException("settlement_context","Supply the selected certified context."),
  (connection,data,frame,ct)=>swapStore.PreviewSwapNet(connection,data,frame,body,ct),expectedConvention:SwapStore.Convention));
-api.MapPost("/swaps/settlement/net",(HttpContext c,SwapNetRecordRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"AmendTrade",async(connection,ct)=>
-{
- if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Return to working data before recording net settlement.");
- if(body.Preview?.Context is not {} context)throw new MarketDataException("settlement_context","Supply the selected recording context.");
- c.Items["swap_attempted"]=true;
- await using(var gate=ScheduleStore.Command(connection,"SELECT pg_advisory_xact_lock(730849102)"))await gate.ExecuteNonQueryAsync(ct);
- return Results.Ok(await swapStore.RecordSwapNet(connection,await HydrateFrame(connection,session,context.SnapshotId,ct),body,ct));
-},c.RequestAborted)));
-api.MapPost("/swaps/settlement/payment",(HttpContext c,SwapCashRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"AmendTrade",async(connection,ct)=>
-{
- if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Return to working data before recording cash.");
- if(body.Context is null)throw new MarketDataException("settlement_context","Supply the selected recording context.");
- c.Items["swap_attempted"]=true;
- await using(var gate=ScheduleStore.Command(connection,"SELECT pg_advisory_xact_lock(730849102)"))await gate.ExecuteNonQueryAsync(ct);
- return Results.Ok(await swapStore.RecordSwapCash(connection,await HydrateFrame(connection,session,body.Context.SnapshotId,ct),body,ct));
-},c.RequestAborted)));
 api.MapPost("/swaps/settlement/status",(HttpContext c,FuturesStatusRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"ReadTrades",async(connection,ct)=>
 {
  if(body.OperationId==Guid.Empty)throw new MarketDataException("settlement_input","Supply the retained operation identity.");

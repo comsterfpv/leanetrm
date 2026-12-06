@@ -26,7 +26,6 @@ import {setupTradeEditor,readTradeView} from './trade-editor.js';
 import {type FuturesContract as Contract} from './futures-contract.js';
 import {PendingCommand,restoreTradeRequest,type RequestCommand} from './pending-command.js';
 import {releasesRetained,retainedText,retryAllowed,isLifecycleCommand,isCrudeOperation,tradeStatusPath} from './trade-requests.js';
-import {isRetiredSwapRequest,retiredSwapRequest} from './retired-swap-request.js';
 import {setupRisk,riskDenied,type RunView} from './risk-view.js';
 import {setupRiskResults} from './risk-results-view.js';
 import {validateHistorical} from './historical-risk.js';
@@ -234,7 +233,6 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   let pendingShapes=new Set<string>();
   let requestShape:((holding:Holding)=>void)|undefined;
   const pending=new PendingCommand();
-  let earlierSwap:ReturnType<typeof retiredSwapRequest>|undefined;
   // Price before booking draws the curve of each market the draft is for: from the desk's own read when it holds the curve, and otherwise
   // from one read of that curve, kept until the desk reads again.
   const drafts=draftShapes({
@@ -403,9 +401,6 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   // A request whose outcome is not known is kept with its Check status and Retry in a card on the page, above the panes, whatever the details
   // show, so that nothing leaves the person with no way to find out what became of it.
   const retained=get('futures-pending');
-  earlierSwap=retiredSwapRequest(retained,{api,actor:options.profile,command:()=>pending.command,busy,act,
-    resolved:async command=>{pending.clear();uncertain=false;store();sync();await settled(command);},
-    dismissed:()=>{pending.clear();uncertain=false;store();options.notice('The earlier unrecorded settlement request was dismissed. Review new actions in Lifecycle.');sync();}});
   // A PPA or physical gas request whose outcome is not known offers its reconciliation beside the futures and swap request's card.
   const productPending=document.createElement('section');productPending.className='card';productPending.id='product-trade-pending';get('futures-retained').append(productPending);
   function syncProductPending(){
@@ -1177,7 +1172,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     if(!busy())workspace.busy(false);
     const awaitingValues=!holdings&&loading!==undefined;get('blotter-workspace').querySelectorAll<HTMLElement>('.table-menu').forEach(menu=>{menu.inert=busy()||awaitingValues&&menu.id!=='blotter-scope';});field('blotter-saved').disabled=busy()||awaitingValues;get<HTMLButtonElement>('blotter-retry').disabled=busy();
     // Rows on screen while no valued read is, kept stale from the previous one, are not offered: opening them only says why.
-    const grid=get('desk-positions').querySelector('[role=grid]');if(holdings)grid?.removeAttribute('aria-disabled');else grid?.setAttribute('aria-disabled','true');syncLens();booking.sync();risk.sync();editor.sync();swapEditor.sync();options.tickets.sync();syncProductPending();position.sync();entry.sync();panel.place();syncRiskReport();if(busy())workspace.busy(true);syncNewTrade();retained.hidden=!pending.command;if(pending.command)text('futures-pending-text',retainedText(pending.command));get<HTMLButtonElement>('blotter-export').disabled=busy()||!holdings||!table?.ready();get('blotter-export').title=!holdings&&booked?'Export is offered once the positions are valued.':'';get<HTMLButtonElement>('futures-retry').disabled=busy()||!pending.command||!retryAllowed(pending.command.path,catalog);get<HTMLButtonElement>('futures-reconcile').disabled=busy();const retiredSettlement=!!pending.command&&isRetiredSwapRequest(pending.command.path);get('futures-retry').hidden=retiredSettlement;get('futures-reconcile').hidden=retiredSettlement;earlierSwap?.sync();if(view.mode==='pivot')get('blotter-column-choices').querySelectorAll<HTMLInputElement>('input').forEach(n=>{if(['instrumentType','unit','currency','priceUnit'].includes(n.value))n.disabled=true;});}
+    const grid=get('desk-positions').querySelector('[role=grid]');if(holdings)grid?.removeAttribute('aria-disabled');else grid?.setAttribute('aria-disabled','true');syncLens();booking.sync();risk.sync();editor.sync();swapEditor.sync();options.tickets.sync();syncProductPending();position.sync();entry.sync();panel.place();syncRiskReport();if(busy())workspace.busy(true);syncNewTrade();retained.hidden=!pending.command;if(pending.command)text('futures-pending-text',retainedText(pending.command));get<HTMLButtonElement>('blotter-export').disabled=busy()||!holdings||!table?.ready();get('blotter-export').title=!holdings&&booked?'Export is offered once the positions are valued.':'';get<HTMLButtonElement>('futures-retry').disabled=busy()||!pending.command||!retryAllowed(pending.command.path,catalog);get<HTMLButtonElement>('futures-reconcile').disabled=busy();if(view.mode==='pivot')get('blotter-column-choices').querySelectorAll<HTMLInputElement>('input').forEach(n=>{if(['instrumentType','unit','currency','priceUnit'].includes(n.value))n.disabled=true;});}
   function clearDesk(){get('desk').hidden=true;get('desk-charts').hidden=true;get('blotter-strip').replaceChildren();clearDeskCharts(get('desk-chart-pv'));clearDeskCharts(get('desk-chart-position'));for(const id of ['desk-chart-books','desk-chart-mix'])get(id).replaceChildren(get(id).querySelector('h3')!);}
   function cancelRead(){stopUpdates();stopUpdates=()=>{};stopShapeReads();requestShape=undefined;shapesRead=Promise.resolve();generation++;pricingController?.abort();pricingController=undefined;}
   function clear(){clearRead(false);}
@@ -1769,7 +1764,6 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   // What the backend says of a trade request it has committed: the trade, and the binding the request left it with.
   type Receipt={tradeId?:string;bindingId?:string};
   async function send(command:RequestCommand){
-    if(isRetiredSwapRequest(command.path))throw Error('Check the earlier settlement request status. Review new actions in Lifecycle.');
     const retrying=uncertain;uncertain=true;store();
     let receipt:Receipt|undefined;
     try{receipt=await api<Receipt>(command.path,{...command.body,operationId:command.operationId});}
@@ -1833,7 +1827,6 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   get('futures-retry').onclick=()=>retainedAction(async()=>{if(!pending.command)throw Error('No retained booking to retry.');await send(pending.command);});
   get('futures-reconcile').onclick=()=>retainedAction(async()=>{
     if(!pending.command)throw Error('No retained booking to reconcile.');
-    if(isRetiredSwapRequest(pending.command.path))return;
     try{
       const result=await api<Receipt>(tradeStatusPath(pending.command.path),{operationId:pending.command.operationId});
       if(!result.tradeId)throw Error('No committed outcome is visible yet. Retry the original request with the same identity.');
