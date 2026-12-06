@@ -91,9 +91,13 @@ Facility operating limits, Gas delivery operations, Gas service setup, Contracts
 administration, Counterparty credit, Trade confirmations and Trade supervisor.
 Viewer, Market data approver, Access administrator, Assistant prompt editor and
 the agent-only roles hold neither. The migration assigns no role to any person.
-Migration 0445 applies the same read prerequisite to the two opt-in netting roles,
+Migration 0451 applies the same read prerequisite to the two opt-in netting roles,
 Netting agreement setup and Net settlement operations, without granting setup
 or physical mutation authority.
+Migration 0492 applies the same read prerequisite to Parcel cost operator,
+Accounting policy editor and Accounting policy approver (D544). Its agent-only
+Parcel cost agent role receives no `ReadPhysical` grant. No principal gains a role
+and neither setup nor physical mutation authority is added.
 
 | A person holding | Can |
 | --- | --- |

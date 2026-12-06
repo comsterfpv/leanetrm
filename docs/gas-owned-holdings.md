@@ -501,9 +501,13 @@ Migration 0411 gives the three owned gas permissions to roles people hold
 and record permissions and no role held the setup permission, so on an
 installation no person could use owned gas, and no agent could either, because
 an agent acts only within what its delegating person also holds.
-Migration 0445 also gives `ReadGasOwnedHoldings` to the two opt-in netting roles
-under D497, following the human trade-reader rule. They receive no owned-gas
+Migration 0451 also gives `ReadGasOwnedHoldings` to the two opt-in netting roles
+under D501, following the human trade-reader rule. They receive no owned-gas
 record/configure capability and are not assigned to any principal automatically.
+Migration 0492 follows the same human trade-reader rule for Parcel cost operator,
+Accounting policy editor and Accounting policy approver: they receive the owned
+gas and REC inventory read capabilities only. The agent-only Parcel cost agent
+role receives neither read grant, and no principal is assigned a role.
 
 - **Read.** `ReadGasOwnedHoldings` is held by every human role that reads
   trades: Trader, Risk analyst, Facility operations, Facility operating

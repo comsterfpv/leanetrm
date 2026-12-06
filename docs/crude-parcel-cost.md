@@ -69,7 +69,10 @@ An approver reads the exact proposal through `coverage` before accepting it.
 `ProposeAccountingPolicy`, `ApproveAccountingPolicy` or `EnrollParcelCosts`.
 No existing role receives these permissions automatically. Unassigned human
 role templates separate `parcel_cost_operator`, `accounting_policy_editor` and
-`accounting_policy_approver`. The unassigned, agent-only `parcel_cost_agent` role
+`accounting_policy_approver`. These human trade-reader roles also hold
+`ReadPhysical`, `ReadRecInventory` and `ReadGasOwnedHoldings`, following D444/D460
+so a mixed-asset book remains readable. They gain no physical or inventory setup,
+recording or booking capability. The unassigned, agent-only `parcel_cost_agent` role
 supports host-managed delegation; it grants no native amendment, booking or access
 administration. Delegators require their own explicit `CreateDelegations` grant.
 It is not added to the in-product assistant operating-role/tool registry. Policy approval requires

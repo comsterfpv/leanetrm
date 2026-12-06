@@ -13479,6 +13479,10 @@ The constraint revision changes only with the immutable enrollment constraint,
 never costs, approval or period state. Native operations require no finance right.
 Policy proposal/acceptance resolves distinct enabled accountable humans from
 server-authenticated delegation, and recovery retains original plan and delegation.
+The three human finance roles retain the D444/D460 shared trade-reader
+prerequisites (`ReadPhysical`, `ReadRecInventory`, `ReadGasOwnedHoldings`) for
+mixed-asset books. The agent-only role remains narrow; no setup, native write or
+automatic principal assignment is added.
 No account maps, openings, journal policy, statements or financial close are added.
 F7 extends the same book identity; F5/F11 deliver financial UI/assistant integration.
 

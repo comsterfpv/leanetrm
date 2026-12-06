@@ -12172,5 +12172,24 @@ publication. The full CP/AC financial qualification, populated fixed/indexed
 cost-source upgrades, financial limits beyond the calculator/read boundary,
 cost-correction races and consolidated finance/assistant workflows remain F3–F11.
 
-The full multi-partition `tools/check_all.py` run and hosted CI were not run
-locally; integration, deployment and live-book qualification remain separate gates.
+The full multi-partition `tools/check_all.py` run was not run locally;
+integration, deployment and live-book qualification remain separate gates.
+
+PR #518 CI follow-up found the installed role catalog missing the four new role
+templates and the human finance roles missing D444/D460 mixed-asset read
+prerequisites. The corrected migration grants the three human roles only the
+shared physical, REC inventory and owned-gas reads. Exact role assertions retain
+the narrower agent permissions and prove no automatic principal assignment;
+public administration refuses assigning the agent-only role to a human.
+
+The permission regression first failed against the uncorrected migration. After
+the fix, the full parcel HTTP/browser suite, populated 0491-to-0492 upgrade,
+50 operating-facility checks, native REC inventory suite, and both installed-role
+inventory/operating HTTP matrices pass. Each new human role can read mixed-asset
+positions while setup and mutation remain denied. The 759 preview HTTP checks,
+including the administration catalog and agent-only assignment refusals, pass;
+the complete standard preview check and all 346 repository Python regressions
+also pass. Pinned Ruff/ty checks pass for the changed Python scope.
+Independent adversarial review found no remaining authorization or regression
+findings; two stale migration references in the owning guides were corrected.
+Hosted CI on the updated commit remains a separate integration gate.

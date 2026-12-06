@@ -45,6 +45,11 @@ INSERT INTO security.roles(id,code,name) VALUES
 INSERT INTO security.role_permissions
  SELECT r.id,p FROM security.roles r CROSS JOIN(VALUES('ReadMarketData'),('ReadTrades'),('ReadParcelCosts')) v(p)
  WHERE r.code IN('parcel_cost_operator','accounting_policy_editor','accounting_policy_approver','parcel_cost_agent');
+-- D444/D460 human trade readers retain complete mixed-asset read access.
+-- These are read prerequisites only; the agent-only role remains narrower.
+INSERT INTO security.role_permissions
+ SELECT r.id,p FROM security.roles r CROSS JOIN(VALUES('ReadPhysical'),('ReadRecInventory'),('ReadGasOwnedHoldings')) v(p)
+ WHERE r.code IN('parcel_cost_operator','accounting_policy_editor','accounting_policy_approver');
 INSERT INTO security.role_permissions
  SELECT r.id,p FROM security.roles r CROSS JOIN(VALUES('EnrollParcelCosts'),('ProposeAccountingPolicy'),('ApproveAccountingPolicy')) v(p)
  WHERE r.code='parcel_cost_agent' OR(r.code,p) IN(('parcel_cost_operator','EnrollParcelCosts'),

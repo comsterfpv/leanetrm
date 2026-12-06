@@ -8,10 +8,11 @@ def grant_financial_fixture(query: Callable[[str], str]) -> None:
     import json
 
     base = ["ReadMarketData", "ReadParcelCosts", "ReadTrades"]
+    human = [*base, "ReadPhysical", "ReadRecInventory", "ReadGasOwnedHoldings"]
     expected = {
-        "parcel_cost_operator": ["EnrollParcelCosts", *base],
-        "accounting_policy_editor": ["ProposeAccountingPolicy", *base],
-        "accounting_policy_approver": ["ApproveAccountingPolicy", *base],
+        "parcel_cost_operator": ["EnrollParcelCosts", *human],
+        "accounting_policy_editor": ["ProposeAccountingPolicy", *human],
+        "accounting_policy_approver": ["ApproveAccountingPolicy", *human],
         "parcel_cost_agent": [
             "ApproveAccountingPolicy",
             "EnrollParcelCosts",
