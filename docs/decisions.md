@@ -1,5 +1,37 @@
 # Decisions and unresolved choices
 
+## Parcel F0 review corrections — proposed implementation contract, 2026-12-06
+
+PR #511 integrated the F0 design from #499, whose five review findings remained
+in the merged text. This follow-up resolves those contracts before implementation:
+
+- Policy/close/reopen independence requires both distinct authenticated actors
+  and distinct enabled accountable humans, resolving the exact delegation.
+  Explicitly delegated agents may act for independent humans; service identities,
+  shared delegators and actor reuse cannot satisfy the separation.
+- Preserve operational per-component gross allocation. The selected
+  [coupled withdrawal rounding](accounting-close.md#coupled-withdrawal-rounding)
+  bounds net COGS by gross withdrawal capacity and retains each reduction layer's
+  quantity entitlement and remaining recovery cap, with exact deterministic ties.
+  This prevents a rounded contra withdrawal from creating negative withdrawal
+  COGS or writing up remaining inventory. Late credits retain separate treatment.
+- Invoice evidence repair reclassifies previously posted AP from either direct
+  invoice or receipt-accrual recognition. Reconcile all posted cash/reversal
+  purposes first; a native entry reversal cannot erase an actual bank payment.
+- Report prior-year accumulated profit separately from current-year YTD profit
+  using the same posted ledger and pinned fiscal periods. No closing journal or
+  retained-earnings account is introduced; earlier-year adjustments invalidate
+  dependent later closes without rewriting historical statements.
+- Reuse immutable crude trade/book revisions (0151), D533's one linked sale
+  reservation per trade/revision/custody side with partial dispatches (0485), and
+  published clock captures/boundaries (0327). Add no speculative move operation,
+  relaxed sale-line uniqueness, host timezone fallback or allocation framework.
+
+The synthetic F0 scope and 56 acceptance cases are retained with explicit edge
+cases. F1–F11 remain unimplemented; this design correction is pending merge and
+does not grant live financial authority or claim application qualification.
+The older F0 record below remains history where this correction supersedes it.
+
 ## Parcel and shared accounting F0 — selections approved, 2026-12-05
 
 The [F0 decision table](crude-parcel-plan.md#f0--finalize-the-contract-before-implementation)
