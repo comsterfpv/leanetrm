@@ -89,6 +89,13 @@ def qualification(pg_bin: Path, seed: int) -> str:
     retained: dict[str, str] = {}
 
     def before(query: Query, migration: Path) -> None:
+        if retained.pop("verify_migration", None):
+            for relation in RELATIONS:
+                actual = grantees(query, relation)
+                assert actual == sorted(actual), (relation, actual)
+            assert query(SEMANTICS) == retained["permissions"], (
+                "Relation or column permissions changed"
+            )
         if migration.name.startswith("0001_"):
             query(
                 "\n".join(
@@ -96,23 +103,27 @@ def qualification(pg_bin: Path, seed: int) -> str:
                     for i in range(seed)
                 )
             )
-        if migration.name.startswith("0492_"):
+        if migration.name == MIGRATION:
             for relation in RELATIONS:
                 last_risk_grant(query, relation)
-        if migration.name == MIGRATION:
             retained["permissions"] = query(SEMANTICS)
+            retained["verify_migration"] = "1"
 
     def after(query: Query, _manifest: dict) -> None:
+        if retained.pop("verify_migration", None):
+            assert query(SEMANTICS) == retained["permissions"], (
+                "Relation or column permissions changed"
+            )
         for relation in RELATIONS:
             actual = grantees(query, relation)
             assert actual == sorted(actual), (relation, actual)
-        assert query(SEMANTICS) == retained["permissions"], (
-            "Relation or column permissions changed"
-        )
+        final_permissions = query(SEMANTICS)
         first = schema_fingerprint(dump(query, pg_bin))
         migration = (ROOT / "db/migrations" / MIGRATION).read_text()
         query(migration)
-        assert query(SEMANTICS) == retained["permissions"]
+        assert query(SEMANTICS) == final_permissions, (
+            "A repeated normalization changed relation or column permissions"
+        )
         assert schema_fingerprint(dump(query, pg_bin)) == first, (
             "A repeated normalization changed the schema"
         )

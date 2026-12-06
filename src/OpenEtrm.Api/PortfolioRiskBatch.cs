@@ -39,6 +39,13 @@ public sealed partial class PortfolioRiskPreview
 
 public static class PortfolioRiskBatch
 {
+    public const int MaximumRequestBytes=4*1024*1024;
+    public static bool UsesBatchBodyLimit(string path)=>
+        path.Equals("/api/portfolio/risk/batch",StringComparison.Ordinal)||
+        path.Equals("/api/portfolio/risk/jobs/batch",StringComparison.Ordinal)||
+        path.Equals("/examples/exchange/api/portfolio/risk/batch",StringComparison.Ordinal)||
+        path.Equals("/examples/exchange/api/portfolio/risk/jobs/batch",StringComparison.Ordinal);
+
     public static async Task<object?> Replay(NpgsqlConnection connection,Guid catalog,SubmitPortfolioRiskJob body,CancellationToken ct)
     {
         if(body.RequestId==Guid.Empty||body.Run is not null)throw new MarketDataException("risk_settings_admission","Supply one stable request identity for the entire configured run.");

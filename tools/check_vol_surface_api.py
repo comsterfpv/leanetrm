@@ -709,37 +709,41 @@ def run_checks(
         for f in editor.call("workspace")["frames"]
         if f["at"].startswith(DAY) and not f.get("close")
     )
-    curve_owner = {
-        "kind": "native_curve",
-        "curve": {
-            "revision": {"catalogId": catalog, "revisionId": manifest["revisionId"]},
-            "code": "nymex_ng",
-        },
-    }
-    policy_setup = editor.call(
-        "curve-shock-defaults/setup",
-        {"snapshotId": edit_frame["id"], "owners": [curve_owner]},
-    )
-    policy = editor.call(
-        "curve-shock-defaults/record",
-        {
-            "context": policy_setup["context"],
-            "asOf": policy_setup["asOf"],
-            "command": {
-                "requestId": str(uuid4()),
-                "owner": curve_owner,
-                "expectedRevision": policy_setup["states"][0]["headRevision"],
-                "default": {
-                    "basis": "model_price_steps",
-                    "amount": None,
-                    "ticks": 1,
-                    "priceSteps": 2,
-                },
-                "effectiveAt": None,
-                "reason": "Synthetic strategy price settings",
+    def record_underlying_shock_default(curve_code: str) -> dict:
+        owner = {
+            "kind": "native_curve",
+            "curve": {
+                "revision": {"catalogId": catalog, "revisionId": manifest["revisionId"]},
+                "code": curve_code,
             },
-        },
-    )
+        }
+        setup = editor.call(
+            "curve-shock-defaults/setup",
+            {"snapshotId": edit_frame["id"], "owners": [owner]},
+        )
+        return editor.call(
+            "curve-shock-defaults/record",
+            {
+                "context": setup["context"],
+                "asOf": setup["asOf"],
+                "command": {
+                    "requestId": str(uuid4()),
+                    "owner": owner,
+                    "expectedRevision": setup["states"][0]["headRevision"],
+                    "default": {
+                        "basis": "model_price_steps",
+                        "amount": None,
+                        "ticks": 1,
+                        "priceSteps": 2,
+                    },
+                    "effectiveAt": None,
+                    "reason": "Synthetic strategy price settings",
+                },
+            },
+        )
+
+    policy = record_underlying_shock_default("nymex_ng")
+    record_underlying_shock_default("nymex_cl")
     analysis = analyse(straddle['legs'])
     assert all(s['sources'][0]['id']==policy['id'] for s in analysis['policies']['sensitivities']['priceSettings'])
     strike, paid = Decimal(live['atTheMoneyStrike']), sum(Decimal(leg['entryPrice']) for leg in straddle['legs'])

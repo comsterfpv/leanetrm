@@ -38,7 +38,8 @@ tick, model resolution and compiled bump against pinned source facts. Current
 authority still applies. Later settings revisions do not alter admitted work.
 
 `POST /api/portfolio/risk/batch` and `/api/portfolio/risk/jobs/batch` admit a complete
-configured factor universe before splitting it into holdings reports or jobs.
+configured factor universe (within a dedicated 4 MiB request body limit, aligned in
+the API and hosted gateway) before splitting it into holdings reports or jobs.
 The queued operation has one request identity and commits all parts together.
 Saved definitions select configured settings in new versions; earlier versions
 keep `legacy_price_unit_v1` and their explicit sizes. The existing single-request

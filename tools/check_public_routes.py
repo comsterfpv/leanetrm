@@ -238,6 +238,10 @@ def run_checks(nginx: Path, *, body_limits_only: bool = False) -> None:
                 ("/api/crude/parcels/cost-scope/preview", 256),
                 ("/api/crude/parcels/cost-scope/record", 256),
                 ("/api/crude/parcels/cost-scope/assessment", 32),
+                ("/api/portfolio/risk/batch", 4096),
+                ("/api/portfolio/risk/jobs/batch", 4096),
+                ("/examples/exchange/api/portfolio/risk/batch", 4096),
+                ("/examples/exchange/api/portfolio/risk/jobs/batch", 4096),
                 ("/api/trading/workspace/stream", 32),
                 ("/examples/exchange/api/trading/workspace/stream", 32),
             ]:

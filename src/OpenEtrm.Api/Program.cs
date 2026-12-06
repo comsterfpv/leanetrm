@@ -648,6 +648,8 @@ app.Use((context,next)=>
     if(size is {IsReadOnly:false}&&context.Request.Path.Equals("/api/desk/agreement",StringComparison.Ordinal))size.MaxRequestBodySize=12*1024*1024;
     if(size is {IsReadOnly:false}&&(path=="/api/crude/parcels/cost-scope/preview"||path=="/api/crude/parcels/cost-scope/record"))
         size.MaxRequestBodySize=CrudeParcelCostSources.MaximumRequestBytes;
+    if(size is {IsReadOnly:false}&&PortfolioRiskBatch.UsesBatchBodyLimit(path))
+        size.MaxRequestBodySize=PortfolioRiskBatch.MaximumRequestBytes;
     if(size is {IsReadOnly:false}&&(
         path.Equals("/api/exchange-intake/import/settlements",StringComparison.Ordinal)||
         path.Equals("/api/exchange-intake/import/clearing-statements",StringComparison.Ordinal)||
