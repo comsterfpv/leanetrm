@@ -38,6 +38,30 @@ checks run on this branch.
   tests passed (44 tests), with the PPA refusal examples now using current
   reasons. With this change and the next, the full web suite passed (2,838
   tests).
+- **Preference saves in an earlier form.** Migration 0502 requires a new
+  preference save to state every member of the current form and lets it
+  collapse every current sidebar group. A save that names no `contractDisplay`
+  or `assistantSearchHistory`, or collapses a group the sidebar no longer has,
+  is refused with `user_preferences_input`. A save recorded in an earlier form
+  still replays its first outcome, and the validator of recorded versions
+  admits every form a release saved. The page reads a saved profile only in
+  the current form; it starts a profile saved in an earlier form from new
+  preferences and saves nothing until a time zone is chosen and saved. Before
+  the change, four preference unit tests failed: profiles without the history
+  search choice or the contract display were read with defaults, a profile
+  collapsing the earlier sidebar's settings menu was read without it, and a
+  profile in an earlier form was applied with its saved time zone. The
+  operating settings check failed because a save that named no contract
+  display was accepted, and the database refused a save that collapsed Risk,
+  Scheduling, Settlements, Reference Data or Administration. After it, those
+  unit tests passed (43 tests in their three files), as did the operating
+  settings check (35 checks, including migration 0502's refusal of a changed
+  helper, the refusal of each earlier form, a save that collapses every
+  current group and the replay of a save recorded in an earlier form). With
+  the two changes above, every restored project built, the check runner unit
+  tests passed (346 tests), as did the preview check (1,600 checks) and, with
+  its browser scenarios, the assistant workspace check (287 checks, including
+  the history search choice saved in the current form).
 
 ## Removal of compatibility paths written before D541 (local)
 

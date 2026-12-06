@@ -242,6 +242,20 @@ the backup taken before the upgrade.
   is reloaded, and a fit it kept unconfirmed is refused when retried. Every later
   page names one. Fits admitted and surfaces stored without a basis are unchanged
   and are still read as computed under the absolute basis. Prerequisite: none.
+- **Preference saves in an earlier form (migration 0502).**
+  `POST /api/settings/preferences` refuses, with `user_preferences_input`, a save
+  that names no `contractDisplay` or no `assistantSearchHistory`, or that collapses
+  a group the sidebar no longer has (`operations`, `settings` or `admin`). A save
+  may now collapse every current sidebar group; Risk, Scheduling, Settlements,
+  Reference Data and Administration were refused before. A page served by a
+  release before `deploy-36f17562276ad9efe2ab757226995ba01894b48c` saves
+  preferences without the history search choice, so its saves are refused once
+  the migration applies, until the page is reloaded from a later release. A save
+  first sent before the upgrade replays its first outcome when retried, and
+  recorded versions are unchanged. A page now reads a saved profile only in the
+  current form: it starts a profile saved in an earlier form from new
+  preferences, says so, and saves nothing until a time zone is chosen and saved
+  in Profile. Prerequisite: none.
 
 ## Page assistant
 

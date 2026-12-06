@@ -4,20 +4,43 @@ from uuid import uuid4
 
 
 def run_checks(ask, check, owner, trader, agent, query, stamp):
-    def search_preference(enabled):
-        saved = owner.call('settings/preferences')
-        current = saved['current']
-        preferences = current['preferences'] if current else dict(
-            version=1, timeZone='UTC', browseBy='commodity', market=None, marketType='all', tab='prices',
-            sidebarCollapsed=False, libraryCollapsed=False, assistantHidden=False, assistantMinimized=False,
-            collapsedMenus=[], collapsedCurveGroups=[])
-        command = {'operationId': str(uuid4()), 'ownerId': saved['ownerId'],
-                   'expectedVersion': current['version'] if current else 0,
-                   'preferences': {**preferences, 'assistantSearchHistory': enabled}}
-        result = owner.call('settings/preferences', command)
-        check('a saved history preference is owner-bound and retries return its first outcome',
-              result == owner.call('settings/preferences', command)
-              and result['preferences']['assistantSearchHistory'] is enabled)
+    def search_preference(enabled: bool) -> None:
+        saved = owner.call("settings/preferences")
+        current = saved["current"]
+        preferences = (
+            current["preferences"]
+            if current
+            else {
+                "version": 1,
+                "timeZone": "UTC",
+                "browseBy": "commodity",
+                "market": None,
+                "marketType": "all",
+                "tab": "prices",
+                "sidebarCollapsed": False,
+                "libraryCollapsed": False,
+                "assistantHidden": False,
+                "assistantMinimized": False,
+                "collapsedMenus": [],
+                "collapsedCurveGroups": [],
+                "contractDisplay": {
+                    "version": "curve_display_v1",
+                    "contracts": "eligible_contracts_v1",
+                },
+            }
+        )
+        command = {
+            "operationId": str(uuid4()),
+            "ownerId": saved["ownerId"],
+            "expectedVersion": current["version"] if current else 0,
+            "preferences": {**preferences, "assistantSearchHistory": enabled},
+        }
+        result = owner.call("settings/preferences", command)
+        check(
+            "a saved history preference is owner-bound and retries return its first outcome",
+            result == owner.call("settings/preferences", command)
+            and result["preferences"]["assistantSearchHistory"] is enabled,
+        )
 
     def replay(turn):
         operation = query(f"SELECT operation_id FROM assistant.turns WHERE id='{turn['id']}';")
