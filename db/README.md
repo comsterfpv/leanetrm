@@ -26,6 +26,13 @@ application. See [current implementation](../docs/implementation.md) and
 
 Recent schema groups and their contracts:
 
+- [0502](migrations/0502_presentation_perspectives.sql) adds account-owned
+  **Desk perspectives** (`presentation.perspectives`,
+  `presentation.perspective_selection` and immutable
+  `presentation.perspective_requests`) with forced row-level security bound to
+  `security.perspective_identity()`, storing strictly structural sidebar
+  curation and landing views inside one `security.workspace` with D238
+  request-id replay (D545).
 - [0491](migrations/0491_exchange_execution_amendments.sql) reports later
   exchange revisions of a booked execution stream and records reviewed
   amendments of the booked futures trade, or that a revision changed nothing,

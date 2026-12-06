@@ -403,6 +403,10 @@ internal sealed class AssistantWorkspace(PreviewDatabase database,string scope,s
         RequireFacilityContext(operation,request,certificate,true);
         RequireLifecycleContext(operation,request,turn.Pin);
         RequirePin(request.Body,turn.Pin,true);RequirePin(request.Parameters,turn.Pin,true);
+        if(operation.Page==Perspectives.Page)
+            await AsOwner(owner,()=>database.WithIdentity(owner.Profile,AssistantOperations.Permission,
+                async(connection,t)=>{await Perspectives.ValidateProposal(connection,operation.Id,request.Body,t);return true;},ct),
+                new AssistantInvocation(owner.Session){ReadLimit=turn.ReadLimit});
         return new(){["status"]="awaiting_user_approval",["operation"]=id,["proposal"]=new JsonObject{["turnId"]=turn.TurnId.ToString(),["step"]=step},
             ["message"]="Prepared for review. No business change has been saved. The user must review and authorize this exact command in the application."};
     }

@@ -1553,6 +1553,23 @@ D427 additionally saves the human's personal chat-history search opt-in here.
 Turn admission reads and pins that choice on the server; it cannot grant another
 person's data or replace current user/agent authority.
 
+D545 (Phase 1, implemented on PR branch `feat/desk-perspectives-phase1`, pending review/merge) adds account-owned
+**Desk perspectives** (`0502_presentation_perspectives.sql`) strictly inside one
+`security.workspace` — never as a replacement for tenant/workspace isolation.
+A perspective selects built-in permission-filtered desk presets (`All`,
+`Power & ISO`, `Gas`, `Crude`, `LNG`, `Risk & Settlements`) or personal
+sidebar groupings, pinned saved Blotter views, `schedulingDesk` and landing
+view, enforced with forced row-level security (`security.perspective_identity()`),
+D79 layout purity and D238 request-id replay. Inside `All`, `Scheduling` retains
+D461's desk switcher (`Gas | Power | Crude | LNG`). The workspace AI assistant
+can inspect permitted pages (`perspectives.catalog_v1`) and propose
+human-approved saves or switches (`perspectives.save_v1`,
+`perspectives.select_v1`) with a backend-validated plain-language preview.
+Phases 2–3 (panel-scoped assistant prompt cutover, composite `page_report`,
+composed multi-pane docks, selection channels and shared templates) remain
+proposed in
+[desk perspectives and skins](superpowers/specs/2026-12-06-desk-perspectives-and-skins-design.md).
+
 Modules have explicit contracts. The domain and numerical core do not depend on
 web frameworks, persistence libraries, model-provider SDKs or browser state.
 

@@ -17,7 +17,7 @@ import {setupPointTraderMark} from './point-trader-mark-view.js';
 import {setupCurveMarks} from './curve-mark-view.js';
 import {sourceId as curveMarkSourceId} from './curve-mark-model.js';
 
-import {riskReportViews,riskViewNames,riskViews,setupRiskViews} from './risk-views.js';
+import {isRiskView,riskReportViews,riskViewNames,riskViews,setupRiskViews} from './risk-views.js';
 import {setupDeliverySetupSwitch} from './delivery-setup-switch.js';
 import {consoleMenu,consoleViewName} from './console-menu.js';
 import {setupReferenceConsole} from './reference-console.js';
@@ -104,10 +104,11 @@ import {setupShortcutEditor} from './shortcut-view.js';
 import {apiRefusal,readRefusal} from './api-refusal.js';
 import {setupTouProducts} from './tou-products.js';
 import {validateMarketNavigation,navigationGroups,navigationCategories,navigationCurveKind,curveConfigurationAction,type MarketNavigation,type FrameSummary,type CurveConfiguration} from './market-navigation.js';
-import {navigationGroups as sidebarGroups,schedulingDesks,pageGroup,pageAvailable,firstPage} from './navigation-groups.js';
+import {navigationGroups as sidebarGroups,schedulingDesks,pageGroup,pageAvailable,firstPage,type DeskId} from './navigation-groups.js';
 import {setupFacilityViews,facilityViewNames,facilityViews,isFacilityView} from './facilities-views.js';
 import {setupSchedulingDesks} from './scheduling-desks.js';
 import {setupSchedulingRoadmap} from './scheduling-roadmap.js';
+import {setupPerspectives} from './perspectives-view.js';
 import {pagePresentationTarget} from './assistant-walkthroughs.js';
 import {setupAssistant} from './assistant-panel.js';
 import {pageReport,webPage,facilityReportSection,type TradeShown,type PageState,type PageContext,type Place,type PhysicalDesk} from './assistant-pages.js';
@@ -233,7 +234,7 @@ function syncControls(){
   for(const id of ['source-contract','pricing-contract'])select(id).disabled=busy||showAllContracts||!result?.points.length;
   for(const id of ['source-all','pricing-all'])$<HTMLButtonElement>(id).disabled=busy||!result||!result.points.length||(result.points.length<2&&!showAllContracts);
   $('reference-previous').toggleAttribute('disabled',busy||!referencePage||referencePage.offset===0);$('reference-next').toggleAttribute('disabled',busy||!canAdvanceReference());
-  recInventory.sync();settlementStatements.sync();settlementDocuments.sync();exchangeIntake.sync();marginWorkbench.sync();structuredPower.sync();deliverySetup.sync();referenceConsole.sync();riskViewsNav.sync();lifecycle.sync();physicalOperations.sync();pointTraderMark.sync();curveMarks.sync();curveWorkspace.sync();facilities.sync();facilityViewsNav.sync();syncFacilitiesTitle();desks.sync();syncScheduling();futures.sync();futures.follow();administration.sync();accessPolicy.sync();assistantPolicy.sync();issueReportPolicy.sync();issueReports.sync();riskJobs.sync();parties.sync();agentGrants.sync();jobs.sync();endOfDay.sync();dashboard.sync();aiSettings.sync();referenceEditor.sync();dateEditor.sync();priceSetup.sync();volSurfaceDefinitions.sync();deliveryPrices.sync();intervalSeries.sync();intervalCurves.sync();ppa.sync();gas.sync();crude.sync();gasSetup.sync();crudeSetup.sync();marketCalendar.sync();renderCloseBadge();if(initialWorkspaceReady)customCurves.sync();assistant.sync();contractPanel.sync(busy);contractPanel.place();customCurves.place();refreshContextPanels();document.body.setAttribute('aria-busy',String(busy||!!curveRead||!!pageRead?.pending));markWorkspaceReady();
+  recInventory.sync();settlementStatements.sync();settlementDocuments.sync();exchangeIntake.sync();marginWorkbench.sync();structuredPower.sync();deliverySetup.sync();referenceConsole.sync();riskViewsNav.sync();lifecycle.sync();physicalOperations.sync();pointTraderMark.sync();curveMarks.sync();curveWorkspace.sync();facilities.sync();facilityViewsNav.sync();syncFacilitiesTitle();desks.sync();syncScheduling();perspectives.sync();futures.sync();futures.follow();administration.sync();accessPolicy.sync();assistantPolicy.sync();issueReportPolicy.sync();issueReports.sync();riskJobs.sync();parties.sync();agentGrants.sync();jobs.sync();endOfDay.sync();dashboard.sync();aiSettings.sync();referenceEditor.sync();dateEditor.sync();priceSetup.sync();volSurfaceDefinitions.sync();deliveryPrices.sync();intervalSeries.sync();intervalCurves.sync();ppa.sync();gas.sync();crude.sync();gasSetup.sync();crudeSetup.sync();marketCalendar.sync();renderCloseBadge();if(initialWorkspaceReady)customCurves.sync();assistant.sync();contractPanel.sync(busy);contractPanel.place();customCurves.place();refreshContextPanels();document.body.setAttribute('aria-busy',String(busy||!!curveRead||!!pageRead?.pending));markWorkspaceReady();
 
 }
 function renderWorkspaceMode(){
@@ -395,9 +396,9 @@ async function mayLeave(move:Move='discards',modal?:HTMLDialogElement){
 function holdsEdits(){return (page==='curve-marks'&&curveMarks.unsaved())||(page==='market'&&pointTraderMark.unsaved())||(page==='rec-inventory'&&recInventory.unsaved())||(page==='physical-power'&&structuredPower.unsaved())||(page==='schedules'&&(dateEditor.datesUnsaved()||dateEditor.contractsEditing()||schedules.unsaved()))||(page==='configuration'&&priceSetup.editing())||(page==='gas-setup'&&gasSetup.unsaved())||(page==='crude-setup'&&crudeSetup.unsaved())||(page==='lifecycle'&&lifecycle.edited())||(page==='physical-operations'&&physicalOperations.edited())||(page==='facilities'&&facilities.edited())||futures.windowEdits()||(page==='futures'?futures.editing():page==='risk'?riskJobs.edited():page==='reference'?referenceEditor.editing():page==='custom-curves'&&customCurves.holds('edits'));}
 // What the profile dialog does gives up what the Blotter holds, which is asked about with the dialog closed, for a modal dialog keeps the panel, and
 // the question, out of reach. Keeping the amendment leaves the dialog closed and nothing done, which is said, for a closed dialog looks like a done one.
-async function mayLeaveForDialog(notDone:string,move:Move='discards'){
+async function mayLeaveForDialog(notDone:string,move:Move='discards',modal:HTMLDialogElement=$<HTMLDialogElement>('profile-dialog')){
   if(busy)return false;
-  if(await mayLeave(move,$<HTMLDialogElement>('profile-dialog')))return true;
+  if(await mayLeave(move,modal))return true;
   notice(keptWindowEdits?`${notDone}, because you kept the edits in the Blotter’s window.`:page==='futures'?`${notDone}, because you kept the amendment you were editing.`:`${notDone} · your ${page==='physical-operations'?'physical operation':page==='reference'?'reference':page==='risk'?'risk setup':'curve'} edits are unchanged.`);
   return false;
 }
@@ -483,6 +484,7 @@ function renderLayout(){
   sidebar.setAttribute('aria-expanded',String(!collapsed));sidebar.title=collapsed?'Expand navigation':'Collapse navigation';sidebar.setAttribute('aria-label',sidebar.title);
   sidebar.textContent=compactNavigation.matches?(collapsed?'Menu':'Close'):(collapsed?'›':'‹');
   for(const {id} of sidebarGroups){const group=groupNode(id);group.open=collapsed||!prefs.collapsedMenus.includes(id);group.querySelector('summary')!.hidden=collapsed;}
+  perspectives.sync();
   const library=$('library-toggle');library.setAttribute('aria-expanded',String(!prefs.libraryCollapsed));library.setAttribute('aria-label',prefs.libraryCollapsed?'Expand curve list':'Collapse curve list');library.title=prefs.libraryCollapsed?'Expand curve list':'Collapse curve list';$('curves').hidden=prefs.libraryCollapsed;
 }
 function renderTimeZones(){document.querySelectorAll<HTMLElement>('[data-user-time-zone]').forEach(n=>{n.textContent=prefs.timeZone;});}
@@ -1311,6 +1313,11 @@ $('sidebar-menus').addEventListener('click',event=>{
   mobileMenuOpen=false;renderLayout();$('sidebar-toggle').focus({preventScroll:true});
  }
 },true);
+$('perspective-menus').addEventListener('click',event=>{
+ if(compactNavigation.matches&&mobileMenuOpen&&(event.target as Element).closest('button.nav-item:not(:disabled)')){
+  mobileMenuOpen=false;renderLayout();$('sidebar-toggle').focus({preventScroll:true});
+ }
+},true);
 $('library-toggle').onclick=()=>{if(busy)return;prefs.libraryCollapsed=!prefs.libraryCollapsed;renderLayout();persist();};
 for(const {id} of sidebarGroups)groupNode(id).ontoggle=()=>{if(!currentProfile||sidebarIsCollapsed())return;const closed=prefs.collapsedMenus.includes(id),open=groupNode(id).open;if(closed===!open)return;prefs.collapsedMenus=open?prefs.collapsedMenus.filter(k=>k!==id):[...prefs.collapsedMenus,id];persist();};
 function profileError(message=''){text('profile-error',message);$('profile-error').hidden=!message;}
@@ -1344,7 +1351,7 @@ $('sign-out').onclick=()=>void (async()=>{if(!await mayLeaveForDialog('You were 
 async function blotterBack(){if(page==='futures'&&select('snapshot').value){futures.reset('read');await futures.load();}}
 async function loadIdentity(initialAccess?:unknown){
   viewHistory.length=0;inspectedContexts.clear();
-  schedulingRoadmap.show(null);
+  schedulingRoadmap.show(null);perspectives.reset();lastListedBlotterViews='';
   cancelCurveRead();pageRead?.controller.abort();pageRead=undefined;readClient.reset();
   closeConventionDefaults.invalidate();
   gasLocations.reset();$('gas-locations-page').hidden=true;
@@ -1370,8 +1377,12 @@ async function loadIdentity(initialAccess?:unknown){
   }
   // Scheduling then lists the entries of one desk.
   desks.start();
+  if(permissions.length>0)await perspectives.load();
   $('schedule-inspector').hidden=true;
-  const first=openedLink&&pageAvailable(openedLink.page,permissions)?openedLink.page:restoredPage(()=>sessionStorage,administrationScope+':'+exampleId+':'+currentProfile,permissions)??firstPage(permissions);
+  const remembered=restoredPage(()=>sessionStorage,administrationScope+':'+exampleId+':'+currentProfile,permissions);
+  const perspectiveLanding=!openedLink&&!remembered?perspectives.landing():null;
+  const landingPage=perspectiveLanding?.kind==='page'&&pageAvailable(perspectiveLanding.target,permissions)?perspectiveLanding.target:perspectiveLanding?.kind==='blotter_view'&&pageAvailable('futures',permissions)?'futures':null;
+  const first=openedLink&&pageAvailable(openedLink.page,permissions)?openedLink.page:remembered??landingPage??firstPage(permissions);
   // The newest close is chosen between the directory and the first page, which then reads it. A historical view the session
   // kept is not working data, so it chooses nothing.
   let opening:CloseChoice={kind:'none'};
@@ -1383,10 +1394,33 @@ async function loadIdentity(initialAccess?:unknown){
   if(first!==null){
     if(riskLink){await showPage('risk').catch(error=>{unopened=error;});}
     else if(address===undefined){
-    await showPage(first);
-    if(openedLink?.page==='market'&&first==='market')await selectCurve(openedLink.curve).catch(error=>{unopened=error;});else if(openedLink?.page==='vol-surfaces'&&first==='vol-surfaces')await volSurfaces.open(openedLink.product,openedLink.definitionRevisionId).catch(error=>{unopened=error;});
+      const landingDesk=perspectiveLanding&&perspectives.active()?.schedulingDesk;
+      if(first==='new-trade'){
+        await setPage('futures');
+        if(futures.poppedOut())futures.front();
+        else if(select('snapshot').value)await futures.enterEntry();
+        else futures.showEntry();
+      }else if(isRiskView(first)){
+        riskViewsNav.want(first);await showPage('risk');
+      }else if(isFacilityView(first)){
+        if(landingDesk)desks.want(landingDesk);
+        facilityViewsNav.want(first);await showPage('facilities');
+      }else if(perspectiveLanding?.kind==='blotter_view'&&first==='futures'){
+        await setPage('futures');
+      }else{
+        if(landingDesk&&first==='physical-operations'&&landingDesk!=='power')desks.want(landingDesk);
+        await showPage(first);
+      }
+      if(openedLink?.page==='market'&&first==='market')await selectCurve(openedLink.curve).catch(error=>{unopened=error;});else if(openedLink?.page==='vol-surfaces'&&first==='vol-surfaces')await volSurfaces.open(openedLink.product,openedLink.definitionRevisionId).catch(error=>{unopened=error;});
     }else await openReferenceAddress(address).catch(error=>{unopened=error;});
-    if(!$('nav-futures').hidden)await futures.views();
+    if(!$('nav-futures').hidden||pageAvailable('futures',permissions))await futures.views();
+    if(!riskLink&&address===undefined&&perspectiveLanding?.kind==='blotter_view'&&first==='futures'){
+      if(futures.poppedOut())futures.front();
+      else{
+        if(blotterViews.listed.includes(perspectiveLanding.name))await futures.openView(perspectiveLanding.name);
+        if(select('snapshot').value)await futures.open();
+      }
+    }
     closeCheckDue=false; // the read that chose the close is this page's check for a newer one
     if(opening.kind==='choose')askNewestClose(opening.date);
     openedLink=null;
@@ -1753,7 +1787,8 @@ const tickets=productTickets({
 async function ticketBooked(tradeId:string):Promise<void>{if(tickets.active())await futures.bookedExternal(tradeId);}
 // A PPA's durable receipt gives the page back once the Blotter shows the trade's booked facts, before their values (D517).
 async function ppaBooked(receipt:PpaReceipt):Promise<boolean>{return tickets.active()?futures.bookedReleased(receipt):false;}
-const futures=setupFutures({optionFills:optionTicket,lifecycle:()=>leaving(async()=>{if(contextDirty)await applyContext();await setPage('lifecycle');await lifecycle.load();},contextDirty?'discards':'page'),volSurface:openVolSurface,optionChain:openOptionChain,riskReportUrl:id=>riskReportAddress(id,{hosted:hostedPilot,example:exampleId}),narrow:()=>main.clientWidth<dockedGroupsFrom,assistant:{available:()=>can('UseAgents'),inPlace:kind=>assistant.draft(kind==='pivot'?askPivotText:askSelectionText),about:({reference})=>assistant.draft(askAboutText(reference))},window:{kind:'main',entry:{shown:newTradeShown,links:page=>pageAvailable(page,permissions),link:page=>navigate(page)()},example:exampleId as 'baseline'|'exchange',open:(url,target,features)=>window.open(url,target,features)},failed:showFailure,failureCleared:clearFailure,onViews:(listed,shown)=>{blotterViews={listed,shown};renderBlotterViews();},tickets,api,stream:(body,handlers,signal)=>streamBlotter((path,payload,abort)=>responseFor(path,payload,apiRoot,abort),body,handlers,signal),act,busy:()=>busy,updatesBlocked:()=>assistant.working(),canRunRisk:()=>permissions.includes('RunScenario'),canRecordShockDefaults:()=>can('SealMarketDefinitions')&&!historicalContext(),bookingUnavailableReason:()=>bookingFallback({contextDirty,view:knowledgeView(),canBook:permissions.includes('BookTrade')}),knowledge:knowledgeView,contextDirty:()=>contextDirty,zone:()=>prefs.timeZone,profile:()=>administrationScope+':'+currentProfile,onReadContext:(asOf,knownAt)=>showReadContext($('header-calculation-time'),{asOf,knownAt,zone:prefs.timeZone}),notice,curveListed:code=>!!navigation?.curves.some(c=>c.code===code),openCurve,reported:()=>assistant.sync(),unsavedChanged:()=>syncUnloadQuestion(),source:()=>{if(contextDirty)throw Error('Apply the changed market context first.');return {snapshotId:frame().id,convention:directory().futuresConvention,context:historicalContext()};}});
+let lastListedBlotterViews='';
+const futures=setupFutures({optionFills:optionTicket,lifecycle:()=>leaving(async()=>{if(contextDirty)await applyContext();await setPage('lifecycle');await lifecycle.load();},contextDirty?'discards':'page'),volSurface:openVolSurface,optionChain:openOptionChain,riskReportUrl:id=>riskReportAddress(id,{hosted:hostedPilot,example:exampleId}),narrow:()=>main.clientWidth<dockedGroupsFrom,assistant:{available:()=>can('UseAgents'),inPlace:kind=>assistant.draft(kind==='pivot'?askPivotText:askSelectionText),about:({reference})=>assistant.draft(askAboutText(reference))},window:{kind:'main',entry:{shown:newTradeShown,links:page=>pageAvailable(page,permissions),link:page=>navigate(page)()},example:exampleId as 'baseline'|'exchange',open:(url,target,features)=>window.open(url,target,features)},failed:showFailure,failureCleared:clearFailure,onViews:(listed,shown)=>{const serialized=JSON.stringify(listed);const changed=lastListedBlotterViews!==''&&lastListedBlotterViews!==serialized;lastListedBlotterViews=serialized;blotterViews={listed,shown};renderBlotterViews();perspectives.sync();if(changed&&permissions.length>0)void perspectives.refresh(false);},tickets,api,stream:(body,handlers,signal)=>streamBlotter((path,payload,abort)=>responseFor(path,payload,apiRoot,abort),body,handlers,signal),act,busy:()=>busy,updatesBlocked:()=>assistant.working(),canRunRisk:()=>permissions.includes('RunScenario'),canRecordShockDefaults:()=>can('SealMarketDefinitions')&&!historicalContext(),bookingUnavailableReason:()=>bookingFallback({contextDirty,view:knowledgeView(),canBook:permissions.includes('BookTrade')}),knowledge:knowledgeView,contextDirty:()=>contextDirty,zone:()=>prefs.timeZone,profile:()=>administrationScope+':'+currentProfile,onReadContext:(asOf,knownAt)=>showReadContext($('header-calculation-time'),{asOf,knownAt,zone:prefs.timeZone}),notice,curveListed:code=>!!navigation?.curves.some(c=>c.code===code),openCurve,reported:()=>assistant.sync(),unsavedChanged:()=>syncUnloadQuestion(),source:()=>{if(contextDirty)throw Error('Apply the changed market context first.');return {snapshotId:frame().id,convention:directory().futuresConvention,context:historicalContext()};}});
 // The contract panel beside the curve's chart and table: docked when the main area has the room and the assistant is closed, an overlay
 // otherwise, and on a phone a sheet over the page. Closing it returns focus to the contract's row, or else to what opened it.
 const contractPanel=setupContractPanel($('contract-panel'),{
@@ -1928,6 +1963,8 @@ for(const name of ['lifecycle','physical-operations','physical-power','rec-inven
 // Reference Data reopens on the last entry used, or on the first this account has.
 // The saved Blotter views the person lists in the sidebar, each under the Blotter, which is marked while none of them is the view it shows.
 let blotterViews:{listed:string[];shown:string|null}={listed:[],shown:null};
+const openBlotterViewDirect=async(name:string)=>{if(contextDirty)await applyContext();await setPage('futures');if(futures.poppedOut()){futures.front();notice('The Blotter is in its own window, now in front. Choose the saved view there.');return;}await futures.openView(name);if(select('snapshot').value)await futures.open();};
+const openBlotterView=(name:string,confirmed=false)=>confirmed?openBlotterViewDirect(name):leaving(()=>openBlotterViewDirect(name),contextDirty?'discards':'page');
 function renderBlotterViews(){
   const entering=page==='futures'&&newTradeTitle!==null,shown=page==='futures'&&!entering&&blotterViews.listed.includes(blotterViews.shown??'')?blotterViews.shown:null;
   $('nav-new-trade').classList.toggle('active',entering);
@@ -1936,10 +1973,58 @@ function renderBlotterViews(){
     const entry=document.createElement('button'),icon=document.createElement('span'),label=document.createElement('span');
     entry.type='button';entry.className='nav-item nav-view';entry.classList.toggle('active',name===shown);entry.title=entry.ariaLabel=`Blotter view · ${name}`;entry.disabled=busy;
     icon.className='nav-icon';icon.ariaHidden='true';icon.textContent='▤';label.className='nav-text';label.textContent=name;entry.append(icon,label);
-    entry.onclick=()=>leaving(async()=>{if(contextDirty)await applyContext();await setPage('futures');if(futures.poppedOut()){futures.front();notice('The Blotter is in its own window, now in front. Choose the saved view there.');return;}await futures.openView(name);if(select('snapshot').value)await futures.open();},contextDirty?'discards':'page');
+    entry.onclick=()=>void openBlotterView(name);
     return entry;
   }));
 }
+const perspectives=setupPerspectives({
+  api,act,busy:()=>busy,mayLeave:()=>mayLeaveForDialog('The perspective was not changed',contextDirty?'discards':'page',$<HTMLDialogElement>('perspective-dialog')),
+  openPage:async(id:string,schedulingDesk:DeskId|null,confirmed=false)=>{
+    if(!pageAvailable(id,permissions))return;
+    const deliveriesDesk=schedulingDesk&&schedulingDesk!=='power'?schedulingDesk:null;
+    if(confirmed){
+      if(id==='new-trade'){
+        if(contextDirty)await applyContext();
+        await setPage('futures');
+        if(futures.poppedOut()){futures.front();return;}
+        if(select('snapshot').value)await futures.enterEntry();else futures.showEntry();
+        return;
+      }
+      const basePage=isRiskView(id)?'risk':isFacilityView(id)?'facilities':id;
+      if(contextDirty&&readsContext.includes(basePage))await applyContext();
+      if(isRiskView(id)){if(page==='risk')riskViewsNav.select(id);else{riskViewsNav.want(id);await showPage('risk');}return;}
+      if(isFacilityView(id)){if(schedulingDesk)desks.want(schedulingDesk);facilityViewsNav.want(id);await showPage('facilities');return;}
+      if(id==='physical-operations'&&deliveriesDesk){
+        if(deliveriesHeld(deliveriesDesk)){explainDeliveriesHeld();return;}
+        desks.want(deliveriesDesk);
+      }
+      await showPage(id);
+      return;
+    }
+    if(id==='new-trade'){$('nav-new-trade').click();return;}
+    if(id==='reference'){await navigate('reference')();return;}
+    if(isRiskView(id)){riskViewsNav.open(id);return;}
+    if(isFacilityView(id)){
+      await facilityViewsNav.open(id,schedulingDesk?()=>desks.want(schedulingDesk):undefined);
+      return;
+    }
+    if(id==='physical-operations'&&deliveriesDesk){
+      if(deliveriesHeld(deliveriesDesk)){explainDeliveriesHeld();return;}
+      await navigate('physical-operations',()=>desks.want(deliveriesDesk))();
+      return;
+    }
+    await navigate(id)();
+  },
+  openBlotterView,
+  currentState:()=>({
+    page,
+    entering:page==='futures'&&newTradeTitle!==null,
+    blotterView:page==='futures'&&newTradeTitle===null&&blotterViews.listed.includes(blotterViews.shown??'')?blotterViews.shown:null,
+    riskView:riskViewsNav.current(),
+    facilityView:facilities.view(),
+    inReference:pageGroup(page)==='Reference Data',
+  }),
+});
 $('curve-power').onclick=navigate('power');
 
 // What the page shows, as the assistant's Looking at reports it and an ask sends it (docs/ai-assistant.md §8, §10.1).
@@ -2154,13 +2239,14 @@ function tableName(code:string){
 $('assistant-hide').onclick=()=>{prefs.assistantMinimized=true;persist();assistant.sync();};
 const assistant=setupAssistant({launcherHidden:()=>prefs.assistantHidden,launcherMinimized:()=>prefs.assistantMinimized,restoreLauncher:()=>{prefs.assistantMinimized=false;persist();},api,root:apiRoot,identity:()=>administrationScope+':'+currentProfile,zone:()=>prefs.timeZone,
   // What the assistant changed is read again where the person is: New trade's page reads nothing of it and stays.
-  changed:async()=>{if(!unsaved()&&!(page==='futures'&&futures.entry()))await showPage(page);},
+  changed:async()=>{const canMove=!unsaved()&&!perspectives.unconfirmed()&&!(page==='futures'&&futures.entry());const navigated=await perspectives.refresh(canMove);if(canMove&&!navigated)await showPage(page);},
   presentationRevision:()=>futures.presentationRevision(),
   presentationLocate:step=>{
     if(step.kind==='go'){
       // A ticket is opened from the Blotter's own button where the Blotter is shown, and from New trade's sidebar entry anywhere else.
       const id=step.target.page.startsWith('blotter_new_')?(page==='futures'&&!futures.entry()?'futures-new':'nav-new-trade'):step.target.page.startsWith('blotter')?'nav-futures':'nav-'+webPage(step.target.page);
       const control=$(id);if(control?.getClientRects().length&&!control.closest('[hidden]'))return control;
+      if(!perspectives.isAll()&&id.startsWith('nav-')){const curated=perspectives.locatePage(id.slice(4));if(curated)return curated;}
       // A Scheduling entry of another desk is reached through that desk's control.
       const chip=id.startsWith('nav-')?desks.chip(id.slice(4)):null;return chip?.getClientRects().length&&!chip.closest('[hidden]')?chip:null;
     }
@@ -2170,7 +2256,7 @@ const assistant=setupAssistant({launcherHidden:()=>prefs.assistantHidden,launche
     signal.throwIfAborted();
     if(step.kind==='go'){
       if(navigation?.live)throw Error('Pause live data yourself before a walkthrough moves pages.');
-      if(unsaved()||futures.windowEdits())throw Error('Finish unsaved changes before moving.');
+      if(unsaved()||futures.windowEdits()||perspectives.unconfirmed())throw Error('Finish unsaved changes before moving.');
       if(busy)throw Error('The page is busy.');
       await acting(act,async()=>{try{await showTarget(step.target.page,step.target.selection,step.target.kind,signal);if(step.target.page.startsWith('blotter')&&!entryReports.includes(step.target.page))await futures.valued();signal.throwIfAborted();}catch(error){if(!signal.aborted)throw error;}});signal.throwIfAborted();return step.target.page.startsWith('blotter')?futures.presentationTarget():pagePresentationTarget(main);
     }
@@ -2182,7 +2268,7 @@ const assistant=setupAssistant({launcherHidden:()=>prefs.assistantHidden,launche
   },
   available:()=>can('UseAgents'),pageAvailable:()=>page!=='configuration'&&page!=='curve-marks'&&page!=='exchange-intake'&&page!=='margin',pageBusy:()=>busy,act,place,names:()=>({curve:curveName,table:tableName}),
   // The Blotter popped out of this window may hold edits a move gives up, whichever page this window shows.
-  trade:()=>futures.report().trade?.reference,unsaved:()=>unsaved()||futures.windowEdits(),open:target=>showTarget(target.page,target.selection,target.kind),
+  trade:()=>futures.report().trade?.reference,unsaved:()=>unsaved()||futures.windowEdits()||perspectives.unconfirmed(),open:target=>showTarget(target.page,target.selection,target.kind),
   // A proposed curve or a saved draft opens under the header the page shows (D260).
   go:async target=>{
     if(target.context.mode==='operational'){
@@ -2203,7 +2289,7 @@ onWorkspaceLeave(()=>{
 const askBeforeUnload=(event:BeforeUnloadEvent)=>{if(sessionEnded)return;event.preventDefault();event.returnValue='';};
 let askingBeforeUnload=false;
 function syncUnloadQuestion(){
-  const holds=recInventory.unsaved()||structuredPower.unsaved()||futures.editing()||customCurves.editing()||page==='schedules'&&dateEditor.contractsUnsaved()||page==='configuration'&&priceSetup.unsaved()||futures.windowEdits()||riskJobs.edited()||riskJobs.unconfirmed()||facilities.edited()||pointTraderMark.unsaved()||pointTraderMark.pending()||curveMarks.unsaved()||curveMarks.pending();
+  const holds=perspectives.unconfirmed()||recInventory.unsaved()||structuredPower.unsaved()||futures.editing()||customCurves.editing()||page==='schedules'&&dateEditor.contractsUnsaved()||page==='configuration'&&priceSetup.unsaved()||futures.windowEdits()||riskJobs.edited()||riskJobs.unconfirmed()||facilities.edited()||pointTraderMark.unsaved()||pointTraderMark.pending()||curveMarks.unsaved()||curveMarks.pending();
   if(holds===askingBeforeUnload)return;
   askingBeforeUnload=holds;
   if(holds)window.addEventListener('beforeunload',askBeforeUnload);else window.removeEventListener('beforeunload',askBeforeUnload);

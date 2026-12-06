@@ -208,6 +208,7 @@ before metadata work and between operations; the configured read bound is unchan
 | Jobs/infrastructure | Existing directory, job creation/update/control and typed node operations |
 | Administration/AI | Account, provider/model configuration, agent creation, Publish and Retire, usage and page guidance |
 | [Issue reports](issue-reports.md#the-assistant) | The person's own reports, and a drafted report for their authorization (D467) |
+| Desk perspectives (D545, PR branch) | Current-only catalog read (`perspectives.catalog_v1`) and human-approved personal perspective save/select (`perspectives.save_v1`, `perspectives.select_v1`) with a backend-validated plain-language review preview; deletion is excluded |
 
 The browser reports selected retained risk jobs and displayed delivery/interval
 windows when available. Their pointers are re-read through the backend; browser

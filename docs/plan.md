@@ -12,6 +12,20 @@ weighted minute rollover, with controlled-clock checks preserving exact
 threshold and decay expectations. Repository CI, attested release publication
 and hosted deployment retain their separate evidence gates.
 
+D545 (Phase 1, implemented and verified on PR branch `feat/desk-perspectives-phase1`;
+pending review, merge and deployment): account-owned **Desk perspectives** strictly within one
+`security.workspace` (`0502_presentation_perspectives.sql`,
+`src/OpenEtrm.Api/Perspectives.cs`, top-of-sidebar Perspective switcher,
+personal perspective editor, pinned Blotter views, `All` preserving D461
+`#scheduling-desks`, and workspace assistant `perspectives.catalog_v1`,
+`perspectives.save_v1` and `perspectives.select_v1` with backend-validated
+plain-language review previews). Remaining in Phases 2–3: panel-scoped
+assistant prompt cutover (`assistant.prompt_panel_scopes`, multi-panel
+`assistant.turn_instruction_pins`, canonical composite `page_report`),
+composed multi-pane docks with typed selection channels, and optional
+workspace-shared read-only templates; see
+[desk perspectives and skins](superpowers/specs/2026-12-06-desk-perspectives-and-skins-design.md).
+
 D534 merged the supported workspace booking ceiling of 100,000 trades and the futures Blotter pivot bound of 100,000 position rows. PR #492 merged a validation-only audit of the published migration result; performance above 256 trades or positions remains unqualified.
 
 

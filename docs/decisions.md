@@ -13417,7 +13417,6 @@ replays withheld older migrations must apply them before 0490, because they
 alter trade tables under their former names; the preview does so for the two
 flows that replay such a chain.
 
-
 ## D543 — Reviewed application of later exchange revisions to a booked trade
 
 Date: 2026-12-05. Status: implemented; merged in PR #513. It is step 1 of the
@@ -13529,3 +13528,88 @@ See [the implementation contract](crude-parcel-cost.md#f1f2-implementation-bound
 for limits, API capabilities and remaining qualifications. The implementation
 preserves the financial choices in F0; it selects only these bounded engineering
 contracts and no live accounting policy.
+
+## D545 — Desk perspectives (Phase 1)
+
+Status: decided by the owner (2026-12-06); Phase 1 implemented on PR branch
+`feat/desk-perspectives-phase1` (pending review, merge and deployment). Phases 2–3
+remain proposed in
+[desk perspectives and skins](superpowers/specs/2026-12-06-desk-perspectives-and-skins-design.md).
+
+### Why
+
+LeanETRM serves both cross-asset portfolio work (Blotter, Risk, bilateral
+Settlements, Accounting close, Reference Data, Administration) and commodity-
+or instrument-specific desk work (Operating facilities, Gas/Power/Crude/LNG
+scheduling desks, and planned ISO Power and logistics workbenches). Only
+`Scheduling` previously offered a desk switcher (`D461`), while other groups
+remained flat. Reusing `security.workspaces` to split desks would break
+cross-commodity instruments (such as Heat-Rate Call Options and Thermal Tolls),
+multi-commodity Blotter/Risk/VaR runs and shared counterparty settlements.
+
+### The decision
+
+- **Strictly presentation within one `security.workspace`.** The UI labels this
+  layer **Perspectives**, distinct from `security.workspaces`. All commodities
+  stay in one shared ledger, curve graph, risk engine and authorization boundary.
+  A perspective curates sidebar groups, pinned saved Blotter views, optional
+  `schedulingDesk` selection and landing view for the current human account.
+- **Built-in presets and `All` compatibility.** The managed backend dynamically
+  computes six built-in presets (`All`, `Power & ISO`, `Gas`, `Crude`, `LNG`,
+  `Risk & Settlements`) filtered by the caller's live permissions; empty
+  curated presets are omitted, while `All` is always available and
+  non-deletable. Inside `All`, `Scheduling` retains `#scheduling-desks`
+  (`Gas | Power | Crude | LNG`, D461) so shared `Trade deliveries` remains
+  switchable by desk; curated presets and personal perspectives apply their
+  declared `schedulingDesk` automatically.
+- **D79 layout purity and closed `version: 1` schema.** Migration
+  `0502_presentation_perspectives.sql` adds `presentation.perspectives`,
+  `presentation.perspective_selection` and `presentation.perspective_requests`
+  with forced row-level security bound to `security.perspective_identity()`
+  (`SECURITY DEFINER`, owned by `openetrm_security_owner`). Only active human
+  sessions with an unexpired request context, no agent delegation, no API token,
+  no pilot run and at least one current workspace permission can read or mutate
+  perspectives; hosted accounts require a bound hosted session. Definitions
+  accept only the closed Phase 1 `version: 1` contract (strict duplicate-key
+  and lone-surrogate refusal, `<= 24,000` UTF-8 bytes in PostgreSQL `jsonb`,
+  at most 20 personal perspectives per account, 1–8 groups, 1–16 entries per
+  group, reserved preset names rejected). Financial context fields (`asOf`,
+  `snapshotId`, `knownAt`), valuation policies and unimplemented Phase 2 fields
+  (`defaultFilters`, `docks`) are refused with `perspective_invalid`.
+- **D238 idempotency, concurrency and unavailable-entry honesty.** Writes
+  (`POST /api/perspectives/save`, `/delete`, `/select`) acquire a per-account
+  transaction advisory lock, recheck `security.perspective_identity()`, replay
+  identical `requestId` outcomes from immutable `presentation.perspective_requests`
+  (before validating current mutable state so post-deletion retries replay
+  faithfully) and reject conflicting reuse (`perspective_request_conflict`) or
+  stale `expectedVersion` (`perspective_conflict`). Deleting the active
+  personal perspective atomically resets selection to `preset: all`. When later
+  permission changes or Blotter view deletions invalidate a saved entry,
+  `GET /api/perspectives/catalog` flags `unavailableEntries` (`permission_unavailable`
+  or `blotter_view_missing`) so live navigation omits them and the editor shows
+  plain-language notices without silently substituting another page.
+- **Historical views and leave guards.** Direct human perspective saves,
+  deletes and switches remain permitted while viewing historical market or
+  knowledge contexts (matching `presentation.table_views`,
+  `presentation.dashboard_layouts` and `presentation.user_preferences`), never
+  mutating financial data or header context coordinates. Switching perspectives
+  respects `mayLeave` unsaved-edit prompts and retains unconfirmed
+  `PendingCommand` retries across leave and unload checks.
+- **Workspace AI assistant integration.** `AssistantOperations` registers
+  `perspectives.catalog_v1` (read, `CurrentOnly = true`, `NeedsFinancialContext = false`)
+  and approval-required `perspectives.save_v1` (with optional atomic `activate`)
+  and `perspectives.select_v1` under `UseAssistantWorkspace`; deletion is
+  excluded from assistant operations. `/api/assistant/actions/review` attaches
+  a backend-validated plain-language preview (`action`, target `existingName` /
+  `targetFound` / `versionMatches`, landing view, included groups, hidden pages
+  relative to `All`, missing Blotter views or unauthorized pages) rendered in
+  the review dialog with raw JSON inside `Audit & technical details`.
+
+### Remaining scope (Phases 2–3)
+
+Panel- and capability-scoped assistant prompt cutover (retiring
+`assistant.is_prompt_page(text)` and single-row `assistant.turn_prompt_pins` in
+favor of `assistant.prompt_panel_scopes`, multi-panel
+`assistant.turn_instruction_pins` and canonical composite `page_report`),
+composed multi-pane docks with typed selection channels, and optional
+workspace-shared read-only templates remain proposed and unimplemented.

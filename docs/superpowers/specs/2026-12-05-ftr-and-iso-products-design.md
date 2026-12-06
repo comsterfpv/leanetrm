@@ -194,7 +194,7 @@ Consistent with [iso-settlement-charges.md](../../iso-settlement-charges.md):
 
 #### UI & API
 - `GET/POST /api/iso/markets`, `/api/iso/network-models`, `/api/iso/nodes`, `/api/iso/lmp-components`, `/api/iso/auctions/clearing-prices` (read under `ReadMarketData`; write under `WriteMarketDefinitions`/`SealMarketDefinitions` or `ImportObservations`).
-- Presentation-only shared-table views under **Reference Data → Power & ISO Markets** (ISO contracts & node registry) and **Markets → ISO Auctions & LMPs** (multi-component LMP viewer + hosted-safe clearing-price file importer).
+- Presentation-only shared-table views under **Reference Data → Power & ISO Markets** (ISO contracts & node registry) and **Markets → ISO LMPs & Nodes** (multi-component LMP viewer, server-paged Pnode/nodal mark search, and hosted-safe clearing-price file importer).
 
 #### Acceptance Gate (Slice 1)
 - Independent unit & DB checks: all 7 ISO market rules seeded synthetically and validated; MISO fixed-EST (`-18000`) produces exact 24 hours on spring-forward and fall-back dates; PJM/ERCOT produce 23/25 hours on DST transitions; PJM native 5-minute RT grid produces 276/288/300 intervals on 23/24/25-hour days; NYISO `-1` congestion sign identity verified; PJM 4-component LMP sum mismatch refuses atomically; nodal vs. option auction clearing price and `price_unit_basis` constraints (`per_mw_hour` vs. `per_mw_period` vs. `per_mw_calendar_day`) enforced; D238 replay and D375 historical cutoff visibility proven.
@@ -233,9 +233,13 @@ Consistent with [iso-settlement-charges.md](../../iso-settlement-charges.md):
 - `settlement_data.iso_ftr_account_hour_determinations`, `settlement_data.iso_ftr_trade_target_determinations`, and `settlement_data.iso_ftr_payments` (preserving native account-hour funded cash, trade-level contractual targets, pass-through bilateral cash, and auction-cost installment payments separately).
 
 #### UI & API
-- `New trade → Power → FTR / CRR` guided booking ticket (single path entry, secondary transfer with explicit `entitlement_settlement_basis`) + `Markets → ISO Auctions → Award intake` bulk staged importer with preview & atomic review/book.
-- Blotter & Position inspection drawer showing path summary, valuation policy, remaining/settled hours, contractual `TargetAllocationPv`, `AcquisitionCostPv`, `NetPresentValue`, and monthly/hourly schedule drill-down; Account Funding tab showing native `(ParticipantAccount, OperatingHour)` netted targets, hourly funding ratios, shortfalls, and separate monthly/annual excess allocations.
-- `Risk` workspace automatically picks up nodal congestion factors and path spread factors through standard `ValuationPortfolio` base/up/down repricing—zero product-specific risk engine branches.
+- Dedicated **`Trading → ISO Power → FTRs & Auctions`** workbench (multi-view workspace following the `Risk` / `Facilities` pattern) using shared filterable tables (`renderDataGrid`):
+  - **Auctions:** browse ISO auction rounds, nodal and path clearing prices (`per_mw_hour` / `per_mw_period` / `per_mw_calendar_day`), round-over-round clearing comparisons, and hosted-safe **Award intake** bulk staging with preview and reviewed atomic booking.
+  - **FTRs / CRRs:** path portfolio filtered by ISO market, planning year/period, auction round, TOU class, and source/sink node, with server-side paging and drill-down into schedules and valuation policy.
+  - **Account Funding:** native `(ParticipantAccount, OperatingHour)` netted target allocations, certified hourly funding ratios, shortfalls, and separate monthly/annual excess allocations (owned at participant-account scope rather than inside a single-trade Blotter drawer).
+- `New trade → Power → FTR / CRR` guided booking ticket for manual single-path entry and secondary bilateral transfers (with explicit `entitlement_settlement_basis`), plus link tile to `FTRs & Auctions` for bulk auction award intake.
+- **Blotter & Position inspection drawer:** booked FTR/CRR holdings appear alongside all other assets in the shared Blotter (with server-side paging/filtering for large nodal books), with the position drawer showing path summary, valuation policy, remaining/settled hours, contractual `TargetAllocationPv`, `AcquisitionCostPv`, `NetPresentValue`, and monthly/hourly schedule drill-down.
+- **`Risk` workspace** automatically picks up nodal congestion factors and path spread factors through standard `ValuationPortfolio` base/up/down repricing—zero product-specific risk engine branches.
 
 #### Acceptance Gate (Slice 2)
 - Independent numerical oracles for:
@@ -289,6 +293,13 @@ Consistent with [iso-settlement-charges.md](../../iso-settlement-charges.md):
     - `pjm_ftr_credit_v1`: per-path historical/MTA exposure plus explicit undiversified / minimum per-MWh floor (`$0.10/MWh` or versioned tariff parameter, passed explicitly from the pinned rule version—never hardcoded silently).
     - `ercot_crr_credit_v1`: forward auction exposure and negative-value obligation credit buffer using explicit certified parameters.
 
+#### UI & API
+- Extends **`Trading → ISO Power → FTRs & Auctions`** with:
+  - **Bid Portfolios & Reconciliation:** stage pre-auction price/MW bid blocks per round and reconcile against imported Slice 2 award batches (cleared MW, rejected bids, clearing margin, and credit headroom).
+  - **ARRs & Conversions:** view LSE-allocated ARRs by delivery year/stage and invoke reviewed `arr.convert_to_ftr` self-schedule conversions with conserved MW lineage.
+  - **FTR / CRR Options:** inspect option holdings, explicit option settlement policy (`standard_da_spread_option_v1`, `ercot_crr_option_hub_lz_v1`, `ercot_rn_ptp_option_derated_v1`), and Bachelier/MTA valuation inputs.
+- Extends **`Risk → Margin`** with an **ISO FTR Credit** methodology tab (`pjm_ftr_credit_v1`, `ercot_crr_credit_v1`, `InternalEstimate` provenance).
+
 #### Acceptance Gate (Slice 3)
 - Independent numerical verification of `BachelierSpreadCall` against high-precision quadrature across negative, zero, and positive forward spreads ($S \in \{-50, -5, 0, +5, +50\}$ USD/MWh, including deep-OTM non-negativity check), finite-difference Delta/Gamma/Vega checks, and exact convergence to $\max(0, S)$ as $\nu \to 0^+$.
 - **ERCOT Option Admission & §7.9.1.2 Settlement Oracles:**
@@ -323,6 +334,12 @@ Consistent with [iso-settlement-charges.md](../../iso-settlement-charges.md):
 
 #### Relational Schema (Proposed Additive Migration `NNNN_iso_virtuals.sql`)
 - `trading.iso_virtual_instruments`, `trading.iso_virtual_hourly_slots`, `trading.iso_virtual_trades`, `trading.iso_virtual_award_intake_batches`, `settlement_data.iso_virtual_determinations`.
+
+#### UI & API
+- Dedicated **`Trading → ISO Power → Virtuals`** workbench using shared filterable tables (`renderDataGrid`):
+  - **Operating-Day Matrix:** inspect cleared DA awards (`INC`, `DEC`, `UTC`, `DAM_PTP`) across the exact 23/24/25 native DST hours alongside live RT forward/intraday marks and realized RT LMP/SPP settlements, with server-computed hourly and operating-day DART P&L.
+  - **Daily Award Intake:** hosted-safe CSV/JSON DA cleared-award importer grouping hourly rows into operating-day strips with preview, account-to-book mapping, and D238 idempotent booking.
+- Booked operating-day virtual strips remain visible in the cross-asset **Blotter** and flow natively into **`Risk`** intraday RT exposure repricing.
 
 #### Acceptance Gate (Slice 4)
 - Independent hourly oracles for PJM INC, DEC, and UTC (including 23/25-hour DST operating days, exact equivalence between equal-weighted 12x5-minute RT LMP aggregation and hourly-integrated RT LMP for flat virtual MW, and explicit marginal-loss policy toggle) and ERCOT Virtual Offer/Bid and DAM PTP (proving exact 4x15-minute RT SPP aggregation and refusal on missing 15-minute intervals).
@@ -376,8 +393,9 @@ Consistent with [iso-settlement-charges.md](../../iso-settlement-charges.md):
   - Explicit service-type catalog per ISO (`reg_up`, `reg_down`, `reg_a`, `reg_d`, `spin_reserve`, `non_spin_reserve`, `ercot_rrs`, `ercot_ecrs`, `supplemental_reserve`, `ramp_up`, `ramp_down`), market timeframe (`DA` | `RT`), reserve zone/node, native interval grid (60m / 15m / 5m), awarded MW, clearing price (`ancillary_clearing_price`), and optional explicit mileage/performance factor series (required for PJM RegD/RegA performance-adjusted settlement; refused if omitted when required by the service rule).
   - Optional explicit foreign-key link to an owned `OperatingFacilities` asset (thermal generator or battery) for co-optimized revenue attribution without conflating ancillary service awards with energy delivery schedules.
 
-#### Relational Schema & Acceptance Gate (Slice 6)
+#### Relational Schema, UI & Acceptance Gate (Slice 6)
 - Proposed additive migration `NNNN_iso_capacity_and_ancillary.sql` (`trading.iso_capacity_*`, `trading.iso_ancillary_*`, `settlement_data.iso_capacity_determinations`, `settlement_data.iso_ancillary_determinations`).
+- Dedicated **`Trading → ISO Power → Capacity & Ancillary`** view (delivery-year RPM/ICAP/FCM/PRA obligations and DA/RT ancillary awards with explicit links to `Operating facilities`), alongside `New trade → Power` entry tickets and cross-asset Blotter/Risk visibility.
 - Independent numerical checks for PJM RPM leap-year MW-day totals, NYISO ICAP MW-month, ERCOT capacity refusal, PJM RegD capacity+mileage+performance score settlement, ERCOT ECRS/RRS DA clearing vs. Slice 5 statement reconciliation, and D516 cross-book unit reuse.
 
 ---
@@ -394,8 +412,9 @@ Consistent with [iso-settlement-charges.md](../../iso-settlement-charges.md):
 - **Link to `OperatingFacilities` and `PpaInstrument`:** Resource-level DA awards and RT meters reference an existing facility/PPA resource ID explicitly (shared quantity observation, independent financial settlement owner per D417 and `docs/physical-lifecycle-design.md`).
 - **End-to-End Shadow Settlement Closure:** Feeds DA energy, native 5-minute / 15-minute RT imbalance, and IBT determinants directly into Slice 5's ISO settlement reconciliation engine, closing the full front-to-back ISO power desk loop across all seven product families.
 
-#### Relational Schema & Acceptance Gate (Slice 7)
+#### Relational Schema, UI & Acceptance Gate (Slice 7)
 - Proposed additive migration `NNNN_iso_physical_schedules_and_imbalance.sql`.
+- Dedicated **`Scheduling → Power → ISO Schedules & Dispatch`** entry alongside `REC inventory`, managing resource DA awards, IBTs, and 5-minute / 15-minute metered RT deviations linked to `Operating facilities` and `PPAs`.
 - **PJM varying-output 5-minute RT settlement oracle:** Zero DA award, `2 MW` metered output at `100 USD/MWh` across the first six 5-minute intervals (`1 MWh`) and `0 MW` at `-100 USD/MWh` across the last six 5-minute intervals (`0 MWh`) ⇒ native 5-minute balancing settlement = `+100 USD` (explicitly proving hourly-averaged `1 MWh × 0 USD/MWh = 0 USD` is rejected and never computed).
 - Independent synthetic cases for a PJM thermal/battery resource (hourly DA schedule + native 5-minute RT deviation + RegD ancillary award + participant-hour funded FTR hedge + RPM capacity obligation reconciled on a single multi-line PJM settlement statement with S+5 and S+55 resettlements) and an ERCOT resource (hourly DA award vs. 15-minute metered RT imbalance + CRR + ECRS + DAM PTP reconciled on an ERCOT settlement statement).
 
@@ -413,11 +432,19 @@ Consistent with [iso-settlement-charges.md](../../iso-settlement-charges.md):
   - ISO settlement statements, reconciliation, disputes, and obligation acceptance (Slice 5): `ReadSettlementStatements` for reads, with explicit write/review permissions matching the D515/D523 counterparty statements authorization model.
 
 ### Presentation-Only GUI Navigation
-- **Reference Data:** `Power & ISO Markets` (ISO market contracts, TOU class bindings, network models, Pnodes, node remaps).
-- **Markets:** `ISO LMPs & Auctions` (multi-component LMP viewer, hosted-safe clearing-price and award-file importer).
-- **Trading → New trade → Power:** `FTR / CRR`, `ARR`, `ISO Virtual`, `ISO Capacity`, `Ancillary Service`, `ISO Energy Schedule` (each added only in the slice that implements its backend contract—never shipping placeholder/inert forms).
-- **Risk:** Native integration into existing `Risk`, `P&L`, `Scenarios`, and `VaR` views (plus ISO FTR Credit tab under `Risk → Margin` in Slice 3).
-- **Settlements:** `ISO Statements` (Slice 5: statement register, charge-code reconciliation, resettlement chain, disputes, commercial cash acceptance).
+ISO products span both the **shared cross-asset backbone** (`Blotter`, `New trade`, `Risk`, `Reference Data`) and **dedicated Power / ISO workbenches** whose working units are auction rounds, participant accounts, operating-day matrices, and ISO charge-code statements. Under [desk perspectives and skins](2026-12-06-desk-perspectives-and-skins-design.md), these registered views are curated together in the built-in **`Power & ISO`** perspective and can be composed into user- or assistant-proposed skins without crowding non-power desks:
+
+- **Trading → ISO Power** (dedicated multi-view workbench, added slice by slice):
+  - **`FTRs & Auctions`** (Slices 2–3): auction clearing explorer, pre-auction bid portfolios and bid-vs-award reconciliation, hosted-safe award intake, FTR/CRR obligation and option path book, ARR allocations and self-schedule conversions, and participant-account hourly congestion funding + monthly/annual excess allocations.
+  - **`Virtuals`** (Slice 4): operating-day 23/24/25-hour DA-vs-RT matrix (`INC`, `DEC`, `UTC`, `DAM_PTP`), intraday live DART P&L, and bulk daily award intake.
+  - **`Capacity & Ancillary`** (Slice 6): delivery-year RPM/ICAP/FCM/PRA obligations and DA/RT ancillary awards linked to `Operating facilities`.
+- **Trading → New trade → Power:** `FTR / CRR`, `ARR`, `ISO Virtual`, `ISO Capacity`, `Ancillary Service`, `ISO Energy Schedule` (manual single-contract tickets plus link tiles to bulk intake workbenches; each added only in the slice that implements its backend contract—never shipping placeholder/inert forms).
+- **Trading → Blotter:** cross-asset portfolio view across all booked ISO trades alongside swaps, futures, PPAs, gas, crude, and LNG, using server-side paging/filtering for high-cardinality FTR/Virtual books.
+- **Markets → ISO LMPs & Nodes** (Slice 1): multi-component LMP browser (`Total`, `Energy`, `Congestion`, `Loss` at 5m/15m/60m cadences), server-paged Pnode/nodal mark search (distinct from the forward-curve card board), and hosted-safe clearing-price file importer.
+- **Scheduling → Power:** `ISO Schedules & Dispatch` (Slice 7: DA awards, IBTs, 5m/15m metered RT deviations) alongside existing `REC inventory`.
+- **Risk:** native integration into existing `Risk`, `P&L`, `Scenarios`, and `VaR` views (plus `ISO FTR Credit` methodology tab under `Risk → Margin` in Slice 3).
+- **Settlements → ISO Statements** (Slice 5): statement register, charge-code reconciliation, S+5/S+55/S+180 resettlement chains, disputes, and commercial cash acceptance (kept distinct from bilateral counterparty `Statements`).
+- **Reference Data → Power & ISO Markets** (Slice 1): ISO market contracts, TOU class bindings, versioned network models, Pnodes, and node remaps.
 - Every view follows OpenETRM UI rules: shared filterable tables (`renderDataGrid`), server-computed totals/summaries, strictly factual and operational copy devoid of marketing slogans or filler, plain domain language (`display-labels.ts`), user-timezone timestamp formatting (`user-time-display.ts`, `zonedInput`/`zonedField`), date-only `UtcPaymentDay` for operating/payment days, and `<details>` "Audit & technical details" blocks for UUIDs, SHA-256 digests, and rule/model versions.
 
 ---

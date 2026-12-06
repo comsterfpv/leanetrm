@@ -990,6 +990,7 @@ class CheckAllTests(unittest.TestCase):
                     "--vol-surface-model-slice-vegas",
                     "--curve-vol-term-structures",
                     "--programmatic-api",
+                    "--perspectives",
                     "--close-risk",
                     "--automation",
                     "--live-calculation",

@@ -142,6 +142,9 @@ internal static class AssistantOperations
         // A person reports an issue from whatever page they are on, so these belong to no page of their own.
         // Looking a report up, resending it, giving it up and the workspace policy stay the person's own controls.
         Add(IssueReports.Page,IssueReports.Submit,true,"!issue-reports","issue-reports");
+        // A person curates their own desk perspectives from any page, so these belong to no single page.
+        // Deletion stays the person's own control in the perspective editor.
+        Add(Perspectives.Page,Permission,true,"!perspectives/catalog","perspectives/save perspectives/select");
         return result.AsReadOnly();
     }
     public static AssistantOperation? Find(string id)=>Catalog.SingleOrDefault(o=>o.Id==id);
