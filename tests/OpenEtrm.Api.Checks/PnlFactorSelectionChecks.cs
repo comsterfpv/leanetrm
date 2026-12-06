@@ -76,7 +76,7 @@ internal static class PnlFactorSelectionChecks
         Reject("pnl_rate_policy",()=>TradingPnlReport.SelectRates(rateSelection with{Policy="key_rate"}));
         Reject("pnl_rate_bump",()=>TradingPnlReport.SelectRates(rateSelection with{BasisPoints="0"}));
         Reject("pnl_rate_bump",()=>TradingPnlReport.SelectRates(rateSelection with{BasisPoints="-1"}));
-        Says(TradingPnlReport.Coverage(configuredSelection,null,true),"nonparallel discount changes, rate convexity");
+        Says(TradingPnlReport.Coverage(configuredSelection,null,rates:true),"nonparallel discount changes, rate convexity");
         Console.WriteLine("PASS P&L factor selection: an offered, bounded and fully stated bump and agreement; the one-tick policy retired; nothing filled in; the largest declared step per factor.");
     }
 }

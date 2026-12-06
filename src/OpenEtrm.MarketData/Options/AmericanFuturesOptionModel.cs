@@ -256,6 +256,7 @@ public static class AmericanFuturesOptionModel
         root = default;
         if (strike.ScaledInteger.Sign < 0 || strike.ScaledInteger > SmallBound) return false;
         if (lattice.SmallLevels is not { } levels) return false;
+        if (isCall && !lattice.AllLevelsSmall) return false;
         var strikeScaled = (UInt128)strike.ScaledInteger;
         var steps = lattice.Steps;
         var values = new UInt128[steps + 1];
@@ -393,6 +394,7 @@ public static class AmericanFuturesOptionModel
     {
         private readonly LatticeDecimal[] levels;
         private readonly UInt128[]? smallLevels;
+        private readonly bool allLevelsSmall;
         private readonly (UInt128 Up1, UInt128 Up0, UInt128 Down1, UInt128 Down0, UInt128 Disc1, UInt128 Disc0) smallWeights;
         private (int Node,LatticeDecimal Probability)[][]? successors;
         private readonly LatticeDecimal up, down, discount;
@@ -410,21 +412,66 @@ public static class AmericanFuturesOptionModel
             var fitsSmall = up.CompareTo(Zero) >= 0 && down.CompareTo(Zero) >= 0 &&
                 up + down == One && discount.CompareTo(Zero) >= 0 && discount.CompareTo(One) <= 0;
             var candidateSmall = fitsSmall ? new UInt128[2 * steps + 1] : null;
-            for (var j = -steps; j <= steps; j++)
+            var allSmall = fitsSmall;
+            void RecordLevel(int idx, LatticeDecimal level)
             {
-                var level = j == 0 ? futures : futures * (Integer(j) * spread).Exp();
-                var idx = j + steps;
                 levels[idx] = level;
                 if (candidateSmall is not null)
                 {
                     var s = level.ScaledInteger;
-                    if (s.Sign < 0 || s > SmallBound) candidateSmall = null;
-                    else candidateSmall[idx] = (UInt128)s;
+                    if (s.Sign < 0)
+                    {
+                        candidateSmall = null;
+                        allSmall = false;
+                    }
+                    else if (s > SmallBound)
+                    {
+                        // Puts with strike <= SmallBound always have zero intrinsic above SmallBound;
+                        // clamping to SmallBound + 1 preserves exact put payoffs while calls check AllLevelsSmall.
+                        candidateSmall[idx] = SmallBound + 1;
+                        allSmall = false;
+                    }
+                    else
+                    {
+                        candidateSmall[idx] = (UInt128)s;
+                    }
+                }
+            }
+            var useBinary = steps <= 10_000 && LatticeDecimal.CanUseExpBinary(spread);
+            if (useBinary)
+            {
+                var stepNeg = LatticeDecimal.ExpBinary(Zero - spread);
+                var curNeg = stepNeg;
+                for (var j = 1; j <= steps; j++)
+                {
+                    if (j > 1) curNeg = LatticeDecimal.MultiplyBinary(curNeg, stepNeg);
+                    var arg = LatticeDecimal.FromScaledInteger(-j * spread.ScaledInteger);
+                    var expVal = LatticeDecimal.TryExpFromBinary(curNeg, arg, out var fast) ? fast : arg.Exp();
+                    RecordLevel(steps - j, futures * expVal);
+                }
+                RecordLevel(steps, futures);
+                var stepPos = LatticeDecimal.ExpBinary(spread);
+                var curPos = stepPos;
+                for (var j = 1; j <= steps; j++)
+                {
+                    if (j > 1) curPos = LatticeDecimal.MultiplyBinary(curPos, stepPos);
+                    var arg = LatticeDecimal.FromScaledInteger(j * spread.ScaledInteger);
+                    var expVal = LatticeDecimal.TryExpFromBinary(curPos, arg, out var fast) ? fast : arg.Exp();
+                    RecordLevel(steps + j, futures * expVal);
+                }
+            }
+            else
+            {
+                for (var j = -steps; j <= steps; j++)
+                {
+                    var level = j == 0 ? futures : futures * (Integer(j) * spread).Exp();
+                    RecordLevel(j + steps, level);
                 }
             }
             if (candidateSmall is not null)
             {
                 smallLevels = candidateSmall;
+                allLevelsSmall = allSmall;
                 var (up1, up0) = UInt128.DivRem((UInt128)up.ScaledInteger, Base15);
                 var (down1, down0) = UInt128.DivRem((UInt128)down.ScaledInteger, Base15);
                 var (disc1, disc0) = UInt128.DivRem((UInt128)discount.ScaledInteger, Base15);
@@ -437,6 +484,7 @@ public static class AmericanFuturesOptionModel
         public LatticeDecimal Down => down;
         public LatticeDecimal StepDiscount => discount;
         public UInt128[]? SmallLevels => smallLevels;
+        public bool AllLevelsSmall => allLevelsSmall;
         public (UInt128 Up1, UInt128 Up0, UInt128 Down1, UInt128 Down0, UInt128 Disc1, UInt128 Disc0) SmallWeights => smallWeights;
         public int Nodes(int step) => step + 1;
         public LatticeDecimal Underlying(int step, int node) => levels[step - 2 * node + Steps];

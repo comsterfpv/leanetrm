@@ -63,7 +63,8 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,fi
  const lastRead=()=>evaluate(`${calls('vol-surfaces/read')}.at(-1)`);
  // A wait that, should it time out, says what the page showed and what the surface reads answered.
  const settled=(expression,ms)=>wait(expression,ms).catch(async error=>{throw Error(error.message+' · observed '+q(await evaluate(
-  `({state:${ready},status:document.querySelector('#vol-fit-status')?.textContent,error:document.querySelector('#vol-surface-error')?.textContent,calls:window.surfaceCalls.slice(-3).map(c=>[c.path,c.status,c.answer?.state??c.answer?.code,c.answer?.job])})`)));});
+  `({state:${ready},status:document.querySelector('#vol-fit-status')?.textContent,note:document.querySelector('#vol-fit-note')?.textContent,failure:document.querySelector('#vol-fit-failure')?.textContent,error:document.querySelector('#vol-surface-error')?.textContent,calls:window.surfaceCalls.slice(-3).map(c=>[c.path,c.status,c.answer?.state??c.answer?.code,c.answer?.job])})`)));});
+ const waitLong=async(expression,maxMs)=>{for(let remaining=maxMs;remaining>0;remaining-=60000){const step=Math.min(60000,remaining);try{await settled(expression,step);return;}catch(error){if(remaining<=60000)throw error;}}};
  const card=product=>`document.querySelector('.vol-product-card[data-product=${product}]')`;
  const answered=product=>`${calls('vol-surfaces/read')}.at(-1)?.status!==undefined&&${calls('vol-surfaces/read')}.at(-1).body.product===${q(product)}&&${ready}!=='loading'`;
  // Choosing a product's card reads its surface afresh; the read answered and drawn is the newest. A card already chosen is read again
@@ -257,7 +258,8 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,fi
    "[document.querySelector('#vol-fit-clock')?.value,document.querySelector('#vol-fit-failure')?.textContent]");
   await set('#vol-fit-clock','UTC');
   await evaluate('window.loseNextFit=true');await click('#vol-fit-here');
-  await settled(`${calls('vol-surfaces/fit')}.length===1&&!document.querySelector('#vol-fit-retry').hidden`,30000);
+  // Configured option admission resolves native price settings across each live underlying expiry before submitting vol-surfaces/fit.
+  await waitLong(`${calls('vol-surfaces/fit')}.length===1&&!document.querySelector('#vol-fit-retry').hidden`,180000);
   const lost=await evaluate(`${calls('vol-surfaces/fit')}.at(-1)`);
   // The fit states its surface definition and sensitivity selection in full: the selection the read offered, sent back unchanged, with the clock chosen.
   const selection=lost.body.sensitivities??{};
@@ -311,7 +313,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,fi
   // The served worker allows a fit 300 s, which a slow hosted runner can need most of; one page wait is at most 60 s.
   const fitShown=`${ready}==='fitted'&&${calls('vol-surfaces/read')}.at(-1).answer.state==='fitted'`;
   const maxFitWait=Number(process.env.OPENETRM_BROWSER_FIT_WAIT_MS??300000);
-  for(let waited=60000;;waited+=60000){try{await settled(fitShown,60000);break;}catch(error){if(waited>=maxFitWait)throw error;}}
+  await waitLong(fitShown,maxFitWait);
   await check('the page went on checking back until the job finished and then showed its surface',`${calls('vol-surfaces/read')}.at(-1).answer.job?.state==='completed'&&${calls('vol-surfaces/read')}.at(-1).answer.job.id===${q(submitted.answer.jobId)}`);
   const before=await evaluate(`${calls('vol-surfaces/read')}.length`);
   await new Promise(resolve=>setTimeout(resolve,3500));
@@ -476,7 +478,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,fi
   await picture('vol-surface-fitted');
   // A refit's job is checked on only while its product is shown; the next product's stored revision is flagged as having revised inputs.
   await click('#vol-fit');
-  await settled(`/^Calibrating at .* · (Queued|Running) · /.test(document.querySelector('#vol-fit-status').textContent)`,30000);
+  await waitLong(`/^Calibrating at .* · (Queued|Running) · /.test(document.querySelector('#vol-fit-status').textContent)`,180000);
   await check('a later fit is a new request with an id of its own',`${calls('vol-surfaces/fit')}.length===3&&${calls('vol-surfaces/fit')}.at(-1).body.requestId!==${q(submitted.body.requestId)}`);
   await evaluate('window.reviseNextRead=true');await choose('nymex_on');
   const switched=await evaluate('performance.now()');

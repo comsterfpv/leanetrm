@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Npgsql;
 using OpenEtrm.MarketData;
 using OpenEtrm.MarketData.Risk;
@@ -30,7 +31,11 @@ public sealed partial class PortfolioRiskPreview
         var reports=new List<object>();
         foreach(var part in parts)
         {
-            reports.Add(Calculate(part,ct));
+            var computed=Calculate(part,ct);
+            var report=computed as JsonObject??JsonSerializer.SerializeToNode(computed,RiskJobs.Json)!.AsObject();
+            report["context"]=JsonSerializer.SerializeToNode(part.Portfolio.Context,RiskJobs.Json);
+            report["asOf"]=JsonSerializer.SerializeToNode(frame.At,RiskJobs.Json);
+            reports.Add(report);
             RiskReportEncoding.RequireSize(reports,RiskReportEncoding.MaximumBytes,ct);
         }
         return new{reports,admission=parts[0].PriceSettingsAdmission};

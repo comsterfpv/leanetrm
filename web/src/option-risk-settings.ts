@@ -14,10 +14,18 @@ async function readSettings(api:Api,context:Context,product:string,definitionRev
  if(directory.snapshotId!==context.snapshotId||directory.definitionRevisionId!==definitionRevisionId||!directory.context.contextId)
   throw Error('Option risk settings do not match the selected context and definition.');
  const captured={...context,...retainedKnowledge(directory.context)},resolvedPrices:unknown[]=[],offers:OptionPriceOffer[]=[];
- for(const underlying of directory.groups){
-  const part=await api<Prepared>('vol-surfaces/risk-settings',{...body,context:captured,underlying});
-  if(part.context.contextId!==directory.context.contextId||part.snapshotId!==directory.snapshotId||part.definitionRevisionId!==directory.definitionRevisionId)
-   throw Error('An option settings part belongs to a different context. Prepare the settings again.');
+ const parts=new Array<Prepared>(directory.groups.length);
+ let next=0;
+ await Promise.all(Array.from({length:Math.min(2,directory.groups.length)},async()=>{
+  while(next<directory.groups.length){
+   const index=next++;
+   const part=await api<Prepared>('vol-surfaces/risk-settings',{...body,context:captured,underlying:directory.groups[index]});
+   if(part.context.contextId!==directory.context.contextId||part.snapshotId!==directory.snapshotId||part.definitionRevisionId!==directory.definitionRevisionId)
+    throw Error('An option settings part belongs to a different context. Prepare the settings again.');
+   parts[index]=part;
+  }
+ }));
+ for(const part of parts){
   resolvedPrices.push(...part.receipts);
   offers.push(...part.offers??[]);
  }

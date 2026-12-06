@@ -260,6 +260,7 @@ internal static partial class FuturesOptionChecks
             ("60.50", "50.00", "0.42", "0.97"),
             ("60.50", "72.00", "0.31", "1"),
             ("3.25", "3.25", "0.55", "0.99"),
+            ("60.50", "60.50", "2.50", "0.985"), // upper nodes exceed SmallBound: PUT uses clamped UInt128 fast path, CALL falls back to BigInteger
             ("15000000", "15000000", "0.30", "0.95"), // exceeds UInt128 SmallBound -> BigInteger fallback
         })
         {
@@ -267,6 +268,34 @@ internal static partial class FuturesOptionChecks
             var fast = AmericanFuturesOptionModel.UnitPrice(terms, L(futures), L(vol), L(discount), ValuationAt, policy, CancellationToken.None);
             var reference = AmericanFuturesOptionModel.Solve(terms, L(futures), L(vol), L(discount), ValuationAt, policy, recordDecisions: true, CancellationToken.None).Root;
             Equal(fast.ToString(), reference.ToString());
+        }
+        // Exhaustive level-by-level bit-for-bit verification of 400-step CRR lattice levels against direct Exp().
+        foreach (var (futures, vol, years, discount) in new[]
+        {
+            ("3.25", "0.4990869140625", "0.25", "0.99"),
+            ("60.50", "0.36", "0.5", "0.985"),
+            ("60.50", "2.80", "0.5", "0.97"),
+            ("3.00", "0.01", "0.01", "1"),
+            ("70.00", "1.90", "1.0", "0.95"),
+        })
+        {
+            var terms = new FuturesOptionTerms(OptionRight.Call, ExactDecimal.Parse(futures), ExpiryAfter(years), "american", "exercise_into_future");
+            var lattice = AmericanFuturesOptionModel.CreateLattice(terms, L(futures), L(vol), L(discount), ValuationAt, Policy);
+            var y = AmericanFuturesOptionModel.YearFraction(ValuationAt, terms.ExpiryAt, Policy);
+            var spread = L(vol) * (y / LatticeDecimal.Parse("400")).Sqrt();
+            var f = L(futures);
+            for (var node = 0; node <= Policy.Steps; node++)
+            {
+                var j = Policy.Steps - 2 * node;
+                var expected = j == 0 ? f : f * (LatticeDecimal.Parse(j.ToString(CultureInfo.InvariantCulture)) * spread).Exp();
+                Equal(lattice.Underlying(Policy.Steps, node).ToString(), expected.ToString());
+            }
+            for (var node = 0; node <= Policy.Steps - 1; node++)
+            {
+                var j = (Policy.Steps - 1) - 2 * node;
+                var expected = j == 0 ? f : f * (LatticeDecimal.Parse(j.ToString(CultureInfo.InvariantCulture)) * spread).Exp();
+                Equal(lattice.Underlying(Policy.Steps - 1, node).ToString(), expected.ToString());
+            }
         }
     }
 

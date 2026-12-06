@@ -289,6 +289,16 @@ def run_checks(
             for t in batch_targets
         ],
     }
+    inline_batch = risk.call("portfolio/risk/batch", whole)
+    check(
+        "an inline configured batch returns each part report with the retained context and valuation instant",
+        len(inline_batch["reports"]) == 2
+        and all(
+            r["context"]["contextId"] == inline_batch["context"]["contextId"]
+            and r["asOf"] == inline_batch["asOf"]
+            for r in inline_batch["reports"]
+        ),
+    )
     batch_command = {"requestId": str(uuid4()), "request": whole}
     batch = risk.call("portfolio/risk/jobs/batch", batch_command)
     check(

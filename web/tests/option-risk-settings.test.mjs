@@ -31,3 +31,17 @@ test('option preparation refuses a part at another cutoff',async()=>{
   context:{contextId:body.underlying?'other':'c'},groups:['f'],receipts:[]}),
   {snapshotId:'s'},'product','d',{}),/context/);
 });
+
+test('option preparation bounds concurrency to two active parts and preserves directory group order',async()=>{
+ let active=0,maxActive=0;
+ const groups=['g1','g2','g3','g4','g5'];
+ const prepared=await prepareOptionRiskSettings(async(path,body)=>{
+  if(!body.underlying)return {snapshotId:'s',definitionRevisionId:'d',context:{contextId:'c'},groups,receipts:[]};
+  active++;maxActive=Math.max(maxActive,active);
+  await new Promise(resolve=>setTimeout(resolve,body.underlying==='g1'?25:5));
+  active--;
+  return {snapshotId:'s',definitionRevisionId:'d',context:{contextId:'c'},groups,receipts:[{axisId:body.underlying}]};
+ },{snapshotId:'s',convention:'options',knowledgeMode:'current'},'product','d',{version:'configured',overrides:[]});
+ assert.equal(maxActive,2);
+ assert.deepEqual(prepared.resolvedPrices.map(r=>r.axisId),groups);
+});
