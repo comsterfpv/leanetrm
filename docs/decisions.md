@@ -11459,7 +11459,10 @@ Decided and implemented:
   `security.has_permission` and `security.authority_until` are wrapped (guarded
   by exact SHA-256 upgrade checks alongside `automation.*` and
   `risk.authorized(risk.jobs)`) so a sweep run context exposes only those four
-  permissions even if the service principal holds wider grants.
+  permissions even if the service principal holds wider grants. Amended
+  2026-12-05 under D541: since migration 0475, `security.has_permission`
+  applies this restriction in its single pass, and migration 0500 dropped the
+  earlier rules it wrapped; `security.authority_until` keeps its wrapper.
 - **Strict write-scope and deferred-seal boundaries.** Inside a sweep run
   context, statement-level `BEFORE INSERT` triggers block non-fit
   `PublishMarketData` writes (`market_data.market_closes`,

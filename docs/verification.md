@@ -145,6 +145,18 @@ Each removal is its own local commit on `claude/laughing-gauss-4bbe79`, over
   including the runtime's permitted application operations and the check that
   a stored walkthrough write still reaches the recorder through the entry
   point).
+- **Permission rules the single-pass dispatch replaced.** Migration 0500
+  drops `security.has_permission_pre_vol_surface_sweeps`,
+  `security.has_permission_pre_lifecycle_jobs` and
+  `security.has_pre_pilot_permission`. Since migration 0475,
+  `security.has_permission` answers in one pass and calls none of them; they
+  called only one another, and only their owner could call them. Before the
+  change, the permission dispatch check failed because all three remained,
+  after its 11 upgrade guard checks passed. After it, the check passed (44
+  checks, including the generated pilot close, volatility surface sweep and
+  lifecycle contexts each dispatching through its own function), with no
+  function of those names left and no function body naming them. The preview
+  check passed with the migration applied (1,598 checks).
 
 ## Phase 0 managed hot-path optimizations and P48C Slice 1A inverted CSR risk dispatch (`perf/phase0-quick-wins`, PR branch)
 
