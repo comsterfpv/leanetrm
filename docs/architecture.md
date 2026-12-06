@@ -78,12 +78,14 @@ owned booked schedules and the existing accounting-policy boundary remain in for
 Agreed direction, 2026-12-05: extend merged D533 through landed costs, late freight
 allocation, back office and accounting close. The [cost contract](crude-parcel-cost.md),
 [shared accounting/close contract](accounting-close.md) and
-[delivery plan](crude-parcel-plan.md) specify staged delivery. Nothing in this
-update implements costs, journals or close. F0 design selections are approved:
-the named synthetic book, account map, authority and exception boundaries permit
-F1–F2 to start. Runtime qualification and production-book applicability/onboarding
-remain separate. PR #511 merged the F0 design from #499; this follow-up resolves
-its review gaps. PR #492 integrated the earlier #493 design.
+[delivery plan](crude-parcel-plan.md) specify staged delivery. PR #514 merged the
+F0 review corrections. PR #518 is pending integration and implements F1–F2: exact
+cost allocation, accepted accounting-book coverage, enrollment and native dispatch
+participation. Cost-source adoption, retained statements, journals and close remain
+F3–F11 work. The named synthetic book, account map, authority and exception
+boundaries are approved design selections; production-book applicability and
+activation remain separate gates. PR #511 merged #499's F0 design, and PR #492
+integrated the earlier #493 design.
 
 Reuse parcel IDs, exact plans/fulfillments and native receipt/title/reservation/
 dispatch/invoice/cash facts. One unsplit full fixed-price receipt is the
