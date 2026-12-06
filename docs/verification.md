@@ -204,6 +204,15 @@ Each removal is its own local commit on `claude/laughing-gauss-4bbe79`, over
   data checks (827 managed core checks, including the physical lifecycle
   projections, whose synthetic first-revision performances name their own
   receipts as their original publications).
+- **Check-only fixing bridge.** `PricePublications.PrepareLegacyFixings`, which
+  prepared version 1 index fixings from a final publication release, is removed
+  with its two records. No application path called it: ingestion runs in the
+  database. The price publication checks now call `ValidateRelease`, which the
+  application uses, and passed, as did the market data checks (827 managed core
+  checks). The price publication harness now also requires the database's
+  refusals of a final from a source other than its fixing's and of one published
+  before that fixing, and passed. Every restored project built; the four
+  projects not restored locally name none of the removed types.
 
 ## Phase 0 managed hot-path optimizations and P48C Slice 1A inverted CSR risk dispatch (`perf/phase0-quick-wins`, PR branch)
 
