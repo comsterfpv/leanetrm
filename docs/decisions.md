@@ -12975,6 +12975,8 @@ with them (see [below](#earlier-versions-and-compatibility-paths-that-predate-d5
 - During early development a release may make a breaking change, recorded as
   above, and may declare its transition unsupported, including a reset of a
   disposable installation.
+- The hosted installation's data is disposable during early development: a
+  release that declares its transition unsupported may reset and reseed it.
 - Before the first release the project calls supported, or its first support
   agreement, whichever comes first, the project sets support windows, security
   maintenance, notice before integration changes and upgrade responsibilities.
