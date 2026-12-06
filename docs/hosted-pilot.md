@@ -92,13 +92,17 @@ record each person's session choice.
 
 ### Removed compatibility entry points
 
-Under D541, routes, request forms and database functions
-kept for earlier clients are removed. Each removal below breaks an integration
-that still uses what it removes. None adds a required stop: its migration applies
-in sequence after the earlier ones once its named prerequisite holds. What was
-recorded through a removed entry point stays as recorded. Checking out an earlier
-release tag does not restore a dropped function; to return to an earlier release,
-restore the backup taken before the upgrade.
+Under D541, routes, request forms and database
+functions kept for earlier clients are removed. Each removal below breaks an
+integration that still uses what it removes. None adds a required stop: its
+migration applies in sequence after the earlier ones once its named prerequisite
+holds. After the migration, the installed API and workers serve on the upgraded
+schema until the release's own images replace them (see [Automated release
+distribution](#automated-release-distribution)). An entry names the earlier
+releases whose images still call what it drops; those calls fail in that
+interval. What was recorded through a removed entry point stays as recorded.
+Checking out an earlier release tag does not restore a dropped function; to
+return to an earlier release, restore the backup taken before the upgrade.
 
 - **Direct futures-option events (migration 0492).** `POST /api/options/exercise`,
   `options/assignment`, `options/instruction` and `options/expiry`, which only
@@ -111,29 +115,39 @@ restore the backup taken before the upgrade.
   `swaps/settlement/payment` and `swaps/settlement/net`, which only refused, are
   removed; `swaps/settlement/status` remains. Record determinations, payments and
   net settlements as Lifecycle actions. No migration. Prerequisite: none.
-- **Per-question history choice and `turns_v22` (migration 0493).** An ask carrying
-  `searchHistory` is refused as malformed and writes nothing. The migration drops
-  the `assistant.ask_turn` overload that accepted the field, and turns run only
-  under `turns_v23`. Prerequisite: no `turns_v22` turn is queued, running or
-  cancelling. The migration refuses until then; starting the installed release
-  once and stopping it ends such turns as interrupted.
+- **Per-question history choice and `turns_v22` (migration 0493).** An ask
+  carrying `searchHistory` is refused as malformed and writes nothing. The
+  migration drops the `assistant.ask_turn` overload that accepted the field, and
+  turns run only under `turns_v23`. An API from a release that carries migration
+  0340 but not 0365 asks under `turns_v22`; one that carries 0365 but not 0375
+  sends every ask, and one that carries 0375 but not 0493 an ask carrying the
+  field, through the dropped overload. Those asks fail while such an API serves
+  on the upgraded schema. Prerequisite: no `turns_v22` turn is queued, running
+  or cancelling. The migration refuses until then; starting the installed
+  release once and stopping it ends such turns as interrupted.
 - **Agent-version save without an operating role (migration 0494).**
   `POST /api/settings/ai/agents/save` and the original
   `assistant.save_agent_version` signature are removed. Save through
   `POST /api/settings/ai/agents/save-operating-role`, naming the operating role;
   `none` saves what the removed route saved. The assistant no longer proposes an
   agent-version save, and authorizing such a proposal recorded before the upgrade
-  is refused as unavailable. Prerequisite: none; authorize first any pending
-  proposal to save an agent version that should still apply.
+  is refused as unavailable. An API from a release that carries migration 0121
+  but not 0494 saves an agent version without an operating role through the
+  dropped signature, so that save fails while such an API serves on the upgraded
+  schema. Prerequisite: none; authorize first any pending proposal to save an
+  agent version that should still apply.
 - **Futures commands without execution brokers (migration 0495).** A futures
   booking or amendment, or a futures-option booking, that names no clearing
   broker is refused with `execution_brokers`, a retry included. The migration
   drops the signatures that replayed commands accepted before brokers were
   required, and their admission check. Revisions recorded without brokers stay
-  as recorded. Prerequisite: none. A command first sent before brokers were
-  required no longer returns its first outcome on retry: without brokers it is
-  refused, and with them it conflicts with its receipt. Its sender reads that
-  outcome with `futures/status` or `options/status`.
+  as recorded. An API from a release before the one that first carries migration
+  0495 sends a futures command naming no clearing broker, as every command did
+  before D494, to the dropped signatures; that command fails while such an API
+  serves on the upgraded schema. Prerequisite: none. A command first sent before
+  brokers were required no longer returns its first outcome on retry: without
+  brokers it is refused, and with them it conflicts with its receipt. Its sender
+  reads that outcome with `futures/status` or `options/status`.
 - **Risk job list without a convention filter (migration 0496).** The migration
   drops the one-argument `risk.list`, kept beside the filtered list since
   migration 0074; every job list names its convention filter, NULL for all
