@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import {checkCostScope,checkPreexistingDispatch} from './crude-parcel-cost-scope.mjs';
 
 // Independent end-to-end cases over native title, inventory and invoicing.
-export async function checkParcelFulfillment({api, bookCrude, business, crudeCtx, ownerId, day, template}) {
+export async function checkParcelFulfillment({api, bookCrude, business, crudeCtx, ownerId, day, template, tradingBookId}) {
   const id = () => crypto.randomUUID();
   const at = minute => `${day}T07:${String(minute).padStart(2, '0')}:00Z`;
   const readParcel = parcelId => api('crude/parcels/read', {context:business,parcelId});
@@ -81,14 +82,21 @@ export async function checkParcelFulfillment({api, bookCrude, business, crudeCtx
   assert.equal((await readNative(unrelatedPurchase)).allocations.length,0,'Failed lineage admission rolls back the native reservation');
   const reservation=await native(purchase,'allocation',{receiptId:receipt.eventId,quantity:'4000',saleTradeId:sale,saleRevision:1,
     parcelAllocations:[link('sale')]},4);
-  const dispatch=await native(purchase,'dispatch',{receiptId:receipt.eventId,allocationId:reservation.eventId,quantity:'4000',titleTransferred:true},5);
-  await native(sale,'invoice',{dispatchId:dispatch.eventId,component:'consideration',decimalPlaces:2,roundingPolicy:'crude_cumulative_receipt_cash_v1'},6);
+  const verifyCostScope=await checkCostScope({api,business,ownerId,day,parcel,receipt,plan,reference:template,tradingBookId,bookCrude,native});
+  const dispatches=[];
+  for(const quantity of ['1000','3000']){
+    const dispatch=await native(purchase,'dispatch',{receiptId:receipt.eventId,allocationId:reservation.eventId,quantity,titleTransferred:true},5);
+    assert.deepEqual(await api(lastNativeRequest.path,lastNativeRequest.body),dispatch);
+    dispatches.push(dispatch.eventId);
+  }
+  await verifyCostScope(dispatches);
+  for(const dispatchId of dispatches)await native(sale,'invoice',{dispatchId,component:'consideration',decimalPlaces:2,roundingPolicy:'crude_cumulative_receipt_cash_v1'},6);
   const owned=await readNative(purchase);
   assert.equal(owned.balances.acceptedQuantity,'10000');
   assert.equal(owned.balances.ownedQuantity,'6000');
   assert.equal(owned.balances.dispatchedQuantity,'4000');
   assert.equal(owned.invoices[0].amount,'750000');
-  assert.equal((await readNative(sale)).invoices[0].amount,'300000');
+  assert.deepEqual((await readNative(sale)).invoices.map(i=>i.amount),['75000','225000']);
   // Native event cannot fulfill another parcel's capacity.
   const receiptFirst=(await bookCrude(1,'100')).tradeId;
   const accepted=await native(receiptFirst,'receipt',{...receiptFields,quantity:'100'},0);
@@ -138,9 +146,15 @@ export async function checkParcelFulfillment({api, bookCrude, business, crudeCtx
   const fulfilledStage=fulfilled.stages.at(-1);
   await write({kind:'stage',parcelId:parcel,expectedStateVersion:fulfilled.stateVersion,
     expectedStageRevision:fulfilledStage.revision,stage:fulfilledStage.stage,
-    liftingFrom:fulfilledStage.liftingFrom,liftingTo:fulfilledStage.liftingTo,quantity:'9999',
+    liftingFrom:new Date(fulfilledStage.liftingFrom).toISOString(),liftingTo:new Date(fulfilledStage.liftingTo).toISOString(),quantity:'9999',
     carrierReference:fulfilledStage.carrierReference,discrepancyTolerancePercent:null,
     evidence:'Synthetic shrink below fulfilled quantity'},11,422);
+
+  await allocate(previewParcel,[line('supply',sourceB,'100',receiptB.eventId),line('sale',saleB,'100',reservationB.eventId)],12);
+  const dispatchFirst=await readParcel(previewParcel);
+  await checkPreexistingDispatch({api,business,ownerId,parcel:previewParcel,receiptId:receiptB.eventId,
+    plan:dispatchFirst.allocationPlans.find(p=>p.id===dispatchFirst.currentAllocationPlanId),proposal:verifyCostScope.proposal,
+    dispatch:()=>native(sourceB,'dispatch',{receiptId:receiptB.eventId,allocationId:reservationB.eventId,quantity:'100',titleTransferred:true},13)});
 
   console.log('PASS parcel-first and receipt-first native fulfillment, title, reservations, dispatch, invoices and non-duplication');
   return {parcel,adopted,receiptId:receipt.eventId,reservationId:reservation.eventId};

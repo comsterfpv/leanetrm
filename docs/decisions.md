@@ -1,6 +1,6 @@
 # Decisions and unresolved choices
 
-## Parcel F0 review corrections — proposed implementation contract, 2026-12-06
+## Parcel F0 review corrections — merged in PR #514, 2026-12-06
 
 PR #511 integrated the F0 design from #499, whose five review findings remained
 in the merged text. This follow-up resolves those contracts before implementation:
@@ -28,8 +28,8 @@ in the merged text. This follow-up resolves those contracts before implementatio
   relaxed sale-line uniqueness, host timezone fallback or allocation framework.
 
 The synthetic F0 scope and 56 acceptance cases are retained with explicit edge
-cases. F1–F11 remain unimplemented; this design correction is pending merge and
-does not grant live financial authority or claim application qualification.
+cases. This design correction is merged and grants no live financial authority.
+D544 below records subsequent F1–F2 implementation; F3–F11 remain planned.
 The older F0 record below remains history where this correction supersedes it.
 
 ## Parcel and shared accounting F0 — selections approved, 2026-12-05
@@ -13454,3 +13454,35 @@ transaction time is this decision's reading of a correction and awaits the
 owner's confirmation. An `unchanged` outcome writes no trade revision, so the
 native futures endpoints do not see its request id; reuse of that id there is
 not refused. Only futures executions are covered, as for booking.
+
+
+## D544 — Exact parcel costs and opt-in native source participation
+
+Implemented on this branch, pending integration. `CrudeParcelCosts` uses explicit
+quantity/currency/numerical policy, per-component cumulative ties-to-even rounding,
+and predecessor differences on one manifest. Completeness is conditional on the
+caller supplying every pinned source; F3 owns that admission proof. Versioned count
+and work limits refuse oversized financial evaluation without constraining native
+physical dispatch.
+
+Migration 0492 adds shared accounting-book coverage and independent approval for
+this first consumer, plus enrollment referencing D533's exact fulfilled whole
+owned receipt and native trade/book revisions. It preserves official trade
+relationships through exact FKs and reads through the official views (D542).
+One native dispatch ID creates one immutable pending participation/ordinal and
+internal book generation. Existing physical writers, title and cash remain owners.
+
+The source-authorized structural view reports retained edit constraints separately
+from whether enrollment is active at the business-time read. Known future scope
+protects backdated edits; the knowledge cutoff still excludes later discoveries.
+The constraint revision changes only with the immutable enrollment constraint,
+never costs, approval or period state. Native operations require no finance right.
+Policy proposal/acceptance resolves distinct enabled accountable humans from
+server-authenticated delegation, and recovery retains original plan and delegation.
+No account maps, openings, journal policy, statements or financial close are added.
+F7 extends the same book identity; F5/F11 deliver financial UI/assistant integration.
+
+See [the implementation contract](crude-parcel-cost.md#f1f2-implementation-boundary-d544)
+for limits, API capabilities and remaining qualifications. The implementation
+preserves the financial choices in F0; it selects only these bounded engineering
+contracts and no live accounting policy.

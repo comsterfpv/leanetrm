@@ -4,6 +4,7 @@ using System.Globalization;
 using OpenEtrm.Api;
 using OpenEtrm.MarketData;
 using var nativeInputs=NativeReadInputs.Open(args);
+if(args is ["--crude-parcel-costs"]){CrudeParcelCostApiChecks.Run();return;}
 if(args is ["--programmatic-api"]){ProgrammaticApiChecks.Run();return;}
 if(args is ["--lng-certified-commands"]){LngCashCommandChecks.Run();return;}
 if(args is ["--exchange-connectors"]){await ExchangeConnectorAdapterChecks.Run();return;}

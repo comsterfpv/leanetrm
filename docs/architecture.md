@@ -200,6 +200,17 @@ blending remain follow-on slices. See
 [D533](decisions.md#d533--physical-crude-and-liquids-parcels-api-mpms-111-custody-measurement-splits-and-many-to-many-trade-allocations)
 and [crude parcels and measurement](crude-parcels-and-measurement.md).
 
+D544 (**implemented on this branch, pending integration**; migration 0492)
+adds the pure `CrudeParcelCosts` oracle and an opt-in cost scope over D533's exact
+parcel/fulfillment/receipt relationships. Common accounting-book coverage has
+independent human-accountable approval; native dispatch adds only immutable
+pending participation. Exact trade/book FKs include the official trade class,
+while reads continue through the official views. Native structural constraints
+are visible in existing parcel details and never depend on hidden finance state.
+No cost adoption, financial recognition, journals or close are implemented by this
+phase. See the [F1–F2 boundary](crude-parcel-cost.md#f1f2-implementation-boundary-d544)
+and [remaining phases](crude-parcel-plan.md).
+
 D531 (**merged on master in PR #484**, deployment qualification is separate;
 migration `0483_programmatic_api_tokens.sql`) adds admin-issued,
 SHA-256-hashed, expiring, revocable programmatic API bearer tokens for `human`

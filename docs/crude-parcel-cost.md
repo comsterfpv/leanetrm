@@ -1,11 +1,88 @@
 # Crude parcel landed costs and late freight corrections
 
-Status: F0 design selections approved on 2026-12-05, extending merged D533 through
-shared back office and accounting close. No implementation, migration, live-book
-activation or production qualification is claimed. The
-[implementation plan](crude-parcel-plan.md) records the selected synthetic profile
-and executable qualification gates. PR #511 merged the F0 design from #499; this
-follow-up resolves its review gaps. PR #492 integrated the earlier #493 draft.
+Status: F0 selections and review corrections are merged through PR #514.
+F1–F2 are implemented on this branch, pending integration: a pure exact cost
+oracle, accepted accounting-book coverage, explicit enrollment and native dispatch
+participation. F3–F11 remain planned. No live-book activation, installed financial
+recognition policy, journals or production accounting qualification is claimed.
+The [implementation plan](crude-parcel-plan.md) retains the selected synthetic
+financial profile and its remaining qualification gates.
+
+## F1–F2 implementation boundary (D544)
+
+`CrudeParcelCosts` evaluates an explicitly selected complete quantity/component
+manifest using project-owned `Quantity`, `Money` and `ExactMoney`. It allocates each
+component by cumulative dispatch quantity, rounds ties to even in the explicitly
+selected currency minor units, and differences consecutive cumulative allocations.
+Reservations retain owned-stock cost. Corrections evaluate the exact predecessor
+and replacement on the same quantity manifest before subtraction. Missing amounts
+or unselected freight coverage produce an incomplete result with no aggregate
+cost; known component allocations remain available. An evidenced zero is distinct
+from missing. `Complete` describes the supplied manifest: F3 must prove that it
+contains every pinned source/claim before using it as a completeness determination.
+No market-price lookup, source selection, persistence or posting occurs here.
+
+The versioned `crude_parcel_cost_v1` calculation budget is 100 freight components
+plus one acquisition, 10,000 dispatches and 100,000 component × (dispatch + stock)
+allocation cells. Scalar quantities and amounts retain the shared exact-number
+bounds. Full F2 participation reads refuse more than 10,000 visible dispatches or
+4 MiB of canonical dispatch JSON; they never truncate the scope. These financial
+limits do not enter native dispatch admission. F3 still needs retained-statement,
+evidence-history and wire budgets, including maximum/one-over qualification;
+CP26 is not fully delivered by the F1 calculation limits.
+
+Migration `0492_crude_parcel_cost_scopes.sql` introduces common `accounting.books`
+and immutable `accounting.book_coverage_revisions` for this current consumer.
+Coverage revision 1 pins one exact entity, trading book, USD currency revision,
+standard-barrel quantity specification and the cost algorithm. Separate proposal,
+acceptance and withdrawal records preserve authenticated actors, accountable humans,
+delegations and publication/effective times. Reference sealing is not approval.
+F7 extends these same book identities with account maps, opening and period/financial
+recognition policy; the cost algorithm approval does not supply those contracts.
+
+One existing D533 parcel enrolls one whole, unsplit, fixed-consideration owned
+receipt before its first recorded dispatch. Enrollment pins the exact supply
+fulfillment and receipt root, native purchase revision/book and accepted coverage.
+All existing reservations must be explicitly fulfilled in its current D533 plan.
+Native reservation and parcel mutation guards preserve that scope, including
+unfulfilled replacement-plan lines; unsupported book/quantity/split changes refuse.
+Native dispatch appends one participation row per native dispatch ID and a distinct
+ordinal for each partial dispatch, plus internal book population generation. No
+cost is adopted and financial status remains pending. Native writers retain their
+original authority and outcomes; withdrawal of financial policy or finance access
+does not block dispatch. Retried/no-op native commands append nothing.
+
+The existing parcel detail includes a source-authorized structural projection:
+receipt, quantity, trading book, constraints and an immutable constraint revision.
+A known enrollment also constrains edits of earlier operating dates; its effective
+instant and `activeAtRead` distinguish that retained edit constraint from financial
+enrollment active at the selected business time. A cutoff before enrollment sees
+none. Future-known constraints require current access to their pinned native sources.
+Approval, withdrawal and later costs never change this constraint revision. The UI
+shows these facts within the existing detail; it adds no finance screen.
+
+The session API under `/api/crude/parcels/cost-scope/` provides `coverage`, `read`,
+`preview`, `record` and `status`. Closed commands are `propose_book`, `accept_book`,
+`withdraw_book` and `enroll`; callers never supply actor/delegator identities.
+An approver reads the exact proposal through `coverage` before accepting it.
+`ReadParcelCosts` is required with the explicit operation capability
+`ProposeAccountingPolicy`, `ApproveAccountingPolicy` or `EnrollParcelCosts`.
+No existing role receives these permissions automatically. Unassigned human
+role templates separate `parcel_cost_operator`, `accounting_policy_editor` and
+`accounting_policy_approver`. The unassigned, agent-only `parcel_cost_agent` role
+supports host-managed delegation; it grants no native amendment, booking or access
+administration. Delegators require their own explicit `CreateDelegations` grant.
+It is not added to the in-product assistant operating-role/tool registry. Policy approval requires
+both different actors and different enabled accountable humans; explicit one-hop
+agents are supported, services and shared-human self-approval are refused.
+Recovery checks current authority against the original plan and delegation and
+returns the immutable first outcome, with UTC-canonical effective instants.
+
+These are session API operations, not new `/api/v1` bearer-token or in-product
+assistant tools. Consolidated financial UI and equivalent assistant operations
+remain F5/F11 work. The 2021 native lifecycle fixture supplements F1's independent
+100,000-barrel numerical oracle; the complete selected 2026 opening/financial-close
+fixture remains a later accounting qualification, not an inferred fiscal default.
 
 The requested next increment adds landed costs and late freight corrections to
 one existing crude parcel, allocating costs between dispatched sales and remaining
@@ -130,8 +207,9 @@ book from the parcel label or resolve a retained source through its latest trade
 
 The selected structural view exposes only source-authorized enrollment identity,
 receipt/quantity/trading-book constraints and available mutations with plain
-reasons. It lives in the existing source detail and the same typed agent read;
-there is no extra enrollment screen or finance permission for native operators.
+reasons. F2 implements it in the existing source detail; the equivalent typed
+agent read remains an F5/F11 integration requirement. There is no extra enrollment
+screen or finance permission for native operators.
 It grants no access to accounting-book metadata, costs, adoption, approvals,
 financial heads or period state. Its structural revision changes only when a
 disclosed constraint changes, never on financial activity. Enrollment admission

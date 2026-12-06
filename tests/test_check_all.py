@@ -244,8 +244,14 @@ class CheckAllTests(unittest.TestCase):
                 )
             helper_count = sum(helper in command for command in commands)
             self.assertEqual(helper_count, 1 if group == "physical" else 0, group)
-            api_flag_count = sum("--crude-parcels" in command for command in commands)
-            self.assertEqual(api_flag_count, 1 if group == "managed" else 0, group)
+            for flag in ("--crude-parcels", "--crude-parcel-costs"):
+                api_flag_count = sum(flag in command for command in commands)
+                self.assertEqual(api_flag_count, 1 if group == "managed" else 0, group)
+            upgrade_count = sum(
+                "tools/check_crude_parcel_cost_upgrade.py" in command
+                for command in commands
+            )
+            self.assertEqual(upgrade_count, 1 if group == "physical" else 0, group)
 
     def test_financial_transport_requires_native_upgrade_worker_and_actual_browser(self):
         helpers = {f'tools/check_gas_transport_financial{suffix}.py'
@@ -876,24 +882,98 @@ class CheckAllTests(unittest.TestCase):
         self.assertEqual(restored, expected | {'src/OpenEtrm.Worker/OpenEtrm.Worker.csproj','tools/OpenEtrm.Seed/OpenEtrm.Seed.csproj'})
         self.assertEqual(executed, expected)
         schedule_commands = [c for c in commands if '--project' in c and 'Api.Checks' in c[c.index('--project') + 1]]
-        self.assertEqual([c[-2:] for c in schedule_commands],
-                         [['--', flag] for flag in ('--context-resolution', '--read-references', '--schedules', '--schedule-pivots', '--power-hedge', '--async-reads', '--assistant-prompts', '--published-clock', '--calendar-authoring', '--gas-ticket', '--gas-payment-split', '--crude-indexed-commands', '--crude-parcels', '--lng-certified-commands', '--curve-mark-editor', '--historical-risk', '--monte-carlo-risk', '--risk-report-encoding', '--position-adjustment', '--execution-broker-compatibility', '--exchange-connectors', '--margin-proxies', '--vol-surface-close-sweeps', '--vol-surface-sticky-moneyness', '--vol-surface-model-slice-vegas', '--curve-vol-term-structures', '--programmatic-api', '--close-risk', '--automation',
-                           '--live-calculation', '--reference-intake', '--issue-tracker', '--preview-data', '--side-observation-compatibility',
-                       '--gas-park-custody','--gas-park-custody-ticket','--gas-park-custody-evidence',
-                       '--gas-park-custody-actions','--gas-park-custody-effects','--gas-park-custody-handler',
-                       '--gas-park-custody-setup','--gas-park-custody-overview','--ticket-status-routing',
-                       '--cash-payment-status','--gas-instant-ingress','--lifecycle-context-ingress',
-                           '--gas-transport-capacity-adapters','--gas-transport-capacity-source',
-                           '--gas-transport-capacity-metadata','--operational-business-context',
-                           '--gas-transport-route-adapters','--gas-transport-route-source','--gas-transport-route-metadata',
-                           '--delivery-workbench','--delivery-nomination-batch',
-                           '--gas-transport-financial-commands','--gas-transport-financial-source',
-                           '--gas-transport-financial-ticket','--gas-transport-financial-positions',
-                           '--gas-transport-financial-adapters','--gas-transport-financial-labels','--gas-transport-financial-setup',
-                           '--point-trader-mark-identity','--point-trader-mark-inputs','--point-trader-mark-commands','--point-trader-mark-receipts',
-                       '--lifecycle-actions','--economic-risk-contract','--lifecycle-schedule-contract','--gas-billing-operating','--gas-billing-enrollment','--gas-owned-setup',
-                          '--shared-native-markets','--derivative-methods','--gas-accepted-order','--lifecycle-residual-currencies','--gas-operator-contract')])
-        self.assertTrue(any('--historical-risk-check' in c and '--browser-check' in c for c in commands))
+        self.assertEqual(
+            [c[-2:] for c in schedule_commands],
+            [
+                ["--", flag]
+                for flag in (
+                    "--context-resolution",
+                    "--read-references",
+                    "--schedules",
+                    "--schedule-pivots",
+                    "--power-hedge",
+                    "--async-reads",
+                    "--assistant-prompts",
+                    "--published-clock",
+                    "--calendar-authoring",
+                    "--gas-ticket",
+                    "--gas-payment-split",
+                    "--crude-indexed-commands",
+                    "--crude-parcels",
+                    "--crude-parcel-costs",
+                    "--lng-certified-commands",
+                    "--curve-mark-editor",
+                    "--historical-risk",
+                    "--monte-carlo-risk",
+                    "--risk-report-encoding",
+                    "--position-adjustment",
+                    "--execution-broker-compatibility",
+                    "--exchange-connectors",
+                    "--margin-proxies",
+                    "--vol-surface-close-sweeps",
+                    "--vol-surface-sticky-moneyness",
+                    "--vol-surface-model-slice-vegas",
+                    "--curve-vol-term-structures",
+                    "--programmatic-api",
+                    "--close-risk",
+                    "--automation",
+                    "--live-calculation",
+                    "--reference-intake",
+                    "--issue-tracker",
+                    "--preview-data",
+                    "--side-observation-compatibility",
+                    "--gas-park-custody",
+                    "--gas-park-custody-ticket",
+                    "--gas-park-custody-evidence",
+                    "--gas-park-custody-actions",
+                    "--gas-park-custody-effects",
+                    "--gas-park-custody-handler",
+                    "--gas-park-custody-setup",
+                    "--gas-park-custody-overview",
+                    "--ticket-status-routing",
+                    "--cash-payment-status",
+                    "--gas-instant-ingress",
+                    "--lifecycle-context-ingress",
+                    "--gas-transport-capacity-adapters",
+                    "--gas-transport-capacity-source",
+                    "--gas-transport-capacity-metadata",
+                    "--operational-business-context",
+                    "--gas-transport-route-adapters",
+                    "--gas-transport-route-source",
+                    "--gas-transport-route-metadata",
+                    "--delivery-workbench",
+                    "--delivery-nomination-batch",
+                    "--gas-transport-financial-commands",
+                    "--gas-transport-financial-source",
+                    "--gas-transport-financial-ticket",
+                    "--gas-transport-financial-positions",
+                    "--gas-transport-financial-adapters",
+                    "--gas-transport-financial-labels",
+                    "--gas-transport-financial-setup",
+                    "--point-trader-mark-identity",
+                    "--point-trader-mark-inputs",
+                    "--point-trader-mark-commands",
+                    "--point-trader-mark-receipts",
+                    "--lifecycle-actions",
+                    "--economic-risk-contract",
+                    "--lifecycle-schedule-contract",
+                    "--gas-billing-operating",
+                    "--gas-billing-enrollment",
+                    "--gas-owned-setup",
+                    "--shared-native-markets",
+                    "--derivative-methods",
+                    "--gas-accepted-order",
+                    "--lifecycle-residual-currencies",
+                    "--gas-operator-contract",
+                )
+            ],
+        )
+        self.assertTrue(
+            any(
+                "--historical-risk-check" in c and "--browser-check" in c
+                for c in commands
+            )
+        )
         self.assertTrue(any('--monte-carlo-risk-check' in c and '--with-exchange' in c and '--browser-check' in c for c in commands))
         self.assertTrue(any('--reference-import-check' in c for c in commands))
         self.assertTrue(any('--live-calculation-check' in c and '--browser-check' in c for c in commands))

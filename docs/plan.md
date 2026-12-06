@@ -72,11 +72,13 @@ The user-approved delivery extends the existing D533 parcel through landed costs
 late freight, accruals, invoice matching, AP/AR, accounting recognition, journals,
 reconciliation and bounded financial close. The [cost contract](crude-parcel-cost.md),
 [shared accounting design](accounting-close.md) and [detailed plan](crude-parcel-plan.md)
-own the boundaries. The physical baseline is merged; all added phases remain
-unimplemented. PR #511 merged #499's F0 design; this follow-up resolves its review
-gaps. PR #492 integrated the earlier #493 design. F0 selections are
-approved for the explicit synthetic book/profile, account map and roles; F1–F2
-can start. Runtime qualification and live-book activation remain separate gates.
+own the boundaries. The physical baseline and F0 corrections are merged through
+PR #514. F1–F2 are implemented on this branch, pending integration: exact cost
+allocation/corrections, accepted book coverage, enrollment, structural guards and
+native dispatch participation. F3–F11 remain planned. PR #511 merged #499's F0
+design. PR #492 integrated the earlier #493 design. F0 selections are approved
+for the explicit synthetic book/profile, account map and roles. Runtime
+qualification and live-book activation remain separate gates.
 
 | Gate | Required outcome |
 | --- | --- |

@@ -12126,3 +12126,51 @@ Not run: `tools/check_all.py`, the Docker release qualification
 (`tools/check_release_docker.py`), the publisher job, a publication, an
 installed host and Linux CI. These are branch checks. CI, merge and production
 deployment are separate gates.
+
+
+## Parcel cost F1–F2 (D544, 6 December 2026, local)
+
+PR #514 merged the F0 corrections. This implementation branch adds the pure cost
+oracle and explicit accounting-book/enrollment/native-participation boundary;
+these results do not qualify source adoption, cost statements, journals or close.
+
+Checks used an isolated disposable PostgreSQL 19.0 database, .NET SDK 10.0.402,
+Node 24.22.3 and the installed Chrome browser, with synthetic data only:
+
+- Managed `--crude-parcel-costs` passes independent 100,000-barrel allocations,
+  positive/negative/equal freight replacements, penny and half-cent rounding,
+  missing versus evidenced zero, exact references, malformed members and
+  accepted/one-over claim, dispatch and allocation-cell limits.
+- API `--crude-parcel-costs` and existing `--crude-parcels` pass. Existing managed
+  parcel, petroleum measurement, fixed receipt cash, inventory sales and indexed
+  cash checks also pass.
+- `tools/check_crude_parcels.py` passes clean migration, predecessor definition/
+  authority drift refusal, native title/quantity/invoice conservation, preview
+  rollback and retries, whole-receipt enrollment, partial-dispatch participation,
+  same-book/quantity/reservation guards and dispatch-before-enrollment refusal.
+  A native operator without finance access can dispatch after policy withdrawal.
+- The same suite passes independent human/agent approval, shared-human and reused-
+  actor refusal, opt-in role boundaries, service refusal, revoked delegation,
+  post-acceptance proposer-revocation no-op replay, original-plan recovery,
+  timezone-independent request identity and expired/current-authority checks.
+  Structural visibility distinguishes known future constraints from financial
+  enrollment active at the selected business date. Browser assertions and a
+  manually inspected capture show the source pins in the existing parcel detail.
+- `tools/check_crude_parcel_cost_upgrade.py` passes a populated 0491-to-0492
+  upgrade: retained parcel/stage/governing/measurement/command/knowledge-receipt
+  rows remain exact, and no accounting book or cost enrollment is inferred.
+- The frontend build and all 2,845 frontend tests pass.
+- All 346 repository Python regressions pass, including CI routing. Pinned Ruff
+  formatting/lint and ty checks pass for new files and the changed Python scope;
+  unrelated pre-existing diagnostics in the large orchestration modules are outside
+  this change. `git diff --check` passes.
+
+Independent adversarial review covered numerical allocation, authorization,
+temporal source selection, approval independence, native structural guards,
+recovery and upgrade boundaries. All reported findings were resolved before
+publication. The full CP/AC financial qualification, populated fixed/indexed
+cost-source upgrades, financial limits beyond the calculator/read boundary,
+cost-correction races and consolidated finance/assistant workflows remain F3–F11.
+
+The full multi-partition `tools/check_all.py` run and hosted CI were not run
+locally; integration, deployment and live-book qualification remain separate gates.

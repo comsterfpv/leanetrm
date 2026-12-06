@@ -18,9 +18,10 @@ The [next crude parcel consumer](crude-parcel-cost.md) now supplies the first
 qualification for [shared back office and financial close](accounting-close.md).
 The user accepted staged delivery through accruals, matching, AP/AR, journals,
 recognition, inventory measurement, reconciliation and close on 2026-12-05.
-It remains unimplemented. The [F0 gate](crude-parcel-plan.md#f0--finalize-the-contract-before-implementation)
+This branch implements only accepted book/cost coverage and native parcel
+participation (D544); financial recognition and close remain unimplemented. The [F0 gate](crude-parcel-plan.md#f0--finalize-the-contract-before-implementation)
 now records approved synthetic book/profile, mapping, period, control and
-exception selections, permitting F1–F2 to start. Executable qualification and
+exception selections. F7 extends the same F2 book identity with its financial policy. Executable qualification and
 production-book applicability/onboarding remain separate. Operational title
 dispatch is not sufficient accounting control;
 current cost allocation is not a prior-period journal population.
