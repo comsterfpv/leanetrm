@@ -14,6 +14,17 @@ Each removal is its own local commit on `claude/laughing-gauss-4bbe79`, over
   lifecycle check pins the refusal of a program that labels two delivery days
   with one operating day; replacing that refusal with a skip makes the check
   fail. The full market-data suite then passed again (827 checks).
+- **Direct futures-option event routes.** Exercise, assignment, instructions and
+  expiry are recorded only through Lifecycle. The four direct routes and their
+  request records are removed. Migration 0492 drops the two SQL producers, which
+  had no runtime grant, and the option status read now reports booking operations
+  only. The option Details no longer recovers requests sent to the removed routes,
+  and the trade window has no lifecycle mode. Before the change, the
+  lifecycle-actions check failed because the status read still reported Lifecycle
+  events. After it, that check passed (81 checks, including migration 0492's
+  refusal of a changed status helper). The preview check with the exchange
+  futures and options check, which now probes the removed routes, passed
+  (463 checks), as did the full web suite (2,840 tests).
 
 ## Phase 0 managed hot-path optimizations and P48C Slice 1A inverted CSR risk dispatch (`perf/phase0-quick-wins`, PR branch)
 

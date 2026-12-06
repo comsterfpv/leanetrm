@@ -3505,10 +3505,11 @@ api.MapPost("/commissions/schedule/save",(HttpContext c,CommissionRowCommand bod
     return database.WithIdentity(Profile(session),"ManageAgreements",async(connection,ct)=>Results.Ok(await LifecycleNative.Read(connection,
         "SELECT security.save_execution_commission_row($1,$2,$3::jsonb)::text",ct,database.Manifest.CatalogId,body.OperationId,row)),c.RequestAborted);
 }));
-// Option bookings and lifecycle events, written by a human under the booking authority; no agent tool writes them.
+// Option bookings, written by a human under the booking authority; no agent tool writes them. Exercise, assignment and expiry are
+// Lifecycle actions.
 Task<IResult> OptionWrite(HttpContext c,Guid snapshot,Func<NpgsqlConnection,InputFrame,CancellationToken,Task<JsonElement>> write)=>Locked(c,async session=>
 {
-    if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Return to working data before booking or recording option events.");
+    if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Return to working data before booking an option trade.");
     c.Items["futures_attempted"]=true;
     return await database.WithIdentity(Profile(session),"BookTrade",async(connection,ct)=>
     {
@@ -3519,10 +3520,6 @@ Task<IResult> OptionWrite(HttpContext c,Guid snapshot,Func<NpgsqlConnection,Inpu
 api.MapPost("/options/book",(HttpContext c,FuturesOptionBookRequest body)=>OptionWrite(c,body.SnapshotId,(connection,frame,ct)=>optionStore.Book(connection,frame,body,ct)));
 api.MapPost("/options/status",(HttpContext c,FuturesOptionStatusRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"ReadTrades",async(connection,ct)=>
     Results.Ok(await optionStore.Status(connection,body.OperationId,ct)),c.RequestAborted)));
-api.MapPost("/options/exercise",(HttpContext c,FuturesOptionEventRequest body)=>OptionWrite(c,body.SnapshotId,(connection,frame,ct)=>optionStore.Close(connection,frame,body,"exercise",ct)));
-api.MapPost("/options/assignment",(HttpContext c,FuturesOptionEventRequest body)=>OptionWrite(c,body.SnapshotId,(connection,frame,ct)=>optionStore.Close(connection,frame,body,"assignment",ct)));
-api.MapPost("/options/instruction",(HttpContext c,FuturesOptionInstructionRequest body)=>OptionWrite(c,body.SnapshotId,(connection,frame,ct)=>optionStore.Instruct(connection,frame,body,ct)));
-api.MapPost("/options/expiry",(HttpContext c,FuturesOptionExpiryRequest body)=>OptionWrite(c,body.SnapshotId,(connection,frame,ct)=>optionStore.Expire(connection,frame,body,ct)));
 api.MapPost("/options/holding",(HttpContext c,FuturesOptionHoldingRequest body)=>TradingRead(c,body.Context??throw new MarketDataException("option_context","Supply the selected context."),
     (connection,view,ct)=>tradeReads.ReadBound(connection,view,()=>optionStore.Holding(connection,body.TradeId,ct),ct),expectedConvention:FuturesOptionStore.Convention));
 // Booked option positions with their series' stored analytics, for those who read trades and market data. It prices nothing.

@@ -9,7 +9,6 @@ import type {BlotterStreamRequest,BlotterStreamHandlers,BlotterStreamStart} from
 import {readLngView} from './lng-trade-view.js';
 import {readCrudeView} from './crude-trade-view.js';
 import {readOptionView} from './futures-option-view.js';
-import {lifecycleWrites} from './futures-option-model.js';
 import {readGasView} from './gas-trade-view.js';
 import {readParkLoanView} from './park-loan-trade-view.js';
 import {readTransportView} from './transport-trade-view.js';
@@ -451,7 +450,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
       const stale=!holdings,context=readContext();
       const displayed=displayedContext();if(!displayed?.contextId)throw Error('Read the Blotter before inspecting its Side schedules.');
       const inspectionContext={...context,...retainedKnowledge(displayed)};
-      const read=await(h.instrumentType==='gas_storage'?readGasStorageView(api,inspectionContext,h,{recorded:()=>void act(load),working:context}):h.instrumentType==='heat_rate_call'?readHeatRateCallView(api,inspectionContext,h,!stale&&options.window.kind==='main'?(curve,id,definition)=>asked(()=>options.openCurve(curve,id,definition)):undefined):h.instrumentType==='futures_option'?readOptionView(api,context,h,{actor:options.profile,recorded:()=>void act(load),surface:options.volSurface,chain:!stale&&h.expiryAt&&holdings&&Date.parse(h.expiryAt)>Date.parse(holdings.asOf)?options.optionChain:undefined,lifecycle:options.lifecycle}):h.instrumentType==='physical_gas_transport'?readTransportView(api,inspectionContext,h,{actor:options.profile,lifecycle:options.window.kind==='main'?options.lifecycle:undefined}):(h.instrumentType==='physical_gas_park_loan'||h.instrumentType==='physical_gas_park_custody')?readParkLoanView(api,inspectionContext,h,{actor:options.profile,lifecycle:options.window.kind==='main'?options.lifecycle:undefined}):h.instrumentType==='physical_lng'?readLngView(api,context,h):h.instrumentType==='physical_crude'?readCrudeView(api,context,h):h.instrumentType==='physical_gas'?readGasView(api,context,h,{zone:options.zone,onDenied:clear,actor:options.profile,readOnly:stale,allowExercise:options.window.kind==='main',amend:options.window.kind==='main'?()=>void perform({kind:'amend',key:rowKey(h)}):undefined}):(h.instrumentType==='operating_right'||h.instrumentType==='rec_forward')?readRetainedSideTrade(api,inspectionContext,h):h.instrumentType==='ppa'?readPpaView(api,context,h,displayed.knownAt,()=>void manage('ppa',h.tradeId)):(h.instrumentType==='financial_swap'||h.instrumentType==='heat_rate')?readSwapView(api,context,h,formats,{busy,act,settle:()=>settle(h)}):h.instrumentType==='future'?readTradeView(api,context,h,formats):genericPositionView(h));
+      const read=await(h.instrumentType==='gas_storage'?readGasStorageView(api,inspectionContext,h,{recorded:()=>void act(load),working:context}):h.instrumentType==='heat_rate_call'?readHeatRateCallView(api,inspectionContext,h,!stale&&options.window.kind==='main'?(curve,id,definition)=>asked(()=>options.openCurve(curve,id,definition)):undefined):h.instrumentType==='futures_option'?readOptionView(api,context,h,{surface:options.volSurface,chain:!stale&&h.expiryAt&&holdings&&Date.parse(h.expiryAt)>Date.parse(holdings.asOf)?options.optionChain:undefined,lifecycle:options.lifecycle}):h.instrumentType==='physical_gas_transport'?readTransportView(api,inspectionContext,h,{actor:options.profile,lifecycle:options.window.kind==='main'?options.lifecycle:undefined}):(h.instrumentType==='physical_gas_park_loan'||h.instrumentType==='physical_gas_park_custody')?readParkLoanView(api,inspectionContext,h,{actor:options.profile,lifecycle:options.window.kind==='main'?options.lifecycle:undefined}):h.instrumentType==='physical_lng'?readLngView(api,context,h):h.instrumentType==='physical_crude'?readCrudeView(api,context,h):h.instrumentType==='physical_gas'?readGasView(api,context,h,{zone:options.zone,onDenied:clear,actor:options.profile,readOnly:stale,allowExercise:options.window.kind==='main',amend:options.window.kind==='main'?()=>void perform({kind:'amend',key:rowKey(h)}):undefined}):(h.instrumentType==='operating_right'||h.instrumentType==='rec_forward')?readRetainedSideTrade(api,inspectionContext,h):h.instrumentType==='ppa'?readPpaView(api,context,h,displayed.knownAt,()=>void manage('ppa',h.tradeId)):(h.instrumentType==='financial_swap'||h.instrumentType==='heat_rate')?readSwapView(api,context,h,formats,{busy,act,settle:()=>settle(h)}):h.instrumentType==='future'?readTradeView(api,context,h,formats):genericPositionView(h));
 
       // Details kept on screen while the Blotter is read again do not transition into a working settlement editor.
       const scheduled=withSideSchedules(read,api,inspectionContext,h,clear);
@@ -591,8 +590,6 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
   // A position opens, in the details or a window of its own, only from the read on screen: rows kept from the previous read, or drawn
   // while the read is under way, say so.
   const notOpened=()=>options.notice('Positions open once the Blotter has valued them.');
-  // Option lifecycle events are recorded from the Blotter of working data at current knowledge, by a person the backend lets book.
-  const optionWrites=()=>lifecycleWrites({view:holdings?options.knowledge():'read_only',canBook:!!catalog?.canBook,reason:catalog?.bookingUnavailableReason,contextDirty:options.contextDirty(),recorded:false});
   function popout(selected:Holding){
     if(busy())return;
     if(!holdings){notOpened();return;}
@@ -601,7 +598,7 @@ export function setupFutures(options:{tickets:ProductTickets;optionFills:TicketF
     const example=options.window.example;if(!example){options.failed(refuse('this window does not know which example it reads, so it opens no trade window'));return;}
     const selection:PositionWindowSelection={snapshotId:snapshot,context:holdings.context,asOf:holdings.asOf,
       tradeId:selected.tradeId,bindingId:selected.bindingId,revision:Number(selected.revision),instrumentType:selected.instrumentType as PositionWindowSelection['instrumentType'],zone:options.zone(),
-      example,lifecycle:optionWrites().enabled?'working':'read_only'};
+      example};
     openPositionWindow(location.href,{...selection,viewId:window.openEtrmWorkspaceView},(url,target,features)=>window.open(url,target,features));
   }
   // A swap position's settlement and P&L view (D215) opens from its Terms in the panel's form part, as the form of its amendment does.
