@@ -35,6 +35,25 @@ Each removal is its own local commit on `claude/laughing-gauss-4bbe79`, over
   swap netting, dated-observation settlement and delegated agent settlement),
   as did the factor swap (96 checks), close-out draft (157 checks) and
   programmatic API (28 checks) checks and the full web suite (2,837 tests).
+- **Assistant ask history choice and the `turns_v22` runtime.** An ask that names
+  its own `searchHistory` choice is refused as malformed and writes nothing, and the
+  panel no longer restores such a kept ask. Migration 0493 drops the replay-only
+  `assistant.ask_turn` overload, narrows the five turn functions that accepted
+  `turns_v22` beside `turns_v23` to `turns_v23` alone, and refuses to apply while
+  a `turns_v22` turn is queued, running or cancelling.
+  Before the change, the assistant runtime check failed because a `turns_v22` ask
+  was still admitted, the workspace history check failed because an ask carrying
+  the choice was accepted, and the kept-ask unit test failed because the panel
+  restored one. After it, the assistant runtime check passed (362 checks,
+  including migration 0493's refusal of a changed helper and of each unfinished
+  `turns_v22` state), as did the assistant workspace check (112 integration
+  checks) and the full web suite (2,837 tests). After adversarial review, the
+  migration takes the schema epoch before the advisory lock, as request
+  transactions do, and its refusal names the remedy. Its check now also changes
+  each helper's body by one space, its owner and its security mode, covers
+  failed, cancelled and interrupted turns, and requires that afterwards one ask
+  entry point remains and no function names `turns_v22`. The assistant runtime
+  check then passed again (363 checks).
 
 ## Phase 0 managed hot-path optimizations and P48C Slice 1A inverted CSR risk dispatch (`perf/phase0-quick-wins`, PR branch)
 

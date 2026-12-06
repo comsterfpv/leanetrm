@@ -114,17 +114,18 @@ text or new business permission is installed. This turn-only tool is excluded
 from the agent-version editor. Migration 0365 introduced the reader and per-turn
 choice; migration 0375 and matching browser/API assets move admission to the saved
 preference. Earlier turns keep their retained choice, with missing options meaning
-no search authority. Old payloads containing `searchHistory` may only reconcile an
-existing request with its original choice; they cannot admit a new question.
-Older clients must adopt the new request form before asking new questions. Schema
-activation still requires a separately qualified release.
+no search authority. An ask names no history choice of its own: one carrying
+`searchHistory` is refused as malformed, whether it retries an earlier request or
+asks a new question, and the panel no longer restores such a kept ask. Migration
+0493 drops the replay-only entry point that accepted one. Schema activation still
+requires a separately qualified release.
 
 With migration 0375, local verification passes 2,260 frontend checks, 89 workspace
 integration checks, 44 assistant workspace browser checks, 25 regional-close/profile
 browser checks and native preference validation. The saved opt-in, later opt-out,
 immutable retries and replay-only legacy requests are exercised with synthetic
 providers and owned disposable resources. This evidence does not activate an
-installation.
+installation. Migration 0493 has since removed those replay-only requests.
 
 D312 adds the [bounded page digest](assistant-walkthroughs.md), under explicit
 new-tool consent. D319 adds workspace page target handles and native entry navigation
@@ -140,7 +141,11 @@ commands over the application's existing operations. The current runtime is
 installation-owned guidance and opt-in personal history search extend the earlier
 `turns_v20` physical operations baseline. Deploy the complete ordered migration
 sequence with matching API/browser assets, not just the original 0162–0207 slices.
-New turns retain the admitted operating policy;
+Migration 0493 narrows the five turn functions that accepted `turns_v22` beside
+`turns_v23` to `turns_v23` alone, so new turns are admitted only under `turns_v23`.
+It refuses to apply while a `turns_v22` turn is unfinished. Starting the installed
+release once clears such turns: its assistant worker ends the unfinished turns of
+earlier worker generations as interrupted. New turns retain the admitted operating policy;
 older binaries cannot admit new work they cannot enforce. This local
 implementation record is separate from the dated
 [hosted release evidence](hosted-pilot.md#verified-release-baseline).

@@ -613,7 +613,8 @@ installation or private configuration is modified by these sources.
    work through the existing worker-generation contract. D302 introduced
    `turns_v12` admission; subsequent reviewed migrations advance the required
    runtime to [the current workspace contract](assistant-workspace.md),
-   `turns_v23`. Old request receipts remain replayable.
+   `turns_v23`. A retried request in its current form replays its first
+   outcome; one kept in a form a later release removed is refused.
 4. Render a private gateway file using the same target `host.json` and a private
    JSON file containing the seven operator placeholders:
    `python3 tools/gateway_configuration.py --host /private/host.json --values /private/gateway-values.json --output /private/nginx.candidate.conf`.

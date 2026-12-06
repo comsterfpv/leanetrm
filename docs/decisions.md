@@ -6957,12 +6957,14 @@ financial state, required contract terms, instructions or authorization.
 
 Migration 0365 supplies immutable per-turn consent and the shared SQL reader;
 migration 0375 moves the choice to saved preferences and requires matching
-browser/API assets. Legacy payloads carrying a per-question choice may only replay
-an existing request whose pinned choice matches; they cannot admit new turns.
-The `turns_v23` worker consumes the retained option. The tool's optional
-installation guidance is pinned at admission, with no default text. It is not an
-agent-version setting. This decision authorizes local implementation and checks,
-not publication, schema activation or deployment.
+browser/API assets. Amended 2026-12-05 under D541: an ask
+carrying a per-question choice is refused, migration 0493 drops the replay-only
+entry point that accepted one, and new turns are admitted only under `turns_v23`;
+the migration refuses while a `turns_v22` turn is unfinished. The `turns_v23`
+worker consumes the retained option. The tool's optional installation guidance
+is pinned at admission, with no default text. It is not an agent-version setting.
+This decision authorizes local implementation and checks, not publication, schema
+activation or deployment.
 
 ## D428 — Compress named JSON reads and reuse serialized results
 
