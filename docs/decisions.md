@@ -232,9 +232,16 @@ Numbering note: two retained records use D271: the Blotter page-report layout in
 the requirements table (see [Blotter workbench](blotter-workbench.md)) and the
 later [fixed-volume physical crude decision](#d271--fixed-volume-physical-crude).
 References must include the subject to distinguish them; the two contracts are
-independent. Two later records also share D429. Use the subject when citing
-[curve catalog hydration and read serialization](#d429--separate-curve-catalog-hydration-and-bound-read-serialization)
-or the [registered risk worker service](#d429--manage-a-registered-risk-worker-service-from-jobs).
+independent. Until 2026-12-06, D363 and D429 also each headed two decisions; the
+one that landed first kept the number. [Contract-date read rules](#d546--contract-date-read-rules-decide-once-per-statement)
+moved from D363 to D546, and [curve catalog hydration and read serialization](#d547--separate-curve-catalog-hydration-and-bound-read-serialization)
+from D429 to D547. The descriptions of pull requests #237 and #321, and #237's
+commit, still cite the former numbers. `tests/test_decision_numbers.py` fails
+when two `## D<number>` headings share a number; it runs in the `repository`
+verification group, which every pull request and `master` push selects. A
+duplicate that reaches `master` fails every push until it is renumbered, and a
+push that fails its checks is not published. Requirements-table rows, such as
+D271's, are outside the check.
 
 ## Proposed cross trade netting and cross margining
 
@@ -4008,7 +4015,7 @@ expression (`contract_materialization`); they stay work.
 The hosted pilot needs a schema window for migration 0217 before this merges. Its
 curves are unchanged: no existing curve names a definition until one is admitted.
 
-## D363 — Contract-date read rules decide once per statement
+## D546 — Contract-date read rules decide once per statement
 
 Decided by the owner (2026-11-08). The read rules on contract-date versions,
 contracts and fields follow D282: migration 0222 adds
@@ -6987,7 +6994,7 @@ measurements do not establish a production latency guarantee. Broader transport,
 projection-size or deployment changes require separate qualification.
 
 
-## D429 — Separate curve catalog hydration and bound read serialization
+## D547 — Separate curve catalog hydration and bound read serialization
 
 The curve page reads its catalog through the existing `workspace/catalog` HTTP
 operation, then requests prices without embedding that catalog in the SSE result.
@@ -7025,7 +7032,7 @@ No schema, stored format, financial input or command-identity change is involved
 
 The logical byte limit is not a heap ceiling. Encoding reservations, evaluation,
 metadata and the complete calendar observation union still consume memory.
-[Qualification](verification.md#curve-hydration-and-read-memory-d429) records
+[Qualification](verification.md#curve-hydration-and-read-memory-d547) records
 separate browser, serializer, catalog and batch workloads; it does not qualify
 arbitrary batch sizes, simultaneous large reads or production latency.
 

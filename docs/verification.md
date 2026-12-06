@@ -1,5 +1,18 @@
 # Local verification and continuous integration
 
+## Decision number uniqueness (local)
+
+Verified on 6 December 2026 over `master` `b832d871`, local and unpublished, with
+Python 3.13 on macOS. `tests/test_decision_numbers.py` failed on the unrepaired
+record, naming D363 at lines 283 and 4011 and D429 at lines 6990 and 7048 of
+`docs/decisions.md`, while its synthetic-record case passed. After the later
+decision of each pair became D546 and D547, both of its tests passed, as did all
+348 repository Python unit tests (`python -m unittest discover -s tests -p
+'test_*.py'`). `ruff check`, `ruff format --check` and `ty check`, at the
+versions `uv.lock` pins, passed on the new file. Each link the renumbering
+changed resolves to a heading of its target document. The check has not yet run
+on hosted runners.
+
 ## Phase 0 managed hot-path optimizations and P48C Slice 1A inverted CSR risk dispatch (`perf/phase0-quick-wins`, PR branch)
 
 Verified on 5 December 2026 on PR branch `perf/phase0-quick-wins` (merged with
@@ -9849,7 +9862,7 @@ CI partition now includes both manual gas and billing recovery workflows.
 Independent adversarial review has no outstanding material finding. These are
 local qualification results; hosted rollout remains separate.
 
-## Contract-date set visibility (D363, local)
+## Contract-date set visibility (D546, local)
 
 `tools/check_contract_dates.py` captures the API's real library statement for a
 viewer, editor and approver and counts function calls in its transaction: no
@@ -10567,7 +10580,7 @@ has API parity; its unavailable-input UI states are outside the covered history
 render case. These limits support retaining JSON, not a universal claim about
 binary encoding or a production service-level guarantee.
 
-## Curve hydration and read memory (D429)
+## Curve hydration and read memory (D547)
 
 Release checks on 2026-11-18 reproduce the old behavior before each memory fix:
 serializing an oversized lazy result walks all 8,192 rows before rejecting it;

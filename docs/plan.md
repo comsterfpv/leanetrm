@@ -771,11 +771,11 @@ the same spread mark or storage plan again at its original effective time return
 the original matching revision, including after a correction. A distinct fact
 still requires the expected current revision.
 
-D429 qualifies separate catalog hydration, bounded asynchronous JSON serialization
+D547 qualifies separate catalog hydration, bounded asynchronous JSON serialization
 and streamed calendar batch decoding in owned synthetic workloads. Larger
 concurrent workloads, first-use request-count costs and production latency remain
 capacity/interaction measurements; the logical response cap is unchanged. See
-[verification](verification.md#curve-hydration-and-read-memory-d429).
+[verification](verification.md#curve-hydration-and-read-memory-d547).
 
 D430 adds an explicit dependency-scoped definition read to curve evaluation.
 [Local qualification](verification.md#curve-definition-dependency-reads-d430)
