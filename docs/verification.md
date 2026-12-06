@@ -2,8 +2,11 @@
 
 ## Removal of compatibility paths written before D541 (local)
 
-Each removal is its own local commit on `claude/laughing-gauss-4bbe79`, over
-`master` `7fe1c7ed`. None is published. Verified on 5 December 2026.
+Each removal is its own local commit on `claude/laughing-gauss-4bbe79`. None is
+published. The entries record checks run on 5 and 6 December 2026 over `master`
+`7fe1c7ed`, and name each migration by its number after the branch was rebased
+onto `master` `805268d4` on 6 December 2026. The last entry records the checks
+run after the rebase.
 
 - **Gas physical source maps.** A retained gas Instrument requires its complete
   physical source map; pooled geometry and the maps derived for direct callers
@@ -92,8 +95,8 @@ Each removal is its own local commit on `claude/laughing-gauss-4bbe79`, over
   schedule and 25 commission determination checks) and the exchange preview
   check with its browser scenarios (13 exchange futures, 29 futures option, 37
   option and 76 volatility surface browser checks). The check runner unit tests
-  passed except the migration chain test, which fails on this branch until
-  migration 0490, now on master, is merged into it. After adversarial review,
+  passed except the migration chain test, which failed until migration 0490
+  was under this branch (it passed after the rebase). After adversarial review,
   an amendment outside current working data is refused as such before its
   brokers are read, as a booking is; the execution broker check failed on that
   before the fix. The commission regression check now applies 0495 to a
@@ -213,6 +216,32 @@ Each removal is its own local commit on `claude/laughing-gauss-4bbe79`, over
   refusals of a final from a source other than its fixing's and of one published
   before that fixing, and passed. Every restored project built; the four
   projects not restored locally name none of the removed types.
+- **After the rebase onto `805268d4`.** That master carries migrations 0490
+  (D542) and 0491 (D543) and the revised D541, so this branch's migrations moved
+  from 0491–0499 to 0492–0500 and its D541 citations no longer mark the revision
+  as pending. Master's trade ledger check read the Blotter without naming a
+  booking catalog; it now names `priced_contracts`, as the other checks that
+  relied on the omission do. Every restored project built; the four not restored
+  locally were not built. The check runner unit tests passed (346 tests,
+  including the migration chain test), as did the market data checks (839
+  managed core checks), the trade ledger check (29 checks), the commission
+  regression check (99 checks, including migration 0495's drops), the
+  lifecycle-actions check (81 checks, including migration 0492's helper guards),
+  the permission dispatch check (44 checks), the automation database check (10
+  checks), the price publication harness, the futures margin projection-source
+  check (40 checks), the gas physical known check (101 checks) and the full web
+  suite (2,837 tests). The preview check passed (1,600 checks), as did the
+  execution commissions preview check (186 checks) and the desk fields check
+  (208 checks). With their browser scenarios, the exchange preview check (618
+  checks), the assistant preview check (1,213 checks, including migration 0493's
+  turn upgrade cases), the assistant workspace check (287 checks), the
+  asynchronous workbench check (160 checks), the shared booking workflow check
+  (169 checks, including the trade ledger's Blotter read) and the scheduled-swap
+  check (258 checks) passed. An independent review of the rebase found no defect
+  in the code, the migrations or their renumbering; it found this section
+  presenting its results as obtained on the rebased branch, which the
+  introduction and the execution broker entry now correct. The other checks
+  named in this section were not run again after the rebase.
 
 ## Phase 0 managed hot-path optimizations and P48C Slice 1A inverted CSR risk dispatch (`perf/phase0-quick-wins`, PR branch)
 
