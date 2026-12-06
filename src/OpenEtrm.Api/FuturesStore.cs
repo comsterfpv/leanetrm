@@ -26,9 +26,9 @@ public sealed record FuturesBlotterView(string? Mode,ImmutableArray<Guid> BookId
 public sealed record FuturesBlotterRequest(FuturesReadRequest Context,FuturesBlotterView View);
 
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
-public sealed record TradingWorkspaceRequest(FuturesReadRequest Context,FuturesBlotterView View,string? BookingCatalog=null,ImmutableArray<FuturesBlotterView> Summaries=default,bool Progressive=false);
+public sealed record TradingWorkspaceRequest(FuturesReadRequest Context,FuturesBlotterView View,string BookingCatalog,ImmutableArray<FuturesBlotterView> Summaries=default,bool Progressive=false);
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
-public sealed record TradingWorkspaceStreamRequest(FuturesReadRequest Context,FuturesBlotterView View,string? BookingCatalog=null,ImmutableArray<FuturesBlotterView> Summaries=default);
+public sealed record TradingWorkspaceStreamRequest(FuturesReadRequest Context,FuturesBlotterView View,string BookingCatalog,ImmutableArray<FuturesBlotterView> Summaries=default);
 
 public sealed partial class FuturesStore(PreviewDatabase database)
 {

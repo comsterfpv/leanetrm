@@ -172,6 +172,20 @@ the backup taken before the upgrade.
   calls the nine-argument function directly to record its tool steps, so those
   steps fail while such an API serves on the upgraded schema. No API since the
   release that first carries migration 0195 calls it. Prerequisite: none.
+- **Blotter reads that name no booking catalog.** `POST /api/trading/workspace`,
+  `trading/workspace/stream`, the asynchronous `trading.workspace.v1` read and the
+  page assistant's `trading.workspace_v1` operation refuse a request that names no
+  `bookingCatalog`, or names it null, with `blotter_view`, as they refuse an
+  unknown catalog; the asynchronous read refuses it when it is submitted. The
+  assistant's operation contract lists the catalog as required, with its two
+  values. Name `priced_contracts` for the priced booking catalog that an omitted
+  one returned, or `directory` for the booking directory alone. No migration. A
+  page served by one of the eight releases from
+  `deploy-5089a428a56a18d39b7e1cf90a9258b4936bbfb6` to
+  `deploy-4e42ed9b220c6165fb235ada3121826f83836ae5` reads the Blotter without
+  naming a catalog; if such a page is still open when the upgraded API starts,
+  its Blotter reads are refused until it is reloaded. Every later page names one.
+  Prerequisite: none.
 
 ## Page assistant
 

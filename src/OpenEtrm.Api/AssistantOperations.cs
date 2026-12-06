@@ -250,6 +250,11 @@ internal static class AssistantOperations
                     description["requiredWhen"]=type==typeof(PhysicalGasTerms)?"usageFee or usageTariffCode is present":"handlingFee is present";
                 if(type==typeof(SideCalendarPolicyInput)&&property.Name==nameof(SideCalendarPolicyInput.Implementation))
                     description["const"]=OpenEtrm.MarketData.Trading.SideCalendarPolicy.Implementation;
+                // A workspace read that names no booking catalog is refused, so the contract requires one of its catalogs.
+                if(type==typeof(TradingWorkspaceRequest)&&property.Name==nameof(TradingWorkspaceRequest.BookingCatalog))
+                {
+                    required.Add(name);description["values"]=JsonSerializer.SerializeToNode(TradingBlotter.BookingCatalogs);
+                }
                 if(!property.PropertyType.IsValueType&&new NullabilityInfoContext().Create(property).ReadState==NullabilityState.Nullable)
                     description["nullable"]=true;
                 properties[name]=description;

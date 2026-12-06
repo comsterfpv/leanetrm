@@ -3195,7 +3195,7 @@ api.MapPost("/trading/position-adjustment-draft",(HttpContext c,PositionAdjustme
 // result passes the final recheck under the session gate. The read runs outside the gate and authorizes every frame.
 api.MapPost("/trading/workspace/stream",async(HttpContext c,TradingWorkspaceStreamRequest body)=>
 {
- if(body.BookingCatalog is not(null or "directory" or "priced_contracts"))throw new MarketDataException("blotter_view","Choose an available booking catalog projection.");
+ var directory=TradingBlotter.IsDirectoryCatalog(body.BookingCatalog);
  var context=body.Context??throw new MarketDataException("blotter_view","Supply the selected context.");
  var writer=new BlotterStreamWriter(c.Response.Body,tradingJson);
  c.Items[typeof(BlotterStreamWriter)]=writer;
@@ -3211,7 +3211,7 @@ api.MapPost("/trading/workspace/stream",async(HttpContext c,TradingWorkspaceStre
    selection.RequireSession(session);
   }
   var view=await HydrateView(connection,await resolve(),ct);
-  var value=await tradeReads.WorkspaceRun(connection,view,body.View,body.Summaries.IsDefault?[]:body.Summaries,body.BookingCatalog=="directory",async run=>
+  var value=await tradeReads.WorkspaceRun(connection,view,body.View,body.Summaries.IsDefault?[]:body.Summaries,directory,async run=>
   {
    positions=run.Positions;
    var start=new System.Text.Json.Nodes.JsonObject{["positions"]=positions};
@@ -3848,6 +3848,8 @@ ReadPlan Plan(PreviewSession session,ReadInput input)
         },ct));
         var scenario=input.Permissions.Contains("RunScenario");
         var combined=input.Body is TradingWorkspaceRequest;
+        // The booking catalog is resolved as the plan is made: a read that names none is refused before it captures anything.
+        var directory=input.Body is TradingWorkspaceRequest catalogued&&TradingBlotter.IsDirectoryCatalog(catalogued.BookingCatalog);
         var convention=input.Body is FuturesEditorRequest?null:input.Body is SwapEditorRequest?SwapStore.Convention:
             input.Body is OptionStrategyAnalyzeRequest?FuturesOptionStore.Convention:TradingBlotter.Convention;
         Guid? head=input.Body switch{FuturesEditorRequest body=>body.TradeId,SwapEditorRequest body=>body.TradeId,_=>null};
@@ -3855,9 +3857,8 @@ ReadPlan Plan(PreviewSession session,ReadInput input)
         {
             FuturesReadRequest=>tradeReads.Directory,
             TradingPositionsRequest body=>(connection,view,ct)=>tradeReads.Positions(connection,view,body.BookIds,body.PortfolioIds,body.Offset,body.Limit,ct),
-            TradingWorkspaceRequest body=>(connection,view,ct)=>body.BookingCatalog is null or "directory" or "priced_contracts"
-                ?tradeReads.Workspace(connection,view,body.View,body.Summaries.IsDefault?[]:body.Summaries,body.BookingCatalog=="directory",ct)
-                :throw new MarketDataException("blotter_view","Choose an available booking catalog projection."),
+            TradingWorkspaceRequest body=>(connection,view,ct)=>tradeReads.Workspace(connection,view,body.View,
+                body.Summaries.IsDefault?[]:body.Summaries,directory,ct),
             FuturesBlotterRequest body=>(connection,view,ct)=>tradeReads.Blotter(connection,view,body.View,ct),
             FuturesEditorRequest body=>(connection,view,ct)=>tradeReads.FuturesTrade(connection,view,body.TradeId,body.Revision,ct),
             SwapEditorRequest body=>(connection,view,ct)=>tradeReads.SwapTrade(connection,view,body.TradeId,body.Revision,ct),
@@ -3944,11 +3945,11 @@ api.MapPost("/trading/positions",(HttpContext c,TradingPositionsRequest body)=>S
 // The progressive form keeps its own gate release and recheck; the ordinary form is the registered read.
 api.MapPost("/trading/workspace",(HttpContext c,TradingWorkspaceRequest body)=>
 {
- if(body.BookingCatalog is not(null or "directory" or "priced_contracts"))throw new MarketDataException("blotter_view","Choose an available booking catalog projection.");
+ var directory=TradingBlotter.IsDirectoryCatalog(body.BookingCatalog);
  if(body.Context is null)throw new MarketDataException("blotter_view","Supply the selected context.");
  if(!body.Progressive)return ServeRead(c,"trading.workspace.v1",body);
  return TradingRead(c,body.Context,
-  (connection,view,ct)=>tradeReads.Workspace(connection,view,body.View,body.Summaries.IsDefault?[]:body.Summaries,body.BookingCatalog=="directory",ct),
+  (connection,view,ct)=>tradeReads.Workspace(connection,view,body.View,body.Summaries.IsDefault?[]:body.Summaries,directory,ct),
   expectedConvention:TradingBlotter.Convention,combinedWorkspace:true,concurrent:true);
 });
 api.MapPost("/trading/blotter",(HttpContext c,FuturesBlotterRequest body)=>ServeRead(c,"trading.blotter.v1",

@@ -157,6 +157,25 @@ Each removal is its own local commit on `claude/laughing-gauss-4bbe79`, over
   lifecycle contexts each dispatching through its own function), with no
   function of those names left and no function body naming them. The preview
   check passed with the migration applied (1,598 checks).
+- **Blotter reads that name no booking catalog.** The workspace read, its
+  stream, the asynchronous `trading.workspace.v1` read and the page assistant's
+  read refuse a request that names no booking catalog, or names it null, with
+  `blotter_view`. The asynchronous read refuses it when it is submitted, before
+  it captures anything, and the assistant's operation contract lists the catalog
+  as required with its two values. The preview checks that relied on the
+  omission name `priced_contracts`. Before the change, the preview check failed
+  after 442 checks had passed: a workspace read that named no catalog was
+  answered with the priced catalog. The assistant workspace check failed after
+  130 checks, on an operation contract that described the catalog as optional,
+  and the asynchronous workbench check after 122, on a submission that was
+  accepted. After it, the preview check passed (1,600 checks, including that
+  refusal, the unsupported catalog modes and the replayed trade reads), as did
+  the assistant workspace check (234 checks, including the operation contract),
+  the asynchronous workbench check (144 checks, including the refusal at
+  submission), the demo instruments check (140 checks, including the streamed
+  read's refusals), the desk fields check (208 checks) and the risk jobs check
+  (280 checks, including the connected curve scenarios). The web unit tests
+  passed (2,837).
 
 ## Phase 0 managed hot-path optimizations and P48C Slice 1A inverted CSR risk dispatch (`perf/phase0-quick-wins`, PR branch)
 
