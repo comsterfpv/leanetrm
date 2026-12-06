@@ -121,6 +121,18 @@ Each removal is its own local commit on `claude/laughing-gauss-4bbe79`, over
   scenarios (129 checks, including 15 generated pilot close and 15 owned browser
   checks). The PostgreSQL upgrade check, whose claim now names its list, was not
   run: it needs a PostgreSQL 18.7 container image that is not present locally.
+- **Margin determination without a delivery continuation.** Migration 0498
+  drops the three-argument `settlement_data.determine_futures_margin`; every
+  determination names its delivery continuation, NULL for none. No released API
+  called it. Before the change, the futures margin journal check failed only
+  because it remained, after its other 38 checks passed through the
+  four-argument form. After it, the journal check passed (39 checks), as did the
+  margin projection-source check (40 checks) and the retained cash margin
+  receipt check (40 checks), which now installs the writer body that migration
+  0275 replaced under the current signature. The cash option value check passed
+  both plain and with its economic consumer and native exercised child (85
+  checks each), and the cash option application check passed with its browser
+  scenarios (91 checks, including 6 per-holding valuation browser checks).
 
 ## Phase 0 managed hot-path optimizations and P48C Slice 1A inverted CSR risk dispatch (`perf/phase0-quick-wins`, PR branch)
 
