@@ -5663,7 +5663,12 @@ Product-owned pure rules compose existing Instrument/Side and native typed store
 common operations own authorization, review, concurrency and idempotent commits.
 Hypothetical transitions cannot be recorded as actual facts. Trading eligibility,
 curve finality, trade obligations, projection assumptions and display preferences
-remain separate explicit contracts.
+remain separate explicit contracts. Amended 2026-12-05 under D541:
+the direct futures-option event and swap settlement write routes,
+which only refused, are removed, and migration 0492 dropped the option event
+producers. These breaking changes add no required stop; the
+[pilot operations guide](hosted-pilot.md#removed-compatibility-entry-points)
+records them.
 
 The first release requires futures margin/final settlement, listed futures options,
 financial swaps and physical gas; gas continues into independently valued holdings.
@@ -6960,7 +6965,10 @@ migration 0375 moves the choice to saved preferences and requires matching
 browser/API assets. Amended 2026-12-05 under D541: an ask
 carrying a per-question choice is refused, migration 0493 drops the replay-only
 entry point that accepted one, and new turns are admitted only under `turns_v23`;
-the migration refuses while a `turns_v22` turn is unfinished. The `turns_v23`
+the migration refuses while a `turns_v22` turn is unfinished. This breaking change
+adds no required stop; the
+[pilot operations guide](hosted-pilot.md#removed-compatibility-entry-points)
+records its prerequisite. The `turns_v23`
 worker consumes the retained option. The tool's optional installation guidance
 is pinned at admission, with no default text. It is not an agent-version setting.
 This decision authorizes local implementation and checks, not publication, schema

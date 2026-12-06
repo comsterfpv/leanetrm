@@ -90,6 +90,34 @@ apply the migration, then reseed: publish the deployment's close sessions, grant
 each recorder their sessions, record the seeded closes through the new rules and
 record each person's session choice.
 
+### Removed compatibility entry points
+
+Under D541, routes, request forms and database functions
+kept for earlier clients are removed. Each removal below breaks an integration
+that still uses what it removes. None adds a required stop: its migration applies
+in sequence after the earlier ones once its named prerequisite holds. What was
+recorded through a removed entry point stays as recorded. Checking out an earlier
+release tag does not restore a dropped function; to return to an earlier release,
+restore the backup taken before the upgrade.
+
+- **Direct futures-option events (migration 0492).** `POST /api/options/exercise`,
+  `options/assignment`, `options/instruction` and `options/expiry`, which only
+  refused, are removed. Migration 0492 drops `security.record_futures_option_event`
+  and `security.process_futures_option_expiry`, which have had no runtime grant
+  since migration 0262, and `options/status` reports booking operations only.
+  Record exercise, assignment, instructions and expiry as Lifecycle actions.
+  Prerequisite: none.
+- **Direct swap settlement writes.** `POST /api/swaps/settlement/determine`,
+  `swaps/settlement/payment` and `swaps/settlement/net`, which only refused, are
+  removed; `swaps/settlement/status` remains. Record determinations, payments and
+  net settlements as Lifecycle actions. No migration. Prerequisite: none.
+- **Per-question history choice and `turns_v22` (migration 0493).** An ask carrying
+  `searchHistory` is refused as malformed and writes nothing. The migration drops
+  the `assistant.ask_turn` overload that accepted the field, and turns run only
+  under `turns_v23`. Prerequisite: no `turns_v22` turn is queued, running or
+  cancelling. The migration refuses until then; starting the installed release
+  once and stopping it ends such turns as interrupted.
+
 ## Page assistant
 
 The page assistant runs under `--hosted-pilot` ([ai-assistant.md](ai-assistant.md) §11,
