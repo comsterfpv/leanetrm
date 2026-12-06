@@ -928,7 +928,7 @@ static class AgentToolChecks
             ["jobs"]="Jobs",["risk_jobs"]="Risk",["delivery_prices"]="Delivery prices",["interval_series"]="Interval data",
             ["interval_curves"]="Hourly / sub-hourly curves",["users_access"]="Users & access",["settings_ai"]="AI settings",
             ["blotter_risk"]="Blotter risk",["blotter_risk_lens"]="Blotter risk lens",["blotter_new_trade"]="New trade",
-            ["blotter_new_future"]="New futures trade",["blotter_new_swap"]="New swap",["blotter_new_option"]="New futures option trade",["lifecycle"]="Lifecycle",["physical_operations"]="Physical operations",["gas_setup"]="Gas delivery setup",["crude_setup"]="Crude delivery setup"};
+            ["blotter_new_future"]="New futures trade",["blotter_new_swap"]="New swap",["blotter_new_option"]="New futures option trade",["vol_surfaces"]="Vol surfaces",["options"]="Options",["lifecycle"]="Lifecycle",["physical_operations"]="Physical operations",["gas_setup"]="Gas delivery setup",["crude_setup"]="Crude delivery setup"};
         Require(PageReports.Navigable.Order().SequenceEqual(names.Keys.Order())
             &&names.All(n=>NavigationTargets.Page(n.Key) is {Kind:"page",Selection:null} target&&target.Page==n.Key&&target.Label==n.Value),
             "a page target names one of the supported navigable pages the assistant reads with no selection, the page as it opens, labeled with the page's name");

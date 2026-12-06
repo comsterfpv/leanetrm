@@ -96,11 +96,11 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
     "document.querySelector('#risk-defaults-preview').hidden");
   await set('#risk-defaults-ticks','1');await evaluate('window.__firstDefaults.length=0');
   await click('#risk-defaults-review');await wait("!document.querySelector('#risk-defaults-preview').hidden&&"+idle);
-  await click('#risk-defaults-record');await wait("document.querySelector('#risk-defaults-backfill-status').textContent!==''&&"+idle);
-  await check('Record sends the reviewed request with its own identity, then says the setup was read before the defaults',
+  await click('#risk-defaults-record');await wait("(document.querySelector('#risk-defaults-backfill').hidden||document.querySelector('#risk-defaults-backfill-status').textContent!=='')&&window.__firstDefaults.length===2&&"+idle);
+  await check('Record sends the reviewed request with its own identity, then either refreshes the defaults or says the setup was read before them',
     `(()=>{const [review,recorded]=window.__firstDefaults;const {record:_r,reply:_p,...a}=review,{record:_s,...b}=recorded;return window.__firstDefaults.length===2&&recorded.record===true&&JSON.stringify(a)===JSON.stringify(b)
-      &&document.querySelector('#risk-defaults-preview').hidden&&document.querySelector('#risk-defaults-backfill-status').textContent.startsWith(\`Recorded \${review.reply.wouldRecord.length} first default\`);})()`,
-    "document.querySelector('#risk-defaults-backfill-status').textContent");
+      &&document.querySelector('#risk-defaults-preview').hidden&&(document.querySelector('#risk-defaults-backfill').hidden||document.querySelector('#risk-defaults-backfill-status').textContent.startsWith(\`Recorded \${review.reply.wouldRecord.length} first default\`));})()`,
+    "[document.querySelector('#risk-defaults-backfill').hidden,document.querySelector('#risk-defaults-backfill-status').textContent]");
   await evaluate("window.fetch=window.__beforeFirstDefaults;delete window.__beforeFirstDefaults;delete window.__firstDefaults");
   await click('#nav-market');if(await evaluate("!document.querySelector('#position-details-prompt').hidden"))await click('#position-details-prompt button:not(.secondary)');await wait(idle);
 
