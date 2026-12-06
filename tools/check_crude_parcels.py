@@ -12,6 +12,12 @@ from uuid import uuid4
 from check_reference_editing import main as native_main
 from crude_fixture import REVISION as CRUDE_REVISION
 from crude_fixture import prepare as prepare_crude
+from crude_parcel_cost_fixture import (
+    check_financial_recovery,
+    check_participation,
+    check_policy_independence,
+    grant_financial_fixture,
+)
 from owned_lifecycle_browser import build_assets
 from owned_lifecycle_browser import run as run_browser
 from preview_fixture import catalogue_fixture, trade_booking, trading_fixture
@@ -32,10 +38,24 @@ def fixture(root: Path) -> tuple[str, str, str, Manifest]:
 
 
 def before(query: QueryFn, migration: Path) -> None:
-    """Verify migration 0485 rejects drifted prompt-page and native writer contracts."""
+    """Verify parcel and finance-role upgrades reject drifted predecessor contracts."""
+    from check_fact_anchor_upgrade import run_checks as guard_checks
+
+    if migration.name == "0492_crude_parcel_cost_scopes.sql":
+        guard_checks(
+            query,
+            migration,
+            number="0492",
+            guard="crude_cost_role_upgrade",
+            signatures=(
+                "security.guard_agent_roles()",
+                "security.administration_directory()",
+                "security.apply_administration(jsonb)",
+            ),
+        )
+        return
     if migration.name != "0485_crude_parcels_and_measurement.sql":
         return
-    from check_fact_anchor_upgrade import run_checks as guard_checks
 
     guard_checks(
         query,
@@ -258,6 +278,7 @@ def main() -> None:
             )
         )
         query(trading_fixture(catalog))
+        grant_financial_fixture(query)
         book_id = query(
             f"SELECT id FROM trading.books WHERE catalog_id='{catalog}' ORDER BY id LIMIT 1;"
         )
@@ -295,9 +316,17 @@ def main() -> None:
             worker_enabled=False,
             timeout=600,
             api_bin=args.api_bin,
-            artifacts=["crude-parcels-desktop.png", "crude-parcels-mobile.png"],
+            artifacts=[
+                "crude-parcels-desktop.png",
+                "crude-parcels-mobile.png",
+                "crude-parcel-enrolled-scope.png",
+            ],
         )
         report = json.loads(report_path.read_text())
+
+        check_participation(query)
+        check_financial_recovery(query, manifest)
+        check_policy_independence(query, manifest)
 
         # Verify persisted rows and immutability / RLS boundaries directly in PostgreSQL 19.
         assert (

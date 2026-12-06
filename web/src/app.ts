@@ -229,6 +229,7 @@ function syncControls(){
   document.querySelectorAll<HTMLButtonElement|HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement>('button,input,select,textarea').forEach(n=>{if(!n.closest('[data-own-controls]'))n.disabled=busy;});
   if(!busy){$('save').toggleAttribute('disabled',!canCorrect());select('snapshot').disabled=['admin','ai'].includes(page);$('follow-live').toggleAttribute('disabled',!select('snapshot').value);}
   $('use-business-date-current').toggleAttribute('disabled',busy||!$<HTMLInputElement>('date-context-on').value);
+  for(const chip of document.querySelectorAll<HTMLButtonElement>('#curve-closes button'))chip.disabled=busy||!!curveRead;
   for(const id of ['source-contract','pricing-contract'])select(id).disabled=busy||showAllContracts||!result?.points.length;
   for(const id of ['source-all','pricing-all'])$<HTMLButtonElement>(id).disabled=busy||!result||!result.points.length||(result.points.length<2&&!showAllContracts);
   $('reference-previous').toggleAttribute('disabled',busy||!referencePage||referencePage.offset===0);$('reference-next').toggleAttribute('disabled',busy||!canAdvanceReference());
@@ -414,7 +415,7 @@ function table(target:string,headers:string[],rows:(string|HTMLElement)[][],nume
 function forgetCorrection(){input='';draftFor='';$<HTMLInputElement>('correction-value').value='';text('correction-description','');}
 // Keep the prior chart visible during a replacement read. Its source controls belong to the retired result.
 function forgetPrices(){result=undefined;curveDetails=undefined;pricingContract='';closeContract();forgetCorrection();clearCurveTabs();}
-function clearPrices(){forgetPrices();text('build-info','');text('price-date','Choose a market date to view prices.');if(curve)renderSummary();clearChart($('curve-chart'),'Choose a market date above.');$('curve-chart').classList.add('empty');$('contracts').replaceChildren();$('inactive-contracts').hidden=true;$('inactive-contracts').replaceChildren();renderCurveTab(prefs.tab);}
+function clearPrices(){forgetPrices();drawCurveCloses('none');text('build-info','');text('price-date','Choose a market date to view prices.');if(curve)renderSummary();clearChart($('curve-chart'),'Choose a market date above.');$('curve-chart').classList.add('empty');$('contracts').replaceChildren();$('inactive-contracts').hidden=true;$('inactive-contracts').replaceChildren();renderCurveTab(prefs.tab);}
 const showsDate=(next:string)=>next==='end-of-day'?false:next==='jobs'?can('ReadMarketData'):!['gas-setup','admin','ai','interval-series','ppa','delivery'].includes(next);
 const usesBusinessDate=(next:string)=>['rec-inventory','facilities','reference','schedules','jobs'].includes(next);
 const showsContext=(next:string)=>showsDate(next)&&next!=='interval-curves';
@@ -616,23 +617,15 @@ async function selectCurve(code:string,signal?:AbortSignal){
   const priced=curve&&select('snapshot').value&&!$('curve-detail').hidden&&!$('curve-chart').classList.contains('empty');
   if(priced)forgetPrices();
   else clearPrices();
-  drawCurveCloses('none');
   if(!curve){renderContext();await loadBoard();return;}
   const owner=navigation,generation=marketDateGeneration;
   try{
     if(select('snapshot').value)await build(signal);
-    else{await loadWorkspace(signal);signal?.throwIfAborted();renderContext();}
+    else{try{await loadWorkspace(signal);signal?.throwIfAborted();renderContext();}finally{if(navigation===owner&&marketDateGeneration===generation)deferCurveCloses(signal);}}
   }
   catch(error){
     if(!signal?.aborted&&navigation===owner&&marketDateGeneration===generation)clearPrices();
     throw error;
-  }
-  finally{
-    // Let the browser paint the selected prices before starting the advisory read.
-    requestAnimationFrame(()=>requestAnimationFrame(()=>{
-      if(!signal?.aborted&&navigation===owner&&marketDateGeneration===generation)
-        void renderCurveCloses();
-    }));
   }
 }
 function chooseCurve(code:string){
@@ -722,10 +715,24 @@ function drawCurveCloses(state:'held'|'none'|'stale'){
  if(state==='stale')return;
  if(state==='none'||!curveCloses){host.hidden=true;host.replaceChildren();return;}
  const list=el('ol');list.className='vol-close-list';
- for(const close of curveCloses.closes){const current=close.id===select('snapshot').value,chip=el('button');chip.type='button';chip.className='vol-close-chip';chip.dataset.close=close.id;chip.setAttribute('aria-current',String(current));chip.append(el('span',displayDate(close.businessDate)));chip.disabled=busy;if(!current)chip.onclick=()=>void offerClose(close.id,{page:'market',curve:code});const item=el('li');item.append(chip);list.append(item);}
+ for(const close of curveCloses.closes){const current=close.id===select('snapshot').value,chip=el('button');chip.type='button';chip.className='vol-close-chip';chip.dataset.close=close.id;chip.setAttribute('aria-current',String(current));chip.append(el('span',displayDate(close.businessDate)));chip.disabled=busy||!!curveRead;if(!current)chip.onclick=()=>void offerClose(close.id,{page:'market',curve:code});const item=el('li');item.append(chip);list.append(item);}
  const label=el('span','Closes');label.className='vol-closes-label';host.replaceChildren(label,list);host.hidden=!curveCloses.closes.length;
 }
-async function renderCurveCloses(){drawCurveCloses(await loadCurveCloses());}
+function deferCurveCloses(signal?:AbortSignal){
+ // Paint accepted prices (or the empty failed view) before its advisory read.
+ const owner=navigation,generation=marketDateGeneration;
+ requestAnimationFrame(()=>requestAnimationFrame(()=>{
+  if(!signal?.aborted&&navigation===owner&&marketDateGeneration===generation)void renderCurveCloses();
+ }));
+}
+async function renderCurveCloses(){
+ // A replacement retains the old priced view until its successor is installed.
+ // Advisory reads must not put the chosen curve's closes beside those old prices.
+ const replacing=()=>!result&&!$('curve-chart').classList.contains('empty');
+ if(replacing())return;
+ const owner=navigation,generation=marketDateGeneration,state=await loadCurveCloses();
+ if(navigation===owner&&marketDateGeneration===generation&&!replacing())drawCurveCloses(state);
+}
 // A close another page offers, other than the header's As of, is the person's to take: nothing moves until they choose (D361). Only a recorded close has an address a separate window can open.
 const frameName=(f:FrameSummary)=>f.close?`${closeSessionNames.get(f.close.session)??f.close.session} · ${displayDate(f.close.businessDate)}`:workingSnapshot(instant(f.at));
 async function offerClose(id:string,target:CloseTarget){
@@ -838,27 +845,32 @@ function renderPrices(){
 }
 async function build(signal?:AbortSignal){
   if(contextDirty)throw Error('Apply the changed context before viewing prices.');
-  const owner=directory(),previousWorkspace=workspace,started=marketGeneration,scope=marketSelection();
-  const f=frame();if(!curve)throw Error('Choose a curve first.');
-  const current=()=>{signal?.throwIfAborted();if(navigation!==owner||workspace!==previousWorkspace||started!==marketGeneration||scope!==marketSelection())throw staleSelection();};
-  // Catalogue detail has its own HTTP read. Keep it out of the bounded price
-  // result, and install neither response until both match this exact selection.
-  const catalog=previousWorkspace??await readWorkspaceCatalog(signal);current();
-  const hydrated=previousWorkspace??validateWorkspace(catalog,owner,started,scope);
-  const {workspace:unexpectedWorkspace,...next}=await api<CurveResult & {workspace?:Workspace}>('evaluate',{snapshotId:f.id,curve,contractDisplay:prefs.contractDisplay,includeSources:true,sourceScope:"curve_lineage_v1",definitionScope:"curve_dependencies_v1"},signal);
-  current();
-  if(next.snapshotId!==f.id||next.curve!==curve||next.observationScope!=='curve_lineage_v1'||!Array.isArray(next.observations))throw Error('The selected price sources are missing or inconsistent. Refresh and try again.');
-  if(unexpectedWorkspace!==undefined)throw Error('The price response contains an unexpected market catalog. Refresh and try again.');
+  const owner=directory(),previousWorkspace=workspace,started=marketGeneration,scope=marketSelection(),closeGeneration=marketDateGeneration;
   try{
-    const selectedInputs=priceSourceInputIds(next,hydrated);
-    // A contract-display change can reread this same curve and close under the same catalog.
-    // Keep an inspected observation only while that read still selects it with the same correction access.
-    if(input&&result&&(!previousWorkspace||result.curve!==next.curve||result.snapshotId!==next.snapshotId||
-      result.inputSelection?.correctionsSupported!==next.inputSelection?.correctionsSupported||!selectedInputs.has(input)))
-      forgetCorrection();
-    workspace=hydrated;data().observations=next.observations;result=next;renderContext();renderPrices();
+    const f=frame();if(!curve)throw Error('Choose a curve first.');
+    const current=()=>{signal?.throwIfAborted();if(navigation!==owner||workspace!==previousWorkspace||started!==marketGeneration||scope!==marketSelection())throw staleSelection();};
+    // Catalogue detail has its own HTTP read. Keep it out of the bounded price
+    // result, and install neither response until both match this exact selection.
+    const catalog=previousWorkspace??await readWorkspaceCatalog(signal);current();
+    const hydrated=previousWorkspace??validateWorkspace(catalog,owner,started,scope);
+    const {workspace:unexpectedWorkspace,...next}=await api<CurveResult & {workspace?:Workspace}>('evaluate',{snapshotId:f.id,curve,contractDisplay:prefs.contractDisplay,includeSources:true,sourceScope:"curve_lineage_v1",definitionScope:"curve_dependencies_v1"},signal);
+    current();
+    if(next.snapshotId!==f.id||next.curve!==curve||next.observationScope!=='curve_lineage_v1'||!Array.isArray(next.observations))throw Error('The selected price sources are missing or inconsistent. Refresh and try again.');
+    if(unexpectedWorkspace!==undefined)throw Error('The price response contains an unexpected market catalog. Refresh and try again.');
+    try{
+      const selectedInputs=priceSourceInputIds(next,hydrated);
+      // A contract-display change can reread this same curve and close under the same catalog.
+      // Keep an inspected observation only while that read still selects it with the same correction access.
+      if(input&&result&&(!previousWorkspace||result.curve!==next.curve||result.snapshotId!==next.snapshotId||
+        result.inputSelection?.correctionsSupported!==next.inputSelection?.correctionsSupported||!selectedInputs.has(input)))
+        forgetCorrection();
+      if(result?.curve!==next.curve)drawCurveCloses('none');
+      workspace=hydrated;data().observations=next.observations;result=next;renderContext();renderPrices();
+    }
+    catch(error){clearPrices();if(!previousWorkspace)workspace=undefined;throw error;}
+  }finally{
+    if(navigation===owner&&marketDateGeneration===closeGeneration)deferCurveCloses(signal);
   }
-  catch(error){clearPrices();if(!previousWorkspace)workspace=undefined;throw error;}
 }
 const contractLabel=(p:Point)=>result?.kind==='rates'?(p.label&&p.label!==p.maturity?`${p.label} · ${displayDate(pointDate(p))}`:displayDate(pointDate(p))):deliveryLabel(p.deliveryFrom!,p.deliveryTo!);
 const staleSelection=()=>Error('The account or market selection changed. Reload before continuing.');

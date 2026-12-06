@@ -1,11 +1,11 @@
 # Delivery plan and acceptance criteria
 
-On this branch, retained-risk polling receives its lease in an
+Merged in PR #516, retained-risk polling receives its lease in an
 explicit transaction. Serving workers retry only uncommitted transient claims;
 an unconfirmed COMMIT exits without another claim or calculation. Disposable
 PostgreSQL checks cover timeouts, shutdown, refusal and lost commit replies.
 Hosted non-GSS connection guidance and release qualification state the transport
-selection explicitly. Publication, CI and production rollout remain separate gates.
+selection explicitly. Production rollout remains a separate gate.
 
 Hosted failed-bearer qualification uses a bounded short burst that tolerates
 weighted minute rollover, with controlled-clock checks preserving exact
@@ -79,11 +79,13 @@ The user-approved delivery extends the existing D533 parcel through landed costs
 late freight, accruals, invoice matching, AP/AR, accounting recognition, journals,
 reconciliation and bounded financial close. The [cost contract](crude-parcel-cost.md),
 [shared accounting design](accounting-close.md) and [detailed plan](crude-parcel-plan.md)
-own the boundaries. The physical baseline is merged; all added phases remain
-unimplemented. PR #511 merged #499's F0 design; this follow-up resolves its review
-gaps. PR #492 integrated the earlier #493 design. F0 selections are
-approved for the explicit synthetic book/profile, account map and roles; F1–F2
-can start. Runtime qualification and live-book activation remain separate gates.
+own the boundaries. The physical baseline and F0 corrections are merged through
+PR #514. F1–F2 are implemented on this branch, pending integration: exact cost
+allocation/corrections, accepted book coverage, enrollment, structural guards and
+native dispatch participation. F3–F11 remain planned. PR #511 merged #499's F0
+design. PR #492 integrated the earlier #493 design. F0 selections are approved
+for the explicit synthetic book/profile, account map and roles. Runtime
+qualification and live-book activation remain separate gates.
 
 | Gate | Required outcome |
 | --- | --- |

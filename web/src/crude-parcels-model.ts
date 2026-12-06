@@ -250,6 +250,7 @@ export type ParcelDetailResponse = {
     measures: { code: string; label: string; value: string }[];
     constraints: { code: string; label: string; state: string; observed: string | null; limit: string | null; residual: string | null; basis: string }[];
   };
+  costStructure?: { enrolled: boolean; constraintRevision: string | null; effectiveAt?: string; activeAtRead?: boolean; receiptId?: string; quantity?: string; tradingBookId?: string; constraints?: string[] } | null;
   assessmentQuantityLabel: string;
   balances: ParcelBalances;
   discrepancies: DiscrepancyRow[];

@@ -219,6 +219,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
  // D361: a curve states its last close and the closes it can be priced at. A close chosen on the page is the person's to take: it switches the As of, opens a
  // separate window at that close, or changes nothing.
  await click('#current-view-context');await wait("document.querySelector('#date-context').dataset.contextMode==='current'&&document.querySelectorAll('.curve-button').length>0&&document.querySelector('#snapshot').value!==''&&"+idle,30000);
+ await click('#nav-market');await wait("!document.querySelector('#market-page').hidden&&"+idle,30000);
  await wait("document.querySelector('.curve-button[data-curve=\"ng_monthly\"] small')?.textContent.includes('last close')",30000);
  await check('a listed curve states its last close, as the backend names it',`(async()=>{const session=document.querySelector('#close-session').value;const read=await(await window.workspaceFetch('/api/market/last-closes',{method:'POST',headers:{'Content-Type':'application/json','X-Preview-CSRF':(await(await window.workspaceFetch('/api/bootstrap')).json()).csrfToken},body:JSON.stringify({session})})).json();const last=read.curves.find(c=>c.curve==='ng_monthly');const label=new Intl.DateTimeFormat('en',{year:'numeric',month:'short',day:'numeric',timeZone:'UTC'}).format(new Date(last.businessDate+'T00:00:00Z'));return document.querySelector('.curve-button[data-curve="ng_monthly"] small').textContent.includes('last close '+label)&&document.querySelector('.market-card[data-curve="ng_monthly"] .market-card-last-close').textContent.includes(label);})()`);
  await evaluate('window.curveCloseStarts=[]');
@@ -235,6 +236,8 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
  await click('#close-choice-cancel');
  await check('cancel leaves the As of unchanged',"!document.querySelector('#close-choice-dialog')&&document.querySelector('#snapshot').value===window.asOfBefore");
  await evaluate(older+".click()");await wait("document.querySelector('#close-choice-dialog')?.open");await click('#close-choice-switch');await wait("document.querySelector('#snapshot').value===window.olderClose&&"+idle,30000);
+ // Pricing idle precedes the deferred advisory close list; wait for its selected row.
+ await wait("document.querySelector('#curve-closes .vol-close-chip[aria-current=true]')?.dataset.close===window.olderClose&&"+idle,30000);
  await check('switching moves the As of to that close and marks it',"document.querySelector('#curve-closes .vol-close-chip[aria-current=true]').dataset.close===window.olderClose&&document.querySelector('#market-date-badge').textContent!=='Latest close'");
  const address=await evaluate("window.windowAddress");
  await command('Page.navigate',{url:address});await wait("document.querySelectorAll('.curve-button').length>0&&document.querySelector('#close-window-note').textContent.length>0&&"+idle,30000);

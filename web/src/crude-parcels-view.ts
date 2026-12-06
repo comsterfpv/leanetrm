@@ -259,6 +259,20 @@ export function setupCrudeParcels(root:HTMLElement,o:DescribedOperationsOptions)
   kv('Supply allocated / unallocated',`${b.supplyAllocated} / ${b.supplyUnallocated} ${u}`);
   kv('Sales / Owned stock / Unallocated',`${b.saleAllocated} / ${b.ownedInventoryAllocated} / ${b.dispositionUnallocated} ${u}`);
   kv('Commercial basis variance',`${b.commercialBasisVariance} ${u}`);
+  if(d.costStructure?.enrolled){
+   kv('Retained receipt scope',`${d.costStructure.quantity} ${u}`);
+   const constraints=el('p','Keep this receipt whole, with unchanged governing quantities and linked reservations in the same trading book. Fixed consideration only; parcel splits are unavailable. These retained constraints also protect edits to earlier operating dates.');
+   constraints.className='field-help';constraints.dataset.costScope='enrolled';header.append(constraints);
+   const scope=el('details');scope.dataset.costScopeDetails='';scope.append(el('summary','Receipt scope details'));
+   const pins=el('dl');pins.className='summary-grid';pins.style.overflowWrap='anywhere';
+   for(const [name,value] of [
+    ['Receipt',d.costStructure.receiptId!],['Trading book',d.costStructure.tradingBookId!],
+    ['Constraint revision',d.costStructure.constraintRevision!],
+    ['Effective from',displayExactInstant(d.costStructure.effectiveAt!,o.zone())],
+    ['Selected operating date',d.costStructure.activeAtRead?'Enrollment effective':'Before enrollment; retained constraints apply'],
+   ])pins.append(el('dt',name),el('dd',value));
+   scope.append(pins);header.append(scope);
+  }
   header.append(meta);detailHost.append(header);
 
   detailHost.append(renderCrudeParcelVisuals(d,{

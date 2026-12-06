@@ -346,7 +346,10 @@ are included in the implemented inventory.
   movements**; see [crude parcels and measurement](docs/crude-parcels-and-measurement.md).
   See [the contract](docs/physical-crude.md) and [operations](docs/physical-crude-operations.md).
   Marine voyages/laytime/demurrage, pipeline apportionment/linefill, tank
-  blending, inventory costing, COGS and cost-based realised margins remain open.
+  blending, COGS and cost-based realised margins remain open. This branch adds an
+  exact landed-cost/correction calculator and explicit receipt enrollment with
+  pending native dispatch participation; [source adoption and retained cost
+  statements](docs/crude-parcel-cost.md) remain subsequent work.
 - **Physical LNG:** future cargo booking with separate loading/discharge terms,
   explicit discharge-energy quantity or retained mass-to-energy conversion,
   Incoterms and fixed consideration. Retained trading views and interactive/queued

@@ -12126,3 +12126,108 @@ Not run: `tools/check_all.py`, the Docker release qualification
 (`tools/check_release_docker.py`), the publisher job, a publication, an
 installed host and Linux CI. These are branch checks. CI, merge and production
 deployment are separate gates.
+
+
+## Parcel cost F1–F2 (D544, 6 December 2026, local)
+
+PR #514 merged the F0 corrections. This implementation branch adds the pure cost
+oracle and explicit accounting-book/enrollment/native-participation boundary;
+these results do not qualify source adoption, cost statements, journals or close.
+
+Checks used an isolated disposable PostgreSQL 19.0 database, .NET SDK 10.0.402,
+Node 24.22.3 and the installed Chrome browser, with synthetic data only:
+
+- Managed `--crude-parcel-costs` passes independent 100,000-barrel allocations,
+  positive/negative/equal freight replacements, penny and half-cent rounding,
+  missing versus evidenced zero, exact references, malformed members and
+  accepted/one-over claim, dispatch and allocation-cell limits.
+- API `--crude-parcel-costs` and existing `--crude-parcels` pass. Existing managed
+  parcel, petroleum measurement, fixed receipt cash, inventory sales and indexed
+  cash checks also pass.
+- `tools/check_crude_parcels.py` passes clean migration, predecessor definition/
+  authority drift refusal, native title/quantity/invoice conservation, preview
+  rollback and retries, whole-receipt enrollment, partial-dispatch participation,
+  same-book/quantity/reservation guards and dispatch-before-enrollment refusal.
+  A native operator without finance access can dispatch after policy withdrawal.
+- The same suite passes independent human/agent approval, shared-human and reused-
+  actor refusal, opt-in role boundaries, service refusal, revoked delegation,
+  post-acceptance proposer-revocation no-op replay, original-plan recovery,
+  timezone-independent request identity and expired/current-authority checks.
+  Structural visibility distinguishes known future constraints from financial
+  enrollment active at the selected business date. Browser assertions and a
+  manually inspected capture show the source pins in the existing parcel detail.
+- `tools/check_crude_parcel_cost_upgrade.py` passes a populated 0491-to-0492
+  upgrade: retained parcel/stage/governing/measurement/command/knowledge-receipt
+  rows remain exact, and no accounting book or cost enrollment is inferred.
+- The frontend build and all 2,845 frontend tests pass.
+- All 346 repository Python regressions pass, including CI routing. Pinned Ruff
+  formatting/lint and ty checks pass for new files and the changed Python scope;
+  unrelated pre-existing diagnostics in the large orchestration modules are outside
+  this change. `git diff --check` passes.
+
+Independent adversarial review covered numerical allocation, authorization,
+temporal source selection, approval independence, native structural guards,
+recovery and upgrade boundaries. All reported findings were resolved before
+publication. The full CP/AC financial qualification, populated fixed/indexed
+cost-source upgrades, financial limits beyond the calculator/read boundary,
+cost-correction races and consolidated finance/assistant workflows remain F3–F11.
+
+The full multi-partition `tools/check_all.py` run was not run locally;
+integration, deployment and live-book qualification remain separate gates.
+
+PR #518 CI follow-up found the installed role catalog missing the four new role
+templates and the human finance roles missing D444/D460 mixed-asset read
+prerequisites. The corrected migration grants the three human roles only the
+shared physical, REC inventory and owned-gas reads. Exact role assertions retain
+the narrower agent permissions and prove no automatic principal assignment;
+public administration refuses assigning the agent-only role to a human.
+
+The permission regression first failed against the uncorrected migration. After
+the fix, the full parcel HTTP/browser suite, populated 0491-to-0492 upgrade,
+50 operating-facility checks, native REC inventory suite, and both installed-role
+inventory/operating HTTP matrices pass. Each new human role can read mixed-asset
+positions while setup and mutation remain denied. The 759 preview HTTP checks,
+including the administration catalog and agent-only assignment refusals, pass;
+the complete standard preview check and all 346 repository Python regressions
+also pass. Pinned Ruff/ty checks pass for the changed Python scope.
+Independent adversarial review found no remaining authorization or regression
+findings; two stale migration references in the owning guides were corrected.
+The standard CI browser then exposed the same stale human-role list in its
+administration expectation. Updating only the three explicit human role values
+preserves exact role and permission-column assertions; all 36 administration
+and operating-settings browser checks pass locally. Independent review found
+no other stale installed-role catalogs. Hosted CI on the updated commit remains
+a separate integration gate.
+
+
+### PR #518 market close-list regression
+
+The standard CI browser exposed an existing timing-dependent curve transition:
+a populated close list disappeared before replacement prices arrived. Waiting
+for the advisory close list made the failure deterministic locally. The fix
+retains and disables that list while prices are pending, removes it when the
+new prices arrive, and guards deferred advisory reads by their original
+navigation and date-selection generation.
+
+Independent review identified a related direct-repricing path: changing the
+close of the same curve could clear its cached close choices without restoring
+them. A new browser check reproduced that failure before the shared post-pricing
+refresh was added. Successful pricing, refusal and recovery now each restore
+the matching available-close choices. No pricing or financial calculation changed.
+
+The frontend build passes. All 71 focused market/delivery/lazy-read browser
+checks and all 16 async-workbench browser checks pass on isolated synthetic
+previews, including retained populated closes, disabled old choices, delayed
+replacement choices, cached direct repricing, refusal and recovery. Independent
+review reports no remaining actionable findings. Hosted CI on the final pushed
+commit remains the integration gate.
+
+
+Follow-up browser qualification exposed two fixture assumptions: market-date
+close tests were clicking hidden Markets controls while still on the Power
+page, and the board assertion assumed lazy card prices arrived by navigation
+idle. The checks now navigate to the visible Markets workspace and wait for the
+selected advisory close and priced board cards before their unchanged assertions.
+All 74 market-date browser checks and the 71 focused market/delivery/lazy-read
+checks pass, together with their HTTP suites. Independent review found no
+remaining fixture issues; application behavior was not changed by this follow-up.

@@ -74,12 +74,12 @@ async function run(a) {
   const assignment = crudeCatalog.assignments[0];
   const profile = crudeCatalog.profiles[0];
   assert.ok(assignment && profile, 'Expected crude catalog assignment and profile');
-  async function bookCrude(direction, quantity) {
+  async function bookCrude(direction, quantity, bookId=f.bookId) {
     return api('crude/book', {
       ...crudeBookCtx,
       ...f.parties,
       operationId: id(),
-      bookId: f.bookId,
+      bookId,
       definitionRevisionId: assignment.definitionRevisionId,
       assignmentCode: assignment.code,
       profile: profile.code,
@@ -466,7 +466,8 @@ async function run(a) {
   await shot('crude-parcels-desktop');
   await command('Emulation.setDeviceMetricsOverride', {width: 390, height: 844, deviceScaleFactor: 2, mobile: true});
   await wait(idle, 30000);
-  await check('Crude parcels page fits narrow 390px viewport', fitsWidth);
+  await evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+  await check('Crude parcels page fits narrow 390px viewport', fitsWidth, "[...document.querySelectorAll('body *')].filter(e=>e.getBoundingClientRect().right>391&&e.getBoundingClientRect().width>0).slice(0,12).map(e=>({tag:e.tagName,cls:e.className,width:e.getBoundingClientRect().width,right:e.getBoundingClientRect().right}))");
   await shot('crude-parcels-mobile');
   await command('Emulation.setDeviceMetricsOverride', {width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false});
 
@@ -500,7 +501,28 @@ async function run(a) {
   assert.deepEqual(oldNativeAgain.parcelAllocations,oldNativeChoices.parcelAllocations,'Later allocations must not alter retained native choices');
   await api('market/current',{});
   console.log('PASS native parcel choices retain their original knowledge cutoff after future trade/plan publication');
-  const fulfillment = await checkParcelFulfillment({api,bookCrude,business,crudeCtx,ownerId,day:f.day,template:(await readNow()).parcel});
+  const fulfillment = await checkParcelFulfillment({api,bookCrude,business,crudeCtx,ownerId,day:f.day,tradingBookId:f.bookId,template:(await readNow()).parcel});
+  await persona('trader');
+  if(await evaluate("document.querySelector('#profile-dialog')?.open"))await click('#profile-cancel');
+  await click('#nav-facilities-crude',60000);
+  await wait(idle,60000);
+  await set('#date-context-on',f.day);
+  await wait(idle,60000);
+  await wait("!document.querySelector('#use-business-date-current').disabled",60000);
+  await click('#use-business-date-current',60000);
+  await click('[data-facilities-view="crude-parcels"]',60000);
+  await wait(idle,60000);
+  await click('[data-crude-parcels="refresh"]',60000);
+  await wait(`!!document.querySelector('.tabulator-row[data-row-key="${fulfillment.parcel}"]')&&${idle}`,60000);
+  await click(`.tabulator-row[data-row-key="${fulfillment.parcel}"]`,60000);
+  await wait(`window.lastParcelRead?.parcel?.id===${q(fulfillment.parcel)}&&${idle}`,60000);
+  await click('[data-cost-scope-details] summary');
+  await check('Enrolled parcel detail shows source identities and effective-date constraints without finance metadata',
+    `(()=>{const d=window.lastParcelRead.costStructure,t=document.querySelector('[data-cost-scope-details]').textContent;
+      return t.includes(d.receiptId)&&t.includes(d.tradingBookId)&&t.includes(d.constraintRevision)&&
+        t.includes('Before enrollment; retained constraints apply')&&!t.includes('Accounting book');})()`);
+  await evaluate("document.querySelector('[data-cost-scope-details]').scrollIntoView({block:'center'})");
+  await shot('crude-parcel-enrolled-scope');
   await writeFile(f.reportPath, JSON.stringify({
     fulfillment,
     parcelId, childParcelId, purchaseTradeId: purchaseTrade.tradeId, allocOp, loadShoreId,
