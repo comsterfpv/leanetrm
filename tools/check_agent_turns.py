@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from typing import TypedDict
 from uuid import UUID, uuid4
 from assistant_context import ISSUER, WINDOW, Contexts, check_guard, expect, holding, migration_body, refused, waiting
 from assistant_fixture import AGENTS, MODELS, Fixture
@@ -26,7 +27,16 @@ GRANTS = 'assistant/grants'
 EFFECTIVE = '2020-12-18'
 REPORT = {'page': 'curves', 'selection': {'curve': 'test_curve'}}
 # A step refusing a request before any read, as record_tool_step's arguments after the token.
-DECLINED = ("'read_current_page'", 'NULL', "'{}'::jsonb", "'page_not_supported'", 'NULL', 'NULL', 'NULL')
+DECLINED = (
+    "'read_current_page'",
+    "NULL",
+    "'{}'::jsonb",
+    "'page_not_supported'",
+    "NULL",
+    "NULL",
+    "NULL",
+    "NULL",
+)
 # Usage by dimension for close_turn_call: nothing sent bills nothing; unknown once anything was sent.
 NOTHING, UNKNOWN = ('nb',) * 5, (None,) * 5
 # Every row an ask or a worker write touches.
@@ -761,6 +771,18 @@ def lapsed_in(failure, function):
         rf'function assistant\.grant_actor\(boolean\) line \d+ at RAISE\n(?:(?!PL/pgSQL function).*\n)*PL/pgSQL function assistant\.{entry}\(', failure))
 
 
+class ToolStep(TypedDict, total=False):
+    """The fields of a tool step that a check passes to `step_sql` by keyword."""
+
+    tool: str | None
+    operation: str | None
+    arguments: str | None
+    code: str | None
+    at: str | None
+    access: str | list[tuple[str, str, str]] | None
+    target: str | None
+
+
 class Turn:
     """A turn's fencing token, held only by the process that asked."""
 
@@ -922,14 +944,49 @@ def run_checks(url, query, psql, manifest, environment, dotnet):
         stop = stop or ('end_turn' if outcome in ('succeeded', 'usage_unrecognized') else None)
         return query(f'SET SESSION AUTHORIZATION preview_runtime;SELECT {close_sql(turn, opened, outcome, counts, status, stop, requests, token)};') == 't'
 
-    def step_sql(turn, tool='read_market_data', operation=None, arguments='{}', code=None, at=None, access=None, target=None, token=None):
-        """A step answering `turn`'s next tool request; `access` lists what a read ran under, as (function, catalog,
-        permission) or as JSON, and `target` is the JSON of the navigation target a Navigate step issued."""
-        accesses = access if isinstance(access, str) or access is None else json.dumps(
-            [{'access': function, 'catalogId': catalog_id, 'permission': permission} for function, catalog_id, permission in access])
-        return worker_sql('record_tool_step', turn, literal(tool), literal(operation), 'NULL' if arguments is None else literal(arguments) + '::jsonb',
-                          literal(code), at or 'NULL', 'NULL' if accesses is None else literal(accesses) + '::jsonb',
-                          'NULL' if target is None else literal(target) + '::jsonb', token=token)
+    def step_sql(
+        turn: Turn,
+        tool: str | None = "read_market_data",
+        operation: str | None = None,
+        arguments: str | None = "{}",
+        code: str | None = None,
+        at: str | None = None,
+        access: str | list[tuple[str, str, str]] | None = None,
+        target: str | None = None,
+        token: bytes | None = None,
+    ) -> str:
+        """A step answering `turn`'s next tool request, recorded as the application records it, with no walkthrough plan.
+
+        `access` lists what a read ran under, as (function, catalog, permission) or as JSON, and `target` is the JSON
+        of the navigation target a Navigate step issued.
+        """
+        accesses = (
+            access
+            if isinstance(access, str) or access is None
+            else json.dumps(
+                [
+                    {
+                        "access": function,
+                        "catalogId": catalog_id,
+                        "permission": permission,
+                    }
+                    for function, catalog_id, permission in access
+                ]
+            )
+        )
+        return worker_sql(
+            "record_tool_step",
+            turn,
+            literal(tool),
+            literal(operation),
+            "NULL" if arguments is None else literal(arguments) + "::jsonb",
+            literal(code),
+            at or "NULL",
+            "NULL" if accesses is None else literal(accesses) + "::jsonb",
+            "NULL" if target is None else literal(target) + "::jsonb",
+            "NULL",
+            token=token,
+        )
 
     def read(turn, tool='read_market_data', access=None, code=None, arguments='{"curve":"test_curve"}'):
         """The step of a read that ran under `access`, by default the catalog's market data."""
@@ -1088,6 +1145,14 @@ def run_checks(url, query, psql, manifest, environment, dotnet):
     signature = 'assistant.ask_turn_core(uuid,text,uuid,uuid,integer,text,jsonb,uuid,text,uuid,uuid,text,text,timestamptz,text,bigint,text,integer,integer,integer)'
     check('the admission core cannot bypass the preference entry point',
           query(f"SELECT has_function_privilege('preview_runtime','{signature}','EXECUTE');") == 'f')
+    check(
+        "a tool step cannot bypass the entry point that checks presentation plans",
+        query(
+            "SELECT proacl='{openetrm_security_owner=X/openetrm_security_owner}'::aclitem[] FROM pg_proc WHERE oid="
+            "'assistant.record_tool_step(uuid,bytea,text,text,jsonb,text,timestamptz,jsonb,jsonb)'::regprocedure;"
+        )
+        == "t",
+    )
     admission = query(f"SELECT pg_get_functiondef('{signature}'::regprocedure);")
     assert admission.count("runtime_set<>'turns_v23'") == 1
     legacy_person = persona('legacy_plan', ['trader'])
@@ -1839,7 +1904,8 @@ def run_checks(url, query, psql, manifest, environment, dotnet):
 
     def sources_of(turn):
         return query(f"SELECT string_agg(access||' '||permission,',' ORDER BY access) FROM assistant.turn_sources('{turn.id}');")
-    declining = {'tool': 'read_current_page', 'code': 'page_not_supported'}
+
+    declining: ToolStep = {"tool": "read_current_page", "code": "page_not_supported"}
     reader = agent('reader', toolSteps=3)
     grant(trader, reader)
     looping = Turn()
@@ -1852,7 +1918,12 @@ def run_checks(url, query, psql, manifest, environment, dotnet):
     write_refused('turn_state_conflict', 'end_turn', looping, "'completed'", 'NULL')
     check('a step answers a request of a closed call, and until each request has one no call opens and the turn does not complete')
     records = query(RECORDS)
-    reading = {'operation': 'market_data.curves_v1', 'arguments': '{"curve":"test_curve"}', 'at': 'clock_timestamp()', 'access': market}
+    reading: ToolStep = {
+        "operation": "market_data.curves_v1",
+        "arguments": '{"curve":"test_curve"}',
+        "at": "clock_timestamp()",
+        "access": market,
+    }
     for wrong in ({**reading, 'tool': 'read_schedules'}, {**reading, 'tool': None}, {**declining, 'code': 'Not a code'}, {**reading, 'arguments': '[]'},
                   {**reading, 'arguments': json.dumps({'curve': 'x' * 8200})}, {**reading, 'arguments': None}, {**reading, 'operation': 'Market data'},
                   {**reading, 'at': None}, {**reading, 'at': "clock_timestamp()+interval '1 minute'"}, {**reading, 'at': "clock_timestamp()-interval '1 hour'"},
@@ -1866,8 +1937,11 @@ def run_checks(url, query, psql, manifest, environment, dotnet):
                   {**reading, 'access': json.dumps([{'access': 'market_access', 'catalogId': catalog.replace('-', ''), 'permission': 'ReadMarketData'}])},
                   {**reading, 'access': json.dumps({'access': 'market_access', 'catalogId': catalog, 'permission': 'ReadMarketData'})}):
         step_refused('turn_input', looping, **wrong)
-    query('SET SESSION AUTHORIZATION preview_runtime;'
-          + refused(f"PERFORM {step_sql(looping, **{**reading, 'operation': 'market-data.curves_v1'})};", 'turn_input'))
+    misnamed: ToolStep = {**reading, "operation": "market-data.curves_v1"}
+    query(
+        "SET SESSION AUTHORIZATION preview_runtime;"
+        + refused(f"PERFORM {step_sql(looping, **misnamed)};", "turn_input")
+    )
     check("a step names one of the version's tools and a code if any; a read names a versioned operation, an instant from its call's close "
           'until now and each market, reference, trades or parties access it ran under in a catalog of that kind; a refusal before any read '
           "names neither; and the request's input is an object of at most 8 KiB", query(RECORDS) == records)
@@ -1906,8 +1980,14 @@ def run_checks(url, query, psql, manifest, environment, dotnet):
                     'label': 'Curves & prices: curve test_curve'}
     page_target = {'page': 'blotter', 'selection': None, 'context': pinned, 'kind': 'page', 'label': 'Blotter'}
     curves_access = [*market, ('reference_access', reference, 'ReadMarketData')]
-    moving = {'tool': 'navigate', 'operation': 'navigation.target_v1', 'arguments': '{"page":null,"target":"n1"}', 'at': 'clock_timestamp()',
-              'access': curves_access, 'target': json.dumps(curve_target)}
+    moving: ToolStep = {
+        "tool": "navigate",
+        "operation": "navigation.target_v1",
+        "arguments": '{"page":null,"target":"n1"}',
+        "at": "clock_timestamp()",
+        "access": curves_access,
+        "target": json.dumps(curve_target),
+    }
 
     def aimed(**changes):
         return {**moving, 'target': json.dumps({**curve_target, **changes})}
@@ -1936,8 +2016,12 @@ def run_checks(url, query, psql, manifest, environment, dotnet):
     refused_target = after(unlisted_market, step_sql(navigating, **moving))
     to_curve = as_worker(f'SELECT {step_sql(navigating, **moving)}::text;')
     to_nothing = declined(navigating, 'tool_arguments_invalid', 'navigate', '{"page":null,"target":"n9"}')
-    to_blotter = {**moving, 'arguments': '{"page":"blotter","target":null}', 'target': json.dumps(page_target),
-                  'access': [('trading_access', catalog, 'ReadTrades'), *curves_access]}
+    to_blotter: ToolStep = {
+        **moving,
+        "arguments": '{"page":"blotter","target":null}',
+        "target": json.dumps(page_target),
+        "access": [("trading_access", catalog, "ReadTrades"), *curves_access],
+    }
     opened_page = as_worker(f'SELECT {step_sql(navigating, **to_blotter)}::text;')
     events = [(int(sequence), kind, json.loads(payload)) for sequence, kind, payload in (line.split(' ', 2) for line in query(
         f"SELECT string_agg(sequence||' '||kind||' '||payload::text,E'\\n' ORDER BY sequence) FROM assistant.turn_events "

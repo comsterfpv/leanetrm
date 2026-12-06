@@ -99,10 +99,11 @@ migration applies in sequence after the earlier ones once its named prerequisite
 holds. After the migration, the installed API and workers serve on the upgraded
 schema until the release's own images replace them (see [Automated release
 distribution](#automated-release-distribution)). An entry names the earlier
-releases whose images still call what it drops; those calls fail in that
-interval. What was recorded through a removed entry point stays as recorded.
-Checking out an earlier release tag does not restore a dropped function; to
-return to an earlier release, restore the backup taken before the upgrade.
+releases whose images still call what it drops or no longer lets them call;
+those calls fail in that interval. What was recorded through a removed entry
+point stays as recorded. Checking out an earlier release tag does not restore a
+dropped function or a revoked right; to return to an earlier release, restore
+the backup taken before the upgrade.
 
 - **Direct futures-option events (migration 0492).** `POST /api/options/exercise`,
   `options/assignment`, `options/instruction` and `options/expiry`, which only
@@ -162,6 +163,15 @@ return to an earlier release, restore the backup taken before the upgrade.
   carries migration 0035 but not 0094 claims through them, so its claims fail
   while it runs on the upgraded schema. No worker since the release that first
   carries migration 0094 calls them. Prerequisite: none.
+- **Tool steps recorded without the walkthrough check (migration 0499).** The
+  migration revokes the application's right to call the nine-argument
+  `assistant.record_tool_step` directly. Every tool step is recorded through the
+  ten-argument entry point, which checks a walkthrough's presentation plan and
+  runs the nine-argument recorder with its owner's rights; recorded steps are
+  unchanged. An API from a release that carries migration 0086 but not 0195
+  calls the nine-argument function directly to record its tool steps, so those
+  steps fail while such an API serves on the upgraded schema. No API since the
+  release that first carries migration 0195 calls it. Prerequisite: none.
 
 ## Page assistant
 

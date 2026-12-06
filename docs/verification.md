@@ -133,6 +133,18 @@ Each removal is its own local commit on `claude/laughing-gauss-4bbe79`, over
   both plain and with its economic consumer and native exercised child (85
   checks each), and the cash option application check passed with its browser
   scenarios (91 checks, including 6 per-holding valuation browser checks).
+- **Tool steps recorded without the walkthrough check.** Migration 0499
+  revokes the application's right to call the nine-argument
+  `assistant.record_tool_step`; every tool step is recorded through the
+  ten-argument entry point, which checks a walkthrough's presentation plan
+  and runs the nine-argument recorder with its owner's rights. The agent turn
+  check now records its own tool steps through that entry point and requires
+  that only the recorder's owner may call it. Before the change, the
+  assistant runtime check failed on that requirement after 107 earlier checks
+  had passed. After it, the assistant preview check passed (914 checks,
+  including the runtime's permitted application operations and the check that
+  a stored walkthrough write still reaches the recorder through the entry
+  point).
 
 ## Phase 0 managed hot-path optimizations and P48C Slice 1A inverted CSR risk dispatch (`perf/phase0-quick-wins`, PR branch)
 

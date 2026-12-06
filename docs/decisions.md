@@ -2643,6 +2643,12 @@ conversation, turn and event, with page/form-generation guards against competing
 edits. The browser provides a labelled cursor, narration, Stop/Esc and accessible resume.
 No presentation step can authorize a business effect; Review → Authorize and the
 person's ordinary ticket action remain the only effect paths.
+Amended 2026-12-05 under D541: every tool step
+is recorded through the entry point that checks presentation plans, and migration
+0499 revoked the application's right to call the inner step recorder that entry
+point runs. This breaking change adds no required stop; the
+[pilot operations guide](hosted-pilot.md#removed-compatibility-entry-points)
+records it.
 
 ## D315 — Keep only supported saved definitions
 
