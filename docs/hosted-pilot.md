@@ -231,6 +231,65 @@ the backup taken before the upgrade.
   - Earlier releases name no process limits. Their upgrade goes through the
     [operating configuration transition](#operating-configuration-transition-d302),
     whose target `host.json` states version 2 limits.
+- **Surface fits that name no volatility bump basis.**
+  `POST /api/vol-surfaces/fit` refuses a sensitivity selection that names no
+  `volatilityBumpBasis`, or names it null, with `option_sensitivity_policy`, as
+  an options strategy analysis already does; it no longer reads the omission as
+  `absolute`. Name the basis of the surface definition's active default shock, as
+  the page's offered selection does. No migration. A page served by a release
+  before `deploy-1baf34831ac9eb30183fb621b0401ead8233e5b0` sends no basis; if such
+  a page is still open when the upgraded API starts, its fits are refused until it
+  is reloaded, and a fit it kept unconfirmed is refused when retried. Every later
+  page names one. Fits admitted and surfaces stored without a basis are unchanged
+  and are still read as computed under the absolute basis. Prerequisite: none.
+- **Preference saves in an earlier form (migration 0502).**
+  `POST /api/settings/preferences` refuses, with `user_preferences_input`, a save
+  that names no `contractDisplay` or no `assistantSearchHistory`, or that collapses
+  a group the sidebar no longer has (`operations`, `settings` or `admin`). A save
+  may now collapse every current sidebar group; Risk, Scheduling, Settlements,
+  Reference Data and Administration were refused before. A page served by a
+  release before `deploy-36f17562276ad9efe2ab757226995ba01894b48c` saves
+  preferences without the history search choice, so its saves are refused once
+  the migration applies, until the page is reloaded from a later release. A save
+  first sent before the upgrade replays its first outcome when retried, and
+  recorded versions are unchanged. A page now reads a saved profile only in the
+  current form: it starts a profile saved in an earlier form from new
+  preferences, says so, and saves nothing until a time zone is chosen and saved
+  in Profile. Prerequisite: none.
+- **Risk requests and saved risk definitions that omit the option volatility
+  dynamics (migration 0503).** Where the risk catalog offers
+  `volatilityDynamicsChoices`, `POST /api/portfolio/risk`,
+  `portfolio/risk/jobs`, `/api/v1/risk/calculate` and `/api/v1/risk/jobs` refuse
+  a sensitivity or joint request that names no `volatilityDynamics` with
+  `vol_dynamics`, instead of valuing it under sticky strike; elsewhere they
+  refuse a stated one with `vol_dynamics_policy`. Parametric, historical and
+  Monte Carlo requests still take none: their results name `sticky_strike_v1`
+  wherever the choice would apply, and results whose books hold listed options
+  at held volatilities beside ATM-bound curves no longer name it, in any method;
+  values are unchanged. Under `vol_surface_bound_v1`,
+  `POST /api/portfolio/pnl/run` refuses the option volatility attribution without
+  `volatilityDynamics` with `vol_dynamics` instead of `pnl_context`. The
+  price-only attribution still runs without it under either pricing, and its
+  report now names `sticky_strike_v1` and the sticky-strike measures wherever
+  the choice would apply to its opening holdings, including books whose only
+  surface use is ATM-bound curves under held implied volatility pricing, with
+  unchanged values.
+  `POST /api/risk/definitions` refuses a save that names none; a save first sent
+  before the upgrade returns its first outcome when retried. The migration
+  records `sticky_strike_v1` on every saved definition version, which is how
+  their runs were valued, and keeps their names, presets, books, sizes and save
+  outcomes as recorded. The Risk page and the saved-definition form start the
+  choice at Sticky strike (v1). An API from a release that carries migration
+  0140 but not 0503 records a definition version without the choice, which the
+  upgraded schema refuses, so its saves fail while it serves on the upgraded
+  schema, and a page it served saves definitions without the choice, so those
+  saves are refused until the page is reloaded from a later release. Risk jobs
+  are unchanged: each keeps the engine fingerprint that admitted it, so only
+  workers of the release that queued it run it. Prerequisite: let the portfolio
+  risk jobs the installed release queued finish before the cutover, as the
+  [coordinated cutover](#optional-retained-risk-workers) drains admitted work.
+  A job still queued after it stays queued until it is cancelled; queue it
+  again from this release.
 
 ## Page assistant
 
@@ -656,9 +715,9 @@ current public readiness, so restart the timer only once the current application
 serving again; its next poll then admits that head. A head quarantined before its
 schema upgrade can deploy only through a newer head with the same migrations.
 
-### Deterministic relation grants (0517)
+### Deterministic relation grants (0519)
 
-Migration 0517 reissues the existing plain grants on the sixteen official trade
+Migration 0519 reissues the existing plain grants on the sixteen official trade
 views and `market_data.fx_curves` in role-name order. Ownership and privileges remain
 identical; non-owner grant options, non-owner grantors, PUBLIC grants or column
 ACLs in that scope raise `relation_grant_order_unsupported` before the correction.
@@ -697,14 +756,14 @@ migration requires a newer verified release rather than an edited deployment
 receipt. Existing retained jobs keep their admitted engine fingerprints and
 must not be rewritten to match a new binary.
 
-### FX tables and regional foundations schema release (0518–0519, D552–D553)
+### FX tables and regional foundations schema release (0520–0521, D552–D553)
 
-Migrations `0518_fx_tables_and_discount_defaults.sql` and
-`0519_regional_multipliers_dst_and_power_currencies.sql` upgrade directly from
-migration `0517` with no intermediate stop and no stored business-data
-conversion. Migration `0518` adds six private `openetrm_security_owner` tables
+Migrations `0520_fx_tables_and_discount_defaults.sql` and
+`0521_regional_multipliers_dst_and_power_currencies.sql` upgrade directly from
+migration `0519` with no intermediate stop and no stored business-data
+conversion. Migration `0520` adds six private `openetrm_security_owner` tables
 (forced RLS, immutability triggers, zero new `xid8` columns) and six `SECURITY
-DEFINER` FX/discount-default RPCs. Migration `0519` installs four `ref_data`
+DEFINER` FX/discount-default RPCs. Migration `0521` installs four `ref_data`
 gas-clock helpers backed by `ref_data.clock_captures` and deterministically
 updates existing admission functions to admit captured IANA DST gas-day clocks
 and positive (`> 0`) quote multipliers. Existing booked trades, `fixed_offset`
@@ -712,7 +771,7 @@ schedules, `multiplier = 1` curves, currency discount defaults and retained
 results remain untouched and bit-identical. Rehearse against an isolated
 restored backup (or verify via `tools/check_fx_and_regional_upgrade.py`), stop
 the updater, drain and stop API/workers, retain a verified final backup, apply
-`0518` and `0519`, promote the matching API/UI release image and schema
+`0520` and `0521`, promote the matching API/UI release image and schema
 fingerprint together, and reopen writes. If an installation must revert before
 accepting post-upgrade writes, restore the pre-upgrade backup rather than
 editing schema rows in place.

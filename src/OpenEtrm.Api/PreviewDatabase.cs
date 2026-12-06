@@ -667,7 +667,7 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
         var builder=ImmutableDictionary.CreateBuilder<string,ReferenceSourceSelection>();
         foreach(var table in ReferenceTables)
         {
-            // Catalogues published before 0503 do not declare reference:iso_markets; keep
+            // Catalogues published before 0505 do not declare reference:iso_markets; keep
             // existing workspaces readable while ReferenceScope still requires it explicitly.
             if(table=="iso_markets"&&!catalogue.Roles.ContainsKey("reference:iso_markets"))continue;
             var source=catalogue.RequireRole("reference:"+table);

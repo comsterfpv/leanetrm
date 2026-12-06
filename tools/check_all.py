@@ -201,7 +201,7 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
         suite="database",
     )
     check(
-        "packed FTR curve-grid slabs, partitioning and statement-level guards (0502)",
+        "packed FTR curve-grid slabs, partitioning and statement-level guards (0504)",
         [
             sys.executable,
             "tools/check_curve_grid_slabs.py",
@@ -214,7 +214,7 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
         suite="database",
     )
     check(
-        "deterministic relation grants with preserved permissions (0517)",
+        "deterministic relation grants with preserved permissions (0519)",
         [sys.executable, "tools/check_relation_grant_order.py", "--pg-bin", str(pg_bin)],
         suite="database",
     )
@@ -244,7 +244,7 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
     )
     check('workspace trade ceiling upgrade (0486)',[sys.executable,'tools/check_workspace_trade_ceiling.py','--pg-bin',str(pg_bin)], suite='database')
     check(
-        "ISO market topology, LMP components and auction clearing upgrade (0503)",
+        "ISO market topology, LMP components and auction clearing upgrade (0505)",
         [sys.executable, "tools/check_iso_topology.py", "--pg-bin", str(pg_bin)],
         suite="database",
     )
@@ -257,7 +257,17 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
     check('recorded cash upgrade over existing option bookings',[sys.executable,'tools/check_recorded_cash_upgrade.py','--pg-bin',str(pg_bin)], suite='database')
     check('populated unit instrument reuse upgrade (0468 and 0469)',[sys.executable,'tools/check_unit_reuse_upgrade.py','--pg-bin',str(pg_bin)], suite='database')
     check(
-        "populated FX tables and regional foundations upgrade (0518 and 0519)",
+        "populated saved risk definition dynamics upgrade (0503)",
+        [
+            sys.executable,
+            "tools/check_risk_definition_dynamics_upgrade.py",
+            "--pg-bin",
+            str(pg_bin),
+        ],
+        suite="database",
+    )
+    check(
+        "populated FX tables and regional foundations upgrade (0520 and 0521)",
         [
             sys.executable,
             "tools/check_fx_and_regional_upgrade.py",

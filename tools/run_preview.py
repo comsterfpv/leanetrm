@@ -547,9 +547,9 @@ def main():
         for migration in sorted((ROOT/'db/migrations').glob('[0-9][0-9][0-9][0-9]_*.sql')):
             if (
                 args.curve_risk_upgrade_check
-                and migration.name[:4] >= "0506"
+                and migration.name[:4] >= "0508"
                 or args.close_risk_settings_upgrade_check
-                and migration.name[:4] >= "0515"
+                and migration.name[:4] >= "0517"
             ):
                 curve_risk_chain.append(migration)
                 continue

@@ -125,7 +125,7 @@ and normalizes the raw amount or rate by its multiplier using exact division.
 The absolute stated price must be below 10^12. A price literal that cannot
 be represented exactly at the supported 18-place decimal scale refuses.
 Migration 0400 also checks the first owned UTC instant under the admitted
-fixed-offset clock before retaining either charge basis; migration 0519 (D553)
+fixed-offset clock before retaining either charge basis; migration 0521 (D553)
 extends this admission to published captured IANA DST gas-day clocks
 (`ref_data.clock_captures`). Exact ratios on the holding base let the Trade apply quantity once and preserve the same stated charge at different delivery sizes.
 

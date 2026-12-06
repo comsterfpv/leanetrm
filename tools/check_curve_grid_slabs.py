@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Native PostgreSQL 19 qualification for Proposal P48B (migration 0502).
+"""Native PostgreSQL 19 qualification for Proposal P48B (migration 0504).
 
 Verifies:
 - D541 predecessor helper upgrade guards (drift & missing-helper refusals
@@ -53,7 +53,7 @@ from pathlib import Path
 from uuid import uuid4
 
 SOURCE = Path(__file__).resolve().parents[1]
-MIGRATION = "0502_curve_grid_slabs_and_partitioning.sql"
+MIGRATION = "0504_curve_grid_slabs_and_partitioning.sql"
 
 
 def sql_literal(value: object) -> str:
@@ -175,9 +175,9 @@ def resolve_api_checks_dll(
 
 
 def main() -> None:
-    """Run all native PostgreSQL 19 checks for migration 0502."""
+    """Run all native PostgreSQL 19 checks for migration 0504."""
     parser = argparse.ArgumentParser(
-        description="Qualify P48B migration 0502 on disposable PG19."
+        description="Qualify P48B migration 0504 on disposable PG19."
     )
     parser.add_argument(
         "--pg-bin",
@@ -354,7 +354,7 @@ def main() -> None:
         check_upgrade_guard(
             query,
             mig_0502,
-            number="0502",
+            number="0504",
             guard="p48b_upgrade",
             signatures=guarded_signatures,
         )
@@ -375,7 +375,7 @@ def main() -> None:
         )
 
         # ------------------------------------------------------------------
-        # 2. Populate pre-0502 database across multiple months + Dec-9999 (H3)
+        # 2. Populate pre-0504 database across multiple months + Dec-9999 (H3)
         # ------------------------------------------------------------------
         transport = NativeReadTransport()
         reference, market, security_sql, manifest = baseline(
@@ -500,7 +500,7 @@ def main() -> None:
             runtime_tx(
                 "editor",
                 f"SELECT market_data.append_interval_series_revision('{series_id}','{req_rev}',"
-                f"'{hashlib.sha256(req_rev.encode()).hexdigest()}',0,'Pre-0502 multi-month seed',"
+                f"'{hashlib.sha256(req_rev.encode()).hexdigest()}',0,'Pre-0504 multi-month seed',"
                 "ARRAY['2025-11-15T05:00:00Z','2026-01-10T14:00:00Z','2026-02-05T08:00:00Z']::timestamptz[],"
                 "ARRAY['2025-11-15T06:00:00Z','2026-01-10T15:00:00Z','2026-02-05T09:00:00Z']::timestamptz[],"
                 "ARRAY['0.45','0.55','0.65']::text[]);",
@@ -521,10 +521,10 @@ def main() -> None:
             "FROM market_data.interval_series_values v;"
         )
 
-        # Apply migration 0502 onto the populated database (including Dec-9999 rows)!
+        # Apply migration 0504 onto the populated database (including Dec-9999 rows)!
         query(mig_0502.read_text())
         record(
-            "0502 applies cleanly to a populated 0501 database including Dec-9999 rows (H3)",
+            "0504 applies cleanly to a populated 0503 database including Dec-9999 rows (H3)",
             True,
         )
 

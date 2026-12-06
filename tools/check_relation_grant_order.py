@@ -15,7 +15,7 @@ from deploy_release import schema_fingerprint
 
 Query = Callable[[str], str]
 ROOT = Path(__file__).resolve().parents[1]
-MIGRATION = "0517_deterministic_relation_grants.sql"
+MIGRATION = "0519_deterministic_relation_grants.sql"
 RELATIONS = ["market_data.fx_curves", *("trading." + name for name in LEDGER)]
 
 # Include every application relation, so an unrelated privilege or column grant

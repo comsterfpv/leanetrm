@@ -1,6 +1,6 @@
 # ISO market topology, versioned pricing nodes, multi-component LMPs and auction clearing prices
 
-Status: implemented on local branch `iso-slice-1-topology-lmp` (D548, migration `0503_iso_topology_and_lmp_components.sql`, pending review, merge and deployment). See [the phased FTR and ISO products design](superpowers/specs/2026-12-05-ftr-and-iso-products-design.md) for the broader seven-slice architecture.
+Status: implemented on local branch `iso-slice-1-topology-lmp` (D548, migration `0505_iso_topology_and_lmp_components.sql`, pending review, merge and deployment). See [the phased FTR and ISO products design](superpowers/specs/2026-12-05-ftr-and-iso-products-design.md) for the broader seven-slice architecture.
 
 This document defines the implemented Slice 1 contract for North American ISO/RTO market definitions, versioned pricing-node (pnode / settlement point) registries, exact-rational node remappings, multi-component LMP interval storage and signed path-spread evaluation, and unit-basis-aware ISO auction clearing price normalization.
 
@@ -33,7 +33,7 @@ All calculations execute in the managed backend with zero silent defaults:
 
 ## 3. Database security, temporal cutoffs (D375) and idempotency (D238)
 
-Migration `db/migrations/0503_iso_topology_and_lmp_components.sql` enforces the full OpenETRM persistence boundary:
+Migration `db/migrations/0505_iso_topology_and_lmp_components.sql` enforces the full OpenETRM persistence boundary:
 
 - `ref_data.iso_markets` is owned by `openetrm_security_owner`, participates in sealed `ref_data` revisions (`guard_definition`, `security.reference_display_tables()` updated dynamically to include `'iso_markets'` after `'incoterms_rules'`; display-editor editable fields remain unchanged at `[]`), grants `SELECT` to `openetrm_runtime`, `openetrm_risk_worker`, and `openetrm_security_owner`, and mirrors every `SELECT` RLS policy from `ref_data.clock_rules` so durable risk worker reference reads stay admitted.
 - All 11 operational tables (`iso_market_tou_classes`, `iso_network_models`, `iso_pricing_nodes`, `iso_node_remaps`, `iso_node_location_links`, `iso_auctions`, `iso_auction_clearing_prices`, `iso_topology_requests`, `power_data.component_sources`, `power_data.component_batches`, `power_data.component_prices`) are owned by `openetrm_security_owner`, enable and force row-level security (`ENABLE` + `FORCE ROW LEVEL SECURITY`) with a `private_storage` deny-direct-read policy, and attach `immutable_record` triggers (`market_data.guard_knowledge_receipt()`).

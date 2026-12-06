@@ -1,6 +1,6 @@
 # Delivery plan and acceptance criteria
 
-Migration 0517 is implemented in this revision to give the sixteen official trade
+Migration 0519 is implemented in this revision to give the sixteen official trade
 views and `market_data.fx_curves` deterministic grant ordering while preserving
 owners and exact permissions. Independent synthetic catalog identities must yield
 identical complete schema fingerprints. Unsupported grant shapes refuse
@@ -316,7 +316,7 @@ explicit. Planned delivery areas include:
   implemented. On `consolidate/perf-520-521` and this Wave 3 branch (pending
   merge; not deployed or qualified), Curves & Graph follow-on optimizations,
   managed P48A (`Int128` exact fast paths and explicit opt-in
-  `deterministic_binary64_v1`), and Slice 1B of P48B (migration `0502` packed
+  `deterministic_binary64_v1`), and Slice 1B of P48B (migration `0504` packed
   LZ4 `curve_grid_slabs`, populated monthly RANGE+BRIN upgrades on
   `power_data.prices` and `market_data.interval_series_values`, statement-level
   `guard_definition`/`guard_observation` triggers, `CurveGridSlabCodec`
@@ -360,7 +360,7 @@ records their different quantity, cash and valuation boundaries.
 Currency-specific yield curves and discounted USD/GBP/EUR/CAD synthetic examples
 are implemented. On local branch `fx-native-and-regional-foundations` (pending
 review; not merged or deployed), [D552](decisions.md#d552--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace)
-implements persisted user-supplied FX spot/forward tables (`0518`), managed CSV
+implements persisted user-supplied FX spot/forward tables (`0520`), managed CSV
 parsing, explicit triangulation/unit-price conversion, connected `fx_convert`
 recipes, `FxShift` scenario overlays, Blotter/P&L/Portfolio Risk reporting
 translation, exact base/up/down FX Delta/Gamma and the **Markets → FX markets**
@@ -368,7 +368,7 @@ workspace; and [D553](decisions.md#d553--positive-quote-multipliers-across-regio
 lifts `multiplier = 1` limits to positive quote multipliers across HRCO,
 certified LNG, crude, gas storage, curve/vol marks and power preview (exchange
 intake keeps `multiplier = 1` until staged feeds carry explicit multiplier
-metadata), admits captured IANA DST gas-day clocks (`0519`, supporting AECO,
+metadata), admits captured IANA DST gas-day clocks (`0521`, supporting AECO,
 NAESB, UK NBP and TTF gas-day boundaries), and standardizes multi-currency UI
 labels, margin chart partitions and Calgary/European P&L clocks. Remaining open:
 cross-currency `SidedInstrument` legs, cross-currency correlation marks and
@@ -3046,9 +3046,16 @@ inline calendars (D126,
 `cash_2dp_half_even_per_occurrence_v1` facts
 ([payment rounding](currency-and-price-units.md#payment-rounding)), stored
 single-point gas trades ([physical gas](deal-ticket.md#physical-gas)), earlier
-booking versions ([D417](instrument-contracts.md#mandatory-composition-boundary-d417))
-and LNG bookings made before certified cargo terms, which keep forecast-only terms
-([certified LNG cash](lng-certified-cash.md#operating-screens-and-temporal-admission)).
+booking versions ([D417](instrument-contracts.md#mandatory-composition-boundary-d417)),
+LNG bookings made before certified cargo terms, which keep forecast-only terms
+([certified LNG cash](lng-certified-cash.md#operating-screens-and-temporal-admission)),
+and fits and stored surfaces that name no volatility bump basis, read as computed
+under the absolute basis ([option analytics](vol-surfaces.md#option-analytics)).
+The database still admits forms that no current writer sends, each removable only
+by a migration: fit admission and surface recording accept a selection that names
+no volatility bump basis (migration 0470), and the swap revision check admits the
+`monthly_financial_swap_booking_v1` and `_v2` event schemas, which nothing has
+written since migration 0123 required every swap to be rebooked.
 Each is removed with its transition, recorded as retained business history or
 listed as a supported earlier version, in a change of its own. A change that
 finds another adds it to this list.
@@ -3640,7 +3647,14 @@ curves that have none. Related increments and remaining scope:
      fixed-strike versus fixed-moneyness option volatility P&L attribution
      (`opening_central_greeks_with_volatility_v1`) with saved-report
      bound-surface reauthorization, and Workbench controls on Surface
-     definitions, Risk and Trading P&L.
+     definitions, Risk and Trading P&L. Amended on a pending branch (migration
+     `0503_risk_definition_volatility_dynamics.sql`): every sensitivity and
+     joint request states the dynamics wherever the choice applies, an omitted
+     one is refused instead of read as sticky strike, the parametric,
+     historical and Monte Carlo methods and price-only P&L keep sticky strike as
+     a fixed term their results name, the Risk and saved risk definition forms
+     start the selector at sticky strike, and saved risk definitions record the
+     choice.
    - **Increment 5 (merged on `master`,
      [D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas),
      migration `0479_vol_surface_slice_and_model_shocks.sql`; not yet deployed):**
@@ -4219,7 +4233,7 @@ executable PJM and ERCOT acceptance suites:
 
 | Slice | Scope | Status |
 | --- | --- | --- |
-| 1 | Sealed 7-ISO market contracts (`ref_data.iso_markets`), TOU class bindings (5 modes incl. ERCOT 3-way split), versioned pnode registry, exact-rational acyclic node remaps, multi-component LMP storage/spreads/subhourly aggregation, unit-basis-aware auction clearing normalization, and presentation screens (`ISO markets & nodes`, `ISO LMPs & auctions`) | Implemented on local branch `iso-slice-1-topology-lmp` (D548, migration `0503_iso_topology_and_lmp_components.sql`; [contract](iso-topology-and-lmp.md)); pending review, merge and deployment |
+| 1 | Sealed 7-ISO market contracts (`ref_data.iso_markets`), TOU class bindings (5 modes incl. ERCOT 3-way split), versioned pnode registry, exact-rational acyclic node remaps, multi-component LMP storage/spreads/subhourly aggregation, unit-basis-aware auction clearing normalization, and presentation screens (`ISO markets & nodes`, `ISO LMPs & auctions`) | Implemented on local branch `iso-slice-1-topology-lmp` (D548, migration `0505_iso_topology_and_lmp_components.sql`; [contract](iso-topology-and-lmp.md)); pending review, merge and deployment |
 | 2 | FTR / CRR / TCR / TCC Obligations (`IsoTransmissionRightInstrument` + reusable `IsoNodeCongestionSide` / `IsoPathCongestionSide`, nodal/MTA/path-spread valuation, generic scenario risk) | Not started |
 | 3 | FTR / CRR Options (deterministic Bachelier spread-option model, ERCOT RN derating), ARRs, bid staging and ISO credit assessment | Not started |
 | 4 | Virtuals and convergence bids (INCs, DECs, PJM UTC, ERCOT DAM PTP) | Not started |

@@ -13,12 +13,12 @@ def run_checks(
     """Preserve predecessor rows and add typed invoice participation exactly once."""
     migration = (
         Path(__file__).resolve().parents[1]
-        / "db/migrations/0520_crude_parcel_cost_sources.sql"
+        / "db/migrations/0522_crude_parcel_cost_sources.sql"
     )
     guard_checks(
         query,
         migration,
-        number="0520",
+        number="0522",
         guard="crude_cost_sources_upgrade",
         signatures=(
             "security.guard_agent_roles()",

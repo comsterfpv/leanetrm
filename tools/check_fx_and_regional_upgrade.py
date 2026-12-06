@@ -55,7 +55,7 @@ def qualification() -> None:
     retained: dict[str, Any] = {}
 
     def before(query: Callable[[str], str], migration: Path) -> None:
-        if migration.name != "0518_fx_tables_and_discount_defaults.sql":
+        if migration.name != "0520_fx_tables_and_discount_defaults.sql":
             return
         root = migration.parents[2]
         reference, market, security_sql, manifest = fixture(root)

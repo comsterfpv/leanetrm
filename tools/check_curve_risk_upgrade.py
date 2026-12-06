@@ -62,8 +62,8 @@ def run_checks(
     pending = risk.call("portfolio/risk/jobs", pending_command)
     assert pending["state"] == "queued"
 
-    # A real pre-0508 definition has no sizing-policy column. Insert its immutable
-    # fixture rows under the disposable database owner, then read/run through HTTP.
+    # A real pre-0510 definition has volatility_dynamics (from 0503) and no sizing-policy column.
+    # Insert its immutable fixture rows under the disposable database owner, then read/run through HTTP.
     definition = str(uuid4())
     cat = manifest["catalogId"]
     tenant = manifest["tenantId"]
@@ -72,7 +72,8 @@ def run_checks(
         f"SELECT principal_id FROM security.workspace_memberships WHERE tenant_id='{tenant}' AND workspace_id='{workspace}' AND login_handle='risk';"
     )
     query(f"""INSERT INTO risk.run_definitions VALUES('{cat}','{definition}','{tenant}','{workspace}','{actor}');
-        INSERT INTO risk.run_definition_versions VALUES('{cat}','{definition}',1,'Synthetic legacy sizes','held_contracts',clock_timestamp());""")
+        INSERT INTO risk.run_definition_versions(catalog_id,definition_id,version,name,preset,saved_at,volatility_dynamics)
+        VALUES('{cat}','{definition}',1,'Synthetic legacy sizes','held_contracts',clock_timestamp(),'sticky_strike_v1');""")
     for book in catalog["books"]:
         query(
             f"INSERT INTO risk.run_definition_books VALUES('{cat}','{definition}',1,'{book['bookId']}');"
@@ -145,6 +146,6 @@ def run_checks(
             b["size"] == "0.1" for b in stored["bumps"]
         )
     print(
-        "PASS populated 0506–0516 upgrade: completed reports and retries unchanged, pre-upgrade queued job replays, saved definitions retain explicit sizes",
+        "PASS populated 0508–0518 upgrade: completed reports and retries unchanged, pre-upgrade queued job replays, saved definitions retain explicit sizes",
         flush=True,
     )

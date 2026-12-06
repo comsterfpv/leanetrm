@@ -99,7 +99,7 @@ parcel master, quantity pool or physical ledger. Broader
 
 ## F3 source adoption and statements (D554)
 
-Migration `0520_crude_parcel_cost_sources.sql` adds accepted cost determinations
+Migration `0522_crude_parcel_cost_sources.sql` adds accepted cost determinations
 over the existing enrolled receipt. `adopt_acquisition` explicitly selects either
 the full owned receipt's fixed goods-only terms or its exact active acquisition
 invoice. The invoice replaces evidence for the same acquisition component; its

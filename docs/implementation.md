@@ -2047,10 +2047,12 @@ versions: commodity/type filters, the selected detail tab, sidebar/curve-list an
 menu-group collapse, and assistant launcher visibility/minimization. The Market
 filter is a commodity code or none for **All markets**. These preferences are
 shared by the main window and popped-out Blotter through the same server reader.
-An absent row starts the current presentation contract; old browser records are
-not imported. Unsupported browser zones are explained and require explicit Save
-before replacement. Ordered saves retain uncertain request identities; ownership
-changes and optimistic conflicts refuse instead of overwriting another profile.
+An absent row starts the current presentation contract, as does a row saved in an
+earlier form, which is not translated; old browser records are not imported. That
+row and unsupported browser zones are explained and require an explicitly saved
+time zone before replacement. Ordered saves retain uncertain request identities;
+ownership changes and optimistic conflicts refuse instead of overwriting another
+profile.
 No financial context, input policy, credential or authority is a preference.
 
 The navigation sidebar can collapse to an icon rail on desktop or hide its menus

@@ -190,9 +190,13 @@ through `PricingInputs.Volatility`. Under
 and additive/multiplicative volatility stress layers (refused under
 `option_implied_volatility_held_v1` with `vol_surface_shock_policy`). On `master` (PR #466)
 ([D522](decisions.md#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution),
-not yet deployed), `vol_surface_bound_v1` additionally admits an
+not yet deployed), `vol_surface_bound_v1` additionally takes an
 explicit `volatilityDynamics` choice (`sticky_strike_v1` or
-`sticky_moneyness_model_v1`). Under `sticky_moneyness_model_v1`,
+`sticky_moneyness_model_v1`), which a sensitivity or joint risk request states
+wherever it applies and trading P&L's option volatility attribution states; the
+parametric, historical and Monte Carlo methods and price-only P&L take none and
+value options under sticky strike, a fixed term of theirs that their results
+name (amended 2026-12-06; see [volatility surfaces](vol-surfaces.md)). Under `sticky_moneyness_model_v1`,
 `ConnectedScenario` transports each solved anchor volatility along the bound
 slice's smooth fitted model `σ̂` (`σ′ = σ_base + σ̂(k′) − σ̂(k)`, scaling to
 `(σ_base + σ̂(k′) − σ̂(k)) · (1 + h)` under a combined relative volatility shift)

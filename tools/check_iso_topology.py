@@ -4,7 +4,7 @@ Verifies multi-component LMPs, exact-rational node remaps, and auction clearing 
 
 Supports both:
 - Preview/HTTP integration via run_checks(url, query, manifest)
-- Standalone PostgreSQL 19 upgrade check from 0502 -> 0503 via --pg-bin
+- Standalone PostgreSQL 19 upgrade check from 0504 -> 0505 via --pg-bin
 """
 
 from __future__ import annotations
@@ -1535,7 +1535,7 @@ def run_checks(url: str, query: Callable[[str], str], manifest: dict[str, Any]) 
     )
 
 
-MIGRATION = "0503_iso_topology_and_lmp_components.sql"
+MIGRATION = "0505_iso_topology_and_lmp_components.sql"
 PRIVATE_TABLES = (
     ("market_data", "iso_market_tou_classes"),
     ("market_data", "iso_network_models"),
@@ -1567,7 +1567,7 @@ OWNER_ONLY_DEFINER_FUNCTIONS = (("market_data", "iso_topology_visible"),)
 
 
 def run_upgrade_check() -> None:
-    """Verify live PostgreSQL 19 migration upgrade from 0502 -> 0503 on a populated database."""
+    """Verify live PostgreSQL 19 migration upgrade from 0504 -> 0505 on a populated database."""
     from check_reference_editing import main as run_with_cluster
     from preview_fixture import fixture as baseline
     from preview_fixture import trading_fixture
@@ -1591,7 +1591,7 @@ def run_upgrade_check() -> None:
         retained["before_tables"] = before_tables
 
     def after(query: Callable[[str], str], _manifest: dict[str, Any]) -> None:
-        assert "manifest" in retained, "Migration 0503 before-hook did not execute"
+        assert "manifest" in retained, "Migration 0505 before-hook did not execute"
         manifest = retained["manifest"]
         after_tables = json.loads(
             query("SELECT to_json(security.reference_display_tables())::text;")
@@ -1724,7 +1724,7 @@ def run_upgrade_check() -> None:
             "iso_market_power_quantity",
         )
         print(
-            "PASS ISO upgrade 0502 -> 0503: reference display tables, risk worker access, 11 RLS/append-only tables, "
+            "PASS ISO upgrade 0504 -> 0505: reference display tables, risk worker access, 11 RLS/append-only tables, "
             "12 runtime + 1 owner-only SECURITY DEFINER functions, 7 ISO contracts and SI dimension trigger verified",
             flush=True,
         )
