@@ -2991,11 +2991,9 @@ that reader installed by hand before the poll that is to deploy a head with
 migration `0508` or later; see
 [pilot operations](hosted-pilot.md#automated-release-distribution). It is
 checked with synthetic bundles only, not with a published release or on an
-installed host. Two limits remain open.
-The packager does not read back the bundle it builds, so a bundle that every
-reader refuses, for example one whose expansion passes 2 GiB, can be published.
-The repository check on the present inventory fails only once a bound is
-exceeded.
+installed host. One limit remains open: the repository checks on the present
+inventory, and the packager, fail only once a bound is exceeded; nothing warns
+earlier.
 
 D539 replaces the installed updater's 32 MiB bound on the schema dump. The
 updater reads the dump as it arrives, within 1 GiB and 60 seconds, so the file
@@ -3007,6 +3005,14 @@ that installs the D538 reader can install both files. On a host where the
 present dump takes more than about three seconds, the 60 seconds come before the
 file bound. It is checked with unit checks and a disposable database in the
 pinned image, not with a published release or on an installed host.
+
+D540 makes the packager read back the bundle it builds, as an installed updater
+would, before the publisher job attests or publishes it. A bundle that the
+reader refuses, for example one whose expansion passes 2 GiB, or one above the
+updater's 768 MiB download bound, now stops publication for that head instead
+of being quarantined on every installation. It is checked with synthetic images
+and one local Docker build of its first version, not by a publication or on
+Linux CI.
 
 The standard execution-policy extension (D158) separates real exchange definitions
 from generated price observations and installation seeding. Qualification covers
