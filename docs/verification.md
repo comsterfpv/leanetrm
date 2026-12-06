@@ -79,6 +79,33 @@ Each removal is its own local commit on `claude/laughing-gauss-4bbe79`, over
   does not offer. The API workspace check then passed again (26 checks), as
   did the assistant preview check (913 checks). Other preview checks that
   create agents through the shared assistant fixture were not run.
+- **Futures commands without execution brokers.** A futures booking or
+  amendment, or a futures-option booking, that names no clearing broker is
+  refused by the API with `execution_brokers` before anything is written, a
+  retry included. Migration 0495 drops the three signatures that replayed
+  commands accepted before brokers were required, and their admission check.
+  Before the change, the execution broker submission check failed because a
+  booking naming no broker was still sent to a replay signature, and the
+  execution commissions preview check failed because those signatures
+  remained. After it, the execution broker submission check passed, as did the
+  execution commissions preview check (19 execution broker, 27 commission
+  schedule and 25 commission determination checks) and the exchange preview
+  check with its browser scenarios (13 exchange futures, 29 futures option, 37
+  option and 76 volatility surface browser checks). The check runner unit tests
+  passed except the migration chain test, which fails on this branch until
+  migration 0490, now on master, is merged into it. After adversarial review,
+  an amendment outside current working data is refused as such before its
+  brokers are read, as a booking is; the execution broker check failed on that
+  before the fix. The commission regression check now applies 0495 to a
+  database holding a booking, an amendment and an option booking accepted
+  before brokers were required: the old calls no longer exist, a retry naming
+  brokers conflicts without changing stored facts, each sender reads its first
+  outcome through the status reads, and a brokered command still replays. With
+  0495's drops removed, that check failed. After the fixes, the execution
+  broker submission check passed, as did the execution commissions preview
+  check (20 execution broker, 27 commission schedule and 25 commission
+  determination checks) and the commission regression check (all four cases).
+  The exchange preview was not run again after the amendment fix.
 
 ## Phase 0 managed hot-path optimizations and P48C Slice 1A inverted CSR risk dispatch (`perf/phase0-quick-wins`, PR branch)
 

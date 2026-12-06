@@ -125,6 +125,15 @@ restore the backup taken before the upgrade.
   agent-version save, and authorizing such a proposal recorded before the upgrade
   is refused as unavailable. Prerequisite: none; authorize first any pending
   proposal to save an agent version that should still apply.
+- **Futures commands without execution brokers (migration 0495).** A futures
+  booking or amendment, or a futures-option booking, that names no clearing
+  broker is refused with `execution_brokers`, a retry included. The migration
+  drops the signatures that replayed commands accepted before brokers were
+  required, and their admission check. Revisions recorded without brokers stay
+  as recorded. Prerequisite: none. A command first sent before brokers were
+  required no longer returns its first outcome on retry: without brokers it is
+  refused, and with them it conflicts with its receipt. Its sender reads that
+  outcome with `futures/status` or `options/status`.
 
 ## Page assistant
 

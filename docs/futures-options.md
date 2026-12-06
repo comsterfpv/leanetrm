@@ -9,7 +9,7 @@ state unpaid and paid commissions by exact currency; the trading P&L report
 states commission payments separately from economic P&L and still refuses futures
 holdings. Net P&L, commission totals by book or pivot, and exercise/assignment
 fees remain outside scope. The [commission contract](execution-commissions.md)
-records retry/upgrade compatibility and supported consumers. This does not
+records retry and upgrade behavior and supported consumers. This does not
 implement margined option premiums or establish hosted activation.
 
 Status: local implementation, verified as recorded in
@@ -111,7 +111,9 @@ margined premium is refused with `option_unsupported`, and a product whose own
 premium is margined with `option_product_margined`. Booking is idempotent under its
 request identity (D238) and needs a human booker with booking authority. A retry
 returns its first outcome only while the booker can still see the series, as an event
-retry does; otherwise it is refused as an unseen series.
+retry does; otherwise it is refused as an unseen series. A retry of a booking first
+sent before execution brokers were required is refused, and its booker reads that
+first outcome with `options/status`.
 
 ## Valuation
 

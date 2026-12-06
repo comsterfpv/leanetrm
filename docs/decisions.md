@@ -9733,7 +9733,12 @@ and maximum charges; grouped-position fees; and overrides.
 Each new futures or futures-option booking or amendment names its clearing
 broker. An executing broker is optional. An open or close position effect is
 optional and stated explicitly, never inferred. Earlier revisions are not
-backfilled.
+backfilled. Amended 2026-12-05 under D541: a
+booking or amendment that names no clearing broker is refused, a retry of one
+accepted before brokers were required included, and migration 0495 dropped the
+signatures that replayed such commands. This breaking change adds no required
+stop; the [pilot operations guide](hosted-pilot.md#removed-compatibility-entry-points)
+records it.
 
 A versioned commission schedule row is keyed by:
 - kind (execution or clearing commission);

@@ -709,26 +709,86 @@ class CheckAllTests(unittest.TestCase):
                 self.assertTrue(any(command[:2] == ['/selected sdk/dotnet', action] and
                     'tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj' in command for command in commands[:target]), group)
 
-
-    def test_execution_commission_checks_gate_business_native_and_upgrade_behaviour(self):
-        for group in ('all', *ALL_GROUPS):
+    def test_execution_commission_checks_gate_business_native_and_upgrade_behaviour(
+        self,
+    ) -> None:
+        for group in ("all", *ALL_GROUPS):
             commands = []
             with redirect_stdout(io.StringIO()):
-                run_checks(Path('/pg'), Path('/sdk'), Path('/browser'), group=group,
-                           run=lambda command, **options: commands.append(command))
-            managed = [command for command in commands if '--execution-commissions' in command]
-            self.assertEqual(managed, [['/sdk', 'run', '--no-restore', '--project',
-                'tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', '--', '--execution-commissions']]
-                if group in ('all', 'managed') else [], group)
-            compatibility = [command for command in commands if '--execution-broker-compatibility' in command]
-            self.assertEqual(compatibility, [['/sdk', 'run', '--no-restore', '--project',
-                'tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', '--', '--execution-broker-compatibility']]
-                if group in ('all', 'managed') else [], group)
-            previews = [command for command in commands if '--execution-commissions-check' in command]
-            self.assertEqual(len(previews), int(group in ('all', 'trading')), group)
-            regressions = [command for command in commands if 'tools/check_execution_commission_regressions.py' in command]
-            self.assertEqual(regressions, [[sys.executable, 'tools/check_execution_commission_regressions.py', '--pg-bin', '/pg']]
-                if group in ('all', 'trading') else [], group)
+                run_checks(
+                    Path("/pg"),
+                    Path("/sdk"),
+                    Path("/browser"),
+                    group=group,
+                    run=lambda command, **options: commands.append(command),
+                )
+            managed = [
+                command for command in commands if "--execution-commissions" in command
+            ]
+            self.assertEqual(
+                managed,
+                [
+                    [
+                        "/sdk",
+                        "run",
+                        "--no-restore",
+                        "--project",
+                        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+                        "--",
+                        "--execution-commissions",
+                    ]
+                ]
+                if group in ("all", "managed")
+                else [],
+                group,
+            )
+            submissions = [
+                command
+                for command in commands
+                if "--execution-broker-submissions" in command
+            ]
+            self.assertEqual(
+                submissions,
+                [
+                    [
+                        "/sdk",
+                        "run",
+                        "--no-restore",
+                        "--project",
+                        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+                        "--",
+                        "--execution-broker-submissions",
+                    ]
+                ]
+                if group in ("all", "managed")
+                else [],
+                group,
+            )
+            previews = [
+                command
+                for command in commands
+                if "--execution-commissions-check" in command
+            ]
+            self.assertEqual(len(previews), int(group in ("all", "trading")), group)
+            regressions = [
+                command
+                for command in commands
+                if "tools/check_execution_commission_regressions.py" in command
+            ]
+            self.assertEqual(
+                regressions,
+                [
+                    [
+                        sys.executable,
+                        "tools/check_execution_commission_regressions.py",
+                        "--pg-bin",
+                        "/pg",
+                    ]
+                ]
+                if group in ("all", "trading")
+                else [],
+                group,
+            )
 
     def test_schedule_pivot_business_and_adapter_checks_run_once_in_managed(self):
         expected = {
@@ -855,93 +915,309 @@ class CheckAllTests(unittest.TestCase):
             self.assertEqual(set(actual),LIFECYCLE_PORTFOLIO if group=='portfolio' else set())
             self.assertEqual(len(actual),len(LIFECYCLE_PORTFOLIO) if group=='portfolio' else 0)
 
-    def test_every_executable_check_project_is_restored_and_run(self):
+    def test_every_executable_check_project_is_restored_and_run(self) -> None:
         expected = {
             str(project.relative_to(ROOT))
-            for project in (ROOT / 'tests').glob('*/*.csproj')
-            if ET.parse(project).findtext('.//OutputType') == 'Exe'
+            for project in (ROOT / "tests").glob("*/*.csproj")
+            if ET.parse(project).findtext(".//OutputType") == "Exe"
         }
         commands = []
 
-        def run(command, **options):
-            self.assertEqual(options['cwd'], ROOT)
-            self.assertTrue(options['check'])
-            self.assertFalse(options.get('shell', False))
+        def run(command: list[str], **options: object) -> None:
+            self.assertEqual(options["cwd"], ROOT)
+            self.assertTrue(options["check"])
+            self.assertFalse(options.get("shell", False))
             commands.append(command)
 
-        run_checks(Path('/stock postgres/bin'), Path('/managed sdk/dotnet'),
-                   Path('/browser executable'), run=run)
-        restored = {c[c.index('restore') + 1] for c in commands if 'restore' in c}
-        executed = {c[c.index('--project') + 1] for c in commands if '--project' in c}
-        self.assertEqual(restored, expected | {'src/OpenEtrm.Worker/OpenEtrm.Worker.csproj','tools/OpenEtrm.Seed/OpenEtrm.Seed.csproj'})
+        run_checks(
+            Path("/stock postgres/bin"),
+            Path("/managed sdk/dotnet"),
+            Path("/browser executable"),
+            run=run,
+        )
+        restored = {c[c.index("restore") + 1] for c in commands if "restore" in c}
+        executed = {c[c.index("--project") + 1] for c in commands if "--project" in c}
+        self.assertEqual(
+            restored,
+            expected
+            | {
+                "src/OpenEtrm.Worker/OpenEtrm.Worker.csproj",
+                "tools/OpenEtrm.Seed/OpenEtrm.Seed.csproj",
+            },
+        )
         self.assertEqual(executed, expected)
-        schedule_commands = [c for c in commands if '--project' in c and 'Api.Checks' in c[c.index('--project') + 1]]
-        self.assertEqual([c[-2:] for c in schedule_commands],
-                         [['--', flag] for flag in ('--context-resolution', '--read-references', '--schedules', '--schedule-pivots', '--power-hedge', '--async-reads', '--assistant-prompts', '--published-clock', '--calendar-authoring', '--gas-ticket', '--gas-payment-split', '--crude-indexed-commands', '--crude-parcels', '--lng-certified-commands', '--curve-mark-editor', '--historical-risk', '--monte-carlo-risk', '--risk-report-encoding', '--position-adjustment', '--execution-broker-compatibility', '--exchange-connectors', '--margin-proxies', '--vol-surface-close-sweeps', '--vol-surface-sticky-moneyness', '--vol-surface-model-slice-vegas', '--curve-vol-term-structures', '--programmatic-api', '--close-risk', '--automation',
-                           '--live-calculation', '--reference-intake', '--issue-tracker', '--preview-data', '--side-observation-compatibility',
-                       '--gas-park-custody','--gas-park-custody-ticket','--gas-park-custody-evidence',
-                       '--gas-park-custody-actions','--gas-park-custody-effects','--gas-park-custody-handler',
-                       '--gas-park-custody-setup','--gas-park-custody-overview','--ticket-status-routing',
-                       '--cash-payment-status','--gas-instant-ingress','--lifecycle-context-ingress',
-                           '--gas-transport-capacity-adapters','--gas-transport-capacity-source',
-                           '--gas-transport-capacity-metadata','--operational-business-context',
-                           '--gas-transport-route-adapters','--gas-transport-route-source','--gas-transport-route-metadata',
-                           '--delivery-workbench','--delivery-nomination-batch',
-                           '--gas-transport-financial-commands','--gas-transport-financial-source',
-                           '--gas-transport-financial-ticket','--gas-transport-financial-positions',
-                           '--gas-transport-financial-adapters','--gas-transport-financial-labels','--gas-transport-financial-setup',
-                           '--point-trader-mark-identity','--point-trader-mark-inputs','--point-trader-mark-commands','--point-trader-mark-receipts',
-                       '--lifecycle-actions','--economic-risk-contract','--lifecycle-schedule-contract','--gas-billing-operating','--gas-billing-enrollment','--gas-owned-setup',
-                          '--shared-native-markets','--derivative-methods','--gas-accepted-order','--lifecycle-residual-currencies','--gas-operator-contract')])
-        self.assertTrue(any('--historical-risk-check' in c and '--browser-check' in c for c in commands))
-        self.assertTrue(any('--monte-carlo-risk-check' in c and '--with-exchange' in c and '--browser-check' in c for c in commands))
-        self.assertTrue(any('--reference-import-check' in c for c in commands))
-        self.assertTrue(any('--live-calculation-check' in c and '--browser-check' in c for c in commands))
-        self.assertTrue(any('build' in c and 'src/OpenEtrm.Worker/OpenEtrm.Worker.csproj' in c for c in commands))
-        self.assertTrue(any('tools/check_database_login_boundaries.py' in c and '--no-build' in c for c in commands))
-        self.assertTrue(any('tools/check_automation.py' in c and '--dotnet' in c for c in commands))
-        self.assertIn(['node','--test','tests/browser/owned-browser.test.mjs','tests/browser/recalculations.test.mjs','tests/browser/gas-ticket.test.mjs','tests/browser/booking-release.test.mjs'],commands)
-        self.assertTrue(any('--draft-check' in c and '--browser-check' in c for c in commands))
-        self.assertTrue(any('--execution-check' in c for c in commands))
-        self.assertTrue(any('--power-actual-check' in c for c in commands))
-        self.assertTrue(any('--power-booked-roll-check' in c for c in commands))
-        self.assertTrue(any('--power-context-check' in c for c in commands))
-        self.assertTrue(any('--interval-series-check' in c and '--browser-check' in c for c in commands))
-        self.assertTrue(any('--interval-curves-check' in c and '--browser-check' in c for c in commands))
-        self.assertTrue(any('--ppa-check' in c for c in commands))
-        self.assertTrue(any('--settlement-quarter-check' in c for c in commands))
-        self.assertTrue(any('specs/settlement' in c for c in commands))
-        self.assertTrue(any('--close-risk-check' in c for c in commands))
-        self.assertTrue(any('--close-risk-lease-check' in c for c in commands))
-        self.assertTrue(any('--ppa-bookings-check' in c and '--browser-check' in c for c in commands))
-        self.assertTrue(any('--contract-dates-check' in c and '--browser-check' in c for c in commands))
-        self.assertTrue(any('--swap-risk-holdings-check' in c for c in commands))
-        self.assertTrue(any('--side-observation-check' in c and '--browser-check' in c for c in commands))
-        self.assertTrue(any('--pilot-close-check' in c and '--browser-check' in c for c in commands))
-        self.assertTrue(any('--custom-curves-check' in c and '--browser-check' in c for c in commands))
-        self.assertTrue(any('--connected-portfolio-check' in c for c in commands))
-        self.assertTrue(any('--market-dates-check' in c and '--browser-check' in c for c in commands))
-        self.assertTrue(any('--valuation-status-check' in c and '--browser-check' in c for c in commands))
-        self.assertTrue(any('--desk-fields-check' in c for c in commands))
-        self.assertTrue(any('--jobs-check' in c and '--historical-pool-check' in c and '--browser-check' in c for c in commands))
-        self.assertTrue(any('tools/check_reference_editing.py' in c for c in commands))
-        self.assertTrue(any('tools/check_power_integrity.py' in c for c in commands))
-        self.assertTrue(any('--reference-check' in c and '--browser-check' in c for c in commands))
+        schedule_commands = [
+            c
+            for c in commands
+            if "--project" in c and "Api.Checks" in c[c.index("--project") + 1]
+        ]
+        self.assertEqual(
+            [c[-2:] for c in schedule_commands],
+            [
+                ["--", flag]
+                for flag in (
+                    "--context-resolution",
+                    "--read-references",
+                    "--schedules",
+                    "--schedule-pivots",
+                    "--power-hedge",
+                    "--async-reads",
+                    "--assistant-prompts",
+                    "--published-clock",
+                    "--calendar-authoring",
+                    "--gas-ticket",
+                    "--gas-payment-split",
+                    "--crude-indexed-commands",
+                    "--crude-parcels",
+                    "--lng-certified-commands",
+                    "--curve-mark-editor",
+                    "--historical-risk",
+                    "--monte-carlo-risk",
+                    "--risk-report-encoding",
+                    "--position-adjustment",
+                    "--execution-broker-submissions",
+                    "--exchange-connectors",
+                    "--margin-proxies",
+                    "--vol-surface-close-sweeps",
+                    "--vol-surface-sticky-moneyness",
+                    "--vol-surface-model-slice-vegas",
+                    "--curve-vol-term-structures",
+                    "--programmatic-api",
+                    "--close-risk",
+                    "--automation",
+                    "--live-calculation",
+                    "--reference-intake",
+                    "--issue-tracker",
+                    "--preview-data",
+                    "--side-observation-compatibility",
+                    "--gas-park-custody",
+                    "--gas-park-custody-ticket",
+                    "--gas-park-custody-evidence",
+                    "--gas-park-custody-actions",
+                    "--gas-park-custody-effects",
+                    "--gas-park-custody-handler",
+                    "--gas-park-custody-setup",
+                    "--gas-park-custody-overview",
+                    "--ticket-status-routing",
+                    "--cash-payment-status",
+                    "--gas-instant-ingress",
+                    "--lifecycle-context-ingress",
+                    "--gas-transport-capacity-adapters",
+                    "--gas-transport-capacity-source",
+                    "--gas-transport-capacity-metadata",
+                    "--operational-business-context",
+                    "--gas-transport-route-adapters",
+                    "--gas-transport-route-source",
+                    "--gas-transport-route-metadata",
+                    "--delivery-workbench",
+                    "--delivery-nomination-batch",
+                    "--gas-transport-financial-commands",
+                    "--gas-transport-financial-source",
+                    "--gas-transport-financial-ticket",
+                    "--gas-transport-financial-positions",
+                    "--gas-transport-financial-adapters",
+                    "--gas-transport-financial-labels",
+                    "--gas-transport-financial-setup",
+                    "--point-trader-mark-identity",
+                    "--point-trader-mark-inputs",
+                    "--point-trader-mark-commands",
+                    "--point-trader-mark-receipts",
+                    "--lifecycle-actions",
+                    "--economic-risk-contract",
+                    "--lifecycle-schedule-contract",
+                    "--gas-billing-operating",
+                    "--gas-billing-enrollment",
+                    "--gas-owned-setup",
+                    "--shared-native-markets",
+                    "--derivative-methods",
+                    "--gas-accepted-order",
+                    "--lifecycle-residual-currencies",
+                    "--gas-operator-contract",
+                )
+            ],
+        )
+        self.assertTrue(
+            any(
+                "--historical-risk-check" in c and "--browser-check" in c
+                for c in commands
+            )
+        )
+        self.assertTrue(
+            any(
+                "--monte-carlo-risk-check" in c
+                and "--with-exchange" in c
+                and "--browser-check" in c
+                for c in commands
+            )
+        )
+        self.assertTrue(any("--reference-import-check" in c for c in commands))
+        self.assertTrue(
+            any(
+                "--live-calculation-check" in c and "--browser-check" in c
+                for c in commands
+            )
+        )
+        self.assertTrue(
+            any(
+                "build" in c and "src/OpenEtrm.Worker/OpenEtrm.Worker.csproj" in c
+                for c in commands
+            )
+        )
+        self.assertTrue(
+            any(
+                "tools/check_database_login_boundaries.py" in c and "--no-build" in c
+                for c in commands
+            )
+        )
+        self.assertTrue(
+            any("tools/check_automation.py" in c and "--dotnet" in c for c in commands)
+        )
+        self.assertIn(
+            [
+                "node",
+                "--test",
+                "tests/browser/owned-browser.test.mjs",
+                "tests/browser/recalculations.test.mjs",
+                "tests/browser/gas-ticket.test.mjs",
+                "tests/browser/booking-release.test.mjs",
+            ],
+            commands,
+        )
+        self.assertTrue(
+            any("--draft-check" in c and "--browser-check" in c for c in commands)
+        )
+        self.assertTrue(any("--execution-check" in c for c in commands))
+        self.assertTrue(any("--power-actual-check" in c for c in commands))
+        self.assertTrue(any("--power-booked-roll-check" in c for c in commands))
+        self.assertTrue(any("--power-context-check" in c for c in commands))
+        self.assertTrue(
+            any(
+                "--interval-series-check" in c and "--browser-check" in c
+                for c in commands
+            )
+        )
+        self.assertTrue(
+            any(
+                "--interval-curves-check" in c and "--browser-check" in c
+                for c in commands
+            )
+        )
+        self.assertTrue(any("--ppa-check" in c for c in commands))
+        self.assertTrue(any("--settlement-quarter-check" in c for c in commands))
+        self.assertTrue(any("specs/settlement" in c for c in commands))
+        self.assertTrue(any("--close-risk-check" in c for c in commands))
+        self.assertTrue(any("--close-risk-lease-check" in c for c in commands))
+        self.assertTrue(
+            any(
+                "--ppa-bookings-check" in c and "--browser-check" in c for c in commands
+            )
+        )
+        self.assertTrue(
+            any(
+                "--contract-dates-check" in c and "--browser-check" in c
+                for c in commands
+            )
+        )
+        self.assertTrue(any("--swap-risk-holdings-check" in c for c in commands))
+        self.assertTrue(
+            any(
+                "--side-observation-check" in c and "--browser-check" in c
+                for c in commands
+            )
+        )
+        self.assertTrue(
+            any("--pilot-close-check" in c and "--browser-check" in c for c in commands)
+        )
+        self.assertTrue(
+            any(
+                "--custom-curves-check" in c and "--browser-check" in c
+                for c in commands
+            )
+        )
+        self.assertTrue(any("--connected-portfolio-check" in c for c in commands))
+        self.assertTrue(
+            any(
+                "--market-dates-check" in c and "--browser-check" in c for c in commands
+            )
+        )
+        self.assertTrue(
+            any(
+                "--valuation-status-check" in c and "--browser-check" in c
+                for c in commands
+            )
+        )
+        self.assertTrue(any("--desk-fields-check" in c for c in commands))
+        self.assertTrue(
+            any(
+                "--jobs-check" in c
+                and "--historical-pool-check" in c
+                and "--browser-check" in c
+                for c in commands
+            )
+        )
+        self.assertTrue(any("tools/check_reference_editing.py" in c for c in commands))
+        self.assertTrue(any("tools/check_power_integrity.py" in c for c in commands))
+        self.assertTrue(
+            any("--reference-check" in c and "--browser-check" in c for c in commands)
+        )
         for command in commands:
-            if '--pg-bin' in command:
-                self.assertEqual(command[command.index('--pg-bin') + 1], '/stock postgres/bin')
-        self.assertTrue(any('--browser-check' in command for command in commands))
+            if "--pg-bin" in command:
+                self.assertEqual(
+                    command[command.index("--pg-bin") + 1], "/stock postgres/bin"
+                )
+        self.assertTrue(any("--browser-check" in command for command in commands))
         # Party race/revocation checks allocate their own disposable session pool.
-        self.assertTrue(any('--party-check' in command and '--browser-check' in command for command in commands))
+        self.assertTrue(
+            any(
+                "--party-check" in command and "--browser-check" in command
+                for command in commands
+            )
+        )
         # So does page-assistant administration: the standard run already spends the whole session pool.
-        self.assertTrue(any('--assistant-check' in command and '--browser-check' in command for command in commands))
-        self.assertTrue(any('--assistant-workspace-check' in command and '--browser-check' in command for command in commands))
-        self.assertTrue(any('--unit-check' in command and '--browser-check' in command for command in commands))
-        self.assertTrue(any('--exchange-check' in command and '--browser-check' in command for command in commands))
-        self.assertTrue(any('--risk-jobs-check' in command and '--browser-check' in command for command in commands))
-        self.assertTrue(any('--factor-history-check' in command and '--browser-check' in command for command in commands))
-        self.assertTrue(any('--parametric-risk-check' in command and '--browser-check' in command for command in commands))
-        self.assertTrue(any('mixed-gas' in command for command in commands))
+        self.assertTrue(
+            any(
+                "--assistant-check" in command and "--browser-check" in command
+                for command in commands
+            )
+        )
+        self.assertTrue(
+            any(
+                "--assistant-workspace-check" in command
+                and "--browser-check" in command
+                for command in commands
+            )
+        )
+        self.assertTrue(
+            any(
+                "--unit-check" in command and "--browser-check" in command
+                for command in commands
+            )
+        )
+        self.assertTrue(
+            any(
+                "--exchange-check" in command and "--browser-check" in command
+                for command in commands
+            )
+        )
+        self.assertTrue(
+            any(
+                "--risk-jobs-check" in command and "--browser-check" in command
+                for command in commands
+            )
+        )
+        self.assertTrue(
+            any(
+                "--factor-history-check" in command and "--browser-check" in command
+                for command in commands
+            )
+        )
+        self.assertTrue(
+            any(
+                "--parametric-risk-check" in command and "--browser-check" in command
+                for command in commands
+            )
+        )
+        self.assertTrue(any("mixed-gas" in command for command in commands))
         self.assertTrue(any('--hosted-check' in command and '--browser-check' in command for command in commands))
 
     def test_failed_browser_checks_stop_later_work_and_preserve_failure(self):
