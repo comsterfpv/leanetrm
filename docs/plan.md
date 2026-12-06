@@ -3011,9 +3011,16 @@ inline calendars (D126,
 `cash_2dp_half_even_per_occurrence_v1` facts
 ([payment rounding](currency-and-price-units.md#payment-rounding)), stored
 single-point gas trades ([physical gas](deal-ticket.md#physical-gas)), earlier
-booking versions ([D417](instrument-contracts.md#mandatory-composition-boundary-d417))
-and LNG bookings made before certified cargo terms, which keep forecast-only terms
-([certified LNG cash](lng-certified-cash.md#operating-screens-and-temporal-admission)).
+booking versions ([D417](instrument-contracts.md#mandatory-composition-boundary-d417)),
+LNG bookings made before certified cargo terms, which keep forecast-only terms
+([certified LNG cash](lng-certified-cash.md#operating-screens-and-temporal-admission)),
+and fits and stored surfaces that name no volatility bump basis, read as computed
+under the absolute basis ([option analytics](vol-surfaces.md#option-analytics)).
+The database still admits forms that no current writer sends, each removable only
+by a migration: fit admission and surface recording accept a selection that names
+no volatility bump basis (migration 0470), and the swap revision check admits the
+`monthly_financial_swap_booking_v1` and `_v2` event schemas, which nothing has
+written since migration 0123 required every swap to be rebooked.
 Each is removed with its transition, recorded as retained business history or
 listed as a supported earlier version, in a change of its own. A change that
 finds another adds it to this list.
@@ -3591,7 +3598,14 @@ curves that have none. Remaining, each its own increment with its own checks:
      fixed-strike versus fixed-moneyness option volatility P&L attribution
      (`opening_central_greeks_with_volatility_v1`) with saved-report
      bound-surface reauthorization, and Workbench controls on Surface
-     definitions, Risk and Trading P&L.
+     definitions, Risk and Trading P&L. Amended on a pending branch (migration
+     `0503_risk_definition_volatility_dynamics.sql`): every sensitivity and
+     joint request states the dynamics wherever the choice applies, an omitted
+     one is refused instead of read as sticky strike, the parametric,
+     historical and Monte Carlo methods and price-only P&L keep sticky strike as
+     a fixed term their results name, the Risk and saved risk definition forms
+     start the selector at sticky strike, and saved risk definitions record the
+     choice.
    - **Increment 5 (merged on `master`,
      [D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas),
      migration `0479_vol_surface_slice_and_model_shocks.sql`; not yet deployed):**

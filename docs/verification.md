@@ -1,5 +1,135 @@
 # Local verification and continuous integration
 
+## Removal of compatibility paths written before D541, continued (`claude/d541-removals-1-11-to-1-14`, PR branch)
+
+Each change is its own commit on this branch, from `master` `26bee07f` after
+PR #524 merged; migration numbers are this branch's. The entries record checks
+run on 6 December 2026: those before the last two ran on the branch of PR #524
+over `master` `b832d871`, before that PR merged; the last two record the upgrade
+from `master` and the checks run on this branch.
+
+- **Surface fits that name no volatility bump basis.** A surface fit's
+  sensitivity selection names its volatility bump basis: the API refuses one
+  that names none, or names it null, with `option_sensitivity_policy`, and
+  admission pins the basis of every fit. A fit pinned without a basis is still
+  planned under the absolute basis. Before the change, the option sensitivity
+  request check failed because a selection that named no basis was accepted,
+  and the volatility surface shock check failed because a fit that named none
+  was compared with a relative default shock as an absolute bump instead of
+  being refused. After it, those checks passed (6 and 4 checks), as did the
+  volatility surface definition check (4 checks), the options strategy request
+  check (8 checks) and the full API checks run (106 checks). The exchange
+  preview check, whose volatility surface check now also requires the refusal
+  of a fit that names no basis or names it null, passed with its browser
+  scenarios (618 checks, including 76 volatility surface browser checks).
+- **Refusal and label wording no release produces.** The page no longer
+  words the refusal codes `recipe_transform`, `custom_curve_coverage`,
+  `custom_curve_operator`, `custom_curve_limit`, `risk_engine_version`,
+  `risk_timeout` and `risk_input_timeout` or the PPA request refusal reason
+  `ppa_terms`, no longer labels the margin requirement source
+  `native_futures_execution_pnl`, and no longer reads a lifecycle outcome's
+  `acknowledgedVersion`. The repository history shows that none of them reaches
+  the page from a current API, database function or worker:
+  `recipe_transform` was last a refusal on 21 October 2026, the requirement
+  source was removed before any release carried it, the custom curve codes,
+  `ppa_terms` and `acknowledgedVersion` were never sent, and the three risk
+  codes are job failures, which the page reads from the failed job, never from
+  a refusal. The refusal, curve model, display label and request refusal unit
+  tests passed (44 tests), with the PPA refusal examples now using current
+  reasons. With this change and the next, the full web suite passed (2,838
+  tests).
+- **Preference saves in an earlier form.** Migration 0502 requires a new
+  preference save to state every member of the current form and lets it
+  collapse every current sidebar group. A save that names no `contractDisplay`
+  or `assistantSearchHistory`, or collapses a group the sidebar no longer has,
+  is refused with `user_preferences_input`. A save recorded in an earlier form
+  still replays its first outcome, and the validator of recorded versions
+  admits every form a release saved. The page reads a saved profile only in
+  the current form; it starts a profile saved in an earlier form from new
+  preferences and saves nothing until a time zone is chosen and saved. Before
+  the change, four preference unit tests failed: profiles without the history
+  search choice or the contract display were read with defaults, a profile
+  collapsing the earlier sidebar's settings menu was read without it, and a
+  profile in an earlier form was applied with its saved time zone. The
+  operating settings check failed because a save that named no contract
+  display was accepted, and the database refused a save that collapsed Risk,
+  Scheduling, Settlements, Reference Data or Administration. After it, those
+  unit tests passed (43 tests in their three files), as did the operating
+  settings check (35 checks, including migration 0502's refusal of a changed
+  helper, the refusal of each earlier form, a save that collapses every
+  current group and the replay of a save recorded in an earlier form). With
+  the two changes above, every restored project built, the check runner unit
+  tests passed (346 tests), as did the preview check (1,600 checks) and, with
+  its browser scenarios, the assistant workspace check (287 checks, including
+  the history search choice saved in the current form).
+- **Option volatility dynamics that a request does not state.** Where the risk
+  catalog offers the choice, a sensitivity or joint request that names none is
+  refused with `vol_dynamics`, and a choice stated elsewhere with
+  `vol_dynamics_policy`; the Risk page and the saved risk definition form start
+  at Sticky strike (v1), shown and changeable. Sticky strike is a fixed term of
+  the parametric, historical and Monte Carlo methods and of price-only trading
+  P&L, named on their results wherever the choice would apply, and migration
+  0503 records it on every saved risk definition version. Each check named here
+  failed before the code it covers: four saved definition unit tests, because
+  the form offered no choice and saved none; the Risk page browser test, because
+  a setup read again for other inputs named the untouched starting value as a
+  choice left out; the sticky moneyness API checks, with the name of sticky
+  strike removed from statistical results as the change's first version had it,
+  because a parametric result on a book with listed options priced from a bound
+  surface did not name it; the P&L page test, because a price-only report naming
+  sticky strike was headed as an option volatility attribution; the assistant's
+  P&L summary check, because the summary left out the vega measure; and the risk
+  results unit test, because the option valuation line named the dynamics by its
+  identifier. After the change they passed, as did the volatility surface sticky
+  moneyness checks (8 managed checks, including a price-only attribution that
+  names sticky strike for its price Greeks and refuses a name its opening
+  scenario does not carry) and the upgrade check (25 checks: migration 0503
+  gives every saved version sticky strike, keeps its other values, books, sizes
+  and save outcomes, and leaves risk jobs as they were, an unfinished one
+  included).
+- **The sticky moneyness API check.** The volatility surface valuation preview,
+  which runs this check and is not part of continuous integration, failed on
+  `master`: since 3 December the check has named a joint scenario convention
+  that no release accepts, and its trading P&L part, which that failure hid,
+  named the trader session's working snapshots in the risk session, which
+  refused them with `snapshot_missing`. Each fix is its own commit. With them
+  and the change above, the preview passed (136 checks), including price-only
+  trading P&L under surface-bound pricing, which names sticky strike on the
+  report and on each price Greek's contributions, and the refusal of a stated
+  choice there.
+- **Upgrade from `master`.** A local harness, not committed, ran `master`
+  `26bee07f` and this branch on one disposable database. The earlier release
+  saved three risk definition versions in its form (two definitions, one
+  revised) and ran each to completion; migrations 0502 and 0503 then applied
+  while a run it had queued was unfinished, and this branch's API and worker
+  took over. This branch read every earlier version as sticky strike with its
+  recorded terms, returned each earlier save's first outcome when it was
+  retried, refused a new save without the choice with `vol_dynamics` and saved
+  one that stated it, and left the queued run unclaimed until its owner
+  cancelled it. Each saved version, run again, gave the factor values the
+  earlier release computed (65 factors in five parts, and 5 in one part for each
+  of the others), naming no dynamics before or after (25 checks). Not covered: a
+  run retried across the restart, since a preview session does not survive the
+  API's restart, and a book where the choice applies, since no preview book run
+  under the definitions' held implied volatility pricing has a curve bound to a
+  surface's ATM volatility.
+- **This branch.** On its final tree every restored project built, and these
+  passed: the API checks (107), the sticky moneyness API checks (8), the
+  assistant workspace API checks (27), the market data checks (839 managed core
+  checks), the sticky moneyness and curve volatility term structure checks (8
+  and 7), the check runner unit tests (349), the database checks for migration
+  0503's upgrade (25), operating settings (35), risk jobs (18), sticky moneyness
+  (19) and curve volatility term structures (52), the standard preview (1,602
+  checks), the risk jobs preview with its browser scenarios (458), the
+  volatility surface valuation preview (136), the exchange preview with its
+  browser scenarios (618), the assistant workspace preview with its browser
+  scenarios (287) and the web suite (2,840 tests). The four projects not
+  restored locally were not built. The page benchmark did not run: it applies
+  the migrations without the database bootstrap, so migration 0185 refuses
+  before any page is seeded, and with the bootstrap added its fixture load is
+  refused with `read_inputs_required` as it records a contract-date version, on
+  `master` as here.
+
 ## Removal of compatibility paths written before D541 (local)
 
 Each removal is its own local commit on `claude/laughing-gauss-4bbe79`. None is
