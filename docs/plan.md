@@ -1,5 +1,12 @@
 # Delivery plan and acceptance criteria
 
+Merged in PR #516, retained-risk polling receives its lease in an
+explicit transaction. Serving workers retry only uncommitted transient claims;
+an unconfirmed COMMIT exits without another claim or calculation. Disposable
+PostgreSQL checks cover timeouts, shutdown, refusal and lost commit replies.
+Hosted non-GSS connection guidance and release qualification state the transport
+selection explicitly. Production rollout remains a separate gate.
+
 Hosted failed-bearer qualification uses a bounded short burst that tolerates
 weighted minute rollover, with controlled-clock checks preserving exact
 threshold and decay expectations. Repository CI, attested release publication
