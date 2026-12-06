@@ -179,7 +179,9 @@ export function renderDataGrid(host:HTMLElement,key:string,scope:string,headers:
   const visible=()=>container.clientWidth>0&&container.clientHeight>0&&container.getClientRects().length>0&&getComputedStyle(container).visibility==='visible';
   let width=0,viewportHeight=0;
   const resizing=new ResizeObserver(()=>{
-    if(!alive||!visible()||container.clientWidth===width&&container.clientHeight===viewportHeight)return;
+    if(!alive)return;
+    if(!visible()){width=0;viewportHeight=0;return;}
+    if(container.clientWidth===width&&container.clientHeight===viewportHeight)return;
     width=container.clientWidth;viewportHeight=container.clientHeight;
     const at=restoring?.version===placing?restoring.place:lastPlace;
     void change(()=>{redraw(false);fit();},at&&(()=>at));

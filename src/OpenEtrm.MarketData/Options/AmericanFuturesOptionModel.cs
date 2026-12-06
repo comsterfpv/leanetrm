@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Globalization;
 using OpenEtrm.Shared.Numerics;
@@ -112,6 +113,37 @@ public static class OptionNumericalPolicies
 
 internal enum FuturesOptionState { Alive, Exercised }
 
+// Per-calibration-pass cache of immutable rebuilt futures lattices. A Cox-Ross-Rubinstein
+// tree depends only on (futures, volatility, years, discountToExpiry, steps) — never on strike
+// or option right — so calibrating many strikes on one underlying expiry reuses identical
+// lattices (including shared bisection trial volatilities) with bit-for-bit identical results.
+// Scoped strictly to one calibration pass; never retained globally across calls or snapshots.
+public sealed class OptionLatticeCache
+{
+    private readonly ConcurrentDictionary<(LatticeDecimal Futures, LatticeDecimal Volatility, LatticeDecimal Years, LatticeDecimal DiscountToExpiry, int Steps), Lazy<ILattice>> entries = new();
+
+    internal ILattice GetOrAdd(LatticeDecimal futures, LatticeDecimal volatility, LatticeDecimal years, LatticeDecimal discountToExpiry, int steps, Func<ILattice> factory)
+    {
+        var key = (futures, volatility, years, discountToExpiry, steps);
+        var lazy = entries.GetOrAdd(key, _ => new Lazy<ILattice>(factory, LazyThreadSafetyMode.ExecutionAndPublication));
+        try { return lazy.Value; }
+        catch
+        {
+            entries.TryRemove(new KeyValuePair<(LatticeDecimal, LatticeDecimal, LatticeDecimal, LatticeDecimal, int), Lazy<ILattice>>(key, lazy));
+            throw;
+        }
+    }
+
+    internal int Count => entries.Count;
+}
+
+internal interface IBinomialLattice : ILattice
+{
+    LatticeDecimal Up { get; }
+    LatticeDecimal Down { get; }
+    LatticeDecimal StepDiscount { get; }
+}
+
 // A binomial tree on the futures price with zero drift, valued by backward induction
 // with an early-exercise decision at every node. The numerical policy names the tree.
 // Rebuilt around the futures price (Cox-Ross-Rubinstein): at a unit discount,
@@ -138,23 +170,142 @@ public static class AmericanFuturesOptionModel
     // Value per unit of quote, before the contract multiplier.
     public static LatticeDecimal UnitPrice(FuturesOptionTerms terms, LatticeDecimal futures, LatticeDecimal volatility,
         LatticeDecimal discountToExpiry, DateTimeOffset valuationAt, OptionNumericalPolicy policy, CancellationToken ct) =>
-        Solve(terms, futures, volatility, discountToExpiry, valuationAt, policy, recordDecisions: false, ct).Root;
+        UnitPrice(terms, futures, volatility, discountToExpiry, valuationAt, policy, ct, latticeCache: null);
+
+    internal static LatticeDecimal UnitPrice(FuturesOptionTerms terms, LatticeDecimal futures, LatticeDecimal volatility,
+        LatticeDecimal discountToExpiry, DateTimeOffset valuationAt, OptionNumericalPolicy policy, CancellationToken ct,
+        OptionLatticeCache? latticeCache) =>
+        Solve(terms, futures, volatility, discountToExpiry, valuationAt, policy, recordDecisions: false, ct, latticeCache).Root;
 
     internal static InductionResult<FuturesOptionState> Solve(FuturesOptionTerms terms, LatticeDecimal futures, LatticeDecimal volatility,
-        LatticeDecimal discountToExpiry, DateTimeOffset valuationAt, OptionNumericalPolicy policy, bool recordDecisions, CancellationToken ct)
-        => SolveReference(terms,CreateLattice(terms,futures,volatility,discountToExpiry,valuationAt,policy),recordDecisions,ct);
+        LatticeDecimal discountToExpiry, DateTimeOffset valuationAt, OptionNumericalPolicy policy, bool recordDecisions, CancellationToken ct,
+        OptionLatticeCache? latticeCache = null)
+    {
+        var lattice = CreateLattice(terms, futures, volatility, discountToExpiry, valuationAt, policy, latticeCache);
+        if (!recordDecisions && lattice is IBinomialLattice binomial &&
+            binomial.Up.CompareTo(Zero) >= 0 && binomial.Down.CompareTo(Zero) >= 0 &&
+            binomial.Up + binomial.Down == One && binomial.StepDiscount.CompareTo(Zero) >= 0 &&
+            binomial.StepDiscount.CompareTo(One) <= 0)
+            return new(SolveFast(terms, binomial, ct), null);
+        return SolveReference(terms, lattice, recordDecisions, ct);
+    }
+
+    private const ulong Base15 = 1_000_000_000_000_000UL;
+    private static readonly UInt128 Scale128 = (UInt128)Base15 * Base15;
+    private static readonly UInt128 HalfScale128 = Scale128 >> 1;
+    // Maximum scaled price admitted to the stack UInt128 fast path (10^7 at 30 fractional digits = 10^37).
+    // Even for a <= 2 * SmallBound, aHi * b0 + a0 * b1 + c1 < 2 * SmallBound + 10^30 + 10^15 < 2.01e37 << UInt128.MaxValue (3.40e38).
+    private static readonly UInt128 SmallBound = (UInt128)10_000_000UL * Scale128;
+
+    // Exact bit-for-bit half-to-even rounding of (a * b) / 10^30 for 0 <= a <= 2 * SmallBound and 0 <= b <= 10^30,
+    // where b = b1 * 10^15 + b0.
+    internal static UInt128 MultiplyUnit(UInt128 a, UInt128 b1, UInt128 b0)
+    {
+        if (a == 0) return 0;
+        if (b1 == Base15 && b0 == 0) return a;
+        var (aHi, a0) = UInt128.DivRem(a, Base15);
+        var (c1, r0) = UInt128.DivRem(a0 * b0, Base15);
+        var (c2, r1) = UInt128.DivRem(aHi * b0 + a0 * b1 + c1, Base15);
+        var quotient = aHi * b1 + c2;
+        var remainder = r1 * Base15 + r0;
+        if (remainder > HalfScale128 || (remainder == HalfScale128 && (quotient & 1) != 0))
+            quotient++;
+        return quotient;
+    }
+
+    // Exact bit-for-bit equivalent of BackwardInduction.Solve(lattice, AmericanOption, ct, recordDecisions: false).
+    // Because the Exercised state is identically zero everywhere, only Alive values are rolled back in-place.
+    private static LatticeDecimal SolveFast(FuturesOptionTerms terms, IBinomialLattice lattice, CancellationToken ct)
+    {
+        var steps = lattice.Steps;
+        var strike = LatticeDecimal.From(terms.Strike);
+        var isCall = terms.Right == OptionRight.Call;
+        if (lattice is FuturesLattice rebuilt && TrySolveSmallRebuilt(rebuilt, strike, isCall, ct, out var smallRoot))
+            return smallRoot;
+        var values = new LatticeDecimal[steps + 1];
+        for (var node = 0; node <= steps; node++)
+        {
+            var underlying = lattice.Underlying(steps, node);
+            var intrinsic = isCall ? underlying - strike : strike - underlying;
+            values[node] = intrinsic.CompareTo(Zero) > 0 ? intrinsic : Zero;
+        }
+        var up = lattice.Up;
+        var down = lattice.Down;
+        var discount = lattice.StepDiscount;
+        for (var step = steps - 1; step >= 0; step--)
+        {
+            ct.ThrowIfCancellationRequested();
+            for (var node = 0; node <= step; node++)
+            {
+                var v0 = values[node];
+                var v1 = values[node + 1];
+                var continuation = v0.ScaledInteger.IsZero && v1.ScaledInteger.IsZero
+                    ? Zero
+                    : discount * (up * v0 + down * v1);
+                var underlying = lattice.Underlying(step, node);
+                var intrinsic = isCall ? underlying - strike : strike - underlying;
+                if (intrinsic.CompareTo(Zero) < 0) intrinsic = Zero;
+                values[node] = intrinsic.CompareTo(continuation) > 0 ? intrinsic : continuation;
+            }
+        }
+        return values[0];
+    }
+
+    private static bool TrySolveSmallRebuilt(FuturesLattice lattice, LatticeDecimal strike, bool isCall, CancellationToken ct, out LatticeDecimal root)
+    {
+        root = default;
+        if (strike.ScaledInteger.Sign < 0 || strike.ScaledInteger > SmallBound) return false;
+        if (lattice.SmallLevels is not { } levels) return false;
+        var strikeScaled = (UInt128)strike.ScaledInteger;
+        var steps = lattice.Steps;
+        var values = new UInt128[steps + 1];
+        for (var node = 0; node <= steps; node++)
+        {
+            var u = levels[2 * (steps - node)];
+            values[node] = isCall ? (u > strikeScaled ? u - strikeScaled : 0) : (strikeScaled > u ? strikeScaled - u : 0);
+        }
+        var (up1, up0, down1, down0, disc1, disc0) = lattice.SmallWeights;
+        for (var step = steps - 1; step >= 0; step--)
+        {
+            ct.ThrowIfCancellationRequested();
+            var levelBase = step + steps;
+            for (var node = 0; node <= step; node++)
+            {
+                var v0 = values[node];
+                var v1 = values[node + 1];
+                UInt128 continuation;
+                if (v0 == 0 && v1 == 0)
+                {
+                    continuation = 0;
+                }
+                else
+                {
+                    var expected = MultiplyUnit(v0, up1, up0) + MultiplyUnit(v1, down1, down0);
+                    continuation = MultiplyUnit(expected, disc1, disc0);
+                }
+                var u = levels[levelBase - 2 * node];
+                var intrinsic = isCall ? (u > strikeScaled ? u - strikeScaled : 0) : (strikeScaled > u ? strikeScaled - u : 0);
+                values[node] = intrinsic > continuation ? intrinsic : continuation;
+            }
+        }
+        root = LatticeDecimal.FromScaledInteger(values[0]);
+        return true;
+    }
 
     // Composite contracts retain this exact selected reference process and its
     // stopping decisions rather than recreating a second approximation.
     internal static ILattice CreateLattice(FuturesOptionTerms terms,LatticeDecimal futures,LatticeDecimal volatility,
-        LatticeDecimal discountToExpiry,DateTimeOffset valuationAt,OptionNumericalPolicy policy)
+        LatticeDecimal discountToExpiry,DateTimeOffset valuationAt,OptionNumericalPolicy policy,OptionLatticeCache? latticeCache=null)
     {
         var years = ValidateInputs(terms, futures, discountToExpiry, valuationAt, policy);
         RequirePositive(volatility, "volatility");
         var strike = LatticeDecimal.From(terms.Strike);
-        return policy.Lattice == OptionLattice.CentredOnStrike
-            ? new StrikeCentredLattice(futures, strike, volatility, years, discountToExpiry, policy.Steps)
-            : new FuturesLattice(futures, volatility, years, discountToExpiry, policy.Steps);
+        if (policy.Lattice == OptionLattice.CentredOnStrike)
+            return new StrikeCentredLattice(futures, strike, volatility, years, discountToExpiry, policy.Steps);
+        return latticeCache is null
+            ? new FuturesLattice(futures, volatility, years, discountToExpiry, policy.Steps)
+            : latticeCache.GetOrAdd(futures, volatility, years, discountToExpiry, policy.Steps,
+                () => new FuturesLattice(futures, volatility, years, discountToExpiry, policy.Steps));
     }
     internal static InductionResult<FuturesOptionState> SolveReference(FuturesOptionTerms terms,ILattice lattice,bool recordDecisions,CancellationToken ct)=>
         BackwardInduction.Solve(lattice,new AmericanOption(terms.Right,LatticeDecimal.From(terms.Strike)),ct,recordDecisions);
@@ -238,11 +389,13 @@ public static class AmericanFuturesOptionModel
     // up across steps. p = (1-d)/(u-d) and the down probability 1-p is formed by
     // subtraction, so successors sum to exactly 1. The tree needs
     // ln F + n*s <= 55.26 (the Exp range); wider trees raise numeric_range.
-    private sealed class FuturesLattice : ILattice
+    private sealed class FuturesLattice : IBinomialLattice
     {
         private readonly LatticeDecimal[] levels;
-        private readonly (int Node,LatticeDecimal Probability)[][] successors;
-        private readonly LatticeDecimal discount;
+        private readonly UInt128[]? smallLevels;
+        private readonly (UInt128 Up1, UInt128 Up0, UInt128 Down1, UInt128 Down0, UInt128 Disc1, UInt128 Disc0) smallWeights;
+        private (int Node,LatticeDecimal Probability)[][]? successors;
+        private readonly LatticeDecimal up, down, discount;
 
         public FuturesLattice(LatticeDecimal futures, LatticeDecimal volatility, LatticeDecimal years, LatticeDecimal discountToExpiry, int steps)
         {
@@ -250,22 +403,54 @@ public static class AmericanFuturesOptionModel
             var spread = Spread(volatility, years, steps);
             var u = spread.Exp();
             var d = One / u;
-            var up = (One - d) / (u - d);
-            var down = One - up;
-            // A recombining node has the same successors at every step where it
-            // occurs. These arrays belong only to this volatility's lattice.
-            successors=new (int Node,LatticeDecimal Probability)[steps][];
-            for(var node=0;node<steps;node++)successors[node]=[(node,up),(node+1,down)];
+            up = (One - d) / (u - d);
+            down = One - up;
             discount = (discountToExpiry.Ln() / Integer(steps)).Exp();
             levels = new LatticeDecimal[2 * steps + 1];
+            var fitsSmall = up.CompareTo(Zero) >= 0 && down.CompareTo(Zero) >= 0 &&
+                up + down == One && discount.CompareTo(Zero) >= 0 && discount.CompareTo(One) <= 0;
+            var candidateSmall = fitsSmall ? new UInt128[2 * steps + 1] : null;
             for (var j = -steps; j <= steps; j++)
-                levels[j + steps] = futures * (Integer(j) * spread).Exp();
+            {
+                var level = j == 0 ? futures : futures * (Integer(j) * spread).Exp();
+                var idx = j + steps;
+                levels[idx] = level;
+                if (candidateSmall is not null)
+                {
+                    var s = level.ScaledInteger;
+                    if (s.Sign < 0 || s > SmallBound) candidateSmall = null;
+                    else candidateSmall[idx] = (UInt128)s;
+                }
+            }
+            if (candidateSmall is not null)
+            {
+                smallLevels = candidateSmall;
+                var (up1, up0) = UInt128.DivRem((UInt128)up.ScaledInteger, Base15);
+                var (down1, down0) = UInt128.DivRem((UInt128)down.ScaledInteger, Base15);
+                var (disc1, disc0) = UInt128.DivRem((UInt128)discount.ScaledInteger, Base15);
+                smallWeights = (up1, up0, down1, down0, disc1, disc0);
+            }
         }
 
         public int Steps { get; }
+        public LatticeDecimal Up => up;
+        public LatticeDecimal Down => down;
+        public LatticeDecimal StepDiscount => discount;
+        public UInt128[]? SmallLevels => smallLevels;
+        public (UInt128 Up1, UInt128 Up0, UInt128 Down1, UInt128 Down0, UInt128 Disc1, UInt128 Disc0) SmallWeights => smallWeights;
         public int Nodes(int step) => step + 1;
         public LatticeDecimal Underlying(int step, int node) => levels[step - 2 * node + Steps];
-        public (int Node, LatticeDecimal Probability)[] Next(int step, int node) => successors[node];
+        public (int Node, LatticeDecimal Probability)[] Next(int step, int node)
+        {
+            var existing = Volatile.Read(ref successors);
+            if (existing is null)
+            {
+                var built = new (int Node, LatticeDecimal Probability)[Steps][];
+                for (var i = 0; i < Steps; i++) built[i] = [(i, up), (i + 1, down)];
+                existing = Interlocked.CompareExchange(ref successors, built, null) ?? built;
+            }
+            return existing[node];
+        }
         public LatticeDecimal Discount(int step) => discount;
     }
 

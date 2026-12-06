@@ -353,6 +353,9 @@ internal static class FuturesOptionPortfolio
         {
             cancellation.ThrowIfCancellationRequested();
             var (failures,uncoveredPayments,discounting,requests,basis,calibrated)=preSurface??BuildStage(cancellation);
+            // Immutable CRR lattices depend only on (futures, vol, years, discount, steps), never strike or right;
+            // sharing them within this single calibration pass preserves bit-for-bit identical results with zero global state.
+            var latticeCache=new OptionLatticeCache();
             // Each series calibrates independently from the same immutable base, so the series run in parallel. Every outcome,
             // failures included, is kept in series-identity order; the first failure that is not one series' own then fails the
             // calibration, exactly as a sequential pass in that order would, and never as a parallel AggregateException.
@@ -363,7 +366,7 @@ internal static class FuturesOptionPortfolio
                     var binding=boundSurfaces is not null
                         ?FuturesOptionPricing.PrepareFromSurface(option,basis!,snapshot,discounting[option.Currency],policy.ObservationRole,
                             policy.NumericalFor(option.Series),policy.FallbackDeclaredFor(option.Series),boundSurfaces[option.Series.Product],cancellation)
-                        :Bind(option,basis!,snapshot,discounting[option.Currency],policy,cancellation);
+                        :Bind(option,basis!,snapshot,discounting[option.Currency],policy,cancellation,latticeCache);
                     return(option,binding,null);
                 }
                 catch(Exception error){return(option,null,error);}
@@ -392,8 +395,8 @@ internal static class FuturesOptionPortfolio
 
     // Calibrates one series under the model the policy selects for its stated exercise style.
     internal static FuturesOptionMarketBinding Bind(FuturesOptionInstrument option,CurveBuild basis,MarketSnapshot snapshot,ISideDiscounting discounting,
-        FuturesOptionValuationPolicy policy,CancellationToken ct)=>FuturesOptionPricing.Prepare(option,basis,snapshot,discounting,policy.ObservationRole,
-            policy.NumericalFor(option.Series),policy.FallbackDeclaredFor(option.Series),ct);
+        FuturesOptionValuationPolicy policy,CancellationToken ct,OptionLatticeCache? latticeCache=null)=>FuturesOptionPricing.Prepare(option,basis,snapshot,discounting,policy.ObservationRole,
+            policy.NumericalFor(option.Series),policy.FallbackDeclaredFor(option.Series),ct,latticeCache);
 
     // The Blotter's base values of the held option and premium bindings, by trade and binding, through the same connected
     // valuation a portfolio risk run uses, under the option policy its convention states.

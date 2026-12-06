@@ -328,7 +328,12 @@ public static class FuturesOptionPricing
     // Calibrates one option from the base build: the option's and its underlying's
     // prices under the same observation role, and the discount to expiry.
     public static FuturesOptionMarketBinding Prepare(FuturesOptionInstrument option, CurveBuild basis, MarketSnapshot snapshot,
-        ISideDiscounting discounting, string observationRole, OptionNumericalPolicy policy, bool fallbackDeclared, CancellationToken ct)
+        ISideDiscounting discounting, string observationRole, OptionNumericalPolicy policy, bool fallbackDeclared, CancellationToken ct) =>
+        Prepare(option, basis, snapshot, discounting, observationRole, policy, fallbackDeclared, ct, latticeCache: null);
+
+    public static FuturesOptionMarketBinding Prepare(FuturesOptionInstrument option, CurveBuild basis, MarketSnapshot snapshot,
+        ISideDiscounting discounting, string observationRole, OptionNumericalPolicy policy, bool fallbackDeclared, CancellationToken ct,
+        OptionLatticeCache? latticeCache)
     {
         ct.ThrowIfCancellationRequested();
         if (option is null || basis is null || snapshot is null || discounting is null || policy is null)
@@ -351,7 +356,7 @@ public static class FuturesOptionPricing
         {
             FuturesOptionModels.RequireStyle(series.Terms, policy);
             calibration = ImpliedVolatility.Solve(series.Terms, optionPrice, futures, discount,
-                LatticeDecimal.From(series.ClearingIncrement), snapshot.ValuationAt, policy, fallbackDeclared, ct);
+                LatticeDecimal.From(series.ClearingIncrement), snapshot.ValuationAt, policy, fallbackDeclared, ct, latticeCache);
         }
         catch (MarketDataException error) { throw new MarketDataException(error.Code, $"{label}: {error.Message}", error); }
         var id = ContractIdentity.FromCanonical($"futures_option_binding_v1:{option.Id:D}:{snapshot.Id:D}:{underlying.Curve.Code}:{underlying.Contract.Id:D}:" +
@@ -515,8 +520,9 @@ public static class FuturesOptionPricing
             return new[] { underlying, settlement };
         }).Distinct().ToImmutableArray();
         var basis = model.Build(snapshot, requests, cancellation);
+        var latticeCache = new OptionLatticeCache();
         var bindings = options.ToImmutableDictionary(o => o.Id,
-            o => Prepare(o, basis, snapshot, discounting, observationRole, policy, fallbackDeclared, cancellation));
+            o => Prepare(o, basis, snapshot, discounting, observationRole, policy, fallbackDeclared, cancellation, latticeCache));
         var portfolio = ValuationPortfolio.FromTrades(trades,
             new(ValuationMeasure.PresentValue, ImmutableDictionary<Guid, FuturesMarketBinding>.Empty, null) { OptionBindings = bindings });
         var result = FuturesRisk.Calculate(basis, portfolio, snapshot, model, bumps, numericalPolicy, cancellation, detail, stress);
