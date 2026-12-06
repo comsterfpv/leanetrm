@@ -77,7 +77,7 @@ that differs holds a release too, which the count leaves out.
 | Changes landed that do none of these | 55% |
 | Days whose changes together do none | 10%, or 5 of 51 |
 | Weeks whose changes together do none | none of 8 |
-| Files in a release bundle, against the envelope's limit | 493 of 512 |
+| Files in a release bundle, against the envelope's limit | 493 of 512 at `32580dea`; D538 has since raised the limit to 8,192 |
 
 Six findings follow.
 
@@ -105,11 +105,13 @@ Six findings follow.
    under an explicit context, and already has a reviewed way to report to a
    tracker, though its hosted connection is not wired. What is missing is a
    program that applies a release to a copy, the comparison, and a policy.
-6. **The bundle is close to its limit.** Every migration is one file in every
-   bundle, and nineteen more reach the limit of 512. At the recent pace that
-   is two or three days. Raising it means installing a newer reader by hand on
-   every installation. That is a separate change, and it is due before this
-   design.
+6. **The bundle was close to its limit.** Every migration is one file in every
+   bundle. At `32580dea` a bundle held 493 files against a limit of 512, two
+   or three days of headroom at the recent pace. D538 has since raised the
+   limit to 8,192 on `master`. A release cannot replace the installed
+   updater, so an installation keeps the limit of 512 until its operator
+   installs the newer reader by hand, before its updater deploys a release
+   that carries migration `0508`.
 
 ## Terms
 
