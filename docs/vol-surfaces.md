@@ -453,16 +453,17 @@ or the code of why there is none. `priceBump` is the nominal futures bump used.
   prepared portfolio, valued by ordinary instrument PV under the shared layers
   through the common finite-difference sampler. Price, volatility and clock are
   sampled separately, so a refused sample leaves only its own measures missing.
-- **Selection.** A fit states `{policy, bump, volatilityBump, clock}`: policy
-  `option_sensitivities_layers_v1`; `bump` as a trading P&L report states its
-  factor bump (`ticks`, `priceSteps`, `absoluteTolerance`,
-  `deltaRelativeTolerance`, `gammaRelativeTolerance`); `volatilityBump` matching
-  the selected published surface definition's active `absolute` default shock
-  revision at the frame's valuation instant and captured context (D513, replacing
-  the prior hardcoded `0.01`); and `clock`, null at a recorded close and one of
-  the offered clock rules at a working snapshot. When an explicit published
-  surface definition is selected, the read returns `sensitivities.offered`,
-  `clocks` and `clockRequired` for the page to send back; nothing is filled in.
+- **Selection.** A fit states `{policy, bump, volatilityBump,
+  volatilityBumpBasis, clock}`: policy `option_sensitivities_layers_v1`; `bump`
+  as a trading P&L report states its factor bump (`ticks`, `priceSteps`,
+  `absoluteTolerance`, `deltaRelativeTolerance`, `gammaRelativeTolerance`);
+  `volatilityBump` and `volatilityBumpBasis` (`absolute` or `relative`) matching
+  the selected published surface definition's active default shock revision at
+  the frame's valuation instant and captured context (D513, D518); and `clock`,
+  null at a recorded close and one of the offered clock rules at a working
+  snapshot. When an explicit published surface definition is selected, the read
+  returns `sensitivities.offered`, `clocks` and `clockRequired` for the page to
+  send back; nothing is filled in.
 - **What the surface states.** `sensitivities` on the surface echoes the
   selection with `clockSource` (`close_convention` or `request`), `clockZone`
   and `dayTo`, the instant theta's day runs to, and `surfaceDefinition` /
@@ -577,7 +578,8 @@ cache.
   definition version visible at the captured context whose product, model and
   solver policy match. `sensitivities` states the
   [option analytics](#option-analytics) selection in full, with `volatilityBump`
-  matching the active shock-default revision unconditionally (refused with
+  and `volatilityBumpBasis` matching the active shock-default revision
+  unconditionally (refused with
   `vol_surface_shock_default_mismatch`, `option_sensitivity_policy` or
   `request_format` when absent, mismatched or unsupported). Admission runs only
   over working data, at the context captured for the working frame; the submit
@@ -747,7 +749,7 @@ Request-level codes:
 | `option_expired` | Every listed series of the product is at or past its expiry |
 | `discount_coverage` | No live listed series' expiry is covered by the discount curve |
 | `vol_surface_input` | A malformed request, request identity reuse with other contents, an inconsistent fit input, or a surface that states no sensitivity selection or contradicts its pinned shock default |
-| `option_sensitivity_policy` | The fit states no supported sensitivity selection, names a clock at a recorded close, or names none or an unoffered one at a working snapshot |
+| `option_sensitivity_policy` | The fit states no supported sensitivity selection, names no volatility bump basis, names a clock at a recorded close, or names none or an unoffered one at a working snapshot |
 | `vol_surface_nondeterministic` | A refit at the same valuation instant, definition, shock default and pinned observations produced different content |
 | `historical_read_only` | A fit was requested from a historical context, or at a context not captured from current knowledge |
 | `discount_curve_missing` | The currency has no discount default |

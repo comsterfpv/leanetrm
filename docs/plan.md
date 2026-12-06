@@ -3011,9 +3011,14 @@ inline calendars (D126,
 `cash_2dp_half_even_per_occurrence_v1` facts
 ([payment rounding](currency-and-price-units.md#payment-rounding)), stored
 single-point gas trades ([physical gas](deal-ticket.md#physical-gas)), earlier
-booking versions ([D417](instrument-contracts.md#mandatory-composition-boundary-d417))
-and LNG bookings made before certified cargo terms, which keep forecast-only terms
-([certified LNG cash](lng-certified-cash.md#operating-screens-and-temporal-admission)).
+booking versions ([D417](instrument-contracts.md#mandatory-composition-boundary-d417)),
+LNG bookings made before certified cargo terms, which keep forecast-only terms
+([certified LNG cash](lng-certified-cash.md#operating-screens-and-temporal-admission)),
+and fits and stored surfaces that name no volatility bump basis, read as computed
+under the absolute basis ([option analytics](vol-surfaces.md#option-analytics)).
+The database's fit admission and surface recording still accept a selection that
+names no volatility bump basis (migration 0470), which no current API sends;
+removing that acceptance needs a migration.
 Each is removed with its transition, recorded as retained business history or
 listed as a supported earlier version, in a change of its own. A change that
 finds another adds it to this list.

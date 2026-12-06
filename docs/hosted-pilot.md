@@ -231,6 +231,17 @@ the backup taken before the upgrade.
   - Earlier releases name no process limits. Their upgrade goes through the
     [operating configuration transition](#operating-configuration-transition-d302),
     whose target `host.json` states version 2 limits.
+- **Surface fits that name no volatility bump basis.**
+  `POST /api/vol-surfaces/fit` refuses a sensitivity selection that names no
+  `volatilityBumpBasis`, or names it null, with `option_sensitivity_policy`, as
+  an options strategy analysis already does; it no longer reads the omission as
+  `absolute`. Name the basis of the surface definition's active default shock, as
+  the page's offered selection does. No migration. A page served by a release
+  before `deploy-1baf34831ac9eb30183fb621b0401ead8233e5b0` sends no basis; if such
+  a page is still open when the upgraded API starts, its fits are refused until it
+  is reloaded, and a fit it kept unconfirmed is refused when retried. Every later
+  page names one. Fits admitted and surfaces stored without a basis are unchanged
+  and are still read as computed under the absolute basis. Prerequisite: none.
 
 ## Page assistant
 

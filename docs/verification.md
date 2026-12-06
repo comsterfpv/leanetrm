@@ -1,5 +1,28 @@
 # Local verification and continuous integration
 
+## Removal of compatibility paths written before D541, continued (local)
+
+Each removal is its own commit on `claude/d541-removals-1-11-to-1-14`, branched
+from `master` `26bee07f` after PR #524 merged. None is published. The entries
+record checks run on 6 December 2026: those before the last ran on the branch of
+PR #524 over `master` `b832d871`, before that PR merged; the last records the
+checks run on this branch.
+
+- **Surface fits that name no volatility bump basis.** A surface fit's
+  sensitivity selection names its volatility bump basis: the API refuses one
+  that names none, or names it null, with `option_sensitivity_policy`, and
+  admission pins the basis of every fit. A fit pinned without a basis is still
+  planned under the absolute basis. Before the change, the option sensitivity
+  request check failed because a selection that named no basis was accepted,
+  and the volatility surface shock check failed because a fit that named none
+  was compared with a relative default shock as an absolute bump instead of
+  being refused. After it, those checks passed (6 and 4 checks), as did the
+  volatility surface definition check (4 checks), the options strategy request
+  check (8 checks) and the full API checks run (106 checks). The exchange
+  preview check, whose volatility surface check now also requires the refusal
+  of a fit that names no basis or names it null, passed with its browser
+  scenarios (618 checks, including 76 volatility surface browser checks).
+
 ## Removal of compatibility paths written before D541 (local)
 
 Each removal is its own local commit on `claude/laughing-gauss-4bbe79`. None is

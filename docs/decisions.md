@@ -11321,6 +11321,17 @@ enlarged the lattice spacing. Auto-submitting active default shocks without an
 explicit user action, or silently admitting volatility surface shocks under
 `option_implied_volatility_held_v1`.
 
+Amended 2026-12-06 under D541: a fit names its volatility bump basis.
+`POST /api/vol-surfaces/fit` refuses a selection that names none, or names it
+null, with `option_sensitivity_policy` instead of reading it as `absolute`, and
+admission pins the basis of every fit. Fits pinned and surfaces stored without a
+basis keep being read as computed under the absolute basis. The database's fit
+admission and surface recording still accept a selection that names no basis,
+which no current API sends; the [plan](plan.md) lists them for removal by a
+migration. This breaking change adds no required stop; the
+[pilot operations guide](hosted-pilot.md#removed-compatibility-entry-points)
+records it.
+
 ## D519 — Unified exchange/market connector contracts, margin methodology adapters and synthetic loopback proxies
 
 Status: **merged on master in PR #468 (2026-12-03)**; not deployed.
