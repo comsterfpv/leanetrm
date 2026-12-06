@@ -120,6 +120,20 @@ choices. Update the decision record when a decision changes.
 - Add a table, configuration value or dependency only with a named current
   consumer or a concrete executable baseline use case. A seed row or viewer alone
   does not establish use. Keep future extensions in the plan until justified.
+- No bloat and no legacy support (D541). The repository holds one current
+  state for every installation and no backward support for an earlier release,
+  schema, API, stored format or client. Installers migrate to the current state
+  at their own pace, working with AI; the repository does not keep that
+  baggage. A change that replaces something removes it in the same change: drop
+  obsolete tables and columns in a migration and delete the superseded code.
+  Add no compatibility wrappers, dual-format readers, aliases, fallbacks to old
+  definitions or deprecated endpoints. A migration need not convert data from
+  an earlier release; where that data stands in its way, it refuses until the
+  installer has migrated or cleared it. Never silently discard facts or invent
+  missing terms. Remove a table, value, dependency or code path when its last
+  consumer goes. Business history is data, not legacy: facts, revisions,
+  receipts and audit keep their meaning, and applied migrations stay the schema
+  record.
 - Keep the current units, day-count and compounding implementation small and
   project-owned. Add broader conventions only for a supported consumer with
   independent numerical tests. Persist the selected convention and implementation
