@@ -12192,4 +12192,9 @@ the complete standard preview check and all 346 repository Python regressions
 also pass. Pinned Ruff/ty checks pass for the changed Python scope.
 Independent adversarial review found no remaining authorization or regression
 findings; two stale migration references in the owning guides were corrected.
-Hosted CI on the updated commit remains a separate integration gate.
+The standard CI browser then exposed the same stale human-role list in its
+administration expectation. Updating only the three explicit human role values
+preserves exact role and permission-column assertions; all 36 administration
+and operating-settings browser checks pass locally. Independent review found
+no other stale installed-role catalogs. Hosted CI on the updated commit remains
+a separate integration gate.
