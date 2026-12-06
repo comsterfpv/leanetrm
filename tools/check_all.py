@@ -167,6 +167,11 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
     )
     check('single-pass permission dispatch (0475)',[sys.executable,'tools/check_permission_dispatch.py','--pg-bin',str(pg_bin)], suite='database')
     check(
+        "official trade ledger boundary over booked futures (0490)",
+        [sys.executable, "tools/check_trade_ledger.py", "--pg-bin", str(pg_bin)],
+        suite="database",
+    )
+    check(
         "scoped observation-window reads (0481)",
         [
             sys.executable,

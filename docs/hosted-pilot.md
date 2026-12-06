@@ -387,6 +387,24 @@ header. The image has no smaller bound of its own; every other member, the
 manifest included, is at most 1 MiB. Byte, path, type and hash checks apply
 independently; the inventory bound does not authorize schema changes.
 
+The packager reads back each bundle it writes before the publisher job attests
+or publishes it (D540). It applies what an installed updater applies to the
+bundle alone: the updater's 768 MiB bound on the compressed bundle, the reader
+above with the run that built the bundle, and the updater's inspection of the
+image under the manifest's tag and configuration digest. The packager takes the
+768 MiB bound from the updater, `MAXIMUM_BUNDLE_BYTES` in
+`tools/deploy_release.py`, so the two apply one number. A refused bundle is
+removed and the job fails, so that head has no release: installations print
+`DEPLOYMENT_WAITING_FOR_RELEASE`, keep the image they serve and quarantine
+nothing. Above the refusal, the job's log has a line that begins
+`Release bundle as written`, with the bundle's file count, its largest member
+besides the image, its expansion with headers and its compressed size, to
+compare with the bounds here. The packager uses the reader of the commit it
+publishes, so an installation with an earlier reader can still refuse a bundle
+that the packager admits, as described next. The attestation, the run's
+outcome, an installation's baseline and Docker's load of the image are checked
+only on an installation.
+
 An installed release reader keeps the bound it was installed with, because a
 release never replaces the installed updater. A reader from a commit before D538
 refuses a release above 512 regular files, and one from before that bound

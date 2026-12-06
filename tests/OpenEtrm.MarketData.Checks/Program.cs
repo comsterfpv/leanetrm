@@ -14,6 +14,8 @@ if(args is ["--vol-surface-sticky-moneyness"]){VolSurfaceStickyMoneynessChecks.R
 if(args is ["--vol-surface-model-slice-vegas"]){VolSurfaceModelSliceChecks.Run();return;}
 if(args is ["--curve-vol-term-structures"]){VolSurfaceCurveTermStructureChecks.Run();return;}
 if(args is ["--interval-parallel"]){IntervalParallelChecks.Run();return;}
+if(args is ["--phase0-performance"]){Phase0PerformanceChecks.Run();return;}
+if(args is ["--p48c-csr-dispatch"]){InvertedCsrRiskDispatchChecks.Run();return;}
 
 if(args is ["--crude-indexed-cash"]){CrudeIndexedCashChecks.Run();return;}
 if(args is ["--crude-assessment-side"]){CrudeAssessmentSideChecks.Run();return;}
@@ -775,6 +777,8 @@ BindingDiscountingChecks.Run();passed++;
 InstantRateGraphChecks.Run();passed++;
 passed += TemporalBindingChecks.Run();
 passed += BasisRiskChecks.Run();
+passed += Phase0PerformanceChecks.Run();
+passed += InvertedCsrRiskDispatchChecks.Run();
 Console.WriteLine($"{passed} managed core checks passed.");
 
 sealed class Fixture
