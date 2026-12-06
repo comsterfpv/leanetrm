@@ -22,6 +22,22 @@ checks run on this branch.
   preview check, whose volatility surface check now also requires the refusal
   of a fit that names no basis or names it null, passed with its browser
   scenarios (618 checks, including 76 volatility surface browser checks).
+- **Refusal and label wording no release produces.** The page no longer
+  words the refusal codes `recipe_transform`, `custom_curve_coverage`,
+  `custom_curve_operator`, `custom_curve_limit`, `risk_engine_version`,
+  `risk_timeout` and `risk_input_timeout` or the PPA request refusal reason
+  `ppa_terms`, no longer labels the margin requirement source
+  `native_futures_execution_pnl`, and no longer reads a lifecycle outcome's
+  `acknowledgedVersion`. The repository history shows that none of them reaches
+  the page from a current API, database function or worker:
+  `recipe_transform` was last a refusal on 21 October 2026, the requirement
+  source was removed before any release carried it, the custom curve codes,
+  `ppa_terms` and `acknowledgedVersion` were never sent, and the three risk
+  codes are job failures, which the page reads from the failed job, never from
+  a refusal. The refusal, curve model, display label and request refusal unit
+  tests passed (44 tests), with the PPA refusal examples now using current
+  reasons. With this change and the next, the full web suite passed (2,838
+  tests).
 
 ## Removal of compatibility paths written before D541 (local)
 
