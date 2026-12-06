@@ -1,12 +1,12 @@
 # Local verification and continuous integration
 
-## Removal of compatibility paths written before D541, continued (local)
+## Removal of compatibility paths written before D541, continued (`claude/d541-removals-1-11-to-1-14`, PR branch)
 
-Each removal is its own commit on `claude/d541-removals-1-11-to-1-14`, branched
-from `master` `26bee07f` after PR #524 merged. None is published. The entries
-record checks run on 6 December 2026: those before the last ran on the branch of
-PR #524 over `master` `b832d871`, before that PR merged; the last records the
-checks run on this branch.
+Each change is its own commit on this branch, from `master` `26bee07f` after
+PR #524 merged; migration numbers are this branch's. The entries record checks
+run on 6 December 2026: those before the last two ran on the branch of PR #524
+over `master` `b832d871`, before that PR merged; the last two record the upgrade
+from `master` and the checks run on this branch.
 
 - **Surface fits that name no volatility bump basis.** A surface fit's
   sensitivity selection names its volatility bump basis: the API refuses one
@@ -97,6 +97,38 @@ checks run on this branch.
   trading P&L under surface-bound pricing, which names sticky strike on the
   report and on each price Greek's contributions, and the refusal of a stated
   choice there.
+- **Upgrade from `master`.** A local harness, not committed, ran `master`
+  `26bee07f` and this branch on one disposable database. The earlier release
+  saved three risk definition versions in its form (two definitions, one
+  revised) and ran each to completion; migrations 0502 and 0503 then applied
+  while a run it had queued was unfinished, and this branch's API and worker
+  took over. This branch read every earlier version as sticky strike with its
+  recorded terms, returned each earlier save's first outcome when it was
+  retried, refused a new save without the choice with `vol_dynamics` and saved
+  one that stated it, and left the queued run unclaimed until its owner
+  cancelled it. Each saved version, run again, gave the factor values the
+  earlier release computed (65 factors in five parts, and 5 in one part for each
+  of the others), naming no dynamics before or after (25 checks). Not covered: a
+  run retried across the restart, since a preview session does not survive the
+  API's restart, and a book where the choice applies, since no preview book run
+  under the definitions' held implied volatility pricing has a curve bound to a
+  surface's ATM volatility.
+- **This branch.** On its final tree every restored project built, and these
+  passed: the API checks (107), the sticky moneyness API checks (8), the
+  assistant workspace API checks (27), the market data checks (839 managed core
+  checks), the sticky moneyness and curve volatility term structure checks (8
+  and 7), the check runner unit tests (349), the database checks for migration
+  0503's upgrade (25), operating settings (35), risk jobs (18), sticky moneyness
+  (19) and curve volatility term structures (52), the standard preview (1,602
+  checks), the risk jobs preview with its browser scenarios (458), the
+  volatility surface valuation preview (136), the exchange preview with its
+  browser scenarios (618), the assistant workspace preview with its browser
+  scenarios (287) and the web suite (2,840 tests). The four projects not
+  restored locally were not built. The page benchmark did not run: it applies
+  the migrations without the database bootstrap, so migration 0185 refuses
+  before any page is seeded, and with the bootstrap added its fixture load is
+  refused with `read_inputs_required` as it records a contract-date version, on
+  `master` as here.
 
 ## Removal of compatibility paths written before D541 (local)
 
