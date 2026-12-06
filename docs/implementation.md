@@ -3299,14 +3299,15 @@ Report mode distinguishes an existing close from a generated close. Typed receip
 rows retain interval input revisions, shape and collected actual sources, asset
 versions and payment discount provenance.
 
-Migration 0094 adds the admission and report relationships. The new claim overload
-accepts an explicit supported-operation list. Old signatures keep their historical
-operation set, and a generated-v1 occurrence containing PPA positions is blocked
-before a legacy worker can omit them. Existing jobs, runs and reports are not
-renamed. The existing-close processor shares the report phase and cannot publish
-market prices. Retained reads reuse certified contexts instead of certifying later
-corrections. Current owner/service authority and the live occurrence fence remain
-mandatory, including after blocking reads and before report publication.
+Migration 0094 adds the admission and report relationships and a claim that names
+its supported operations; migration 0497 dropped the earlier claim signatures,
+which named none. A claim naming `generated_pilot_close_v1` blocks an occurrence of
+it that contains PPA positions instead of running it without them. Existing jobs,
+runs and reports are not renamed. The existing-close processor shares the report
+phase and cannot publish market prices. Retained reads reuse certified contexts
+instead of certifying later corrections. Current owner/service authority and the
+live occurrence fence remain mandatory, including after blocking reads and before
+report publication.
 
 Bound admission needs exact immutable series headers before a worker profile
 exists. The metadata helper is owned by `openetrm_interval_metadata_reader`, a

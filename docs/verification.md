@@ -113,6 +113,14 @@ Each removal is its own local commit on `claude/laughing-gauss-4bbe79`, over
   passed with its browser scenarios (457 checks, including 119 risk, 47 risk
   results workspace, 11 risk at the closes of one date and 177 owned browser
   checks).
+- **Worker claims that name no operations.** Migration 0497 drops the two
+  `automation.claim_next` signatures that named no operation list. Before the
+  change, the automation database check failed because they remained. After
+  it, the automation database check passed (10 checks), as did the close risk
+  preview check (121 checks) and the pilot close preview check with its browser
+  scenarios (129 checks, including 15 generated pilot close and 15 owned browser
+  checks). The PostgreSQL upgrade check, whose claim now names its list, was not
+  run: it needs a PostgreSQL 18.7 container image that is not present locally.
 
 ## Phase 0 managed hot-path optimizations and P48C Slice 1A inverted CSR risk dispatch (`perf/phase0-quick-wins`, PR branch)
 

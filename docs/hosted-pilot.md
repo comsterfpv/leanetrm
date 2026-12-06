@@ -141,6 +141,13 @@ restore the backup taken before the upgrade.
   lists futures risk jobs (`GET /api/futures/risk/jobs`) through it, so that
   list fails while such an API serves on the upgraded schema. No API since the
   release that first carries migration 0080 calls it. Prerequisite: none.
+- **Worker claims that name no operations (migration 0497).** The migration
+  drops the two `automation.claim_next` signatures that named no operation
+  list: the readiness-only claim and the claim taking a pilot flag. Every claim
+  names the operations its worker supports. A worker from a release that
+  carries migration 0035 but not 0094 claims through them, so its claims fail
+  while it runs on the upgraded schema. No worker since the release that first
+  carries migration 0094 calls them. Prerequisite: none.
 
 ## Page assistant
 
