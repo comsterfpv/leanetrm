@@ -118,7 +118,7 @@ internal static class OptionStrategyRequestChecks
             [..offered["selectedInstants"]!.AsArray().Select(i=>DateTimeOffset.Parse(i!.GetValue<string>(),CultureInfo.InvariantCulture))],D(offered["volatilityShiftPoints"]!.GetValue<string>()),
             offered["valuation"].Deserialize<FuturesOptionValuationPolicy>(AsyncReadContract.Json)!,offered["sensitivities"].Deserialize<OptionSensitivityRequest>(AsyncReadContract.Json)!,offered["expiryRule"]!.GetValue<string>());
         OptionStrategyRead.Validate(sent);
-        OptionSurfaceAnalytics.Pin(sent.Sensitivities,null);
+        OptionSurfaceAnalytics.Pin(sent.Sensitivities,null,priceSettings:[]);
         var surface02=Surface() with{Sensitivities=new(FuturesOptionSensitivities.Policy,1,2,"0.000001","0.15","0.1",D("0.02"),"request","UTC",At.AddDays(1))};
         var offer02=OptionStrategyRead.Offer(surface02,Expiry,At,Expiry,Utc,Utc,OptionStrategyRead.SurfaceClock);
         if(offer02["offered"]!["sensitivities"]!["volatilityBump"]!.GetValue<string>()!="0.02")

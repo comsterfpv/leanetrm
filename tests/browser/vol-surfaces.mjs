@@ -115,7 +115,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,fi
    "document.querySelector('#vol-surface-def-publish').hidden&&/NYMEX Natural Gas Browser Draft/.test(document.querySelector('#vol-surface-def-list').innerText)");
 
   await persona('approver');
-  await check('an approver without Read trades cannot open Vol surfaces but can publish Surface definitions and record dated shock revisions',
+  await check('an approver without Read trades cannot open Vol surfaces but can publish Surface definitions and record product bindings',
    "document.querySelector('#nav-vol-surfaces')?.hidden===true");
   await click('#nav-market');await wait("!!document.querySelector('#example')&&"+idle,30000);
   await click('#example');await wait("!!document.querySelector('#snapshot').value&&"+idle,30000);
@@ -132,16 +132,8 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,fi
   await set('#vol-surface-def-publish-shock','0.01');
   await click('#vol-surface-def-publish');
   await wait("/Published version 1/.test(document.querySelector('#vol-surface-def-status')?.textContent??'')&&!!document.querySelector('#vol-surface-def-shock-history .tabulator-row')&&"+idle,30000);
-  await check('publishing succeeds atomically and displays the shock revision history in the shared table',
-   "/±0\\.01 \\(±1\\.00 vol pts\\)/.test(document.querySelector('#vol-surface-shock-status').textContent)&&!!document.querySelector('#vol-surface-def-shock-history .tabulator')");
-  await set('#vol-surface-shock-basis','relative');
-  await set('#vol-surface-shock-amount','0.05');
-  await evaluate("(()=>{const c=document.querySelector('#vol-surface-shock-from-start');c.checked=true;c.dispatchEvent(new Event('change',{bubbles:true}));})()");
-  await set('#vol-surface-shock-reason','Browser relative calibration step');
-  await click('#vol-surface-shock-record');
-  await wait("/±0\\.05 \\(±5\\.00% relative\\)/.test(document.querySelector('#vol-surface-shock-status')?.textContent??'')&&"+idle,30000);
-  await check('approver records a dated relative 0.05 default shock revision and the history grid retains both revisions',
-   "/revision 2/.test(document.querySelector('#vol-surface-shock-status').textContent)&&document.querySelectorAll('#vol-surface-def-shock-history .tabulator-row').length===2");
+  await check('publishing succeeds atomically and displays the shock revision history in the shared table without offering shock-default editing to an approver',
+   "/±0\\.01 \\(±1\\.00 vol pts\\)/.test(document.querySelector('#vol-surface-shock-status').textContent)&&!!document.querySelector('#vol-surface-def-shock-history .tabulator')&&document.querySelector('#vol-surface-shock-form').hidden");
 
   // D512 Increment 2: Product bindings live on Surface definitions and require no ReadTrades.
   await check('Product bindings grid lists option products in the shared table without raw implementation ids',
@@ -166,6 +158,23 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,fi
    `${fitsWidth}`,
    `[document.documentElement.scrollWidth,document.documentElement.clientWidth]`);
   await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1100,deviceScaleFactor:1,mobile:false});
+
+  // D551: Dated default volatility shock revisions use curve-edit authority (WriteMarketDefinitions).
+  await persona('editor');
+  await click('#nav-market');await wait("!!document.querySelector('#example')&&"+idle,30000);
+  await click('#example');await wait("!!document.querySelector('#snapshot').value&&"+idle,30000);
+  await click('[data-area="curves"]');await wait(surfDefTab,30000);
+  await click('#nav-vol-surface-definitions');await wait("!document.querySelector('#vol-surface-definitions-page').hidden&&/NYMEX Natural Gas Browser Draft/.test(document.querySelector('#vol-surface-def-list')?.innerText??'')&&"+idle,30000);
+  await evaluate("[...document.querySelectorAll('#vol-surface-def-list .tabulator-row')].find(r=>r.textContent.includes('nymex_on_browser_draft')).click()");
+  await wait("!document.querySelector('#vol-surface-shock-form').hidden&&"+idle,30000);
+  await set('#vol-surface-shock-basis','relative');
+  await set('#vol-surface-shock-amount','0.05');
+  await evaluate("(()=>{const c=document.querySelector('#vol-surface-shock-from-start');c.checked=true;c.dispatchEvent(new Event('change',{bubbles:true}));})()");
+  await set('#vol-surface-shock-reason','Browser relative calibration step');
+  await click('#vol-surface-shock-record');
+  await wait("/±0\\.05 \\(±5\\.00% relative\\)/.test(document.querySelector('#vol-surface-shock-status')?.textContent??'')&&"+idle,30000);
+  await check('curve editor records a dated relative 0.05 default shock revision and the history grid retains both revisions',
+   "/revision 2/.test(document.querySelector('#vol-surface-shock-status').textContent)&&document.querySelectorAll('#vol-surface-def-shock-history .tabulator-row').length===2");
 
   // A reader who may not fit sees the surface's state and no fit action.
   await persona('risk');
@@ -252,10 +261,14 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,fi
   const lost=await evaluate(`${calls('vol-surfaces/fit')}.at(-1)`);
   // The fit states its surface definition and sensitivity selection in full: the selection the read offered, sent back unchanged, with the clock chosen.
   const selection=lost.body.sensitivities??{};
+  const expectedFitKeys=offeredRead.answer.sensitivities.offered?.priceSettings
+   ?'definitionRevisionId,model,preparedContext,product,requestId,resolvedPrices,sensitivities,snapshotId,surfaceDefinition'
+   :'definitionRevisionId,model,product,requestId,sensitivities,snapshotId,surfaceDefinition';
   await check('Calibrate submits the product, the model, the surface definition and the offered sensitivity selection with the chosen clock at the selected close under a fresh request id',
-   q(Object.keys(lost.body).sort().join()==='definitionRevisionId,model,product,requestId,sensitivities,snapshotId,surfaceDefinition'&&lost.body.definitionRevisionId===failed.body.definitionRevisionId&&lost.body.product==='nymex_lo'&&lost.body.model===model&&
+   q(Object.keys(lost.body).sort().join()===expectedFitKeys&&lost.body.definitionRevisionId===failed.body.definitionRevisionId&&lost.body.product==='nymex_lo'&&lost.body.model===model&&
     JSON.stringify(lost.body.surfaceDefinition)===JSON.stringify(offeredRead.body.surfaceDefinition)&&
     JSON.stringify({...selection,clock:undefined})===JSON.stringify({...offeredRead.answer.sensitivities.offered,clock:undefined})&&selection.clock?.code==='UTC'&&offeredRead.answer.sensitivities.clockRequired===true&&
+    (!offeredRead.answer.sensitivities.offered?.priceSettings||(Array.isArray(lost.body.resolvedPrices)&&lost.body.resolvedPrices.length>0&&!!lost.body.preparedContext?.contextId))&&
     lost.body.snapshotId===unfitted.body.context.snapshotId&&/^[0-9a-f-]{36}$/.test(lost.body.requestId)&&lost.status===200&&['queued','running'].includes(lost.answer.state)),
    q([lost.body,offeredRead.body.surfaceDefinition,offeredRead.answer.sensitivities]));
   await check('a lost calibration response keeps the request to retry, and offers no fresh calibration meanwhile',

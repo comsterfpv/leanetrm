@@ -175,22 +175,34 @@ export async function run({command,evaluate,wait,click,persona,set,submit,check,
  // A setup that holds the person's own edits is read again at the corrected inputs, with the person's choice and sizes, and a run of it is
  // made at the context on screen, never at the inputs it was first read at (D188).
  const workspaceContext="window.liveResponses.filter(r=>r.path==='/api/trading/workspace').at(-1).data.blotter.context.contextId";
- await click('input[name=risk-choice][value=held]');
- await evaluate("(()=>{const n=document.querySelector('#risk-size-0');n.focus();n.select();})()");await command('Input.insertText',{text:'0.25'});
- const unit=await evaluate("document.querySelector('#risk-size-0').dataset.unit");
+ await click('input[name=risk-choice][value=parallel]');
+ await evaluate("document.querySelector('#risk-defaults').open=true");
+ await wait("document.querySelectorAll('#risk-defaults .openable-row').length>0");
+ await evaluate("document.querySelector('#risk-defaults .openable-row').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))");
+ await wait("!!document.querySelector('#risk-factor-override')");
+ await evaluate("(()=>{const n=document.querySelector('#risk-factor-override');n.focus();n.select();})()");await command('Input.insertText',{text:'0.25'});
+ const firstTargetId=await evaluate(`(()=>{const c=${catalogs}.at(-1).data;return c.heldCurveTargets[0];})()`);
  const catalogsKept=await evaluate(catalogs+'.length'),readsKept=await evaluate("window.liveResponses.filter(r=>r.path==='/api/trading/workspace').length");
  await correct('base','3.373');
  await waitForRefresh(`window.liveResponses.filter(r=>r.path==='/api/trading/workspace').length>${readsKept}&&document.querySelector('#live-status').dataset.state==='live'&&`+idle);
+ await evaluate("document.querySelector('#risk-defaults').open=true");
+ await wait("document.querySelectorAll('#risk-defaults .openable-row').length>0");
+ await evaluate("document.querySelector('#risk-defaults .openable-row').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))");
+ await wait("!!document.querySelector('#risk-factor-override')");
  await check('a live correction reads a setup that holds the person\'s edits again at the corrected inputs, with the person\'s choice and sizes',
-  `${catalogs}.length>${catalogsKept}&&${catalogs}.at(-1).data.context.contextId===${workspaceContext}&&document.querySelector('#position-details').dataset.mode==='risk'&&document.querySelector('input[name=risk-choice][value=held]').checked&&document.querySelector('#risk-size-0').value==='0.25'&&document.querySelector('#risk-size-0').dataset.unit===${JSON.stringify(unit)}&&document.querySelector('#risk-size-0-note').hidden&&!document.querySelector('#risk-carried').hidden&&document.querySelector('#risk-carried').textContent.startsWith('The inputs on screen changed, so this setup was read again for them with your choices.')&&${catalogs}.at(-1).data.context.contextId!==${catalogs}.at(${catalogsKept}-1).data.context.contextId`,
-  "[document.querySelector('input[name=risk-choice][value=held]').checked,document.querySelector('#risk-size-0')?.value,document.querySelector('#risk-carried').textContent]");
+  `${catalogs}.length>${catalogsKept}&&${catalogs}.at(-1).data.context.contextId===${workspaceContext}&&document.querySelector('#position-details').dataset.mode==='risk'&&document.querySelector('input[name=risk-choice][value=parallel]').checked&&document.querySelector('#risk-factor-override').value==='0.25'&&!document.querySelector('#risk-carried').hidden&&document.querySelector('#risk-carried').textContent.startsWith('The inputs on screen changed, so this setup was read again for them with your choices.')&&${catalogs}.at(-1).data.context.contextId!==${catalogs}.at(${catalogsKept}-1).data.context.contextId`,
+  "[document.querySelector('input[name=risk-choice][value=parallel]').checked,document.querySelector('#risk-factor-override')?.value,document.querySelector('#risk-carried').textContent]");
  const reportsBefore=await evaluate("window.liveResponses.filter(r=>r.path==='/api/portfolio/risk').length");
- const sizes=await evaluate("document.querySelectorAll('#risk-sizes input').length");
- for(let index=1;index<sizes;index++)if(!await evaluate(`document.querySelector('#risk-size-${index}').value`))await set(`#risk-size-${index}`,'0.05');
+ const rowCount=await evaluate("document.querySelectorAll('#risk-defaults .openable-row').length");
+ for(let index=1;index<rowCount;index++){
+  await evaluate(`document.querySelectorAll('#risk-defaults .openable-row')[${index}].dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))`);
+  await wait("!!document.querySelector('#risk-factor-override')");
+  if(!await evaluate("document.querySelector('#risk-factor-override').value"))await set('#risk-factor-override','0.05');
+ }
  await submit('#risk-form',60000);await wait("!document.querySelector('#desk-run').hidden&&"+idle,60000);
  await check('a run of it is made at the context on screen, which the correction made, with the size the person typed',
-  `(()=>{const reports=window.liveResponses.filter(r=>r.path==='/api/portfolio/risk').slice(${reportsBefore}).map(r=>r.data),typed=reports.flatMap(r=>r.factors).filter(f=>f.factor.unit===${JSON.stringify(unit)});return reports.length>0&&reports.every(r=>r.context.contextId===${workspaceContext}&&r.context.contextId===${catalogs}.at(-1).data.context.contextId)&&typed.length>0&&typed.every(f=>Number(f.bump)===0.25);})()`,
-  `window.liveResponses.filter(r=>r.path==='/api/portfolio/risk').slice(${reportsBefore}).map(r=>[r.data.context.contextId,r.data.factors.map(f=>f.bump)])`);
+  `(()=>{const reports=window.liveResponses.filter(r=>r.path==='/api/portfolio/risk').slice(${reportsBefore}).map(r=>r.data),typed=reports.flatMap(r=>r.factors).filter(f=>f.factor.id===${JSON.stringify(firstTargetId)});return reports.length>0&&reports.every(r=>r.context.contextId===${workspaceContext}&&r.context.contextId===${catalogs}.at(-1).data.context.contextId)&&typed.length>0&&typed.every(f=>Number(f.bump)===0.25);})()`,
+  `window.liveResponses.filter(r=>r.path==='/api/portfolio/risk').slice(${reportsBefore}).map(r=>[r.data.context.contextId,r.data.factors.map(f=>[f.factor.id,f.bump])])`);
  // A carried choice that the catalog read at the corrected inputs no longer offers is named and left out; the person's other entries stay.
  // The catalog read after this correction is given without one scenario target, which the custom scenario has chosen.
  await click('input[name=risk-choice][value=custom]');
@@ -257,17 +269,29 @@ export async function run({command,evaluate,wait,click,persona,set,submit,check,
  await popup.click('#futures-refresh');await popup.wait(idle);
  await check('the pop-out remains usable after a failed presentation refresh',JSON.stringify(await popup.evaluate("document.querySelector('#error').hidden&&!document.querySelector('#futures-refresh').disabled")));
  await popup.click('#blotter-risk');await popup.wait(reportOpen+'&&'+idle,30000);
- await popup.click('input[name=risk-choice][value=held]');await popup.wait("!!document.querySelector('#risk-size-0')&&"+idle,30000);
- await popup.evaluate("(()=>{const n=document.querySelector('#risk-size-0');n.focus();n.select();})()");await popup.command('Input.insertText',{text:'0.25'});
+ await popup.click('input[name=risk-choice][value=parallel]');
+ await popup.evaluate("document.querySelector('#risk-defaults').open=true");
+ await popup.wait("document.querySelectorAll('#risk-defaults .openable-row').length>0&&"+idle,30000);
+ await popup.evaluate("document.querySelector('#risk-defaults .openable-row').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))");
+ await popup.wait("!!document.querySelector('#risk-factor-override')&&"+idle,30000);
+ await popup.evaluate("(()=>{const n=document.querySelector('#risk-factor-override');n.focus();n.select();})()");await popup.command('Input.insertText',{text:'0.25'});
  const popupReads="performance.getEntriesByType('resource').filter(r=>new URL(r.name).pathname==='/api/trading/workspace').length",popupBefore=await popup.evaluate(popupReads);
  await correct('base','3.391');
  await popup.wait(`${popupReads}>${popupBefore}&&`+idle,60000);
+ await popup.evaluate("document.querySelector('#risk-defaults').open=true");
+ await popup.wait("document.querySelectorAll('#risk-defaults .openable-row').length>0&&"+idle,30000);
+ await popup.evaluate("document.querySelector('#risk-defaults .openable-row').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))");
+ await popup.wait("!!document.querySelector('#risk-factor-override')&&"+idle,30000);
  await check('a live correction reads the pop-out Blotter again as the main window reads one, keeping the edits its details hold',
-  JSON.stringify(await popup.evaluate("document.querySelector('#position-details').dataset.mode==='risk'&&document.querySelector('input[name=risk-choice][value=held]').checked&&document.querySelector('#risk-size-0').value==='0.25'&&!document.querySelector('#notice').textContent.includes('given up')")));
+  JSON.stringify(await popup.evaluate("document.querySelector('#position-details').dataset.mode==='risk'&&document.querySelector('input[name=risk-choice][value=parallel]').checked&&document.querySelector('#risk-factor-override').value==='0.25'&&!document.querySelector('#notice').textContent.includes('given up')")));
  const prompt="document.querySelector('#blotter-window-question-prompt')";
  // A risk submission the pop-out queued whose outcome is not known goes back with the Blotter, under its first identity.
- const popupSizes=await popup.evaluate("document.querySelectorAll('#risk-sizes input').length");
- for(let index=1;index<popupSizes;index++)if(!await popup.evaluate(`document.querySelector('#risk-size-${index}').value`))await popup.set(`#risk-size-${index}`,'0.05');
+ const popupRows=await popup.evaluate("document.querySelectorAll('#risk-defaults .openable-row').length");
+ for(let index=1;index<popupRows;index++){
+  await popup.evaluate(`document.querySelectorAll('#risk-defaults .openable-row')[${index}].dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))`);
+  await popup.wait("!!document.querySelector('#risk-factor-override')",30000);
+  if(!await popup.evaluate("document.querySelector('#risk-factor-override').value"))await popup.set('#risk-factor-override','0.05');
+ }
  await popup.evaluate("(()=>{const send=window.fetch;window.__riskSent=[];window.fetch=async(input,init)=>{if(String(input).endsWith('/portfolio/risk/jobs')&&init?.method==='POST'){window.__riskSent.push(JSON.parse(init.body).requestId);throw new TypeError('Synthetic lost connection');}return send(input,init);};document.querySelector('#risk-queue').click();})()");
  await popup.wait("window.__riskSent.length>0&&"+idle,60000);
  const riskHeld=await popup.evaluate('[...new Set(window.__riskSent)].sort()');

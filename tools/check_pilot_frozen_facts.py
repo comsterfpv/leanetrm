@@ -109,7 +109,11 @@ def run_checks(
         "seed": 17,
         "leafMoves": [{"curve": "future", "maxTicks": 7}],
         **{key: values[0]["value"] for key, values in choices["policies"].items()},
-        "valuationPolicy": choices["valuationPolicyChoices"][0]["policy"],
+        "valuationPolicy": next(
+            p["policy"]
+            for p in choices["valuationPolicyChoices"]
+            if p["policy"]["bumpBasis"] == "trading_tick"
+        ),
     }
     schedule = {
         "requestId": str(uuid4()),
