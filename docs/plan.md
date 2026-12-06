@@ -2986,18 +2986,29 @@ target. Document what was run and what remains unverified.
 Architecture notes are living contracts. Update them when implementation evidence
 changes a proposal, and retain the compatibility consequences of the decision.
 
-There is no legacy support
-([D541](decisions.md#d541--no-bloat-and-no-legacy-support-one-current-state-for-every-installation)):
+The repository keeps one current implementation with explicit upgrade paths
+([D541](decisions.md#d541--one-current-implementation-explicit-upgrade-paths-and-preserved-business-meaning)):
 a change removes what it replaces, including obsolete tables and superseded
-code. Guides still describe compatibility paths written before D541: the deal
+code, and ships a tested transition for stored data or declares the transition
+unsupported. Guides still describe compatibility paths written before D541: the deal
 ticket's reconstruction of fields absent from a retained predecessor command
 format ([gas payment entry](deal-ticket.md#gas-payment-entry-d447)), pooled
 geometry as the compatibility path for direct calls without a source map
 ([instrument schedule](instrument-contracts.md#instrument-schedule-d446)) and
 pre-0465 volatility surface revisions read as legacy history
 ([surface definitions](vol-surfaces.md#surface-definitions-dated-default-shocks-and-product-bindings-d513--d514--d518--d522)).
-Remove each, or record why it is retained business history rather than legacy
-support, in a change of its own.
+The code also keeps earlier versions readable for retained data: `date_schedule_v1`
+inline calendars (D126,
+[date schedules](implementation.md#role-tailored-workbench-and-reference-driven-choices)),
+`cash_2dp_half_even_per_occurrence_v1` facts
+([payment rounding](currency-and-price-units.md#payment-rounding)), stored
+single-point gas trades ([physical gas](deal-ticket.md#physical-gas)), earlier
+booking versions ([D417](instrument-contracts.md#mandatory-composition-boundary-d417))
+and LNG bookings made before certified cargo terms, which keep forecast-only terms
+([certified LNG cash](lng-certified-cash.md#operating-screens-and-temporal-admission)).
+Each is removed with its transition, recorded as retained business history or
+listed as a supported earlier version, in a change of its own. A change that
+finds another adds it to this list.
 
 The bounded [exchange futures example](exchange-futures.md) extends executable
 booking, amendment, execution P&L and open shocks to explicitly resolved physical,
