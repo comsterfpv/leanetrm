@@ -36,9 +36,41 @@ is retained for 30 days. These exact revisions identify the evidence; later
 documentation updates do not imply that all current-head CI has finished.
 
 The initial Cloud submission reported no available environment and created no
-task. Broader workflow coverage, human acceptance of the format and a verified
-Cloud handoff remain pending. No production or financial qualification is
-claimed; see [the evidence contract](feature-evidence.md).
+task. A subsequent bounded Cloud follow-up on draft PR #535 verified the exact
+starting head `6023ba675fb4705499005496c50eaf4ecb0c37f3`, repository write
+permission, Actions/review reads and an ordinary Git push dry run from its
+isolated checkout. There were no inline review threads. Independent adversarial
+review of the branch found no actionable defects.
+
+Four additional Python regressions exercise the actual publication entry point:
+source changes, incomplete capture/cleanup and unavailable tool provenance leave
+no completed bundle or staging directory; an existing evidence directory remains
+untouched and prevents capture. All eight focused Python checks and four capture
+checks passed, with Node pinned to 24.22.0. The recorder and its Python tests
+passed locked Ruff lint/format and ty. These changes add tests and verification
+documentation; recording behavior is unchanged.
+
+The broader local checks passed: 362 Python discovery tests, 36 independent
+settlement specification tests, the standalone dependency boundary, six owned
+process-cleanup checks, and 66 browser-harness/diagnostic checks. Four optional
+real-browser fence checks were skipped because that invocation did not configure
+the browser executable. This follow-up did not rerun the full database/party
+integration suite locally; the existing recording and hosted CI identify that
+evidence separately.
+
+The [current starting-head video run](https://github.com/zerodrift/leanetrm/actions/runs/47839462538)
+passed against clean merge `3a329afb2bfdbbad60d19c23526468801e973dc6`, whose
+parents are base `777f2cee` and PR head `6023ba67`. The downloaded
+[bundle](https://github.com/zerodrift/leanetrm/actions/runs/47839462538/artifacts/16068173723)
+contains a 30.90-second 1440×1000 H.264 video with timed captions. Its source
+digest was independently recomputed from the merge's 4,382 Git blobs; the archive
+digest and all media hashes match. Full video decode passed and the final image
+was visually inspected for both retained revisions. Current-head CI completion
+is reported on the PR separately from this recording evidence.
+
+Broader workflow coverage and human acceptance of the format remain pending.
+No production or financial qualification is claimed; see
+[the evidence contract](feature-evidence.md).
 
 ## Gas portfolio input batching and CI placement
 

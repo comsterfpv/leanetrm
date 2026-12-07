@@ -11,7 +11,7 @@ from typing import cast
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from record_feature_video import Timeline, capture, require_node, timeline_inputs
+from record_feature_video import Timeline, capture, main, require_node, timeline_inputs
 
 
 class TimelineTests(unittest.TestCase):
@@ -113,6 +113,76 @@ class TimelineTests(unittest.TestCase):
                 b"synthetic capture",
             )
             self.assertFalse((root / "output").exists())
+
+
+class PublicationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.output = self.root / "evidence"
+        executable = str(Path(sys.executable).resolve())
+        arguments = ["record_feature_video.py", "--output", str(self.output)]
+        for name in ("dotnet", "browser", "ffmpeg", "ffprobe", "pg-bin"):
+            arguments.extend(["--" + name, executable])
+        self.enterContext(patch.object(sys, "argv", arguments))
+        self.enterContext(
+            patch("record_feature_video.require_node", return_value="synthetic")
+        )
+        self.source = self.enterContext(patch("record_feature_video.source_identity"))
+        self.source.return_value = {
+            "commit": "synthetic",
+            "dirty": False,
+            "sourceSha256": "before",
+        }
+        self.versions = self.enterContext(
+            patch("record_feature_video.subprocess.check_output")
+        )
+        self.versions.return_value = b"synthetic version\n"
+        self.capture = self.enterContext(patch("record_feature_video.capture"))
+        self.capture.side_effect = self.captured
+
+    def captured(self, _args: argparse.Namespace, output: Path) -> None:
+        """Model completed capture so tests exercise the real publication boundary."""
+        (output / "duration.json").write_text("31")
+        (output / "feature.mp4").write_bytes(b"synthetic media")
+
+    def test_source_change_prevents_publication(self) -> None:
+        before = self.source.return_value
+        self.source.side_effect = [before, {**before, "sourceSha256": "after"}]
+        with self.assertRaisesRegex(RuntimeError, "Source changed during recording"):
+            main()
+        self.capture.assert_called_once()
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_capture_failure_discards_staged_evidence(self) -> None:
+        def incomplete(args: argparse.Namespace, output: Path) -> None:
+            self.captured(args, output)
+            raise RuntimeError("Owned process cleanup is incomplete")
+
+        self.capture.side_effect = incomplete
+        with self.assertRaisesRegex(RuntimeError, "cleanup is incomplete"):
+            main()
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_missing_tool_provenance_prevents_publication(self) -> None:
+        self.versions.side_effect = OSError("Tool version unavailable")
+        with self.assertRaisesRegex(OSError, "Tool version unavailable"):
+            main()
+        self.capture.assert_called_once()
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_existing_evidence_is_preserved_without_starting_capture(self) -> None:
+        self.output.mkdir()
+        evidence = self.output / "feature.mp4"
+        evidence.write_bytes(b"previously verified evidence")
+        with patch("sys.stderr"), self.assertRaises(SystemExit) as refused:
+            main()
+        self.assertEqual(refused.exception.code, 2)
+        self.capture.assert_not_called()
+        self.assertEqual(evidence.read_bytes(), b"previously verified evidence")
+        self.assertEqual(list(self.root.iterdir()), [self.output])
+        self.assertEqual(list(self.output.iterdir()), [evidence])
 
 
 if __name__ == "__main__":
