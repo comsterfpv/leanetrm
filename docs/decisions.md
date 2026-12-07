@@ -14116,3 +14116,37 @@ favor of `assistant.prompt_panel_scopes`, multi-panel
 `assistant.turn_instruction_pins` and canonical composite `page_report`),
 composed multi-pane docks with typed selection channels, and optional
 workspace-shared read-only templates remain proposed and unimplemented.
+
+## D555 — Bounded optional `/_landing/scripts/` route for installation-owned static scripts
+
+Status: proposed on PR branch (2026-12-07) for review alongside the graphical
+capability and roadmap map (`docs/roadmap-data.json`, `docs/roadmap.md`,
+`docs/images/capability-roadmap.svg`).
+
+### Why
+
+Public installations may publish interactive static documentation pages (such as
+a graphical front-to-back pivot roadmap and desk-fit evaluator) under
+`pages/<slug>.html` (D520) while keeping the gateway strictly isolated from the
+authenticated application and third-party CDNs. Previously `deploy/nginx.conf.template`
+exposed only `/_landing/site.css`, `/_landing/favicon.svg` and
+`/_landing/images/<slug>.(webp|png|jpg)`, leaving no bounded route for a
+self-hosted static `.js` asset.
+
+### The decision
+
+- **Mirror `/_landing/images/` invariants exactly.** `deploy/nginx.conf.template`
+  adds `location ^~ /_landing/scripts/` backed by `${LANDING_ROOT}/scripts/`,
+  admitting only single lowercase segments `[a-z0-9][a-z0-9-]*\.js` as regular
+  files with `disable_symlinks on from=$document_root`, `log_not_found off`,
+  explicit `Content-Type: application/javascript; charset=utf-8`,
+  `${LANDING_HEADERS}`, five-minute public caching (`public, max-age=300`) and
+  `GET`/`HEAD`-only method restriction. Folders, nested paths, non-`.js` files,
+  missing names and traversals return `404` without reaching upstream; symlinks
+  and disallowed HTTP methods return `403`.
+- **Keep the repository's default policy script-free.** `site/headers.inc` and
+  `site/index.html` remain strictly zero-JS (`default-src 'none'; style-src
+  'self'; img-src 'self'`). An installation that serves interactive static pages
+  opts in explicitly via `script-src 'self'` in its own `LANDING_HEADERS` (with
+  no `'unsafe-inline'`, no inline scripts, and no third-party script origins).
+

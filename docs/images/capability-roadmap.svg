@@ -1,0 +1,451 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1254 832" width="1254" height="832" role="img" aria-label="LeanETRM front-to-back capability and roadmap heatmap across Common Core, Natural Gas, Power, Crude Oil, LNG and NGLs">
+  <defs>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#8bb6ff" />
+      <stop offset="100%" stop-color="#ffb267" />
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="1252" height="830" rx="14" fill="#090e1c" stroke="#22304f" stroke-width="1.5" />
+  <g font-family="system-ui, -apple-system, Segoe UI, sans-serif">
+    <rect x="24" y="20" width="44" height="4" rx="2" fill="url(#accent)" />
+    <text x="24" y="48" font-size="21" font-weight="700" fill="#f3f5fa">LeanETRM · Front-to-Back Capability &amp; Roadmap Matrix</text>
+    <text x="24" y="70" font-size="13" fill="#9aa3b9">Common Core + 5 Asset Classes × 6 Lifecycle Stages · Audited Source Tree (2026-12-07) · Hosted release qualification is separate</text>
+    <rect x="628" y="26" width="142" height="28" rx="8" fill="#0f3324" stroke="#246b49" stroke-width="1" />
+    <circle cx="642" cy="40" r="4" fill="#3dd68c" />
+    <text x="653" y="44" font-size="12" font-weight="600" fill="#3dd68c">Built Today (41)</text>
+    <rect x="778" y="26" width="128" height="28" rx="8" fill="#382510" stroke="#7d5324" stroke-width="1" />
+    <circle cx="792" cy="40" r="4" fill="#ffb267" />
+    <text x="803" y="44" font-size="12" font-weight="600" fill="#ffb267">In Flight (9)</text>
+    <rect x="914" y="26" width="136" height="28" rx="8" fill="#132645" stroke="#2d528a" stroke-width="1" />
+    <circle cx="928" cy="40" r="4" fill="#7eb2ff" />
+    <text x="939" y="44" font-size="12" font-weight="600" fill="#7eb2ff">Upcoming (22)</text>
+    <rect x="1058" y="26" width="172" height="28" rx="8" fill="#281b45" stroke="#5a3d96" stroke-width="1" />
+    <circle cx="1072" cy="40" r="4" fill="#c09cff" />
+    <text x="1083" y="44" font-size="12" font-weight="600" fill="#c09cff">Known Unknowns (11)</text>
+    <text x="34" y="134" font-size="12" font-weight="700" fill="#8bb6ff">ASSET CLASS / SCOPE</text>
+    <rect x="242" y="112" width="158" height="30" rx="6" fill="#11192e" stroke="#1e2b47" stroke-width="1" />
+    <text x="252" y="131" font-size="12" font-weight="700" fill="#f3f5fa">01 Capture</text>
+    <rect x="408" y="112" width="158" height="30" rx="6" fill="#11192e" stroke="#1e2b47" stroke-width="1" />
+    <text x="418" y="131" font-size="12" font-weight="700" fill="#f3f5fa">02 Curves &amp; Pricing</text>
+    <rect x="574" y="112" width="158" height="30" rx="6" fill="#11192e" stroke="#1e2b47" stroke-width="1" />
+    <text x="584" y="131" font-size="12" font-weight="700" fill="#f3f5fa">03 Risk &amp; P&amp;L</text>
+    <rect x="740" y="112" width="158" height="30" rx="6" fill="#11192e" stroke="#1e2b47" stroke-width="1" />
+    <text x="750" y="131" font-size="12" font-weight="700" fill="#f3f5fa">04 Physical Ops</text>
+    <rect x="906" y="112" width="158" height="30" rx="6" fill="#11192e" stroke="#1e2b47" stroke-width="1" />
+    <text x="916" y="131" font-size="12" font-weight="700" fill="#f3f5fa">05 Settlements</text>
+    <rect x="1072" y="112" width="158" height="30" rx="6" fill="#11192e" stroke="#1e2b47" stroke-width="1" />
+    <text x="1082" y="131" font-size="12" font-weight="700" fill="#f3f5fa">06 Costing &amp; Close</text>
+    <rect x="24" y="148" width="210" height="80" rx="8" fill="#121c33" stroke="#324975" stroke-width="1" />
+    <text x="36" y="170" font-size="14" font-weight="700" fill="#f3f5fa">Common Core</text>
+    <text x="36" y="187" font-size="12" fill="#9aa3b9">Spans All Desks</text>
+    <rect x="36.0" y="196.0" width="186.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="36.0" y="196.0" width="89.2" height="6.5" rx="2.5" fill="#3dd68c" />
+    <rect x="126.0" y="196.0" width="29.2" height="6.5" rx="2.5" fill="#ffb267" />
+    <rect x="156.0" y="196.0" width="29.2" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <rect x="186.0" y="196.0" width="35.2" height="6.5" rx="2.5" fill="#c09cff" />
+    <text x="36" y="218" font-size="12" fill="#9aa3b9">15 built · 5 flight · 5 next…</text>
+    <rect x="242" y="148" width="158" height="80" rx="8" fill="#121c33" stroke="#324975" stroke-width="1" />
+    <text x="252" y="168" font-size="12" font-weight="700" fill="#f3f5fa">4/8 built</text>
+    <rect x="336" y="155" width="56" height="18" rx="4" fill="#382510" stroke="#7d5324" stroke-width="1" />
+    <text x="364.0" y="168" text-anchor="middle" font-size="12" font-weight="600" fill="#ffb267">2 flight</text>
+    <rect x="252.0" y="178.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="252.0" y="178.0" width="68.2" height="6.5" rx="2.5" fill="#3dd68c" />
+    <rect x="321.0" y="178.0" width="33.7" height="6.5" rx="2.5" fill="#ffb267" />
+    <rect x="355.5" y="178.0" width="16.4" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <rect x="372.8" y="178.0" width="16.4" height="6.5" rx="2.5" fill="#c09cff" />
+    <circle cx="256" cy="198" r="3" fill="#3dd68c" />
+    <text x="264" y="202" font-size="12" fill="#d9e0f0">Exchange Futures,…</text>
+    <text x="264" y="219" font-size="12" fill="#8bb6ff">+7 more areas</text>
+    <rect x="408" y="148" width="158" height="80" rx="8" fill="#121c33" stroke="#324975" stroke-width="1" />
+    <text x="418" y="168" font-size="12" font-weight="700" fill="#f3f5fa">4/7 built</text>
+    <rect x="502" y="155" width="56" height="18" rx="4" fill="#281b45" stroke="#5a3d96" stroke-width="1" />
+    <text x="530.0" y="168" text-anchor="middle" font-size="12" font-weight="600" fill="#c09cff">+1 gate</text>
+    <rect x="418.0" y="178.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="418.0" y="178.0" width="78.1" height="6.5" rx="2.5" fill="#3dd68c" />
+    <rect x="496.9" y="178.0" width="38.6" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <rect x="536.3" y="178.0" width="18.9" height="6.5" rx="2.5" fill="#c09cff" />
+    <circle cx="422" cy="198" r="3" fill="#3dd68c" />
+    <text x="430" y="202" font-size="12" fill="#d9e0f0">Curve Authoring, V…</text>
+    <text x="430" y="219" font-size="12" fill="#8bb6ff">+6 more areas</text>
+    <rect x="574" y="148" width="158" height="80" rx="8" fill="#121c33" stroke="#324975" stroke-width="1" />
+    <text x="584" y="168" font-size="12" font-weight="700" fill="#f3f5fa">4/6 built</text>
+    <rect x="668" y="155" width="56" height="18" rx="4" fill="#382510" stroke="#7d5324" stroke-width="1" />
+    <text x="696.0" y="168" text-anchor="middle" font-size="12" font-weight="600" fill="#ffb267">1 flight</text>
+    <rect x="584.0" y="178.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="584.0" y="178.0" width="91.2" height="6.5" rx="2.5" fill="#3dd68c" />
+    <rect x="676.0" y="178.0" width="22.2" height="6.5" rx="2.5" fill="#ffb267" />
+    <rect x="699.0" y="178.0" width="22.2" height="6.5" rx="2.5" fill="#c09cff" />
+    <circle cx="588" cy="198" r="3" fill="#3dd68c" />
+    <text x="596" y="202" font-size="12" fill="#d9e0f0">Shared-Scenario Gr…</text>
+    <text x="596" y="219" font-size="12" fill="#8bb6ff">+5 more areas</text>
+    <rect x="740" y="148" width="158" height="80" rx="8" fill="#121c33" stroke="#324975" stroke-width="1" />
+    <text x="750" y="168" font-size="12" font-weight="700" fill="#f3f5fa">2/3 built</text>
+    <rect x="834" y="155" width="56" height="18" rx="4" fill="#281b45" stroke="#5a3d96" stroke-width="1" />
+    <text x="862.0" y="168" text-anchor="middle" font-size="12" font-weight="600" fill="#c09cff">+1 gate</text>
+    <rect x="750.0" y="178.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="750.0" y="178.0" width="91.2" height="6.5" rx="2.5" fill="#3dd68c" />
+    <rect x="842.0" y="178.0" width="45.2" height="6.5" rx="2.5" fill="#c09cff" />
+    <circle cx="754" cy="198" r="3" fill="#3dd68c" />
+    <text x="762" y="202" font-size="12" fill="#d9e0f0">Shared Scheduling…</text>
+    <text x="762" y="219" font-size="12" fill="#8bb6ff">+2 more areas</text>
+    <rect x="906" y="148" width="158" height="80" rx="8" fill="#121c33" stroke="#324975" stroke-width="1" />
+    <text x="916" y="168" font-size="12" font-weight="700" fill="#f3f5fa">1/4 built</text>
+    <rect x="1000" y="155" width="56" height="18" rx="4" fill="#382510" stroke="#7d5324" stroke-width="1" />
+    <text x="1028.0" y="168" text-anchor="middle" font-size="12" font-weight="600" fill="#ffb267">1 flight</text>
+    <rect x="916.0" y="178.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="916.0" y="178.0" width="33.7" height="6.5" rx="2.5" fill="#3dd68c" />
+    <rect x="950.5" y="178.0" width="33.7" height="6.5" rx="2.5" fill="#ffb267" />
+    <rect x="985.0" y="178.0" width="33.7" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <rect x="1019.5" y="178.0" width="33.7" height="6.5" rx="2.5" fill="#c09cff" />
+    <circle cx="920" cy="198" r="3" fill="#3dd68c" />
+    <text x="928" y="202" font-size="12" fill="#d9e0f0">Swap Settlement, C…</text>
+    <text x="928" y="219" font-size="12" fill="#8bb6ff">+3 more areas</text>
+    <rect x="1072" y="148" width="158" height="80" rx="8" fill="#121c33" stroke="#324975" stroke-width="1" />
+    <text x="1082" y="168" font-size="12" font-weight="700" fill="#f3f5fa">0/3 built</text>
+    <rect x="1166" y="155" width="56" height="18" rx="4" fill="#382510" stroke="#7d5324" stroke-width="1" />
+    <text x="1194.0" y="168" text-anchor="middle" font-size="12" font-weight="600" fill="#ffb267">1 flight</text>
+    <rect x="1082.0" y="178.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="1082.0" y="178.0" width="45.2" height="6.5" rx="2.5" fill="#ffb267" />
+    <rect x="1128.0" y="178.0" width="45.2" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <rect x="1174.0" y="178.0" width="45.2" height="6.5" rx="2.5" fill="#c09cff" />
+    <circle cx="1086" cy="198" r="3" fill="#ffb267" />
+    <text x="1094" y="202" font-size="12" fill="#d9e0f0">Shared Back-Office…</text>
+    <text x="1094" y="219" font-size="12" fill="#8bb6ff">+2 more areas</text>
+    <rect x="24" y="236" width="210" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
+    <text x="36" y="258" font-size="14" font-weight="700" fill="#f3f5fa">Natural Gas</text>
+    <text x="36" y="275" font-size="12" fill="#9aa3b9">Deepest Physical + Financi…</text>
+    <rect x="36.0" y="284.0" width="186.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="36.0" y="284.0" width="128.0" height="6.5" rx="2.5" fill="#3dd68c" />
+    <rect x="164.8" y="284.0" width="13.5" height="6.5" rx="2.5" fill="#ffb267" />
+    <rect x="179.1" y="284.0" width="27.8" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <rect x="207.7" y="284.0" width="13.5" height="6.5" rx="2.5" fill="#c09cff" />
+    <text x="36" y="306" font-size="12" fill="#9aa3b9">9 built · 1 flight · 2 next ·…</text>
+    <rect x="242" y="236" width="158" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
+    <text x="252" y="256" font-size="12" font-weight="700" fill="#f3f5fa">3/3 built</text>
+    <rect x="336" y="243" width="56" height="18" rx="4" fill="#0f3324" stroke="#246b49" stroke-width="1" />
+    <text x="364.0" y="256" text-anchor="middle" font-size="12" font-weight="600" fill="#3dd68c">Built</text>
+    <rect x="252.0" y="266.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="252.0" y="266.0" width="137.2" height="6.5" rx="2.5" fill="#3dd68c" />
+    <circle cx="256" cy="286" r="3" fill="#3dd68c" />
+    <text x="264" y="290" font-size="12" fill="#d9e0f0">Physical Gas Suppl…</text>
+    <text x="264" y="307" font-size="12" fill="#8bb6ff">+2 more areas</text>
+    <rect x="408" y="236" width="158" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
+    <text x="418" y="256" font-size="12" font-weight="700" fill="#f3f5fa">2/3 built</text>
+    <rect x="502" y="243" width="56" height="18" rx="4" fill="#382510" stroke="#7d5324" stroke-width="1" />
+    <text x="530.0" y="256" text-anchor="middle" font-size="12" font-weight="600" fill="#ffb267">1 flight</text>
+    <rect x="418.0" y="266.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="418.0" y="266.0" width="91.2" height="6.5" rx="2.5" fill="#3dd68c" />
+    <rect x="510.0" y="266.0" width="45.2" height="6.5" rx="2.5" fill="#ffb267" />
+    <circle cx="422" cy="286" r="3" fill="#3dd68c" />
+    <text x="430" y="290" font-size="12" fill="#d9e0f0">Gas Forward, Basis…</text>
+    <text x="430" y="307" font-size="12" fill="#8bb6ff">+2 more areas</text>
+    <rect x="574" y="236" width="158" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
+    <text x="584" y="256" font-size="12" font-weight="700" fill="#f3f5fa">1/1 built</text>
+    <rect x="668" y="243" width="56" height="18" rx="4" fill="#0f3324" stroke="#246b49" stroke-width="1" />
+    <text x="696.0" y="256" text-anchor="middle" font-size="12" font-weight="600" fill="#3dd68c">Built</text>
+    <rect x="584.0" y="266.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="584.0" y="266.0" width="137.2" height="6.5" rx="2.5" fill="#3dd68c" />
+    <circle cx="588" cy="286" r="3" fill="#3dd68c" />
+    <text x="596" y="290" font-size="12" fill="#d9e0f0">Quantity-Aware Gas…</text>
+    <rect x="740" y="236" width="158" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
+    <text x="750" y="256" font-size="12" font-weight="700" fill="#f3f5fa">2/4 built</text>
+    <rect x="834" y="243" width="56" height="18" rx="4" fill="#281b45" stroke="#5a3d96" stroke-width="1" />
+    <text x="862.0" y="256" text-anchor="middle" font-size="12" font-weight="600" fill="#c09cff">+1 gate</text>
+    <rect x="750.0" y="266.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="750.0" y="266.0" width="68.2" height="6.5" rx="2.5" fill="#3dd68c" />
+    <rect x="819.0" y="266.0" width="33.7" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <rect x="853.5" y="266.0" width="33.7" height="6.5" rx="2.5" fill="#c09cff" />
+    <circle cx="754" cy="286" r="3" fill="#3dd68c" />
+    <text x="762" y="290" font-size="12" fill="#d9e0f0">Gas Delivery Desk:…</text>
+    <text x="762" y="307" font-size="12" fill="#8bb6ff">+3 more areas</text>
+    <rect x="906" y="236" width="158" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
+    <text x="916" y="256" font-size="12" font-weight="700" fill="#f3f5fa">1/1 built</text>
+    <rect x="1000" y="243" width="56" height="18" rx="4" fill="#0f3324" stroke="#246b49" stroke-width="1" />
+    <text x="1028.0" y="256" text-anchor="middle" font-size="12" font-weight="600" fill="#3dd68c">Built</text>
+    <rect x="916.0" y="266.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="916.0" y="266.0" width="137.2" height="6.5" rx="2.5" fill="#3dd68c" />
+    <circle cx="920" cy="286" r="3" fill="#3dd68c" />
+    <text x="928" y="290" font-size="12" fill="#d9e0f0">Daily Gas Billing,…</text>
+    <rect x="1072" y="236" width="158" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
+    <text x="1082" y="256" font-size="12" font-weight="700" fill="#f3f5fa">0/1 built</text>
+    <rect x="1166" y="243" width="56" height="18" rx="4" fill="#132645" stroke="#2d528a" stroke-width="1" />
+    <text x="1194.0" y="256" text-anchor="middle" font-size="12" font-weight="600" fill="#7eb2ff">1 next</text>
+    <rect x="1082.0" y="266.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="1082.0" y="266.0" width="137.2" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <circle cx="1086" cy="286" r="3" fill="#7eb2ff" />
+    <text x="1094" y="290" font-size="12" fill="#d9e0f0">WACOG Cost Pools,…</text>
+    <rect x="24" y="324" width="210" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
+    <text x="36" y="346" font-size="14" font-weight="700" fill="#f3f5fa">Power &amp; Renewables</text>
+    <text x="36" y="363" font-size="12" fill="#9aa3b9">PPAs + Structured + ISO Sl…</text>
+    <rect x="36.0" y="372.0" width="186.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="36.0" y="372.0" width="73.6" height="6.5" rx="2.5" fill="#3dd68c" />
+    <rect x="110.4" y="372.0" width="24.0" height="6.5" rx="2.5" fill="#ffb267" />
+    <rect x="135.2" y="372.0" width="73.6" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <rect x="209.6" y="372.0" width="11.6" height="6.5" rx="2.5" fill="#c09cff" />
+    <text x="36" y="394" font-size="12" fill="#9aa3b9">6 built · 2 flight · 6 next ·…</text>
+    <rect x="242" y="324" width="158" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
+    <text x="252" y="344" font-size="12" font-weight="700" fill="#f3f5fa">2/4 built</text>
+    <rect x="336" y="331" width="56" height="18" rx="4" fill="#132645" stroke="#2d528a" stroke-width="1" />
+    <text x="364.0" y="344" text-anchor="middle" font-size="12" font-weight="600" fill="#7eb2ff">2 next</text>
+    <rect x="252.0" y="354.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="252.0" y="354.0" width="68.2" height="6.5" rx="2.5" fill="#3dd68c" />
+    <rect x="321.0" y="354.0" width="68.2" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <circle cx="256" cy="374" r="3" fill="#3dd68c" />
+    <text x="264" y="378" font-size="12" fill="#d9e0f0">PPAs (Physical, Vi…</text>
+    <text x="264" y="395" font-size="12" fill="#8bb6ff">+3 more areas</text>
+    <rect x="408" y="324" width="158" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
+    <text x="418" y="344" font-size="12" font-weight="700" fill="#f3f5fa">2/4 built</text>
+    <rect x="502" y="331" width="56" height="18" rx="4" fill="#382510" stroke="#7d5324" stroke-width="1" />
+    <text x="530.0" y="344" text-anchor="middle" font-size="12" font-weight="600" fill="#ffb267">1 flight</text>
+    <rect x="418.0" y="354.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="418.0" y="354.0" width="68.2" height="6.5" rx="2.5" fill="#3dd68c" />
+    <rect x="487.0" y="354.0" width="33.7" height="6.5" rx="2.5" fill="#ffb267" />
+    <rect x="521.5" y="354.0" width="33.7" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <circle cx="422" cy="374" r="3" fill="#3dd68c" />
+    <text x="430" y="378" font-size="12" fill="#d9e0f0">Hourly/15-Min Curv…</text>
+    <text x="430" y="395" font-size="12" fill="#8bb6ff">+3 more areas</text>
+    <rect x="574" y="324" width="158" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
+    <text x="584" y="344" font-size="12" font-weight="700" fill="#f3f5fa">1/1 built</text>
+    <rect x="668" y="331" width="56" height="18" rx="4" fill="#0f3324" stroke="#246b49" stroke-width="1" />
+    <text x="696.0" y="344" text-anchor="middle" font-size="12" font-weight="600" fill="#3dd68c">Built</text>
+    <rect x="584.0" y="354.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="584.0" y="354.0" width="137.2" height="6.5" rx="2.5" fill="#3dd68c" />
+    <circle cx="588" cy="374" r="3" fill="#3dd68c" />
+    <text x="596" y="378" font-size="12" fill="#d9e0f0">PPA, HRCO &amp; Operat…</text>
+    <rect x="740" y="324" width="158" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
+    <text x="750" y="344" font-size="12" font-weight="700" fill="#f3f5fa">1/2 built</text>
+    <rect x="834" y="331" width="56" height="18" rx="4" fill="#132645" stroke="#2d528a" stroke-width="1" />
+    <text x="862.0" y="344" text-anchor="middle" font-size="12" font-weight="600" fill="#7eb2ff">1 next</text>
+    <rect x="750.0" y="354.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="750.0" y="354.0" width="68.2" height="6.5" rx="2.5" fill="#3dd68c" />
+    <rect x="819.0" y="354.0" width="68.2" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <circle cx="754" cy="374" r="3" fill="#3dd68c" />
+    <text x="762" y="378" font-size="12" fill="#d9e0f0">Operating Facility…</text>
+    <text x="762" y="395" font-size="12" fill="#8bb6ff">+1 more area</text>
+    <rect x="906" y="324" width="158" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
+    <text x="916" y="344" font-size="12" font-weight="700" fill="#f3f5fa">0/3 built</text>
+    <rect x="1000" y="331" width="56" height="18" rx="4" fill="#382510" stroke="#7d5324" stroke-width="1" />
+    <text x="1028.0" y="344" text-anchor="middle" font-size="12" font-weight="600" fill="#ffb267">1 flight</text>
+    <rect x="916.0" y="354.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="916.0" y="354.0" width="45.2" height="6.5" rx="2.5" fill="#ffb267" />
+    <rect x="962.0" y="354.0" width="45.2" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <rect x="1008.0" y="354.0" width="45.2" height="6.5" rx="2.5" fill="#c09cff" />
+    <circle cx="920" cy="374" r="3" fill="#ffb267" />
+    <text x="928" y="378" font-size="12" fill="#d9e0f0">PPA Monthly Settle…</text>
+    <text x="928" y="395" font-size="12" fill="#8bb6ff">+2 more areas</text>
+    <rect x="1072" y="324" width="158" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
+    <text x="1082" y="344" font-size="12" font-weight="700" fill="#f3f5fa">0/1 built</text>
+    <rect x="1166" y="331" width="56" height="18" rx="4" fill="#132645" stroke="#2d528a" stroke-width="1" />
+    <text x="1194.0" y="344" text-anchor="middle" font-size="12" font-weight="600" fill="#7eb2ff">1 next</text>
+    <rect x="1082.0" y="354.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="1082.0" y="354.0" width="137.2" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <circle cx="1086" cy="374" r="3" fill="#7eb2ff" />
+    <text x="1094" y="378" font-size="12" fill="#d9e0f0">REC Costing, Power…</text>
+    <rect x="24" y="412" width="210" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
+    <text x="36" y="434" font-size="14" font-weight="700" fill="#f3f5fa">Crude Oil</text>
+    <text x="36" y="451" font-size="12" fill="#9aa3b9">Parcels + Financial Close…</text>
+    <rect x="36.0" y="460.0" width="186.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="36.0" y="460.0" width="123.2" height="6.5" rx="2.5" fill="#3dd68c" />
+    <rect x="160.0" y="460.0" width="19.9" height="6.5" rx="2.5" fill="#ffb267" />
+    <rect x="180.7" y="460.0" width="19.9" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <rect x="201.3" y="460.0" width="19.9" height="6.5" rx="2.5" fill="#c09cff" />
+    <text x="36" y="482" font-size="12" fill="#9aa3b9">6 built · 1 flight · 1 next ·…</text>
+    <rect x="242" y="412" width="158" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
+    <text x="252" y="432" font-size="12" font-weight="700" fill="#f3f5fa">1/1 built</text>
+    <rect x="336" y="419" width="56" height="18" rx="4" fill="#0f3324" stroke="#246b49" stroke-width="1" />
+    <text x="364.0" y="432" text-anchor="middle" font-size="12" font-weight="600" fill="#3dd68c">Built</text>
+    <rect x="252.0" y="442.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="252.0" y="442.0" width="137.2" height="6.5" rx="2.5" fill="#3dd68c" />
+    <circle cx="256" cy="462" r="3" fill="#3dd68c" />
+    <text x="264" y="466" font-size="12" fill="#d9e0f0">Fixed &amp; Monthly As…</text>
+    <rect x="408" y="412" width="158" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
+    <text x="418" y="432" font-size="12" font-weight="700" fill="#f3f5fa">1/1 built</text>
+    <rect x="502" y="419" width="56" height="18" rx="4" fill="#0f3324" stroke="#246b49" stroke-width="1" />
+    <text x="530.0" y="432" text-anchor="middle" font-size="12" font-weight="600" fill="#3dd68c">Built</text>
+    <rect x="418.0" y="442.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="418.0" y="442.0" width="137.2" height="6.5" rx="2.5" fill="#3dd68c" />
+    <circle cx="422" cy="462" r="3" fill="#3dd68c" />
+    <text x="430" y="466" font-size="12" fill="#d9e0f0">Crude Forward Curv…</text>
+    <rect x="574" y="412" width="158" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
+    <text x="584" y="432" font-size="12" font-weight="700" fill="#f3f5fa">1/1 built</text>
+    <rect x="668" y="419" width="56" height="18" rx="4" fill="#0f3324" stroke="#246b49" stroke-width="1" />
+    <text x="696.0" y="432" text-anchor="middle" font-size="12" font-weight="600" fill="#3dd68c">Built</text>
+    <rect x="584.0" y="442.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="584.0" y="442.0" width="137.2" height="6.5" rx="2.5" fill="#3dd68c" />
+    <circle cx="588" cy="462" r="3" fill="#3dd68c" />
+    <text x="596" y="466" font-size="12" fill="#d9e0f0">Physical Crude &amp; F…</text>
+    <rect x="740" y="412" width="158" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
+    <text x="750" y="432" font-size="12" font-weight="700" fill="#f3f5fa">2/4 built</text>
+    <rect x="834" y="419" width="56" height="18" rx="4" fill="#281b45" stroke="#5a3d96" stroke-width="1" />
+    <text x="862.0" y="432" text-anchor="middle" font-size="12" font-weight="600" fill="#c09cff">+1 gate</text>
+    <rect x="750.0" y="442.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="750.0" y="442.0" width="68.2" height="6.5" rx="2.5" fill="#3dd68c" />
+    <rect x="819.0" y="442.0" width="33.7" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <rect x="853.5" y="442.0" width="33.7" height="6.5" rx="2.5" fill="#c09cff" />
+    <circle cx="754" cy="462" r="3" fill="#3dd68c" />
+    <text x="762" y="466" font-size="12" fill="#d9e0f0">Crude Parcels, Spl…</text>
+    <text x="762" y="483" font-size="12" fill="#8bb6ff">+3 more areas</text>
+    <rect x="906" y="412" width="158" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
+    <text x="916" y="432" font-size="12" font-weight="700" fill="#f3f5fa">1/1 built</text>
+    <rect x="1000" y="419" width="56" height="18" rx="4" fill="#0f3324" stroke="#246b49" stroke-width="1" />
+    <text x="1028.0" y="432" text-anchor="middle" font-size="12" font-weight="600" fill="#3dd68c">Built</text>
+    <rect x="916.0" y="442.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="916.0" y="442.0" width="137.2" height="6.5" rx="2.5" fill="#3dd68c" />
+    <circle cx="920" cy="462" r="3" fill="#3dd68c" />
+    <text x="928" y="466" font-size="12" fill="#d9e0f0">Crude Fixed &amp; Prov…</text>
+    <rect x="1072" y="412" width="158" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
+    <text x="1082" y="432" font-size="12" font-weight="700" fill="#f3f5fa">0/1 built</text>
+    <rect x="1166" y="419" width="56" height="18" rx="4" fill="#382510" stroke="#7d5324" stroke-width="1" />
+    <text x="1194.0" y="432" text-anchor="middle" font-size="12" font-weight="600" fill="#ffb267">1 flight</text>
+    <rect x="1082.0" y="442.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="1082.0" y="442.0" width="137.2" height="6.5" rx="2.5" fill="#ffb267" />
+    <circle cx="1086" cy="462" r="3" fill="#ffb267" />
+    <text x="1094" y="466" font-size="12" fill="#d9e0f0">Parcel Landed Cost…</text>
+    <rect x="24" y="500" width="210" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
+    <text x="36" y="522" font-size="14" font-weight="700" fill="#f3f5fa">LNG</text>
+    <text x="36" y="539" font-size="12" fill="#9aa3b9">Cargoes + Certified Cash</text>
+    <rect x="36.0" y="548.0" width="186.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="36.0" y="548.0" width="115.5" height="6.5" rx="2.5" fill="#3dd68c" />
+    <rect x="152.2" y="548.0" width="45.7" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <rect x="198.8" y="548.0" width="22.4" height="6.5" rx="2.5" fill="#c09cff" />
+    <text x="36" y="570" font-size="12" fill="#9aa3b9">5 built · 0 flight · 2 next ·…</text>
+    <rect x="242" y="500" width="158" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
+    <text x="252" y="520" font-size="12" font-weight="700" fill="#f3f5fa">1/1 built</text>
+    <rect x="336" y="507" width="56" height="18" rx="4" fill="#0f3324" stroke="#246b49" stroke-width="1" />
+    <text x="364.0" y="520" text-anchor="middle" font-size="12" font-weight="600" fill="#3dd68c">Built</text>
+    <rect x="252.0" y="530.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="252.0" y="530.0" width="137.2" height="6.5" rx="2.5" fill="#3dd68c" />
+    <circle cx="256" cy="550" r="3" fill="#3dd68c" />
+    <text x="264" y="554" font-size="12" fill="#d9e0f0">Physical LNG Cargo…</text>
+    <rect x="408" y="500" width="158" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
+    <text x="418" y="520" font-size="12" font-weight="700" fill="#f3f5fa">1/1 built</text>
+    <rect x="502" y="507" width="56" height="18" rx="4" fill="#0f3324" stroke="#246b49" stroke-width="1" />
+    <text x="530.0" y="520" text-anchor="middle" font-size="12" font-weight="600" fill="#3dd68c">Built</text>
+    <rect x="418.0" y="530.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="418.0" y="530.0" width="137.2" height="6.5" rx="2.5" fill="#3dd68c" />
+    <circle cx="422" cy="550" r="3" fill="#3dd68c" />
+    <text x="430" y="554" font-size="12" fill="#d9e0f0">Pre-Loading Cargo…</text>
+    <rect x="574" y="500" width="158" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
+    <text x="584" y="520" font-size="12" font-weight="700" fill="#f3f5fa">1/1 built</text>
+    <rect x="668" y="507" width="56" height="18" rx="4" fill="#0f3324" stroke="#246b49" stroke-width="1" />
+    <text x="696.0" y="520" text-anchor="middle" font-size="12" font-weight="600" fill="#3dd68c">Built</text>
+    <rect x="584.0" y="530.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="584.0" y="530.0" width="137.2" height="6.5" rx="2.5" fill="#3dd68c" />
+    <circle cx="588" cy="550" r="3" fill="#3dd68c" />
+    <text x="596" y="554" font-size="12" fill="#d9e0f0">Pre-Loading LNG Po…</text>
+    <rect x="740" y="500" width="158" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
+    <text x="750" y="520" font-size="12" font-weight="700" fill="#f3f5fa">1/3 built</text>
+    <rect x="834" y="507" width="56" height="18" rx="4" fill="#281b45" stroke="#5a3d96" stroke-width="1" />
+    <text x="862.0" y="520" text-anchor="middle" font-size="12" font-weight="600" fill="#c09cff">+1 gate</text>
+    <rect x="750.0" y="530.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="750.0" y="530.0" width="45.2" height="6.5" rx="2.5" fill="#3dd68c" />
+    <rect x="796.0" y="530.0" width="45.2" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <rect x="842.0" y="530.0" width="45.2" height="6.5" rx="2.5" fill="#c09cff" />
+    <circle cx="754" cy="550" r="3" fill="#3dd68c" />
+    <text x="762" y="554" font-size="12" fill="#d9e0f0">Cargo Schedules &amp;…</text>
+    <text x="762" y="571" font-size="12" fill="#8bb6ff">+2 more areas</text>
+    <rect x="906" y="500" width="158" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
+    <text x="916" y="520" font-size="12" font-weight="700" fill="#f3f5fa">1/1 built</text>
+    <rect x="1000" y="507" width="56" height="18" rx="4" fill="#0f3324" stroke="#246b49" stroke-width="1" />
+    <text x="1028.0" y="520" text-anchor="middle" font-size="12" font-weight="600" fill="#3dd68c">Built</text>
+    <rect x="916.0" y="530.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="916.0" y="530.0" width="137.2" height="6.5" rx="2.5" fill="#3dd68c" />
+    <circle cx="920" cy="550" r="3" fill="#3dd68c" />
+    <text x="928" y="554" font-size="12" fill="#d9e0f0">Certified-Cargo Fi…</text>
+    <rect x="1072" y="500" width="158" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
+    <text x="1082" y="520" font-size="12" font-weight="700" fill="#f3f5fa">0/1 built</text>
+    <rect x="1166" y="507" width="56" height="18" rx="4" fill="#132645" stroke="#2d528a" stroke-width="1" />
+    <text x="1194.0" y="520" text-anchor="middle" font-size="12" font-weight="600" fill="#7eb2ff">1 next</text>
+    <rect x="1082.0" y="530.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="1082.0" y="530.0" width="137.2" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <circle cx="1086" cy="550" r="3" fill="#7eb2ff" />
+    <text x="1094" y="554" font-size="12" fill="#d9e0f0">Cargo Landed Cost,…</text>
+    <rect x="24" y="588" width="210" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
+    <text x="36" y="610" font-size="14" font-weight="700" fill="#f3f5fa">NGLs</text>
+    <text x="36" y="627" font-size="12" fill="#9aa3b9">Upcoming Product Module</text>
+    <rect x="36.0" y="636.0" width="186.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="36.0" y="636.0" width="158.6" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <rect x="195.4" y="636.0" width="25.8" height="6.5" rx="2.5" fill="#c09cff" />
+    <text x="36" y="658" font-size="12" fill="#9aa3b9">0 built · 0 flight · 6 next ·…</text>
+    <rect x="242" y="588" width="158" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
+    <text x="252" y="608" font-size="12" font-weight="700" fill="#f3f5fa">0/1 built</text>
+    <rect x="336" y="595" width="56" height="18" rx="4" fill="#132645" stroke="#2d528a" stroke-width="1" />
+    <text x="364.0" y="608" text-anchor="middle" font-size="12" font-weight="600" fill="#7eb2ff">1 next</text>
+    <rect x="252.0" y="618.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="252.0" y="618.0" width="137.2" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <circle cx="256" cy="638" r="3" fill="#7eb2ff" />
+    <text x="264" y="642" font-size="12" fill="#d9e0f0">Y-Grade &amp; Purity-P…</text>
+    <rect x="408" y="588" width="158" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
+    <text x="418" y="608" font-size="12" font-weight="700" fill="#f3f5fa">0/1 built</text>
+    <rect x="502" y="595" width="56" height="18" rx="4" fill="#132645" stroke="#2d528a" stroke-width="1" />
+    <text x="530.0" y="608" text-anchor="middle" font-size="12" font-weight="600" fill="#7eb2ff">1 next</text>
+    <rect x="418.0" y="618.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="418.0" y="618.0" width="137.2" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <circle cx="422" cy="638" r="3" fill="#7eb2ff" />
+    <text x="430" y="642" font-size="12" fill="#d9e0f0">NGL Component Curv…</text>
+    <rect x="574" y="588" width="158" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
+    <text x="584" y="608" font-size="12" font-weight="700" fill="#f3f5fa">0/1 built</text>
+    <rect x="668" y="595" width="56" height="18" rx="4" fill="#132645" stroke="#2d528a" stroke-width="1" />
+    <text x="696.0" y="608" text-anchor="middle" font-size="12" font-weight="600" fill="#7eb2ff">1 next</text>
+    <rect x="584.0" y="618.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="584.0" y="618.0" width="137.2" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <circle cx="588" cy="638" r="3" fill="#7eb2ff" />
+    <text x="596" y="642" font-size="12" fill="#d9e0f0">Component &amp; Frac-S…</text>
+    <rect x="740" y="588" width="158" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
+    <text x="750" y="608" font-size="12" font-weight="700" fill="#f3f5fa">0/2 built</text>
+    <rect x="834" y="595" width="56" height="18" rx="4" fill="#281b45" stroke="#5a3d96" stroke-width="1" />
+    <text x="862.0" y="608" text-anchor="middle" font-size="12" font-weight="600" fill="#c09cff">+1 gate</text>
+    <rect x="750.0" y="618.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="750.0" y="618.0" width="68.2" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <rect x="819.0" y="618.0" width="68.2" height="6.5" rx="2.5" fill="#c09cff" />
+    <circle cx="754" cy="638" r="3" fill="#7eb2ff" />
+    <text x="762" y="642" font-size="12" fill="#d9e0f0">Processing, Fracti…</text>
+    <text x="762" y="659" font-size="12" fill="#8bb6ff">+1 more area</text>
+    <rect x="906" y="588" width="158" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
+    <text x="916" y="608" font-size="12" font-weight="700" fill="#f3f5fa">0/1 built</text>
+    <rect x="1000" y="595" width="56" height="18" rx="4" fill="#132645" stroke="#2d528a" stroke-width="1" />
+    <text x="1028.0" y="608" text-anchor="middle" font-size="12" font-weight="600" fill="#7eb2ff">1 next</text>
+    <rect x="916.0" y="618.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="916.0" y="618.0" width="137.2" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <circle cx="920" cy="638" r="3" fill="#7eb2ff" />
+    <text x="928" y="642" font-size="12" fill="#d9e0f0">Processor &amp; Fracti…</text>
+    <rect x="1072" y="588" width="158" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
+    <text x="1082" y="608" font-size="12" font-weight="700" fill="#f3f5fa">0/1 built</text>
+    <rect x="1166" y="595" width="56" height="18" rx="4" fill="#132645" stroke="#2d528a" stroke-width="1" />
+    <text x="1194.0" y="608" text-anchor="middle" font-size="12" font-weight="600" fill="#7eb2ff">1 next</text>
+    <rect x="1082.0" y="618.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
+    <rect x="1082.0" y="618.0" width="137.2" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <circle cx="1086" cy="638" r="3" fill="#7eb2ff" />
+    <text x="1094" y="642" font-size="12" fill="#d9e0f0">NGL Component Inve…</text>
+    <rect x="24" y="696" width="1206" height="114" rx="10" fill="#0d1426" stroke="#22304f" stroke-width="1" />
+    <text x="38" y="720" font-size="13" font-weight="700" fill="#f3f5fa">How Uncertainty Becomes Verified Code · Discovery Pipeline</text>
+    <rect x="38.0" y="732" width="216" height="66" rx="8" fill="#141b2d" stroke="#3c4866" stroke-width="1.2" stroke-dasharray="5 4" />
+    <text x="50.0" y="752" font-size="12" font-weight="700" fill="#9aa3b9">Unknown Unknowns</text>
+    <text x="50.0" y="771" font-size="12" fill="#d9e0f0">Bespoke deals, new rules</text>
+    <text x="50.0" y="788" font-size="12" fill="#9aa3b9">Structured refusal + pilot</text>
+    <line x1="258.0" y1="765" x2="272.5" y2="765" stroke="#7c869e" stroke-width="1.5" />
+    <polygon points="272.5,761 278.5,765 272.5,769" fill="#7c869e" />
+    <rect x="278.5" y="732" width="216" height="66" rx="8" fill="#22183a" stroke="#5a3d96" stroke-width="1.2" />
+    <text x="290.5" y="752" font-size="12" font-weight="700" fill="#c09cff">Known Unknowns</text>
+    <text x="290.5" y="771" font-size="12" fill="#d9e0f0">GAAP/IFRS, EDI, ERP, scale</text>
+    <text x="290.5" y="788" font-size="12" fill="#9aa3b9">Firm policy / pilot gate</text>
+    <line x1="498.5" y1="765" x2="513.0" y2="765" stroke="#7c869e" stroke-width="1.5" />
+    <polygon points="513.0,761 519.0,765 513.0,769" fill="#7c869e" />
+    <rect x="519.0" y="732" width="216" height="66" rx="8" fill="#11223e" stroke="#2d528a" stroke-width="1.2" />
+    <text x="531.0" y="752" font-size="12" font-weight="700" fill="#7eb2ff">Upcoming Roadmap</text>
+    <text x="531.0" y="771" font-size="12" fill="#d9e0f0">FTRs, WACOG, NGLs, IM</text>
+    <text x="531.0" y="788" font-size="12" fill="#9aa3b9">Written contract &amp; oracle</text>
+    <line x1="739.0" y1="765" x2="753.5" y2="765" stroke="#7c869e" stroke-width="1.5" />
+    <polygon points="753.5,761 759.5,765 753.5,769" fill="#7c869e" />
+    <rect x="759.5" y="732" width="216" height="66" rx="8" fill="#31210f" stroke="#7d5324" stroke-width="1.2" />
+    <text x="771.5" y="752" font-size="12" font-weight="700" fill="#ffb267">In Flight</text>
+    <text x="771.5" y="771" font-size="12" fill="#d9e0f0">Close F4-11, 8B/8C, CSR</text>
+    <text x="771.5" y="788" font-size="12" fill="#9aa3b9">TDD + adversarial review</text>
+    <line x1="979.5" y1="765" x2="994.0" y2="765" stroke="#7c869e" stroke-width="1.5" />
+    <polygon points="994.0,761 1000.0,765 994.0,769" fill="#7c869e" />
+    <rect x="1000.0" y="732" width="216" height="66" rx="8" fill="#0f2d20" stroke="#246b49" stroke-width="1.2" />
+    <text x="1012.0" y="752" font-size="12" font-weight="700" fill="#3dd68c">Built Today</text>
+    <text x="1012.0" y="771" font-size="12" fill="#d9e0f0">41 audited areas</text>
+    <text x="1012.0" y="788" font-size="12" fill="#9aa3b9">Stock Postgres 19 ready</text>
+  </g>
+</svg>

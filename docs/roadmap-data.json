@@ -1,0 +1,1145 @@
+{
+  "schemaVersion": "1",
+  "sourceAuditDate": "2026-12-07",
+  "statusNote": "Capabilities reflect the audited source tree, delivery plan and owning technical guides. Hosted deployment qualification and installation-specific production approval remain separate gates.",
+  "statuses": [
+    {
+      "id": "built",
+      "label": "Built Today",
+      "short": "Built",
+      "description": "Executable contracts, persistence, UI and behavior checks implemented on the source tree."
+    },
+    {
+      "id": "active",
+      "label": "In Flight",
+      "short": "In Flight",
+      "description": "Bounded foundations implemented; remaining slices actively underway or pending merge."
+    },
+    {
+      "id": "planned",
+      "label": "Upcoming Roadmap",
+      "short": "Upcoming",
+      "description": "Specified and named product or back-office increments sequenced next."
+    },
+    {
+      "id": "unknown",
+      "label": "Known Unknowns",
+      "short": "Policy Gate",
+      "description": "Firm-, jurisdiction- or operator-specific policy and integration gates that are never silently defaulted."
+    }
+  ],
+  "backbone": [
+    {
+      "title": "Bi-Temporal PostgreSQL 19 Ledger",
+      "desc": "Every trade, curve, close, quantity and correction tracks independent effective time and commit-certified knowledge time. Corrections append revisions and never leak into earlier historical views.",
+      "doc": "docs/context.md"
+    },
+    {
+      "title": "Connected Calculation Graph",
+      "desc": "Primitive quotes, basis spreads, FX conversions, rolling selectors and custom recipes compile into one acyclic dependency graph with lazy memoization and affected-closure traversal.",
+      "doc": "docs/connected-calculation.md"
+    },
+    {
+      "title": "Immutable Scenario Layers",
+      "desc": "Price, FX, clock and volatility shocks are sparse immutable overlays up to 64 levels deep. Risk applies generic shocks once to shared scenarios and reprices through each instrument's PV contract.",
+      "doc": "docs/valuation-context-layers.md"
+    },
+    {
+      "title": "Unit Instruments & Reusable Sides",
+      "desc": "Instruments value one normalized unit from immutable concrete Sides; signed trade quantities, books, parties and lifecycle state stay external so identical units calculate once across books.",
+      "doc": "docs/instrument-contracts.md"
+    },
+    {
+      "title": "Database-Enforced Security & AI Governance",
+      "desc": "PostgreSQL row-level security governs every read and write. People, service tokens and delegated AI agents hold distinct principals; agent proposals require explicit human approval.",
+      "doc": "docs/security.md"
+    },
+    {
+      "title": "Explicit Policies & Zero Silent Defaults",
+      "desc": "Units, calendars, day-count conventions, curve dependencies and numerical rounding are explicit inputs. Missing, ambiguous or unsupported scope raises a structured refusal.",
+      "doc": "docs/architecture.md"
+    }
+  ],
+  "assets": [
+    {
+      "id": "common",
+      "name": "Common Core",
+      "short": "Common Core",
+      "tag": "Spans All Desks",
+      "summary": "Shared instruments, curves, FX, volatility surfaces, risk and P&L engines, exchange intake, EOD sweeps, programmatic API, AI assistant, plus cross-cutting platform roadmap and enterprise policy gates."
+    },
+    {
+      "id": "gas",
+      "name": "Natural Gas",
+      "short": "Gas",
+      "tag": "Deepest Physical + Financial",
+      "summary": "End-to-end physical supply, exercise and swing rights, running amendments, nominations through imbalance cash-out, transport routes, Park & Loan, commercial storage, daily billing and printable counterparty invoices."
+    },
+    {
+      "id": "power",
+      "name": "Power & Renewables",
+      "short": "Power",
+      "tag": "PPAs + Structured + ISO Slice 1",
+      "summary": "Physical, virtual and basis PPAs with break-even pricing, 15- and 60-minute interval curves, thermal/battery/solar rights, heat-rate calls, REC inventory, plus 7-ISO market topology, multi-component LMPs and a 7-slice FTR/ISO roadmap."
+    },
+    {
+      "id": "crude",
+      "name": "Crude Oil",
+      "short": "Crude",
+      "tag": "Parcels + Financial Close Anchor",
+      "summary": "Fixed and monthly-indexed physical crude, independent marine/landborne parcels, API MPMS 11.1 custody measurement, splits and many-to-many allocations, and the first landed-cost through financial-close track (F1-F11)."
+    },
+    {
+      "id": "lng",
+      "name": "LNG",
+      "short": "LNG",
+      "tag": "Cargoes + Certified Cash",
+      "summary": "Future LNG cargo booking with separate load/discharge terms, Incoterms, mass-to-energy conversion, pre-loading valuation, and opt-in certified-cargo cash, freight, documents and payment allocations."
+    },
+    {
+      "id": "ngl",
+      "name": "NGLs",
+      "short": "NGLs",
+      "tag": "Upcoming Product Module",
+      "summary": "Explicitly scoped upcoming module for Y-grade and purity products, component measurement, processing/fractionation yields, residue gas/shrinkage allocation and processor statement settlement."
+    }
+  ],
+  "stages": [
+    {
+      "id": "capture",
+      "num": "01",
+      "name": "Trade Capture & Commercial",
+      "short": "Capture",
+      "desc": "Deal tickets, instruments, amendments, agreements, credit clearance, confirmations and trade lifecycle."
+    },
+    {
+      "id": "pricing",
+      "num": "02",
+      "name": "Curves, Valuation & Vol",
+      "short": "Curves & Pricing",
+      "desc": "Market data, forward/basis/interval curves, FX tables, volatility surfaces, schedules and pricing models."
+    },
+    {
+      "id": "risk",
+      "num": "03",
+      "name": "Risk, P&L & Margin",
+      "short": "Risk & P&L",
+      "desc": "Scenario repricing, Greeks, P&L explain, VaR/ES, margin analytics, clearing reconciliation and compute."
+    },
+    {
+      "id": "physical",
+      "num": "04",
+      "name": "Physical Ops & Scheduling",
+      "short": "Physical Ops",
+      "desc": "Nominations, parcels, custody measurement, storage/transport facilities, ISO dispatch and inventory."
+    },
+    {
+      "id": "settlement",
+      "num": "05",
+      "name": "Settlements & Billing",
+      "short": "Settlements",
+      "desc": "Fixings, billing determinations, counterparty statements, numbered invoices, payment netting and collateral."
+    },
+    {
+      "id": "accounting",
+      "num": "06",
+      "name": "Costing, Accounting & Close",
+      "short": "Costing & Close",
+      "desc": "Landed cost, WACOG/COGS, shadow P&L statement matching, accruals, AP/AR, journals and period close."
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "c-cap-1",
+      "asset": "common",
+      "stage": "capture",
+      "status": "built",
+      "title": "Exchange Futures, Listed Options & Financial Swaps",
+      "built": "Capture exchange futures, listed American/European futures options, scheduled financial swaps (up to 120 monthly periods) and cross-commodity factor/heat-rate swaps. Close-out and quantity-adjustment drafts plus execution commissions.",
+      "gap": "General trade termination, novation and cross-expiry multi-leg option strategy booking remain upcoming.",
+      "doc": "docs/blotter-workbench.md"
+    },
+    {
+      "id": "c-cap-2",
+      "asset": "common",
+      "stage": "capture",
+      "status": "built",
+      "title": "Agreements, Credit Clearance & Confirmations",
+      "built": "Versioned legal entities and counterparties, executed agreements with retained PDF evidence, product-specific credit clearance checks on booking/economic amendments and revision-linked confirmation matching/disputes.",
+      "gap": "Automated master-agreement legal netting eligibility checks remain upcoming.",
+      "doc": "docs/gas-facility-desk.md"
+    },
+    {
+      "id": "c-cap-3",
+      "asset": "common",
+      "stage": "capture",
+      "status": "built",
+      "title": "Blotter Workbench, Desk Perspectives & Page Assistant",
+      "built": "Filterable/pivotable Blotter with docked trade details, cross-month Side schedules, account-owned Desk Perspectives (Phase 1) and human-approved Page Assistant with ticket-filling walkthroughs (OpenAI, Anthropic, Google, xAI, Meta).",
+      "gap": "Multi-pane composed docks and shared workspace templates (Phases 2-3) plus sandboxed browser/Python assistant tools are in flight.",
+      "doc": "docs/assistant-workspace.md"
+    },
+    {
+      "id": "c-cap-4",
+      "asset": "common",
+      "stage": "capture",
+      "status": "built",
+      "title": "Exchange STP Trade Intake & Post-Booking Amendments",
+      "built": "Clean-room CME FIXML STP, ICE FIX 4.4 and broker drop-copy intake with private RLS staging, external account-to-book mappings, reviewed atomic futures booking and post-booking amendment review.",
+      "gap": "STP booking for options/swaps, persistent live FIX sessions and bust/cancellation execution follow booked-trade cancellation.",
+      "doc": "docs/exchange-connectors.md"
+    },
+    {
+      "id": "c-cap-5",
+      "asset": "common",
+      "stage": "capture",
+      "status": "active",
+      "title": "Draft / Proposed Trade Statuses & Booked Cancellation",
+      "built": "Official trade ledger separation (Step 0) and post-booking exchange amendment review (Step 1) are merged.",
+      "gap": "Cancel events for booked futures/swaps (Step 2), Draft/Proposed tickets before credit clearance (Step 3) and Blotter/report status filtering (Steps 4-5).",
+      "doc": "docs/plan.md"
+    },
+    {
+      "id": "c-cap-6",
+      "asset": "common",
+      "stage": "capture",
+      "status": "active",
+      "title": "Assistant Browser & Python Tools + Desk Perspectives Phases 2-3",
+      "built": "Delegated read tools, presentation walkthroughs and Phase 1 Desk Perspectives are implemented.",
+      "gap": "Sandboxed browser/Python execution tools under human approval, panel-scoped assistant prompts, composed multi-pane docks and workspace-shared templates.",
+      "doc": "docs/assistant-tools-design.md"
+    },
+    {
+      "id": "c-cap-7",
+      "asset": "common",
+      "stage": "capture",
+      "status": "planned",
+      "title": "Modular Core, Activatable Product Modules & Release Rehearsal",
+      "built": "Detailed architecture specs drafted for Core + Product Modules and Automated Release Rehearsal (private-copy schema/data/figure diff before upgrading).",
+      "gap": "Compile-time module isolation so desks activate only their commodities, plus rehearsal-gated automated upgrades and external SSO / OIDC federation.",
+      "doc": "docs/superpowers/specs/2026-12-05-core-and-product-modules-design.md"
+    },
+    {
+      "id": "c-cap-8",
+      "asset": "common",
+      "stage": "capture",
+      "status": "unknown",
+      "unknownCategory": "Regulatory & Compliance",
+      "title": "Regulatory Trade Reporting & Exchange Position Limits",
+      "built": "Immutable bi-temporal trade revisions, legal entity links and exportable audit trails provide clean source evidence.",
+      "gap": "Jurisdiction-specific reporting regimes (CFTC Part 43/45, FERC EQR, EMIR, REMIT, MiFID II), UTI/LEI submission workflows and exchange speculative position-limit aggregation depend on where the firm trades.",
+      "doc": "docs/security.md"
+    },
+    {
+      "id": "c-prc-1",
+      "asset": "common",
+      "stage": "pricing",
+      "status": "built",
+      "title": "Curve Authoring, Visual Builder & Market Charts",
+      "built": "Native futures, forward, basis and yield curve definitions with visual/formula custom-curve builder, weighted contract baskets, full upstream dependency diagrams, TraderMarks and moving-average/range charts.",
+      "gap": "Positions-by-curve drilldown, rates curves on the market board and economic-spec revision editors remain upcoming.",
+      "doc": "docs/curve-authoring.md"
+    },
+    {
+      "id": "c-prc-2",
+      "asset": "common",
+      "stage": "pricing",
+      "status": "built",
+      "title": "Governed Volatility Surfaces & Curve Vol Term Structures",
+      "built": "Calibrated quadratic log-moneyness smiles, 3D and rich/cheap heat maps, versioned surface definitions, certified product bindings, close-triggered fitting sweeps, sticky-moneyness dynamics and monthly curve-vol term structures with ATM surface bindings.",
+      "gap": "SVI / arbitrage-free validation (Increment 6) and OTC off-anchor strike/time interpolation (Increment 7) remain upcoming.",
+      "doc": "docs/vol-surfaces.md"
+    },
+    {
+      "id": "c-prc-3",
+      "asset": "common",
+      "stage": "pricing",
+      "status": "built",
+      "title": "Multi-Currency Discounting, FX Tables & Quote Multipliers",
+      "built": "Currency-specific yield curves (USD, GBP, EUR, CAD), persisted user-supplied FX spot/forward tables, CSV import, explicit triangulation, connected fx_convert curves, FX Markets workspace, positive sub-unit quote multipliers and DST clocks.",
+      "gap": "Cross-currency SidedInstrument legs, quanto/compo payoffs and bookable FX hedges remain upcoming.",
+      "doc": "docs/fx-reporting-design.md"
+    },
+    {
+      "id": "c-prc-4",
+      "asset": "common",
+      "stage": "pricing",
+      "status": "built",
+      "title": "Exchange Settlement Intake & Audited Interval Series",
+      "built": "Persisted CME/ICE settlement intake with hosted-safe file upload, explicit contract mapping, atomic promotion with revision chains, plus audited per-interval series (shapes, forecasts, meters) with CSV import.",
+      "gap": "Automated scheduled polling workers and live licensed vendor feeds depend on installation data rights.",
+      "doc": "docs/exchange-connectors.md"
+    },
+    {
+      "id": "c-prc-5",
+      "asset": "common",
+      "stage": "pricing",
+      "status": "planned",
+      "title": "SVI Surfaces, OTC Vol Interpolation, Cross-Expiry Options & FX Payoffs",
+      "built": "Surface-backed option valuation, curve vol term structures and FX spot/forward tables are complete.",
+      "gap": "SVI/arbitrage checks (Inc 6), OTC off-anchor strike/time vol interpolation (Inc 7), cross-expiry option strategies, LTD/margined-premium option styles, cross-currency legs, quanto/compo pricing and bookable FX hedges.",
+      "doc": "docs/vol-surfaces.md"
+    },
+    {
+      "id": "c-prc-6",
+      "asset": "common",
+      "stage": "pricing",
+      "status": "planned",
+      "title": "Market Dashboard Phases 2-4: Intraday, Weather, Outages & Watches",
+      "built": "Phase 1 account-owned Market Dashboard with curve levels/history and saved risk-run positions is implemented.",
+      "gap": "Provider connections for Weather, Inventory, Outages and News widgets with cadence lateness, live intraday price feeds and scheduled agent alerts/watches.",
+      "doc": "docs/market-dashboard.md"
+    },
+    {
+      "id": "c-prc-7",
+      "asset": "common",
+      "stage": "pricing",
+      "status": "unknown",
+      "unknownCategory": "Vendor & Clearing Feeds",
+      "title": "Commercial Price-Agency Licenses & Live Market-Data Entitlements",
+      "built": "Clean-room intake boundaries, SHA-256 provenance and strict non-redistribution rules are enforced.",
+      "gap": "Live commercial curve/index/assessment feeds, vendor redistribution entitlements, publication-finality SLA rules and regional European/Canadian collectors depend on each installation's licensed data contracts.",
+      "doc": "docs/market-data.md"
+    },
+    {
+      "id": "c-rsk-1",
+      "asset": "common",
+      "stage": "risk",
+      "status": "built",
+      "title": "Shared-Scenario Greeks, Delta Ladders & Joint Stresses",
+      "built": "Deterministic base/up/down repricing across books, delta/gamma ladders, curve-owned default price and vol shocks, parallel/per-slice/parameter vegas, joint multi-factor stresses, cross-gamma, Vanna and Volga.",
+      "gap": "Durable background risk-job FX overlays, non-parallel yield bucket risk and cross-currency correlation shifts remain upcoming.",
+      "doc": "docs/risk-engine.md"
+    },
+    {
+      "id": "c-rsk-2",
+      "asset": "common",
+      "stage": "risk",
+      "status": "built",
+      "title": "VaR & Expected Shortfall (Parametric, Historical, MC, PCA)",
+      "built": "Guided end-of-day factor alignment, sample covariance/correlation matrices, parametric VaR/ES, full-PV historical simulation, seeded correlated Gaussian Monte Carlo, PCA diagnostics and hybrid valuation, and lifecycle-aware horizon risk.",
+      "gap": "Event-aware parametric VaR, Extreme Value Theory (EVT) and formal operating VaR backtesting remain upcoming.",
+      "doc": "docs/monte-carlo-risk.md"
+    },
+    {
+      "id": "c-rsk-3",
+      "asset": "common",
+      "stage": "risk",
+      "status": "built",
+      "title": "Trading P&L & Multi-Factor Attribution",
+      "built": "Two-date close comparisons supporting original as-known endpoints and common-cutoff restatement, table-backed FX reporting translation, North American/European clocks and attribution for delta, gamma, option vol and parallel rho.",
+      "gap": "Vomma, skew-slope, correlation, non-parallel rate explain, whole-book owned-gas P&L and complete lifecycle-event P&L qualification remain upcoming.",
+      "doc": "docs/trading-pnl.md"
+    },
+    {
+      "id": "c-rsk-4",
+      "asset": "common",
+      "stage": "risk",
+      "status": "built",
+      "title": "Margin Analytics, Clearing Reconciliation & Programmatic API v1",
+      "built": "Hosted-safe Risk -> Margin workbench (Native Scenario Scan, Local SPAN Risk Array, BCBS-IOSCO Schedule), live clearing reconciliation and scoped bearer-token /api/v1/* plus OpenAPI 3.1 console.",
+      "gap": "Programmatic write scopes and certified official CME SPAN 2 / ICE IRM / ISDA SIMM conformance remain upcoming.",
+      "doc": "docs/margin-adapters.md"
+    },
+    {
+      "id": "c-rsk-5",
+      "asset": "common",
+      "stage": "risk",
+      "status": "active",
+      "title": "Managed Risk Worker Grid & FTR-Scale Compute Kernel",
+      "built": "Docker Swarm worker pool with drain/heartbeat controls, chunked >30 MB results, 2-level inverted CSR risk dispatch and packed LZ4 curve grid slabs.",
+      "gap": "Side-level CSR, FTR obligation/option accelerators, low-rank factor MC, persisted deterministic binary64 receipts and multi-node throughput tuning are in flight.",
+      "doc": "docs/ftr-scale-architecture-design.md"
+    },
+    {
+      "id": "c-rsk-6",
+      "asset": "common",
+      "stage": "risk",
+      "status": "unknown",
+      "unknownCategory": "Scale & HA/DR Qualification",
+      "title": "Production Workload Scale, Latency & Multi-Region HA/DR",
+      "built": "Workspace ceilings admit up to 100,000 trades/positions; synthetic 2-node Swarm workloads and 256-trade benchmarks are documented.",
+      "gap": "Performance above 256 trades/positions, 100k+ FTR paths under intraday concurrency, multi-desk peak load and production HA/DR failover preserving PostgreSQL commit-timestamp continuity must be qualified per installation.",
+      "doc": "docs/hosted-pilot.md"
+    },
+    {
+      "id": "c-phy-1",
+      "asset": "common",
+      "stage": "physical",
+      "status": "built",
+      "title": "Shared Scheduling Workspace, Delivery Grid & Facility Ledger",
+      "built": "Desk-organized Scheduling workspace (Gas, Power, Crude, LNG), read-only cross-commodity delivery grid, shared Facility Quantity Ledger with explicit trade/Side allocation plans and versioned operating limits.",
+      "gap": "Operator-specific external EDI/API submission pipelines are scoped per commodity rather than generic adapters.",
+      "doc": "docs/physical-workspace.md"
+    },
+    {
+      "id": "c-phy-2",
+      "asset": "common",
+      "stage": "physical",
+      "status": "built",
+      "title": "Visual End-of-Day Control Center & Lifecycle Sweeps",
+      "built": "Administration -> End of day visual session status, close-triggered sweeps for futures margin, option expiry, swap determinations and vol surface fitting with exception drill-downs.",
+      "gap": "Trade-level setup completeness audits, hosted scheduler provisioning automation and formal financial EOD sign-off remain upcoming.",
+      "doc": "docs/end-of-day.md"
+    },
+    {
+      "id": "c-phy-3",
+      "asset": "common",
+      "stage": "physical",
+      "status": "unknown",
+      "unknownCategory": "Physical Protocols & Telemetry",
+      "title": "Live External Operator EDI, Portal APIs & SCADA/Gauging Feeds",
+      "built": "Native staging, idempotent receipts and explicit schedule/measurement models avoid protocol coupling.",
+      "gap": "Regional pipeline EBB/EDI dialects, ISO portal API churn, terminal gauging/SCADA feeds and carrier manifest formats vary by counterparty and infrastructure operator.",
+      "doc": "docs/scheduling-roadmap.md"
+    },
+    {
+      "id": "c-set-1",
+      "asset": "common",
+      "stage": "settlement",
+      "status": "built",
+      "title": "Swap Settlement, Cross-Trade Netting & Futures VM",
+      "built": "Immutable swap determinations, corrections, same-trade gross/net allocations, manual cash and reversals, cross-trade swap payment netting (partial/zero-net discharge, allocation repair, group reversal) and native futures VM.",
+      "gap": "Broader cross-product netting and native settlement-day VM reconstruction remain upcoming.",
+      "doc": "docs/cross-trade-swap-netting.md"
+    },
+    {
+      "id": "c-set-2",
+      "asset": "common",
+      "stage": "settlement",
+      "status": "active",
+      "title": "Counterparty Statements, Document Series & Unified Settlements View",
+      "built": "Effective-dated settlement terms, monthly counterparty statements, gapless document series and printable invoices/net statements implemented (Gas first consumer).",
+      "gap": "One cross-product Settlements view of determined obligations and cash, cash-to-invoice application, received-invoice matching, remittance instructions and full credit notes.",
+      "doc": "docs/settlement-statements.md"
+    },
+    {
+      "id": "c-set-3",
+      "asset": "common",
+      "stage": "settlement",
+      "status": "planned",
+      "title": "Bilateral & Cleared Margin Calls, Collateral & Official IM",
+      "built": "Interactive IM analytics, clearing statement intake and phased design plan are in place.",
+      "gap": "Persisted bilateral CSA agreements, thresholds/MTAs, operational margin calls, collateral custody/interest, cleared account programs and official SPAN 2 / ICE IRM / SIMM conformance.",
+      "doc": "docs/cross-trade-netting-margin-plan.md"
+    },
+    {
+      "id": "c-set-4",
+      "asset": "common",
+      "stage": "settlement",
+      "status": "unknown",
+      "unknownCategory": "Enterprise ERP & Treasury",
+      "title": "Bank Payment Rails, Remittance Formats & Indirect Tax Rules",
+      "built": "Counterparty documents separate tax-treatment elections and payment evidence from trade economics.",
+      "gap": "Bank payment execution rails (ISO 20022 / SWIFT / ACH), automated bank-statement reconciliation and jurisdiction-specific VAT/GST/excise/severance tax rules depend on each entity's treasury and tax regime.",
+      "doc": "docs/settlement-documents.md"
+    },
+    {
+      "id": "c-acc-1",
+      "asset": "common",
+      "stage": "accounting",
+      "status": "active",
+      "title": "Shared Back-Office Subledger & Financial Close Engine (F4-F11)",
+      "built": "Approved F0 contract plus F1-F3 accounting-book coverage, parcel cost enrollment, reviewed acquisition/freight adoption, void repair and immutable operational cost statements.",
+      "gap": "F7-F11 deliver shared accruals, AP/AR matching, double-entry journals, control-based revenue/COGS, NRV/interim inventory measurement, fiscal rollover and controlled book close across asset classes.",
+      "doc": "docs/accounting-policy-boundary.md"
+    },
+    {
+      "id": "c-acc-2",
+      "asset": "common",
+      "stage": "accounting",
+      "status": "planned",
+      "title": "Functional-Currency FX Accounting & End-to-End Shadow P&L",
+      "built": "Economic MTM, operational accruals and reporting-currency FX translation provide economic foundations.",
+      "gap": "Multi-currency remeasurement journals, cross-currency settlement and retained estimate-to-statement shadow P&L variance reconciliation across quantity, price, quality, fee and FX.",
+      "doc": "docs/front-to-back-coverage.md"
+    },
+    {
+      "id": "c-acc-3",
+      "asset": "common",
+      "stage": "accounting",
+      "status": "unknown",
+      "unknownCategory": "Accounting & Tax Policy",
+      "title": "US GAAP / IFRS Policy Election, Hedge Accounting & ERP GL Sync",
+      "built": "Accounting design explicitly separates authority references from executable book policies and approvals.",
+      "gap": "Firm-specific US GAAP (ASC 815/330/606) vs IFRS (IFRS 9/15/IAS 2) elections, hedge designation and effectiveness testing, external ERP chart-of-accounts adapters and legacy opening-balance migration must be approved per entity.",
+      "doc": "docs/accounting-policy-boundary.md"
+    },
+    {
+      "id": "g-cap-1",
+      "asset": "gas",
+      "stage": "capture",
+      "status": "built",
+      "title": "Physical Gas Supply, Exercise & Swing Rights",
+      "built": "Multi-month fixed and indexed physical gas deals with separate receipt/delivery locations, explicit fuel/quantity links, independent lump-sum/capacity charges, physical/cash exercise rights and bounded daily swing rights.",
+      "gap": "Shared swing budgets across running amendments are built and pending merge.",
+      "doc": "docs/physical-gas-side.md"
+    },
+    {
+      "id": "g-cap-2",
+      "asset": "gas",
+      "stage": "capture",
+      "status": "built",
+      "title": "Running Amendments Across Delivery, Cash-Out & Rights",
+      "built": "Amend live physical gas trades while preserving prior bindings, carried service accounts, imbalance cash-out continuity, retained charges, exercise groups and pro-rata swing limit splits.",
+      "gap": "Converting a shared swing budget back into stated shares and splitting an active exercise group mid-period remain refused by policy.",
+      "doc": "docs/deal-ticket.md"
+    },
+    {
+      "id": "g-cap-3",
+      "asset": "gas",
+      "stage": "capture",
+      "status": "built",
+      "title": "Commercial Gas Storage, Park & Loan & Transport Agreements",
+      "built": "Book commercial storage capacity (inventory bounds, injection/withdrawal ratchets, fuel, charges), Park & Loan (fixed fee, balance fee, retained-title custody) and Transport capacity/rights agreements.",
+      "gap": "Broader multi-year tariff escalators and automated pipeline tariff ingestion remain upcoming.",
+      "doc": "docs/gas-storage-contract.md"
+    },
+    {
+      "id": "g-prc-1",
+      "asset": "gas",
+      "stage": "pricing",
+      "status": "built",
+      "title": "Gas Forward, Basis Curves & Regional Gas-Day Clocks",
+      "built": "Outright and basis forward curves, custom curve recipes, captured IANA DST gas-day clocks (NAESB, AECO, UK NBP, TTF), positive sub-unit quote multipliers (e.g., pence/therm) and monthly volatility/correlation marks.",
+      "gap": "Out-of-the-box AECO product catalog and live regional collectors remain upcoming.",
+      "doc": "docs/curve-evaluation.md"
+    },
+    {
+      "id": "g-prc-2",
+      "asset": "gas",
+      "stage": "pricing",
+      "status": "built",
+      "title": "Swing/Exercise Option Pricing & Intrinsic Storage Valuation",
+      "built": "Remaining-right option valuation for gas exercise and swing contracts (vol/correlation marks or ATM surface bindings), pre-delivery storage valuation over supplied plans and deterministic intrinsic lattice plan proposals.",
+      "gap": "Started-term storage valuation from measured opening inventory remains upcoming.",
+      "doc": "docs/gas-storage-contract.md"
+    },
+    {
+      "id": "g-prc-3",
+      "asset": "gas",
+      "stage": "pricing",
+      "status": "active",
+      "title": "Stochastic Extrinsic Gas Storage Optimization (Slice 8B)",
+      "built": "Intrinsic forward-lattice plan search and shared volatility risk plumbing (Slice 8A) are complete.",
+      "gap": "Explicitly selectable stochastic extrinsic storage Side pricers (LSMC / multi-factor models enforcing ratchets and inventory bounds) and rolling re-optimization are in flight.",
+      "doc": "docs/superpowers/specs/2026-12-05-increment-8-curve-vol-and-extrinsic-design.md"
+    },
+    {
+      "id": "g-rsk-1",
+      "asset": "gas",
+      "stage": "risk",
+      "status": "built",
+      "title": "Quantity-Aware Gas Valuation, Accruals & Scenario Risk",
+      "built": "Pre-delivery and in-term valuation incorporating opted-in actual delivery quantities, accrued unsettled cash, imbalance cash-out exposure, interactive/queued delta/gamma/vega risk and batched gas portfolio preparation.",
+      "gap": "Generated-close gas jobs, whole-book P&L with independently owned gas and cross-clock transport/custody P&L continuations remain upcoming.",
+      "doc": "docs/physical-gas-daily-quantities.md"
+    },
+    {
+      "id": "g-phy-1",
+      "asset": "gas",
+      "stage": "physical",
+      "status": "built",
+      "title": "Gas Delivery Desk: Nominations Through Imbalance Cash-Out",
+      "built": "Before-flow, intraday and retro nominations, separate counterparty/pipeline acknowledgments, reviewed schedule adoption, two-location confirmations, pipeline outlook, statement balances, after-flow imbalance transfers and cash-out.",
+      "gap": "External pipeline EDI electronic submission/acknowledgment remains upcoming.",
+      "doc": "docs/gas-delivery-operations.md"
+    },
+    {
+      "id": "g-phy-2",
+      "asset": "gas",
+      "stage": "physical",
+      "status": "built",
+      "title": "Transport Routes, Storage Asset Ops & Owned Gas Holdings",
+      "built": "Multi-segment transport routes validating fuel, losses, lag and conservation; storage asset bounds/ratchet diagrams; independent titled gas lots, reservations, commodity-loan returns and Facility Trading Desk.",
+      "gap": "Imported operator storage-statement matching remains upcoming.",
+      "doc": "docs/storage-facility-operations.md"
+    },
+    {
+      "id": "g-phy-3",
+      "asset": "gas",
+      "stage": "physical",
+      "status": "planned",
+      "title": "Pipeline EDI Connectivity & Operator Storage Statements",
+      "built": "Native nomination stages and facility quantity ledgers define the exact target contracts.",
+      "gap": "External pipeline nomination/confirmation protocols (with rejection/retry recovery) and automated operator storage-statement reconciliation.",
+      "doc": "docs/scheduling-roadmap.md"
+    },
+    {
+      "id": "g-phy-4",
+      "asset": "gas",
+      "stage": "physical",
+      "status": "unknown",
+      "unknownCategory": "Physical Protocols & Telemetry",
+      "title": "Pipeline-Specific Tariff Rules, EBB Dialects & Pool Balancing",
+      "built": "Core nomination, route conservation and pool-account primitives exist.",
+      "gap": "Each regional pipeline has distinct NAESB EDI versions, OFO/penalty tiers, fuel retention calendars and pooling/OBA balancing agreements selected per operating footprint.",
+      "doc": "docs/gas-delivery-operations.md"
+    },
+    {
+      "id": "g-set-1",
+      "asset": "gas",
+      "stage": "settlement",
+      "status": "built",
+      "title": "Daily Gas Billing, Monthly Bills & Printable Counterparty Invoices",
+      "built": "Daily fixed/indexed billing determinations from accepted quantities and fixings, monthly gross bills, adjustment notes, independent charges, binding/shared payment allocations, monthly counterparty statements and gapless printable invoices/net statements.",
+      "gap": "Indexed billing requires reviewed fixing selection; payment-to-invoice matching, remittance instructions and full credit notes remain upcoming.",
+      "doc": "docs/settlement-documents.md"
+    },
+    {
+      "id": "g-acc-1",
+      "asset": "gas",
+      "stage": "accounting",
+      "status": "planned",
+      "title": "WACOG Cost Pools, Shadow P&L & Gas Financial Close",
+      "built": "Owned gas quantity lots, operational accruals and contractual vs scheduled vs final quantity bridges exist.",
+      "gap": "Weighted Average Cost of Gas (WACOG) cost pools, withdrawal/COGS allocation, cost-based realised margins, monetary shadow P&L statement matching and gas journal adapters.",
+      "doc": "docs/accounting-policy-boundary.md"
+    },
+    {
+      "id": "p-cap-1",
+      "asset": "power",
+      "stage": "capture",
+      "status": "built",
+      "title": "PPAs (Physical, Virtual, Basis) & Accredited Capacity",
+      "built": "Book, amend, extend and terminate fixed or indexed physical PPAs, virtual fixed-for-floating PPAs, basis-cash compositions, accredited-capacity agreements, optional charges and bundled certificate legs.",
+      "gap": "PPA cash acceptance and counterparty invoice generation remain upcoming.",
+      "doc": "docs/ppa-phase-c.md"
+    },
+    {
+      "id": "p-cap-2",
+      "asset": "power",
+      "stage": "capture",
+      "status": "built",
+      "title": "Structured Power Rights, Heat-Rate Calls & REC Forwards",
+      "built": "Book thermal tolling rights, battery storage rights, solar entitlement rights, daily strips of heat-rate call options (HRCOs) and REC forwards by class and vintage.",
+      "gap": "Started-delivery valuation and settlement lifecycles for operating rights, HRCOs and REC forwards remain upcoming.",
+      "doc": "docs/structured-power-trading.md"
+    },
+    {
+      "id": "p-cap-3",
+      "asset": "power",
+      "stage": "capture",
+      "status": "planned",
+      "title": "ISO FTR/CRR/TCR/TCC Obligations & Options / ARRs (Slices 2-3)",
+      "built": "7-slice ISO/RTO architecture approved and Slice 1 market topology/nodes/LMPs/auctions implemented.",
+      "gap": "FTR/CRR/TCR/TCC Obligation instruments and reusable node/path congestion Sides (Slice 2), plus FTR/CRR Options, ARRs, auction bid staging and ISO credit checks (Slice 3).",
+      "doc": "docs/iso-topology-and-lmp.md"
+    },
+    {
+      "id": "p-cap-4",
+      "asset": "power",
+      "stage": "capture",
+      "status": "planned",
+      "title": "ISO Virtuals (INC/DEC/UTC/PTP) & Capacity/Ancillaries (Slices 4 & 6)",
+      "built": "Sealed 7-ISO market contracts already encode virtual RT basis and capacity market kinds.",
+      "gap": "Virtual supply/demand and convergence bids (INCs, DECs, PJM UTC, ERCOT DAM PTP in Slice 4) and ISO capacity (RPM, ICAP, FCM, PRA, RA) plus ancillary-service products (Slice 6).",
+      "doc": "docs/plan.md"
+    },
+    {
+      "id": "p-prc-1",
+      "asset": "power",
+      "stage": "pricing",
+      "status": "built",
+      "title": "Hourly/15-Min Curves, Shaped ATC & PPA Break-Even Pricing",
+      "built": "15- and 60-minute interval curves shaped from monthly peak/off-peak marks, captured DA/RT hourly LMP resolution, audited forecast/meter series, interactive PPA break-even strike solver and delivered/overdue value measures.",
+      "gap": "Complete PPA PV refuses when overdue rows exist until accepted cash clears them.",
+      "doc": "docs/ppa-break-even.md"
+    },
+    {
+      "id": "p-prc-2",
+      "asset": "power",
+      "stage": "pricing",
+      "status": "built",
+      "title": "7-ISO Topology, Node Remaps, Multi-Component LMPs & Auctions",
+      "built": "Slice 1 implemented: sealed contracts for PJM, ERCOT, MISO, CAISO, NYISO, ISO-NE, SPP; 5-mode TOU classes (incl. ERCOT 3-way split); versioned pnodes; exact-rational acyclic node remaps; 4-component LMP validation and path spreads; unit-basis auction normalization.",
+      "gap": "UI authoring forms for remaps/TOU bindings (API ready) and live hosted ISO portal collectors remain upcoming.",
+      "doc": "docs/iso-topology-and-lmp.md"
+    },
+    {
+      "id": "p-prc-3",
+      "asset": "power",
+      "stage": "pricing",
+      "status": "active",
+      "title": "HRCO Pricing & Extrinsic Thermal / Battery Optimization (Slice 8C)",
+      "built": "Daily HRCO spread-call valuation with unified curve vol/correlation marks and ATM surface bindings; supplied-plan thermal, battery and solar feasibility valuation.",
+      "gap": "Stochastic extrinsic thermal tolling (Slice 8C) is in flight; optimized battery dispatch, degradation modeling and ancillary co-optimization remain upcoming.",
+      "doc": "docs/superpowers/specs/2026-12-05-increment-8-curve-vol-and-extrinsic-design.md"
+    },
+    {
+      "id": "p-prc-4",
+      "asset": "power",
+      "stage": "pricing",
+      "status": "planned",
+      "title": "FTR Nodal/MTA Valuation & Bachelier Spread-Option Engine",
+      "built": "Auction clearing price normalizer, exact TOU hour counters and signed path spreads are implemented in Slice 1.",
+      "gap": "Nodal/MTA/path-spread FTR Obligation valuation, deterministic Bachelier spread-option model with ERCOT RN derating (Slices 2-3) and funding proration modeling.",
+      "doc": "docs/plan.md"
+    },
+    {
+      "id": "p-rsk-1",
+      "asset": "power",
+      "stage": "risk",
+      "status": "built",
+      "title": "PPA, HRCO & Operating-Right Hedge Risk Comparison",
+      "built": "Interactive and queued portfolio risk for PPAs and HRCOs, joint price/volatility risk and side-by-side hedge comparisons (futures, swaps, heat-rate swaps, options, HRCOs vs saved thermal/battery/solar rights) with net P&L, delta and gamma.",
+      "gap": "Operating plans stay fixed during hedge comparison; FTR/virtual portfolio risk accelerators and ISO credit exposure arrive in Slices 2-4.",
+      "doc": "docs/structured-power-trading.md"
+    },
+    {
+      "id": "p-phy-1",
+      "asset": "power",
+      "stage": "physical",
+      "status": "built",
+      "title": "Operating Facility Profiles, REC Inventory & Interval Value",
+      "built": "Versioned thermal, battery and solar operating constraint diagrams (ramps, min up/down, start budgets, SoC, efficiency); evidence-backed REC serial-range receipts, reservations, transfers and retirements; collected interval delivery value calculator.",
+      "gap": "Live facility telemetry, automated registry submission and metered operating-right performance remain upcoming.",
+      "doc": "docs/operating-facilities.md"
+    },
+    {
+      "id": "p-phy-2",
+      "asset": "power",
+      "stage": "physical",
+      "status": "planned",
+      "title": "ISO DA/RT Energy Schedules, IBTs & Transmission (Slice 7)",
+      "built": "Scheduled PJM/ERCOT DA and RT LMP price collection and Slice 1 ISO topology are in place.",
+      "gap": "DA/RT physical energy scheduling, internal bilateral transactions (IBTs), real-time imbalance tracking (Slice 7) and transmission reservation/curtailment scheduling.",
+      "doc": "docs/scheduling-roadmap.md"
+    },
+    {
+      "id": "p-set-1",
+      "asset": "power",
+      "stage": "settlement",
+      "status": "active",
+      "title": "PPA Monthly Settlement Previews & Power Close Bridges",
+      "built": "Certified meter-finality monthly gross cash previews for fixed/indexed physical PPAs, plus forward-to-captured-LMP close comparisons for fixed physical power.",
+      "gap": "PPA accepted obligations, invoicing and cash payments; HRCO exercise determination and settlement.",
+      "doc": "docs/settlement-preview.md"
+    },
+    {
+      "id": "p-set-2",
+      "asset": "power",
+      "stage": "settlement",
+      "status": "planned",
+      "title": "ISO Settlement Statements, Charge Codes & Disputes (Slice 5)",
+      "built": "Modular design defined for billing determinants, estimates and official statement versioning.",
+      "gap": "ISO charge-code processing (energy/deviation, ancillary, uplift/make-whole, transmission/congestion, capacity), resettlements, disputes and cash reconciliation.",
+      "doc": "docs/iso-settlement-charges.md"
+    },
+    {
+      "id": "p-set-3",
+      "asset": "power",
+      "stage": "settlement",
+      "status": "unknown",
+      "unknownCategory": "Physical Protocols & Telemetry",
+      "title": "Market-Specific ISO Charge-Code Churn & Participant Determinants",
+      "built": "Design separates imported official statement lines from independently recalculated estimates so unknown codes stay visible.",
+      "gap": "Each ISO's tariff revisions, private participant billing determinants, settlement-run finality calendars (S+7 to S+180+ resettlements) and credit/collateral rules require market-by-market scoping.",
+      "doc": "docs/iso-settlement-charges.md"
+    },
+    {
+      "id": "p-acc-1",
+      "asset": "power",
+      "stage": "accounting",
+      "status": "planned",
+      "title": "REC Costing, Power Shadow P&L & Financial Close",
+      "built": "PPA delivered/overdue valuation measures and REC ownership quantities remain strictly separated from booked accounting profit.",
+      "gap": "REC inventory costing, shadow P&L reconciled to ISO/PPA statements and shared financial accounting postings.",
+      "doc": "docs/accounting-policy-boundary.md"
+    },
+    {
+      "id": "r-cap-1",
+      "asset": "crude",
+      "stage": "capture",
+      "status": "built",
+      "title": "Fixed & Monthly Assessment-Indexed Physical Crude",
+      "built": "Book fixed standard-volume physical crude purchases/sales and monthly assessment-indexed crude purchases with zero-tolerance receipt caps and exact currency/unit contracts.",
+      "gap": "Event-related (B/L-date) pricing windows, assay quality differentials and voyage/time charter contracts remain upcoming.",
+      "doc": "docs/physical-crude.md"
+    },
+    {
+      "id": "r-prc-1",
+      "asset": "crude",
+      "stage": "pricing",
+      "status": "built",
+      "title": "Crude Forward Curves & Pre-Delivery Contractual Valuation",
+      "built": "Outright and spread crude forward curves, multi-currency discounting and pre-delivery contractual PV for booked physical crude.",
+      "gap": "Post-delivery / in-term crude valuation and grade/assay quality-differential pricing remain upcoming.",
+      "doc": "docs/physical-crude.md"
+    },
+    {
+      "id": "r-rsk-1",
+      "asset": "crude",
+      "stage": "risk",
+      "status": "built",
+      "title": "Physical Crude & Futures Portfolio Risk",
+      "built": "Interactive and queued portfolio risk (delta, gamma, VaR/ES) covering pre-delivery physical crude alongside crude futures/options and margin analytics.",
+      "gap": "Generated crude close jobs and live physical-crude futures delivery continuation remain upcoming.",
+      "doc": "docs/physical-crude.md"
+    },
+    {
+      "id": "r-phy-1",
+      "asset": "crude",
+      "stage": "physical",
+      "status": "built",
+      "title": "Crude Parcels, Splits & API MPMS 11.1 Custody Measurement",
+      "built": "Slice 1 implemented: independent marine/landborne parcels across 6 modes, monotonic scheduling stages, parent-to-child splits, multi-role API MPMS Ch. 11.1-2004 / ASTM D1250 observed-to-60°F VCF/GSV/NSV tickets, ship/shore and load/discharge discrepancy checks, FOB/DES governing bases and many-to-many allocations.",
+      "gap": "Parcel combinations and automatic invoice generation directly from parcel allocations remain upcoming.",
+      "doc": "docs/crude-parcels-and-measurement.md"
+    },
+    {
+      "id": "r-phy-2",
+      "asset": "crude",
+      "stage": "physical",
+      "status": "built",
+      "title": "Certified Receipts, Title Transfer & Inventory Lot Dispatch",
+      "built": "Certified standard-volume receipts, title transfer, owned receipt lots, explicit reservations, inventory allocation to sales and dispatch fulfillment sharing capacity cleanly with parcels.",
+      "gap": "Full in-transit and multi-owner terminal tank inventory ledgers remain upcoming.",
+      "doc": "docs/physical-crude-operations.md"
+    },
+    {
+      "id": "r-phy-3",
+      "asset": "crude",
+      "stage": "physical",
+      "status": "planned",
+      "title": "Pipeline Cycles, Tank Blending & Marine Shipping / Demurrage",
+      "built": "Scheduling desk surfaces explicit scoping boundaries without forcing shipping on pipeline-only desks.",
+      "gap": "Pipeline carrier cycle calendars, apportionment, linefill and tolls; multi-grade tank commingling/blending; voyages, time charters, laytime and demurrage; rail/truck manifests.",
+      "doc": "docs/scheduling-roadmap.md"
+    },
+    {
+      "id": "r-phy-4",
+      "asset": "crude",
+      "stage": "physical",
+      "status": "unknown",
+      "unknownCategory": "Physical Protocols & Telemetry",
+      "title": "Charterparty Laytime Clauses, Carrier Tariffs & Assay Models",
+      "built": "Scheduling architecture explicitly avoids assuming one universal demurrage clock, tariff or blend rule.",
+      "gap": "Bespoke charterparty laytime/off-hire clauses, carrier-specific apportionment/loss rules and refinery/grade assay quality adjustment formulas must be scoped to each desk's actual contracts.",
+      "doc": "docs/parcel-cargo-accounting.md"
+    },
+    {
+      "id": "r-set-1",
+      "asset": "crude",
+      "stage": "settlement",
+      "status": "built",
+      "title": "Crude Fixed & Provisional/Final Indexed Invoicing & Cash",
+      "built": "Purchase invoices/payments, dispatch-backed sales invoices/collections, cash corrections, plus monthly assessment-indexed provisional/final receipt determinations, correction documents, allocated payments, refunds and reviewed credits.",
+      "gap": "Automatic parcel-driven invoicing and shared service-vendor freight matching (F8) remain next slices.",
+      "doc": "docs/indexed-crude-cash.md"
+    },
+    {
+      "id": "r-acc-1",
+      "asset": "crude",
+      "stage": "accounting",
+      "status": "active",
+      "title": "Parcel Landed Cost, COGS & First Shared Financial Close (F1-F11)",
+      "built": "F0 design approved; F1-F3 implemented on branch: exact landed-cost calculator, accounting-book enrollment, reviewed acquisition and inbound freight adoption, sale/stock cost allocation, invoice-void evidence repair and immutable operational cost statements.",
+      "gap": "F4-F11 active roadmap: late freight replacement true-ups, shared finance UI, accruals, AP/AR matching, control-based revenue/COGS journals, NRV/interim measurement, fiscal rollover and controlled book close.",
+      "doc": "docs/crude-parcel-plan.md"
+    },
+    {
+      "id": "l-cap-1",
+      "asset": "lng",
+      "stage": "capture",
+      "status": "built",
+      "title": "Physical LNG Cargo Booking & Certified-Cargo Profile",
+      "built": "Future cargo booking with separate loading/discharge terms, Incoterms, explicit discharge-energy or mass-to-energy conversion, fixed consideration and opt-in certified-cargo cash profile.",
+      "gap": "Indexed/provisional cargo pricing, off-spec acceptance/tolerance elections, cargo splits, diversions and reload contracts remain upcoming.",
+      "doc": "docs/physical-lng.md"
+    },
+    {
+      "id": "l-prc-1",
+      "asset": "lng",
+      "stage": "pricing",
+      "status": "built",
+      "title": "Pre-Loading Cargo Valuation & Forward Curves",
+      "built": "Contractual pre-loading PV and multi-currency discounting over explicit energy quantities.",
+      "gap": "In-term cargo valuation after loading starts and indexed/provisional LNG pricing remain upcoming.",
+      "doc": "docs/physical-lng.md"
+    },
+    {
+      "id": "l-rsk-1",
+      "asset": "lng",
+      "stage": "risk",
+      "status": "built",
+      "title": "Pre-Loading LNG Portfolio Risk",
+      "built": "Interactive and queued portfolio risk covering booked pre-loading LNG cargoes.",
+      "gap": "Generated LNG close jobs, in-term voyage/boil-off risk and shipping exposure remain upcoming.",
+      "doc": "docs/physical-lng.md"
+    },
+    {
+      "id": "l-phy-1",
+      "asset": "lng",
+      "stage": "physical",
+      "status": "built",
+      "title": "Cargo Schedules & Load/Discharge Custody Certificates",
+      "built": "Retained cargo schedules in Scheduling -> LNG, separate load and discharge custody certificates, quality disposition and explicit mass-to-energy conversion (allowing certified energy to exceed unchanged forecast).",
+      "gap": "General composition-based custody math and ship/shore reconciliation remain upcoming.",
+      "doc": "docs/lng-certified-cash.md"
+    },
+    {
+      "id": "l-phy-2",
+      "asset": "lng",
+      "stage": "physical",
+      "status": "planned",
+      "title": "LNG Boil-Off Balance, Terminal Inventory & Shipping Ops",
+      "built": "Certified cargo facts remain cleanly separated from inferred voyage loss or terminal stock.",
+      "gap": "Opening/closing heel, boil-off, fuel use, gas-up/cool-down balance, terminal tanks and regasification/send-out, berth windows, voyages, time charters and laytime/demurrage.",
+      "doc": "docs/parcel-cargo-accounting.md"
+    },
+    {
+      "id": "l-phy-3",
+      "asset": "lng",
+      "stage": "physical",
+      "status": "unknown",
+      "unknownCategory": "Physical Protocols & Telemetry",
+      "title": "Bespoke Terminal Access, Diversion Sharing & Quality Specs",
+      "built": "Certificate evidence and explicit Incoterms avoid assuming universal boil-off or diversion economics.",
+      "gap": "Terminal-specific slot/send-out contracts, destination-flexibility profit-sharing clauses and composition/Wobbe-index off-spec settlement formulas vary per SPA and terminal.",
+      "doc": "docs/parcel-cargo-accounting.md"
+    },
+    {
+      "id": "l-set-1",
+      "asset": "lng",
+      "stage": "settlement",
+      "status": "built",
+      "title": "Certified-Cargo Fixed Cash, Freight/Handling & Payments",
+      "built": "Fixed-price cargo determinations from certified energy, independent fixed freight and handling charges, documents, allocated payments, credits and correction balances.",
+      "gap": "Provisional/final indexed cargo invoicing, demurrage claims and shared counterparty statements remain upcoming.",
+      "doc": "docs/lng-certified-cash.md"
+    },
+    {
+      "id": "l-acc-1",
+      "asset": "lng",
+      "stage": "accounting",
+      "status": "planned",
+      "title": "Cargo Landed Cost, Terminal Costing & Financial Close",
+      "built": "Certified commercial cash and freight/handling records retain exact lineage.",
+      "gap": "Titled cargo and terminal inventory accounting, full cargo landed cost (bunkers, port, regas, demurrage), boil-off loss attribution, COGS, shadow P&L and shared close.",
+      "doc": "docs/parcel-cargo-accounting.md"
+    },
+    {
+      "id": "n-cap-1",
+      "asset": "ngl",
+      "stage": "capture",
+      "status": "planned",
+      "title": "Y-Grade & Purity-Product NGL Contracts",
+      "built": "Non-executable placeholder publication explicitly refuses silent execution; core unit/currency/trade framework ready.",
+      "gap": "Qualified Y-grade (raw mix) and purity-product (ethane, propane, butane, natural gasoline) physical and financial booking contracts.",
+      "doc": "docs/parcel-cargo-accounting.md"
+    },
+    {
+      "id": "n-prc-1",
+      "asset": "ngl",
+      "stage": "pricing",
+      "status": "planned",
+      "title": "NGL Component Curves & Frac-Spread Valuation",
+      "built": "Multi-unit curve engine and cross-commodity factor/spread foundations exist in Common Core.",
+      "gap": "Purity-component forward curves, Y-grade composition valuation and fractionation spread modeling.",
+      "doc": "docs/parcel-cargo-accounting.md"
+    },
+    {
+      "id": "n-rsk-1",
+      "asset": "ngl",
+      "stage": "risk",
+      "status": "planned",
+      "title": "Component & Frac-Spread Portfolio Risk",
+      "built": "Generic scenario repricing engine requires only concrete NGL Instrument/Side implementations.",
+      "gap": "Component-level delta/gamma, frac-spread risk and NGL portfolio VaR once NGL Sides are qualified.",
+      "doc": "docs/front-to-back-coverage.md"
+    },
+    {
+      "id": "n-phy-1",
+      "asset": "ngl",
+      "stage": "physical",
+      "status": "planned",
+      "title": "Processing, Fractionation Yields & Cavern/Movement Ops",
+      "built": "Shared physical lifecycle and parcel/facility quantity frameworks defined as extension points.",
+      "gap": "Component measurement, gas processing and fractionation yields, residue gas/fuel/shrinkage allocation, cavern/terminal storage and pipeline/rail movements.",
+      "doc": "docs/parcel-cargo-accounting.md"
+    },
+    {
+      "id": "n-phy-2",
+      "asset": "ngl",
+      "stage": "physical",
+      "status": "unknown",
+      "unknownCategory": "Physical Protocols & Telemetry",
+      "title": "Plant-Specific Processing Agreements & Ethane Rejection Rules",
+      "built": "Zero default yields or composition conversions are inferred from an NGL product name.",
+      "gap": "Gas-plant POP/keep-whole/fee contracts, ethane recovery vs rejection elections and fractionator T&F fee schedules are plant- and contract-specific.",
+      "doc": "docs/parcel-cargo-accounting.md"
+    },
+    {
+      "id": "n-set-1",
+      "asset": "ngl",
+      "stage": "settlement",
+      "status": "planned",
+      "title": "Processor & Fractionator Statement Settlement",
+      "built": "Shared settlement terms and counterparty statement infrastructure in development.",
+      "gap": "Processor/fractionator statements, component-level settlement pricing and fee/shrinkage schedules.",
+      "doc": "docs/parcel-cargo-accounting.md"
+    },
+    {
+      "id": "n-acc-1",
+      "asset": "ngl",
+      "stage": "accounting",
+      "status": "planned",
+      "title": "NGL Component Inventory Costing & Financial Close",
+      "built": "Shared accounting-book and financial-close contract designed across asset classes.",
+      "gap": "Component inventory pools, processing cost allocation, COGS and shared financial close.",
+      "doc": "docs/parcel-cargo-accounting.md"
+    }
+  ],
+  "unknownUnknowns": [
+    {
+      "category": "Emerging Commodities & Environmental",
+      "examples": "24/7 hourly carbon-free energy certificates, clean hydrogen, ammonia, sustainable aviation fuel (SAF), regional carbon/compliance credits and renewable natural gas (RNG) attributes.",
+      "path": "Add a concrete Instrument/Side plus explicit unit and registry policy without modifying shared valuation or risk engines."
+    },
+    {
+      "category": "Bespoke Structured Deals & Side Letters",
+      "examples": "Data-center co-located behind-the-meter power tariffs, weather/outage-indexed strips, bespoke volumetric flex clauses or hybrid cross-commodity structured settlements.",
+      "path": "Compose reusable fixed/floating/operating Sides backed by an independent numerical acceptance oracle before booking."
+    },
+    {
+      "category": "Sudden Market Redesign & Regulatory Shocks",
+      "examples": "Emergency ISO price-cap revisions, negative-price settlement twists, sudden exchange contract splits/delistings or new cross-border carbon border adjustment charges.",
+      "path": "Bi-temporal versioned contracts and structured refusals isolate old vs new rules without rewriting historical closes."
+    },
+    {
+      "category": "Unexpected Counterparty & Operations Edge Cases",
+      "examples": "Force majeure curtailment rules, counterparty bankruptcy netting/novation twists, mid-voyage cargo re-routing or unannounced third-party operator statement format changes.",
+      "path": "Append-only revision history and explicit exception queues keep broken inputs visible instead of corrupting balances."
+    }
+  ],
+  "architecturalDefenses": [
+    {
+      "num": "01",
+      "title": "Structured Refusal Safety Net",
+      "desc": "When an unknown rule, missing fixing, unrecognized ISO charge code or unsupported contract arrives, LeanETRM refuses explicitly with diagnostics rather than silently producing a wrong P&L or risk number."
+    },
+    {
+      "num": "02",
+      "title": "Clean Extension Boundaries",
+      "desc": "Every new product derives from Instrument and composes concrete Sides; generic risk repricing, bi-temporal storage, RLS security and shared physical-lifecycle hooks apply automatically without core rewrites."
+    },
+    {
+      "num": "03",
+      "title": "AI-Maintainable Contract & Oracle Workflow",
+      "desc": "Explicit written contracts and independent numerical tests let your desk or implementation team plus AI agents specify, verify and land a bespoke contract cleanly instead of building shadow spreadsheets."
+    },
+    {
+      "num": "04",
+      "title": "Parallel Pilot Discovery Loop",
+      "desc": "Running LeanETRM beside a live desk through one month-end surfaces desk-specific Unknown Unknowns and converts them into named contracts and written comparisons before cutover."
+    }
+  ],
+  "deskPresets": [
+    {
+      "id": "gas-desk",
+      "label": "Physical & Financial Gas Desk",
+      "desc": "Futures/swaps, physical supply with swing/amendments, scheduling, billing & invoices, WACOG and pipeline EDI",
+      "ids": [
+        "c-cap-1",
+        "c-cap-2",
+        "c-prc-1",
+        "c-prc-2",
+        "c-rsk-1",
+        "c-rsk-2",
+        "c-rsk-3",
+        "g-cap-1",
+        "g-cap-2",
+        "g-cap-3",
+        "g-prc-1",
+        "g-prc-2",
+        "g-prc-3",
+        "g-rsk-1",
+        "g-phy-1",
+        "g-phy-2",
+        "g-phy-3",
+        "g-phy-4",
+        "g-set-1",
+        "g-acc-1",
+        "c-acc-3"
+      ]
+    },
+    {
+      "id": "power-ppa",
+      "label": "Power, PPA, Renewables & ISO Desk",
+      "desc": "PPAs, break-even pricing, thermal/battery/solar rights, HRCOs, RECs, ISO LMPs, FTRs and charge codes",
+      "ids": [
+        "c-cap-1",
+        "c-prc-1",
+        "c-prc-2",
+        "c-rsk-1",
+        "c-rsk-2",
+        "p-cap-1",
+        "p-cap-2",
+        "p-cap-3",
+        "p-cap-4",
+        "p-prc-1",
+        "p-prc-2",
+        "p-prc-3",
+        "p-prc-4",
+        "p-rsk-1",
+        "p-phy-1",
+        "p-phy-2",
+        "p-set-1",
+        "p-set-2",
+        "p-set-3"
+      ]
+    },
+    {
+      "id": "crude-desk",
+      "label": "Physical Crude, Parcels & Accounting Desk",
+      "desc": "Fixed/indexed physical crude, parcels & API MPMS 11.1 custody, invoicing, landed cost, shipping and close",
+      "ids": [
+        "c-cap-1",
+        "c-cap-2",
+        "c-prc-1",
+        "c-rsk-1",
+        "c-rsk-4",
+        "r-cap-1",
+        "r-prc-1",
+        "r-rsk-1",
+        "r-phy-1",
+        "r-phy-2",
+        "r-phy-3",
+        "r-phy-4",
+        "r-set-1",
+        "r-acc-1",
+        "c-acc-1",
+        "c-acc-3"
+      ]
+    },
+    {
+      "id": "multi-fin",
+      "label": "Multi-Commodity Financial, Risk & Enterprise",
+      "desc": "Futures, options, swaps, FX, vol surfaces, VaR/ES, P&L explain, exchange intake, margin, EOD, scale and reg reporting",
+      "ids": [
+        "c-cap-1",
+        "c-cap-2",
+        "c-cap-3",
+        "c-cap-4",
+        "c-cap-5",
+        "c-cap-8",
+        "c-prc-1",
+        "c-prc-2",
+        "c-prc-3",
+        "c-prc-4",
+        "c-prc-5",
+        "c-prc-7",
+        "c-rsk-1",
+        "c-rsk-2",
+        "c-rsk-3",
+        "c-rsk-4",
+        "c-rsk-5",
+        "c-rsk-6",
+        "c-phy-2",
+        "c-set-1",
+        "c-set-3"
+      ]
+    }
+  ]
+}

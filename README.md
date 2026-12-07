@@ -89,9 +89,19 @@ Four foundational contracts govern storage, pricing and risk across every desk:
 
 ## Feature inventory
 
-Inventory checked against this source tree on **2026-11-30**. Implemented
-capabilities are grouped below. Hosted activation is qualified separately; each
-linked guide defines the supported contract and limits.
+Inventory checked against this source tree on **2026-11-30**, with the graphical
+capability and roadmap matrix audited on **2026-12-07**. Implemented capabilities
+are grouped below. Hosted activation is qualified separately; each linked guide
+defines the supported contract and limits.
+
+[![LeanETRM front-to-back capability and roadmap heatmap](docs/images/capability-roadmap.svg)](docs/roadmap.md)
+
+- **GitHub zoomable breakdown (static):** [Graphical capability & roadmap map](docs/roadmap.md)
+  (generated from [docs/roadmap-data.json](docs/roadmap-data.json) by `tools/render_roadmap.py`),
+  with expandable per-asset tables and Known/Unknown Unknowns scoping gates.
+- **Interactive pivot explorer:** [leanetrm.com/roadmap](https://leanetrm.com/roadmap)
+  (paired site update; pivots by asset class, lifecycle stage, delivery horizon,
+  Known/Unknown Unknowns and a live Desk Fit Evaluator).
 
 [Integration PR #409](https://github.com/zerodrift/leanetrm/pull/409) is merged:
 schedule tables/pivots, facility diagrams, gas amendment/payment extensions,
@@ -969,6 +979,7 @@ automatically enrolled or ready to net.
 
 **Practitioner coverage**
 
+- [Graphical capability and roadmap map](docs/roadmap.md) (generated from [roadmap-data.json](docs/roadmap-data.json))
 - [Front-to-back workflow and commodity coverage](docs/front-to-back-coverage.md)
 - [Crude parcel, LNG cargo and NGL accounting](docs/parcel-cargo-accounting.md)
 - [ISO market topology, pricing nodes, multi-component LMPs and auction clearing marks](docs/iso-topology-and-lmp.md)
