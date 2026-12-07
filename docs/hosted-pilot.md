@@ -309,7 +309,11 @@ the backup taken before the upgrade.
   upgraded schema until cutover; queued jobs retain their engine fingerprint, so
   only matching-release workers claim `deterministic_binary64_v1` runs. To return
   to an earlier release after applying migration 0523, restore the pre-upgrade
-  backup.
+  backup. The hosted gateway template (`deploy/nginx.conf.template`) adds
+  matching `6m` (`6144 KiB`) and `12m` (`12288 KiB`) body limits and JSON `413`
+  responses for `POST /api/market-data/curve-grids` and
+  `POST /api/market-data/curve-grid-slabs`; re-render the gateway configuration
+  when deploying curve-grid write routes.
 
 ## Page assistant
 

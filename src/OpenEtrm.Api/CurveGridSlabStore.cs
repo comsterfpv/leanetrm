@@ -60,6 +60,11 @@ public sealed record CurveGridSlabRecord(
     CurveGridSlabHeader Header,
     CurveGridSlab Slab);
 
+public sealed record CurveGridSlabSummaryRecord(
+    CurveGridSlabHeader Header,
+    CurveGridSlabSummary Summary,
+    CurveGridSlab? Slab);
+
 /// <summary>
 /// Typed binary <see cref="NpgsqlDataReader"/> repository for P48B <c>market_data.curve_grids</c>
 /// and <c>market_data.curve_grid_slabs</c> (zero <c>row_to_json</c> / JSON re-parsing).
@@ -99,7 +104,7 @@ public sealed class CurveGridSlabStore(Guid catalog)
         command.Parameters.Add(new NpgsqlParameter { Value = tenorCount, NpgsqlDbType = NpgsqlDbType.Integer });
         command.Parameters.Add(new NpgsqlParameter { Value = CurveGridSlabCodec.TopologyFormat, NpgsqlDbType = NpgsqlDbType.Text });
         command.Parameters.Add(new NpgsqlParameter { Value = layoutHash, NpgsqlDbType = NpgsqlDbType.Bytea });
-        command.Parameters.Add(new NpgsqlParameter { Value = topologyPayload.ToArray(), NpgsqlDbType = NpgsqlDbType.Bytea });
+        command.Parameters.Add(new NpgsqlParameter { Value = UnwrapByteArray(topologyPayload), NpgsqlDbType = NpgsqlDbType.Bytea });
 
         await using var reader = await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, ct);
         if (!await reader.ReadAsync(ct))
@@ -227,7 +232,7 @@ public sealed class CurveGridSlabStore(Guid catalog)
         });
         command.Parameters.Add(new NpgsqlParameter { Value = CurveGridSlabCodec.PayloadFormat, NpgsqlDbType = NpgsqlDbType.Text });
         command.Parameters.Add(new NpgsqlParameter { Value = sha256, NpgsqlDbType = NpgsqlDbType.Bytea });
-        command.Parameters.Add(new NpgsqlParameter { Value = encodedPayload.ToArray(), NpgsqlDbType = NpgsqlDbType.Bytea });
+        command.Parameters.Add(new NpgsqlParameter { Value = UnwrapByteArray(encodedPayload), NpgsqlDbType = NpgsqlDbType.Bytea });
 
         await using var reader = await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, ct);
         if (!await reader.ReadAsync(ct))
@@ -300,7 +305,7 @@ public sealed class CurveGridSlabStore(Guid catalog)
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(role);
         if (fromDate > throughDate)
-            throw new MarketDataException("curve_grid_read_input", "fromDate must be on or before throughDate.");
+            throw new MarketDataException("curve_grid_read_input", "The start date must be on or before the end date.");
 
         await using var command = new NpgsqlCommand("""
             SELECT slab_id, definition_revision_id, grid_id, business_date,
@@ -324,31 +329,37 @@ public sealed class CurveGridSlabStore(Guid catalog)
         return headers.ToImmutable();
     }
 
-    public async Task<CurveGridSlabRecord?> ReadSlabById(
+    public async Task<CurveGridSlabSummaryRecord?> ReadSlabById(
         NpgsqlConnection connection,
+        DateOnly businessDate,
         Guid slabId,
         DateTimeOffset? cutoff,
+        bool includePoints,
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(connection);
         if (slabId == Guid.Empty)
             return null;
 
-        async Task<(CurveGridSlabHeader? Header, DateTimeOffset? KnownFrom, byte[]? Payload, Guid GridId, DateOnly BusinessDate, string Role)?> Fetch()
+        // Step 1: Metadata-only lookup by exact partitioned primary key (catalog_id, business_date, slab_id).
+        // Prunes to the single monthly partition and NEVER fetches or double-transfers s.payload before
+        // visibility, certification, and cutoff checks succeed.
+        async Task<(CurveGridSlabHeader? Header, DateTimeOffset? KnownFrom, Guid GridId, string Role)?> FetchMetadata()
         {
             await using var command = new NpgsqlCommand("""
                 SELECT s.slab_id, s.definition_revision_id, s.grid_id, s.business_date,
                        s.source_code::text, s.source_event_id, s.source_revision_id,
                        s.role, s.publication_state, s.observed_at::timestamptz, s.received_at::timestamptz,
                        s.corrects_slab_id, s.publication_order, k.known_from,
-                       s.payload_format, s.payload_sha256, s.payload
+                       s.payload_format, s.payload_sha256
                 FROM market_data.curve_grid_slabs s
                 LEFT JOIN market_data.curve_grid_slab_knowledge_receipts k
                   ON (k.catalog_id, k.business_date, k.publication_order, k.publication_xid)
                    = (s.catalog_id, s.business_date, s.publication_order, s.publication_xid)
-                WHERE s.catalog_id = $1 AND s.slab_id = $2
+                WHERE s.catalog_id = $1 AND s.business_date = $2 AND s.slab_id = $3
                 """, connection);
             command.Parameters.Add(new NpgsqlParameter { Value = catalog, NpgsqlDbType = NpgsqlDbType.Uuid });
+            command.Parameters.Add(new NpgsqlParameter { Value = businessDate, NpgsqlDbType = NpgsqlDbType.Date });
             command.Parameters.Add(new NpgsqlParameter { Value = slabId, NpgsqlDbType = NpgsqlDbType.Uuid });
 
             await using var reader = await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, ct);
@@ -358,7 +369,7 @@ public sealed class CurveGridSlabStore(Guid catalog)
             var id = reader.GetGuid(0);
             var defRev = reader.GetGuid(1);
             var gridId = reader.GetGuid(2);
-            var businessDate = reader.GetFieldValue<DateOnly>(3);
+            var day = reader.GetFieldValue<DateOnly>(3);
             var sourceCode = reader.GetString(4);
             var sourceEventId = reader.GetString(5);
             var sourceRevisionId = reader.GetString(6);
@@ -371,28 +382,30 @@ public sealed class CurveGridSlabStore(Guid catalog)
             DateTimeOffset? knownFrom = reader.IsDBNull(13) ? null : reader.GetFieldValue<DateTimeOffset>(13);
             var payloadFormat = reader.GetString(14);
             var payloadSha256 = reader.GetFieldValue<byte[]>(15);
-            var payloadBytes = reader.GetFieldValue<byte[]>(16);
 
             if (knownFrom is not { } certifiedKnownFrom)
-                return (null, null, null, gridId, businessDate, role);
+                return (null, null, gridId, role);
 
             var header = new CurveGridSlabHeader(
-                id, defRev, gridId, businessDate, sourceCode, sourceEventId, sourceRevisionId,
+                id, defRev, gridId, day, sourceCode, sourceEventId, sourceRevisionId,
                 role, pubState, observedAt, receivedAt, correctsSlabId, pubOrder,
                 certifiedKnownFrom, payloadFormat, ImmutableCollectionsMarshal.AsImmutableArray(payloadSha256));
-            return (header, certifiedKnownFrom, payloadBytes, gridId, businessDate, role);
+            return (header, certifiedKnownFrom, gridId, role);
         }
 
-        var found = await Fetch();
+        var found = await FetchMetadata();
         if (found is null)
             return null;
 
         if (found.Value.KnownFrom is null)
         {
-            // Trigger commit-time knowledge certification via the security-definer header reader, then re-read.
+            // Never perform certification writes during a historical cutoff read; an uncertified slab
+            // has no certified knowledge timestamp at or before an explicit historical cutoff.
+            if (cutoff is not null)
+                return null;
             var dbNow = await ReadDatabaseClock(connection, ct);
-            _ = await ReadSlabHeadersInRange(connection, found.Value.GridId, found.Value.BusinessDate, found.Value.BusinessDate, found.Value.Role, dbNow, ct);
-            found = await Fetch();
+            _ = await ReadSlabHeadersInRange(connection, found.Value.GridId, businessDate, businessDate, found.Value.Role, dbNow, ct);
+            found = await FetchMetadata();
             if (found is null || found.Value.Header is null || found.Value.KnownFrom is null)
                 return null;
         }
@@ -409,13 +422,45 @@ public sealed class CurveGridSlabStore(Guid catalog)
         if (grid is null)
             return null;
 
+        // Step 2: Fetch s.payload exactly once by partitioned primary key after all visibility checks succeed.
+        await using var payloadCmd = new NpgsqlCommand("""
+            SELECT s.payload
+            FROM market_data.curve_grid_slabs s
+            WHERE s.catalog_id = $1 AND s.business_date = $2 AND s.slab_id = $3
+            """, connection);
+        payloadCmd.Parameters.Add(new NpgsqlParameter { Value = catalog, NpgsqlDbType = NpgsqlDbType.Uuid });
+        payloadCmd.Parameters.Add(new NpgsqlParameter { Value = businessDate, NpgsqlDbType = NpgsqlDbType.Date });
+        payloadCmd.Parameters.Add(new NpgsqlParameter { Value = slabId, NpgsqlDbType = NpgsqlDbType.Uuid });
+
+        await using var payloadReader = await payloadCmd.ExecuteReaderAsync(CommandBehavior.SequentialAccess, ct);
+        if (!await payloadReader.ReadAsync(ct))
+            return null;
+        var payloadBytes = payloadReader.GetFieldValue<byte[]>(0);
+
+        if (!includePoints)
+        {
+            var summary = CurveGridSlabCodec.InspectSummary(
+                payloadBytes,
+                grid.NodeCount,
+                grid.TenorCount,
+                grid.LayoutSha256.AsSpan(),
+                header.PayloadSha256.AsSpan());
+            return new CurveGridSlabSummaryRecord(header, summary, null);
+        }
+
         var slab = CurveGridSlabCodec.Decode(
-            found.Value.Payload!,
+            payloadBytes,
             grid.NodeCount,
             grid.TenorCount,
             grid.LayoutSha256.AsSpan(),
             header.PayloadSha256.AsSpan());
-        return new CurveGridSlabRecord(header, slab);
+        var fullSummary = new CurveGridSlabSummary(
+            slab.NodeCount,
+            slab.TenorCount,
+            slab.QuotedCount,
+            slab.GridHash,
+            slab.PayloadSha256);
+        return new CurveGridSlabSummaryRecord(header, fullSummary, slab);
     }
 
     public static async Task<DateTimeOffset> ReadDatabaseClock(NpgsqlConnection connection, CancellationToken ct)
@@ -448,6 +493,13 @@ public sealed class CurveGridSlabStore(Guid catalog)
                 $"Curve grid slab dimensions ({slab.NodeCount} x {slab.TenorCount}) do not match expected ({expectedNodeCount} x {expectedTenorCount}).");
         return slab;
     }
+
+    private static byte[] UnwrapByteArray(ReadOnlyMemory<byte> memory) =>
+        MemoryMarshal.TryGetArray(memory, out var segment)
+        && segment.Offset == 0
+        && segment.Count == segment.Array!.Length
+            ? segment.Array
+            : memory.ToArray();
 
     private static CurveGridSlabHeader ReadHeader(NpgsqlDataReader reader) => new(
         reader.GetGuid(0),

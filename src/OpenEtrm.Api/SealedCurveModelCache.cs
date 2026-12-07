@@ -6,8 +6,14 @@ namespace OpenEtrm.Api;
 
 /// <summary>
 /// Strict immutable revision identity for caching compiled <see cref="CurveModel"/> instances (P48B).
+/// Includes the exact pinned reference catalog and revision so distinct reference pins can never collide.
 /// </summary>
-public readonly record struct SealedCurveModelKey(Guid CatalogId, Guid DefinitionRevisionId, long Generation);
+public readonly record struct SealedCurveModelKey(
+    Guid CatalogId,
+    Guid DefinitionRevisionId,
+    long Generation,
+    Guid ReferenceCatalogId,
+    Guid ReferenceRevisionId);
 
 /// <summary>
 /// Bounded, thread-safe O(1) LRU cache for immutable sealed <see cref="CurveModel"/> revisions.
@@ -20,7 +26,6 @@ public sealed class SealedCurveModelCache
 
     private readonly record struct CacheEntry(
         SealedCurveModelKey Key,
-        ReferenceRevision? ReferenceRevision,
         CurveModel Model);
 
     private readonly int capacity;
@@ -56,7 +61,9 @@ public sealed class SealedCurveModelCache
         string.Equals(revisionState, "sealed", StringComparison.Ordinal)
         && key.CatalogId != Guid.Empty
         && key.DefinitionRevisionId != Guid.Empty
-        && key.Generation >= 0;
+        && key.Generation >= 0
+        && key.ReferenceCatalogId != Guid.Empty
+        && key.ReferenceRevisionId != Guid.Empty;
 
     internal static bool TryReadRevisionGeneration(JsonElement revisionRow, out long generation)
     {
@@ -76,8 +83,7 @@ public sealed class SealedCurveModelCache
     public bool TryGet(
         SealedCurveModelKey key,
         string? revisionState,
-        out CurveModel? model,
-        ReferenceRevision? expectedReference = null)
+        out CurveModel? model)
     {
         // Draft/non-sealed revisions are NEVER served from cache.
         if (!IsCacheable(key, revisionState))
@@ -88,8 +94,7 @@ public sealed class SealedCurveModelCache
 
         lock (gate)
         {
-            if (entries.TryGetValue(key, out var node)
-                && (expectedReference is null || node.Value.ReferenceRevision == expectedReference))
+            if (entries.TryGetValue(key, out var node))
             {
                 PromoteToFront(node);
                 Interlocked.Increment(ref hits);
@@ -106,8 +111,7 @@ public sealed class SealedCurveModelCache
     public bool TryAdd(
         SealedCurveModelKey key,
         string? revisionState,
-        CurveModel model,
-        ReferenceRevision? referenceRevision = null)
+        CurveModel model)
     {
         ArgumentNullException.ThrowIfNull(model);
         if (!IsCacheable(key, revisionState))
@@ -117,12 +121,12 @@ public sealed class SealedCurveModelCache
         {
             if (entries.TryGetValue(key, out var existing))
             {
-                existing.Value = new CacheEntry(key, referenceRevision, model);
+                existing.Value = new CacheEntry(key, model);
                 PromoteToFront(existing);
                 return true;
             }
 
-            InsertAtFrontAndEvict(new CacheEntry(key, referenceRevision, model));
+            InsertAtFrontAndEvict(new CacheEntry(key, model));
             return true;
         }
     }
@@ -130,8 +134,7 @@ public sealed class SealedCurveModelCache
     public CurveModel GetOrAdd(
         SealedCurveModelKey key,
         string? revisionState,
-        Func<CurveModel> factory,
-        ReferenceRevision? referenceRevision = null)
+        Func<CurveModel> factory)
     {
         ArgumentNullException.ThrowIfNull(factory);
 
@@ -141,8 +144,7 @@ public sealed class SealedCurveModelCache
 
         lock (gate)
         {
-            if (entries.TryGetValue(key, out var existing)
-                && (referenceRevision is null || existing.Value.ReferenceRevision == referenceRevision))
+            if (entries.TryGetValue(key, out var existing))
             {
                 PromoteToFront(existing);
                 Interlocked.Increment(ref hits);
@@ -156,21 +158,13 @@ public sealed class SealedCurveModelCache
 
         lock (gate)
         {
-            if (entries.TryGetValue(key, out var raced)
-                && (referenceRevision is null || raced.Value.ReferenceRevision == referenceRevision))
+            if (entries.TryGetValue(key, out var raced))
             {
                 PromoteToFront(raced);
                 return raced.Value.Model;
             }
 
-            if (entries.TryGetValue(key, out var prior))
-            {
-                prior.Value = new CacheEntry(key, referenceRevision, built);
-                PromoteToFront(prior);
-                return built;
-            }
-
-            InsertAtFrontAndEvict(new CacheEntry(key, referenceRevision, built));
+            InsertAtFrontAndEvict(new CacheEntry(key, built));
             return built;
         }
     }

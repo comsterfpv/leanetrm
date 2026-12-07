@@ -662,8 +662,8 @@ app.Use((context,next)=>
         size.MaxRequestBodySize=CrudeParcelCostSources.MaximumRequestBytes;
     if(size is {IsReadOnly:false}&&PortfolioRiskBatch.UsesBatchBodyLimit(path))
         size.MaxRequestBodySize=PortfolioRiskBatch.MaximumRequestBytes;
-    if(size is {IsReadOnly:false}&&CurveGridSlabRoutes.UsesLargeBodyLimit(path))
-        size.MaxRequestBodySize=CurveGridSlabRoutes.MaximumRequestBytes;
+    if(size is {IsReadOnly:false}&&CurveGridSlabRoutes.TryGetLargeBodyLimit(context.Request.Method,path,out var curveGridLimit))
+        size.MaxRequestBodySize=curveGridLimit;
     if(size is {IsReadOnly:false}&&(
         path.Equals("/api/exchange-intake/import/settlements",StringComparison.Ordinal)||
         path.Equals("/api/exchange-intake/import/clearing-statements",StringComparison.Ordinal)||

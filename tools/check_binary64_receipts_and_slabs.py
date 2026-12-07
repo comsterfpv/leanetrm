@@ -670,6 +670,13 @@ def main() -> None:
                 "numericalPolicy": BINARY64_POLICY,
                 "binary64Receipt": {**valid_receipt, "policyId": EXACT_POLICY},
             },
+            {
+                "numericalPolicy": BINARY64_POLICY,
+                "binary64Receipt": {
+                    **valid_receipt,
+                    "cancellationWarningDigitsThreshold": 16.5,
+                },
+            },
         ]
         for bad_payload in bad_payloads:
             res = run_sql(
@@ -698,6 +705,13 @@ def main() -> None:
         assert (
             mut_receipt.returncode != 0 and "risk_job_immutable" in mut_receipt.stderr
         ), mut_receipt.stderr
+        # Non-portfolio convention summaries must omit portfolio numericalPolicy.
+        fit_summary_has_policy = query(
+            "SELECT (risk.summary_inline_report(jsonb_populate_record(NULL::risk.jobs, "
+            "jsonb_build_object('request', jsonb_build_object('convention','vol_surface_fit_v1','engineVersion','v1'), "
+            "'numerical_policy','exact_rational_portfolio_repricing_v1'))) ? 'numericalPolicy')::text;"
+        )
+        assert fit_summary_has_policy == "false", fit_summary_has_policy
         check(
             "risk.jobs CHECK constraints, risk.guard_inputs immutability, and risk.submit/finish guards enforce binary64 receipt invariants"
         )
@@ -754,7 +768,7 @@ def main() -> None:
             json.dumps(
                 {
                     "connectionFile": str(worker_conn_file),
-                    "leaseSeconds": 30,
+                    "leaseSeconds": 60,
                     "pollSeconds": 1,
                     "timeoutSeconds": 60,
                 }
@@ -1009,11 +1023,34 @@ def main() -> None:
             {"requestId": str(uuid4()), "request": unsupported_book_a_req},
             expected=422,
         )
+        err_job_fx_b64 = risk.call(
+            "portfolio/risk/jobs",
+            {
+                "requestId": str(uuid4()),
+                "request": {
+                    **b64_req,
+                    "reportingFx": {
+                        "currency": {
+                            "revision": {
+                                "catalogId": manifest["referenceCatalogId"],
+                                "revisionId": manifest["referenceRevisionId"],
+                            },
+                            "code": "usd",
+                        },
+                        "numericalPolicy": "fx_exact_v1",
+                        "valuePolicy": "fx_declared_current_pv_v1",
+                        "paths": [],
+                    },
+                },
+            },
+            expected=422,
+        )
         check(
-            "unsupported policies, detail modes, and instruments (FuturesContract) refuse with HTTP 422 unsupported_numerical_policy without fallback",
+            "unsupported policies, detail modes, binary64+FX jobs, and instruments (FuturesContract) refuse with HTTP 422 unsupported_numerical_policy without fallback",
             err_sync_a["code"] == "unsupported_numerical_policy"
-            and err_job_a["code"] == "unsupported_numerical_policy",
-            (err_sync_a, err_job_a),
+            and err_job_a["code"] == "unsupported_numerical_policy"
+            and err_job_fx_b64["code"] == "unsupported_numerical_policy",
+            (err_sync_a, err_job_a, err_job_fx_b64),
         )
 
         # Queued POST /api/portfolio/risk/jobs + D238 replay + conflict + RiskWorker execution!
@@ -1053,11 +1090,88 @@ def main() -> None:
                 f"FROM risk.jobs WHERE id='{queued_b64['id']}';"
             )
         )
+        # Also verify a real chunked-report binary64 job via risk.stage_report_chunk + risk.finish
+        # persists binary64_receipt and returns underStatedPricingPolicy=False, statedPricingPolicyId=None.
+        chunked_b64_job = submit_sql(
+            {
+                **b64_sql_req,
+                "pricingPolicy": exact_req["pricingPolicy"],
+                "engineVersion": "synthetic_chunked_b64_v1",
+            },
+            pre_frame,
+        )
+        chunked_claim = json.loads(
+            query(
+                "SET SESSION AUTHORIZATION preview_risk_worker;"
+                "SELECT risk.claim(30,'synthetic_chunked_b64_v1');"
+            )
+        )
+        assert chunked_claim["jobId"] == chunked_b64_job["jobId"]
+        chunk_0_sha = hashlib.sha256(b"{" + b" " * 1048575).hexdigest()
+        chunk_1m_sha = hashlib.sha256(b" " * 1048576).hexdigest()
+        tail_sha = hashlib.sha256(b"}").hexdigest()
+        manifest_parts = (
+            [{"index": 0, "bytes": 1048576, "sha256": chunk_0_sha}]
+            + [
+                {"index": i, "bytes": 1048576, "sha256": chunk_1m_sha}
+                for i in range(1, 8)
+            ]
+            + [{"index": 8, "bytes": 1, "sha256": tail_sha}]
+        )
+        manifest_digest = hashlib.sha256(
+            (
+                "risk_report_utf8_chunks_v1\n"
+                + "".join(
+                    f"{p['index']}:{p['bytes']}:{p['sha256']}\n" for p in manifest_parts
+                )
+            ).encode("utf-8")
+        ).hexdigest()
+        stage_sql = (
+            "SET SESSION AUTHORIZATION preview_risk_worker; BEGIN;\n"
+            + f"SELECT risk.stage_report_chunk('{chunked_b64_job['jobId']}','{chunked_claim['leaseToken']}',0,"
+            f"convert_to('{{' || repeat(' ', 1048575), 'UTF8'),'{chunk_0_sha}');\n"
+            + "\n".join(
+                f"SELECT risk.stage_report_chunk('{chunked_b64_job['jobId']}','{chunked_claim['leaseToken']}',{i},"
+                f"convert_to(repeat(' ', 1048576), 'UTF8'),'{chunk_1m_sha}');"
+                for i in range(1, 8)
+            )
+            + f"\nSELECT risk.stage_report_chunk('{chunked_b64_job['jobId']}','{chunked_claim['leaseToken']}',8,"
+            f"convert_to('}}', 'UTF8'),'{tail_sha}');\nCOMMIT;"
+        )
+        query(stage_sql)
+        chunked_payload = {
+            "reportStorage": {
+                "protocol": "risk_report_utf8_chunks_v1",
+                "digest": manifest_digest,
+                "bytes": 8 * 1048576 + 1,
+                "chunks": manifest_parts,
+            },
+            "summary": {
+                "numericalPolicy": BINARY64_POLICY,
+                "binary64Receipt": valid_receipt,
+                "inputs": {"pricingPolicy": exact_req["pricingPolicy"]},
+            },
+        }
+        assert (
+            query(
+                f"SET SESSION AUTHORIZATION preview_risk_worker;"
+                f"SELECT risk.finish('{chunked_b64_job['jobId']}','{chunked_claim['leaseToken']}',"
+                f"{json_literal(chunked_payload)},NULL);"
+            )
+            == "completed"
+        )
+        done_chunked_b64 = risk.call("portfolio/risk/jobs/" + chunked_b64_job["jobId"])
+
         check(
-            "RiskWorker executes binary64 job, persists numerical_policy & binary64_receipt, and matches synchronous result",
+            "RiskWorker executes binary64 job, persists numerical_policy & binary64_receipt, matches synchronous result, and excludes binary64 from stated exact-policy flags",
             done_b64["state"] == "completed"
             and done_b64["numericalPolicy"] == BINARY64_POLICY
             and done_b64["binary64Receipt"] == receipt_sync
+            and done_b64["underStatedPricingPolicy"] is False
+            and done_b64["statedPricingPolicyId"] is None
+            and done_chunked_b64["numericalPolicy"] == BINARY64_POLICY
+            and done_chunked_b64["underStatedPricingPolicy"] is False
+            and done_chunked_b64["statedPricingPolicyId"] is None
             and done_b64["result"]["books"] == b64_sync["books"]
             and done_b64["result"]["factors"] == b64_sync["factors"]
             and done_b64["result"]["binary64Receipt"] == receipt_sync
@@ -1067,11 +1181,15 @@ def main() -> None:
             and db_row["receipt"] == receipt_sync
             and done_exact["state"] == "completed"
             and done_exact["numericalPolicy"] == EXACT_POLICY
-            and done_exact["binary64Receipt"] is None,
+            and done_exact["binary64Receipt"] is None
+            and done_exact["underStatedPricingPolicy"] is True
+            and done_exact["statedPricingPolicyId"] == "base",
             (
-                done_b64.get("binary64Receipt"),
-                db_row,
-                done_exact.get("numericalPolicy"),
+                done_b64.get("underStatedPricingPolicy"),
+                done_b64.get("statedPricingPolicyId"),
+                done_chunked_b64.get("underStatedPricingPolicy"),
+                done_exact.get("underStatedPricingPolicy"),
+                done_exact.get("statedPricingPolicyId"),
             ),
         )
 
@@ -1098,11 +1216,24 @@ def main() -> None:
             f"WHERE catalog_id='{manifest['referenceCatalogId']}' "
             f"AND revision_id='{manifest['referenceRevisionId']}' ORDER BY code LIMIT 1;"
         )
+        # Seal a 2026-2027 definition revision for active grids and a 2027-2028 revision for M2 visibility tests.
+        grid_rev = str(uuid4())
+        future_rev = str(uuid4())
+        query(
+            f"BEGIN;"
+            f"INSERT INTO market_data.revisions VALUES ('{catalog}','{grid_rev}','{manifest['referenceCatalogId']}','{manifest['referenceRevisionId']}','draft',0);"
+            f"INSERT INTO market_data.revision_periods VALUES ('{catalog}','{grid_rev}','2026-01-01','2027-12-31');"
+            f"UPDATE market_data.revisions SET state='sealed' WHERE (catalog_id,id)=('{catalog}','{grid_rev}');"
+            f"INSERT INTO market_data.revisions VALUES ('{catalog}','{future_rev}','{manifest['referenceCatalogId']}','{manifest['referenceRevisionId']}','draft',0);"
+            f"INSERT INTO market_data.revision_periods VALUES ('{catalog}','{future_rev}','2027-01-01','2028-01-01');"
+            f"UPDATE market_data.revisions SET state='sealed' WHERE (catalog_id,id)=('{catalog}','{future_rev}');"
+            f"COMMIT;"
+        )
         grid_id = str(uuid4())
         topology_bytes = b"ftr_topology_v1:http_route_check_4x3"
         layout_hash = hashlib.sha256(topology_bytes).digest()
         define_payload = {
-            "definitionRevisionId": revision,
+            "definitionRevisionId": grid_rev,
             "gridId": grid_id,
             "code": "http_ftr_grid_4x3",
             "quoteCode": quote_code,
@@ -1208,7 +1339,7 @@ def main() -> None:
             },
             expected=422,
         )
-        assert transposed_err["code"] == "curve_grid_slab_bounds", transposed_err
+        assert transposed_err["code"] == "curve_grid_slab_payload", transposed_err
 
         pub1 = approver.call("market-data/curve-grid-slabs", slab1_req)
         pub1_replay = approver.call(
@@ -1227,8 +1358,10 @@ def main() -> None:
             },
             expected=409,
         )
-        # Trigger certification via summary read on slab1 and capture exact D375 cutoff between slab1 and slab2.
-        slab1_summary = viewer.call(f"market-data/curve-grid-slabs/{slab1_id}")
+        # Trigger certification via summary read on slab1 (with explicit businessDate) and capture D375 cutoff.
+        slab1_summary = viewer.call(
+            f"market-data/curve-grid-slabs/{slab1_id}?businessDate=2026-07-15"
+        )
         cutoff_between = slab1_summary["header"]["knownFrom"]
         time.sleep(0.05)
 
@@ -1245,6 +1378,63 @@ def main() -> None:
                 "payloadSha256": v2_sha.hex(),
             },
         )
+        # Publish a different slab with the exact same slab2_id on a different businessDate (2026-07-16).
+        day2_vals = list(v1_vals)
+        day2_vals[0] = 55_500_000
+        day2_bytes, day2_sha = encode_slab_i64e6_v1(4, 3, layout_hash, day2_vals)
+        pub_day2_same_id = approver.call(
+            "market-data/curve-grid-slabs",
+            {
+                **slab1_req,
+                "businessDate": "2026-07-16",
+                "slabId": slab2_id,
+                "sourceEventId": "http_evt_day2",
+                "sourceRevisionId": "rev1",
+                "observedAt": "2026-07-16T20:00:00Z",
+                "receivedAt": "2026-07-16T20:01:00Z",
+                "payloadBase64": base64.b64encode(day2_bytes).decode("ascii"),
+                "payloadSha256": day2_sha.hex(),
+            },
+        )
+        assert (
+            pub_day2_same_id["slabId"] == slab2_id
+            and pub_day2_same_id["replayed"] is False
+        )
+
+        # Define a grid on future_rev (effective 2027-01-01..2028-01-01) and publish a 2026-07-15 slab to prove
+        # working-mode ?knownAt= binds security.use_market_context and hides revisions not effective for that date.
+        future_grid_id = str(uuid4())
+        future_topo = b"ftr_topology_v1:future_rev_4x3"
+        future_hash = hashlib.sha256(future_topo).digest()
+        approver.call(
+            "market-data/curve-grids",
+            {
+                **define_payload,
+                "definitionRevisionId": future_rev,
+                "gridId": future_grid_id,
+                "code": "http_future_grid_4x3",
+                "topologyBase64": base64.b64encode(future_topo).decode("ascii"),
+                "layoutSha256": future_hash.hex(),
+            },
+        )
+        future_slab_id = str(uuid4())
+        future_bytes, future_sha = encode_slab_i64e6_v1(4, 3, future_hash, v1_vals)
+        approver.call(
+            "market-data/curve-grid-slabs",
+            {
+                **slab1_req,
+                "slabId": future_slab_id,
+                "gridId": future_grid_id,
+                "sourceEventId": "http_future_evt",
+                "payloadBase64": base64.b64encode(future_bytes).decode("ascii"),
+                "payloadSha256": future_sha.hex(),
+            },
+        )
+        time.sleep(0.05)
+        cutoff_after_all = query(
+            "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"');"
+        )
+
         prelim_after_final = approver.call(
             "market-data/curve-grid-slabs",
             {
@@ -1269,7 +1459,7 @@ def main() -> None:
             (pub1, pub1_replay, pub1_conflict, pub2, prelim_after_final),
         )
 
-        # GET /headers: current vs D375 historical cutoff, paging, and refusal of missing role / unknown query params.
+        # GET /headers: current vs D375 historical cutoff, paging, future-revision hiding, and refusal of missing role / unknown query params.
         viewer.call(
             f"market-data/curve-grid-slabs/headers?gridId={grid_id}&fromDate=2026-07-01&toDate=2026-07-31",
             expected=422,
@@ -1279,18 +1469,21 @@ def main() -> None:
             expected=422,
         )
         headers_current = viewer.call(
-            f"market-data/curve-grid-slabs/headers?gridId={grid_id}&fromDate=2026-07-01&toDate=2026-07-31&role=daily_settlement&limit=1&offset=0"
+            f"market-data/curve-grid-slabs/headers?gridId={grid_id}&fromDate=2026-07-15&toDate=2026-07-15&role=daily_settlement&limit=1&offset=0"
         )
-
         headers_historical = viewer.call(
-            f"market-data/curve-grid-slabs/headers?gridId={grid_id}&fromDate=2026-07-01&toDate=2026-07-31"
+            f"market-data/curve-grid-slabs/headers?gridId={grid_id}&fromDate=2026-07-15&toDate=2026-07-15"
             f"&role=daily_settlement&knownAt={quote(cutoff_between, safe='')}&limit=10&offset=0"
         )
         headers_empty_page = viewer.call(
-            f"market-data/curve-grid-slabs/headers?gridId={grid_id}&fromDate=2026-07-01&toDate=2026-07-31&role=daily_settlement&limit=1&offset=1"
+            f"market-data/curve-grid-slabs/headers?gridId={grid_id}&fromDate=2026-07-15&toDate=2026-07-15&role=daily_settlement&limit=1&offset=1"
+        )
+        headers_future_hidden = viewer.call(
+            f"market-data/curve-grid-slabs/headers?gridId={future_grid_id}&fromDate=2026-07-15&toDate=2026-07-15"
+            f"&role=daily_settlement&knownAt={quote(cutoff_after_all, safe='')}&limit=10&offset=0"
         )
         check(
-            "GET /api/market-data/curve-grid-slabs/headers enforces explicit role, paging, and D375 historical cutoff isolation",
+            "GET /api/market-data/curve-grid-slabs/headers enforces explicit role, paging, and D375 historical cutoff & revision isolation",
             headers_current["totalCount"] == 1
             and headers_current["knowledgeMode"] == "current"
             and headers_current["items"][0]["slabId"] == slab2_id
@@ -1298,32 +1491,58 @@ def main() -> None:
             and headers_historical["totalCount"] == 1
             and headers_historical["knowledgeMode"] == "historical_cutoff"
             and headers_historical["items"][0]["slabId"] == slab1_id
-            and headers_empty_page["items"] == [],
-            (headers_current, headers_historical, headers_empty_page),
+            and headers_empty_page["items"] == []
+            and headers_future_hidden["totalCount"] == 0,
+            (
+                headers_current,
+                headers_historical,
+                headers_empty_page,
+                headers_future_hidden,
+            ),
         )
 
-        # GET /{slabId}: summary-only default (no unpaged point dump), bounded slice with exact null vs '0',
-        # partial/oversized slice refusals, and D375 cutoff hiding post-cutoff slab2.
-        slab2_summary = viewer.call(f"market-data/curve-grid-slabs/{slab2_id}")
+        # GET /{slabId}: require explicit businessDate, disambiguate identical slabId across dates,
+        # summary-only default (zero point-array dump), bounded slice with exact null vs '0',
+        # partial/oversized slice refusals, and D375 cutoff hiding post-cutoff slab2 & future_rev slab.
+        missing_bdate = viewer.call(
+            f"market-data/curve-grid-slabs/{slab2_id}", expected=422
+        )
+        assert missing_bdate["code"] == "curve_grid_read_input", missing_bdate
+
+        slab2_summary = viewer.call(
+            f"market-data/curve-grid-slabs/{slab2_id}?businessDate=2026-07-15"
+        )
         slab2_slice = viewer.call(
-            f"market-data/curve-grid-slabs/{slab2_id}?nodeStart=0&nodeCount=2"
+            f"market-data/curve-grid-slabs/{slab2_id}?businessDate=2026-07-15&nodeStart=0&nodeCount=2"
+        )
+        slab2_day2_slice = viewer.call(
+            f"market-data/curve-grid-slabs/{slab2_id}?businessDate=2026-07-16&nodeStart=0&nodeCount=1"
         )
         viewer.call(
-            f"market-data/curve-grid-slabs/{slab2_id}?nodeStart=0", expected=422
+            f"market-data/curve-grid-slabs/{slab2_id}?businessDate=2026-07-15&nodeStart=0",
+            expected=422,
         )
         viewer.call(
-            f"market-data/curve-grid-slabs/{slab2_id}?nodeStart=0&nodeCount=300",
+            f"market-data/curve-grid-slabs/{slab2_id}?businessDate=2026-07-15&nodeStart=0&nodeCount=300",
             expected=422,
         )
         hidden_slab2 = viewer.call(
-            f"market-data/curve-grid-slabs/{slab2_id}?knownAt={quote(cutoff_between, safe='')}",
+            f"market-data/curve-grid-slabs/{slab2_id}?businessDate=2026-07-15&knownAt={quote(cutoff_between, safe='')}",
+            expected=404,
+        )
+        hidden_day2_at_earlier = viewer.call(
+            f"market-data/curve-grid-slabs/{slab2_id}?businessDate=2026-07-16&knownAt={quote(cutoff_between, safe='')}",
+            expected=404,
+        )
+        hidden_future_slab = viewer.call(
+            f"market-data/curve-grid-slabs/{future_slab_id}?businessDate=2026-07-15&knownAt={quote(cutoff_after_all, safe='')}",
             expected=404,
         )
         visible_slab1 = viewer.call(
-            f"market-data/curve-grid-slabs/{slab1_id}?knownAt={quote(cutoff_between, safe='')}&nodeStart=0&nodeCount=1"
+            f"market-data/curve-grid-slabs/{slab1_id}?businessDate=2026-07-15&knownAt={quote(cutoff_between, safe='')}&nodeStart=0&nodeCount=1"
         )
         check(
-            "GET /api/market-data/curve-grid-slabs/{slabId} serves summary without unpaged dump, bounded node slices with explicit null vs '0', and D375 cutoff hiding",
+            "GET /api/market-data/curve-grid-slabs/{slabId} requires businessDate PK, disambiguates cross-date slabId, serves summary & bounded slices, and enforces D375 cutoff & revision isolation",
             slab2_summary["slice"] is None
             and slab2_summary["summary"]["pointCount"] == 12
             and slab2_summary["summary"]["quotedCount"] == 10
@@ -1333,10 +1552,20 @@ def main() -> None:
             and slab2_slice["slice"]["nodes"][0]["values"]
             == ["39.75", "36.5", "37.125"]
             and slab2_slice["slice"]["nodes"][1]["values"] == ["-2.5", None, "0"]
+            and slab2_day2_slice["slice"]["nodes"][0]["values"]
+            == ["55.5", "36.5", "37.125"]
             and hidden_slab2["code"] == "curve_grid_slab_missing"
+            and hidden_day2_at_earlier["code"] == "curve_grid_slab_missing"
+            and hidden_future_slab["code"] == "curve_grid_slab_missing"
             and visible_slab1["slice"]["nodes"][0]["values"]
             == ["35.25", "36.5", "37.125"],
-            (slab2_summary["summary"], slab2_slice["slice"], hidden_slab2),
+            (
+                slab2_summary["summary"],
+                slab2_slice["slice"],
+                slab2_day2_slice["slice"],
+                hidden_slab2,
+                hidden_future_slab,
+            ),
         )
 
         # Historical-view write refusal on CurveGridSlabRoutes.

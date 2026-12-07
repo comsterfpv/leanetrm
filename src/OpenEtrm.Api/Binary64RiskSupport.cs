@@ -42,6 +42,7 @@ public sealed record Binary64ReceiptPayload(
             || receipt.TranscendentalPolicy != DeterministicBinary64.TranscendentalPolicyId
             || !double.IsFinite(receipt.CancellationWarningDigitsThreshold)
             || receipt.CancellationWarningDigitsThreshold <= 0.0
+            || receipt.CancellationWarningDigitsThreshold > 16.0
             || receipt.MaxDegreeOfParallelism < 1
             || receipt.CancellationWarningCount < 0)
         {
@@ -98,13 +99,20 @@ public sealed partial class PortfolioRiskPreview
 
     internal static void ValidateBinary64Portfolio(PortfolioValuation.Prepared portfolio, CancellationToken ct)
     {
-        // Validate every market partition through RiskEngine.CalculateBinary64 with an empty bump list
-        // so unsupported instruments (e.g., futures, American lattice options, gas, PPAs, or settled swap bindings)
-        // refuse deterministically at admission time with unsupported_numerical_policy (zero silent fallback).
+        // Refuse surface-bound volatility dynamics portfolios before RequireVolatilityDynamics runs
+        // so callers never hit a Catch-22 between vol_dynamics and unsupported_numerical_policy.
+        if (VolatilityDynamicsApply(portfolio))
+        {
+            throw new MarketDataException("unsupported_numerical_policy",
+                $"Policy '{DeterministicBinary64.PolicyId}' does not support surface-bound option volatility dynamics; use '{RiskEngine.ExactNumericalPolicy}'.");
+        }
+        // Compile-only validation through RiskEngine.ValidateBinary64 refuses unsupported instruments
+        // (e.g., futures, American lattice options, gas, PPAs, or settled swap bindings) deterministically
+        // at admission time without evaluating scenarios or mutating GraphSession state.
         foreach (var market in portfolio.Markets)
         {
             ct.ThrowIfCancellationRequested();
-            _ = RiskEngine.CalculateBinary64(market.Connected, [], DeterministicBinary64.PolicyId, ct, maxDegreeOfParallelism: 1);
+            RiskEngine.ValidateBinary64(market.Connected, ct);
         }
     }
 

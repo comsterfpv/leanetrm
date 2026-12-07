@@ -49,7 +49,12 @@ public static class RiskJobs
         if(body.RequestId==Guid.Empty||body.Request?.Context is not {KnowledgeMode:"retained",ContextId:{} contextId})
             throw new MarketDataException("risk_job_context","Queue an exact retained financial context with a stable request identity.");
         if(body.Request.ReportingFx is not null||body.Request.FxBumps is {IsDefaultOrEmpty:false})
+        {
+            if(PortfolioRiskPreview.IsBinary64(body.Request.NumericalPolicy))
+                throw new MarketDataException("unsupported_numerical_policy",
+                    $"Policy '{OpenEtrm.MarketData.DeterministicBinary64.PolicyId}' does not support reporting-currency FX translation or FX bumps; use '{OpenEtrm.MarketData.Risk.RiskEngine.ExactNumericalPolicy}'.");
             throw new MarketDataException("fx_risk_job_unsupported","Queued portfolio risk jobs do not yet support reporting-currency FX tables or FX bumps; run synchronous portfolio risk instead.");
+        }
         var run=body.Run is {} part?RunFrame(part):null;
         if(run is not null&&body.Request.PriceSettings is not null&&admitted?.PriceSettingsAdmission is null)
             throw new MarketDataException("risk_settings_admission","Submit the complete configured multipart run through its batch admission.");
@@ -212,8 +217,9 @@ public static class RiskJobs
         if(receipt["result"] is JsonObject result)
         {
             var summary=result["reportStorage"] is null?result:result["summary"]!;
-            receipt["underStatedPricingPolicy"]=PortfolioRiskPreview.UnderStatedPricingPolicy(summary);
-            receipt["statedPricingPolicyId"]=RiskPricingPolicies.StatedId(summary);
+            var isBinary64Job=PortfolioRiskPreview.IsBinary64(receipt["numericalPolicy"]?.GetValue<string>());
+            receipt["underStatedPricingPolicy"]=!isBinary64Job&&PortfolioRiskPreview.UnderStatedPricingPolicy(summary);
+            receipt["statedPricingPolicyId"]=isBinary64Job?null:RiskPricingPolicies.StatedId(summary);
             if(result["reportStorage"] is {} artifact)
             {
                 receipt["resultArtifact"]=artifact.DeepClone();receipt["result"]=null;

@@ -149,7 +149,7 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
     public PreviewManifest Manifest { get; }
     internal Func<AssistantInvocation?>? AssistantRequest {get;set;}
     public OpenEtrm.MarketData.Calculation.ConnectedCalculationCache Calculations {get;}=new(16,250_000);
-    public SealedCurveModelCache SealedCurveModels {get;}=new();
+    public SealedCurveModelCache SealedCurveModels {get;}
     internal NpgsqlConnection CalculationListener()=>calculationRuntime?.CreateConnection()
         ??throw new InvalidOperationException("This database adapter has no calculation listener.");
     public const int ReferenceMaximumOffset=100000;
@@ -185,9 +185,9 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
 
     // The scheduler's application adapter receives an already-qualified runtime
     // source. It has no authenticator capability or HTTP host construction.
-    internal PreviewDatabase(PreviewManifest manifest,NpgsqlDataSource runtime)
+    internal PreviewDatabase(PreviewManifest manifest,NpgsqlDataSource runtime,SealedCurveModelCache? sealedCurveModels=null)
     {
-        Manifest=manifest;this.runtime=runtime;runtimeLogin="";ownsSources=false;
+        Manifest=manifest;this.runtime=runtime;runtimeLogin="";ownsSources=false;SealedCurveModels=sealedCurveModels??new();
     }
 
     // The administrator in-term load's adapter: the authenticator issues the named administrator's context to the
@@ -195,7 +195,7 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
     internal PreviewDatabase(PreviewManifest manifest,NpgsqlConnectionStringBuilder authenticatorLogin,NpgsqlConnectionStringBuilder loaderLogin)
     {
         Manifest=manifest;authenticator=NpgsqlDataSource.Create(authenticatorLogin.ConnectionString);
-        runtime=NpgsqlDataSource.Create(loaderLogin.ConnectionString);runtimeLogin=loaderLogin.Username!;
+        runtime=NpgsqlDataSource.Create(loaderLogin.ConnectionString);runtimeLogin=loaderLogin.Username!;SealedCurveModels=new();
     }
     internal async Task RequireLoaderBoundary(CancellationToken ct)
     {
@@ -205,6 +205,7 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
 
     public PreviewDatabase(string root,string manifestName="manifest.json", HostedConfiguration? hosted=null,Func<string>? hostedSession=null)
     {
+        SealedCurveModels=new();
         var processLimits=hosted?.Limits??ProcessLimits.Read(Path.Combine(root,"process-limits.json"));
         RecipePreviewBudget=processLimits.PreviewRecipeSampleReferences;
         if(manifestName is not ("manifest.json" or "exchange-manifest.json"))throw new InvalidOperationException("Choose a configured preview manifest.");
@@ -1163,7 +1164,7 @@ public sealed class PreviewData
         }).ToImmutableArray();
         FuturesOptionSeries=[..contracts.Where(c=>c.Kind==ContractKind.FutureOption).Select(c=>OptionSeries(c,closes))];
         Model=sealedCurveModels is not null&&SealedCurveModelCache.TryReadRevisionGeneration(revisionRow,out var generation)
-            ?sealedCurveModels.GetOrAdd(new(manifest.CatalogId,manifest.RevisionId,generation),revisionRow.Text("state"),BuildModel,reference)
+            ?sealedCurveModels.GetOrAdd(new(manifest.CatalogId,manifest.RevisionId,generation,reference.CatalogId,reference.RevisionId),revisionRow.Text("state"),BuildModel)
             :BuildModel();
     }
     private static Dictionary<(string Table,string Field),ILookup<string,JsonElement>> IndexRows(

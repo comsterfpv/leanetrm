@@ -52,18 +52,35 @@ public sealed record CurveGridSlabPointSlice(
 /// </summary>
 public static class CurveGridSlabRoutes
 {
-    public const int MaximumRequestBytes = 12 * 1024 * 1024;
+    public const int MaximumGridRequestBytes = 6 * 1024 * 1024;
+    public const int MaximumSlabRequestBytes = 12 * 1024 * 1024;
     public const int MaxHeaderPageLimit = 200;
     public const int MaxHeaderPageOffset = 100_000;
     public const int MaxSliceNodes = 256;
     public const int MaxSlicePoints = 4096;
     private const int MaxTopologyBytes = 4 * 1024 * 1024;
+    private const int MaxDecodedSlabBytes = 9 * 1024 * 1024;
 
-    public static bool UsesLargeBodyLimit(string path) =>
-        path.Equals("/api/market-data/curve-grids", StringComparison.Ordinal)
-        || path.Equals("/api/market-data/curve-grid-slabs", StringComparison.Ordinal)
-        || path.Equals("/examples/exchange/api/market-data/curve-grids", StringComparison.Ordinal)
-        || path.Equals("/examples/exchange/api/market-data/curve-grid-slabs", StringComparison.Ordinal);
+    public static bool TryGetLargeBodyLimit(string method, string path, out long limit)
+    {
+        if (HttpMethods.IsPost(method))
+        {
+            if (path.Equals("/api/market-data/curve-grids", StringComparison.Ordinal)
+                || path.Equals("/examples/exchange/api/market-data/curve-grids", StringComparison.Ordinal))
+            {
+                limit = MaximumGridRequestBytes;
+                return true;
+            }
+            if (path.Equals("/api/market-data/curve-grid-slabs", StringComparison.Ordinal)
+                || path.Equals("/examples/exchange/api/market-data/curve-grid-slabs", StringComparison.Ordinal))
+            {
+                limit = MaximumSlabRequestBytes;
+                return true;
+            }
+        }
+        limit = 0;
+        return false;
+    }
 
     public static void MapCurveGridSlabs(
         this RouteGroupBuilder api,
@@ -83,7 +100,7 @@ public static class CurveGridSlabRoutes
                         throw new MarketDataException("curve_grid_input", Refusal("curve_grid_input"));
 
                     var topologyBytes = DecodeBase64(request.TopologyBase64, MaxTopologyBytes, "curve_grid_topology",
-                        "Supply a valid non-empty base64-encoded curve grid topology payload.");
+                        "Supply a valid non-empty base64-encoded curve grid topology payload within the allowed size limit.");
                     var expectedHash = ParseRequiredSha256(request.LayoutSha256, "curve_grid_topology");
                     var actualHash = CurveGridSlabCodec.ComputeGridLayoutHash(topologyBytes);
                     RequireMatchingDigest(expectedHash, actualHash, "curve_grid_topology",
@@ -162,18 +179,17 @@ public static class CurveGridSlabRoutes
                     var role = ParseRequiredRole(request.Role, "curve_grid_slab_input");
                     var observedAt = IsoIntakeParsers.ParseExplicitUtcInstant(request.ObservedAt, "curve_grid_slab_input");
                     var receivedAt = IsoIntakeParsers.ParseExplicitUtcInstant(request.ReceivedAt, "curve_grid_slab_input");
-                    var payloadBytes = DecodeBase64(request.PayloadBase64, MaximumRequestBytes, "curve_grid_slab_payload",
-                        "Supply a valid non-empty base64-encoded curve-grid slab payload.");
+                    var payloadBytes = DecodeBase64(request.PayloadBase64, MaxDecodedSlabBytes, "curve_grid_slab_payload",
+                        "Supply a valid non-empty base64-encoded curve-grid slab payload within the allowed size limit.");
                     var expectedSha = ParseRequiredSha256(request.PayloadSha256, "curve_grid_slab_payload");
                     var actualSha = CurveGridSlabCodec.ComputeSha256(payloadBytes);
                     RequireMatchingDigest(expectedSha, actualSha, "curve_grid_slab_payload",
                         "The supplied payload SHA-256 digest does not match the decoded slab payload.");
 
+                    // Delegate grid existence, dimension, and layout-hash enforcement directly to PostgreSQL
+                    // SECURITY DEFINER market_data.publish_curve_grid_slab so a caller holding PublishMarketData
+                    // does not require market ReadMarketData to publish a slab.
                     var store = new CurveGridSlabStore(database.Manifest.CatalogId);
-                    var grid = await store.ReadGrid(connection, request.GridId, ct);
-                    if (grid is null)
-                        throw new MarketDataException("curve_grid_missing", Refusal("curve_grid_missing"));
-
                     var receipt = await store.PublishSlab(
                         connection,
                         businessDate,
@@ -188,9 +204,7 @@ public static class CurveGridSlabRoutes
                         receivedAt,
                         request.CorrectsSlabId,
                         payloadBytes,
-                        ct,
-                        expectedDimensions: (grid.NodeCount, grid.TenorCount),
-                        expectedGridHash: grid.LayoutSha256.AsMemory());
+                        ct);
 
                     return Results.Ok(new
                     {
@@ -230,6 +244,15 @@ public static class CurveGridSlabRoutes
                             throw new MarketDataException("curve_grid_read_input", "The historical knowledge cutoff cannot be in the future.");
                         if (pin.Context is { KnownAt: { } pinnedKnownAt } && parsed > SchedulePreview.ParseAt(pinnedKnownAt))
                             throw new MarketDataException("curve_grid_denied", Refusal("curve_grid_denied"));
+                        if (pin.Context is null)
+                        {
+                            // Bind transaction-local D375 market cut so PostgreSQL visible_market_revisions() and
+                            // visible_curve_grid_slabs() enforce revision and slab knowledge cutoffs in working mode.
+                            await using var bindCut = ScheduleStore.Command(connection,
+                                "SELECT security.use_market_context($1, security.resolve_operation_context($1, $2, $3))",
+                                database.Manifest.CatalogId, toDate, parsed);
+                            await bindCut.ExecuteNonQueryAsync(ct);
+                        }
                         effectiveCutoff = parsed;
                         knowledgeMode = "historical_cutoff";
                     }
@@ -270,13 +293,14 @@ public static class CurveGridSlabRoutes
         api.MapGet("/market-data/curve-grid-slabs/{slabId:guid}", (HttpContext context, Guid slabId) =>
             operation(context, "ReadMarketData",
                 SnapshotWithAllowedKeys(context.Request.Query, "curve_grid_read_input",
-                    "snapshotId", "knownAt", "nodeStart", "nodeCount"),
+                    "snapshotId", "businessDate", "knownAt", "nodeStart", "nodeCount"),
                 async (connection, pin, ct) =>
                 {
                     if (slabId == Guid.Empty)
                         throw new MarketDataException("curve_grid_read_input", "Supply an explicit non-empty curve-grid slab identifier.");
 
                     var q = context.Request.Query;
+                    var businessDate = ParseRequiredDate(SingleParam(q, "businessDate", "curve_grid_read_input"), "curve_grid_read_input");
                     var sliceRange = ParseOptionalSliceRange(
                         SingleParam(q, "nodeStart", "curve_grid_read_input"),
                         SingleParam(q, "nodeCount", "curve_grid_read_input"));
@@ -291,6 +315,13 @@ public static class CurveGridSlabRoutes
                             throw new MarketDataException("curve_grid_read_input", "The historical knowledge cutoff cannot be in the future.");
                         if (pin.Context is { KnownAt: { } pinnedKnownAt } && parsed > SchedulePreview.ParseAt(pinnedKnownAt))
                             throw new MarketDataException("curve_grid_denied", Refusal("curve_grid_denied"));
+                        if (pin.Context is null)
+                        {
+                            await using var bindCut = ScheduleStore.Command(connection,
+                                "SELECT security.use_market_context($1, security.resolve_operation_context($1, $2, $3))",
+                                database.Manifest.CatalogId, businessDate, parsed);
+                            await bindCut.ExecuteNonQueryAsync(ct);
+                        }
                         explicitCutoff = parsed;
                     }
                     else if (pin.Context is { KnownAt: { } pinnedKnownAt })
@@ -299,13 +330,19 @@ public static class CurveGridSlabRoutes
                     }
 
                     var store = new CurveGridSlabStore(database.Manifest.CatalogId);
-                    var record = await store.ReadSlabById(connection, slabId, explicitCutoff, ct);
+                    var record = await store.ReadSlabById(
+                        connection,
+                        businessDate,
+                        slabId,
+                        explicitCutoff,
+                        includePoints: sliceRange is not null,
+                        ct);
                     if (record is null)
                         throw new MarketDataException("curve_grid_slab_missing", Refusal("curve_grid_slab_missing"));
 
-                    var slab = record.Slab;
+                    var summary = record.Summary;
                     CurveGridSlabPointSlice? slice = sliceRange is { } range
-                        ? BuildPointSlice(slab, range.NodeStart, range.NodeCount)
+                        ? BuildPointSlice(record.Slab!, range.NodeStart, range.NodeCount)
                         : null;
 
                     return Results.Ok(new
@@ -313,13 +350,13 @@ public static class CurveGridSlabRoutes
                         header = FormatHeader(record.Header),
                         summary = new
                         {
-                            nodeCount = slab.NodeCount,
-                            tenorCount = slab.TenorCount,
-                            pointCount = slab.PointCount,
-                            quotedCount = slab.QuotedCount,
-                            missingCount = slab.PointCount - slab.QuotedCount,
-                            gridLayoutSha256 = Convert.ToHexStringLower(slab.GridHash.AsSpan()),
-                            payloadByteLength = CurveGridSlabCodec.ExpectedPayloadLength(slab.NodeCount, slab.TenorCount)
+                            nodeCount = summary.NodeCount,
+                            tenorCount = summary.TenorCount,
+                            pointCount = summary.PointCount,
+                            quotedCount = summary.QuotedCount,
+                            missingCount = summary.MissingCount,
+                            gridLayoutSha256 = Convert.ToHexStringLower(summary.GridHash.AsSpan()),
+                            payloadByteLength = CurveGridSlabCodec.ExpectedPayloadLength(summary.NodeCount, summary.TenorCount)
                         },
                         slice
                     });
@@ -361,11 +398,11 @@ public static class CurveGridSlabRoutes
             return null;
         if (string.IsNullOrWhiteSpace(nodeStartRaw) || string.IsNullOrWhiteSpace(nodeCountRaw))
             throw new MarketDataException("curve_grid_read_input",
-                "Supply both nodeStart and nodeCount together to read a bounded point slice.");
+                "Supply both the starting node index and node page size together to read a bounded point slice.");
         if (!int.TryParse(nodeStartRaw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var start)
             || !int.TryParse(nodeCountRaw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var count))
             throw new MarketDataException("curve_grid_read_input",
-                "Supply valid integer values for nodeStart and nodeCount.");
+                "Supply valid whole numbers for the starting node index and node page size.");
         return (start, count);
     }
 
@@ -374,10 +411,10 @@ public static class CurveGridSlabRoutes
         ArgumentNullException.ThrowIfNull(slab);
         if (nodeStart < 0 || nodeStart >= slab.NodeCount)
             throw new MarketDataException("curve_grid_read_input",
-                $"Choose nodeStart from 0 to {slab.NodeCount - 1}.");
+                $"Choose a starting node index from 0 to {slab.NodeCount - 1}.");
         if (nodeCount < 1 || nodeCount > MaxSliceNodes)
             throw new MarketDataException("curve_grid_read_input",
-                $"Choose nodeCount from 1 to {MaxSliceNodes}.");
+                $"Choose a node page size from 1 to {MaxSliceNodes}.");
 
         var returnedNodeCount = Math.Min(nodeCount, slab.NodeCount - nodeStart);
         var pointCount = (long)returnedNodeCount * slab.TenorCount;
@@ -405,6 +442,29 @@ public static class CurveGridSlabRoutes
             nodes.MoveToImmutable());
     }
 
+    public static byte[] DecodeBase64(string? raw, int maxBytes, string code, string message)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            throw new MarketDataException(code, message);
+        var trimmed = raw.AsSpan().Trim();
+        // Reject oversized base64 strings before allocating decoded byte[] buffers.
+        var maxEncodedChars = ((long)(maxBytes + 2) / 3) * 4;
+        if (trimmed.Length == 0 || trimmed.Length > maxEncodedChars)
+            throw new MarketDataException(code, message);
+        byte[] bytes;
+        try
+        {
+            bytes = Convert.FromBase64String(trimmed.ToString());
+        }
+        catch (FormatException)
+        {
+            throw new MarketDataException(code, message);
+        }
+        if (bytes.Length == 0 || bytes.Length > maxBytes)
+            throw new MarketDataException(code, message);
+        return bytes;
+    }
+
     internal static string Refusal(string code) => code switch
     {
         "curve_grid_denied" => "Current market authority does not permit this curve-grid operation.",
@@ -420,6 +480,7 @@ public static class CurveGridSlabRoutes
         "curve_grid_partition_missing" => "No storage partition is provisioned for the selected curve-grid business date.",
         "curve_grid_historical" => "Return to working data to define curve grids or publish curve-grid slabs.",
         "curve_grid_read_input" => "Supply explicit curve-grid query coordinates within the stated page and date bounds.",
+        "temporal_context" => "The selected historical knowledge cutoff is outside the catalog's certified coverage window.",
         _ => "Supply complete, valid curve-grid definitions, binary slab payloads, and explicit market coordinates."
     };
 
@@ -442,24 +503,6 @@ public static class CurveGridSlabRoutes
         payloadFormat = h.PayloadFormat,
         payloadSha256 = Convert.ToHexStringLower(h.PayloadSha256.AsSpan())
     };
-
-    private static byte[] DecodeBase64(string? raw, int maxBytes, string code, string message)
-    {
-        if (string.IsNullOrWhiteSpace(raw))
-            throw new MarketDataException(code, message);
-        byte[] bytes;
-        try
-        {
-            bytes = Convert.FromBase64String(raw);
-        }
-        catch (FormatException)
-        {
-            throw new MarketDataException(code, message);
-        }
-        if (bytes.Length == 0 || bytes.Length > maxBytes)
-            throw new MarketDataException(code, message);
-        return bytes;
-    }
 
     private static Guid? SnapshotWithAllowedKeys(IQueryCollection query, string code, params string[] allowedKeys)
     {

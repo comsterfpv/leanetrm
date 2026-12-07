@@ -85,10 +85,15 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         FuturesRisk.Implementation,SwapStore.Convention,RateCurveMath.Policy,DiscountInterpolation.Policy,QuoteBump.Convention,"trading_tick",1,"estimate_until_actual_v1",
         FuturesOptionValuationPolicy.Release2);
     internal static PortfolioValuationPolicy AccountingPricingPolicy=>PricingPolicy;
+    // Whether a retained report was calculated under exact rational portfolio repricing
+    // (preserving compatibility with pre-0523 summaries that omitted numericalPolicy).
+    internal static bool IsExactRationalReport(JsonObject value) =>
+        value["binary64Receipt"] is null
+        && value["numericalPolicy"]?.GetValue<string>() is null or RiskEngine.ExactNumericalPolicy;
     // Whether a retained run was valued under the pricing policy the catalog states now. A page opens a retained run as a
-    // scope's current report only then. A result that states no pricing policy is not.
+    // scope's current report only then. A result that states no pricing policy or uses a non-exact numerical policy is not.
     internal static bool UnderStatedPricingPolicy(JsonNode? result,PortfolioValuationPolicy? selected=null)=>
-        result is JsonObject&&result["inputs"] is JsonObject inputs&&inputs["pricingPolicy"] is {} policy&&
+        result is JsonObject value&&IsExactRationalReport(value)&&value["inputs"] is JsonObject inputs&&inputs["pricingPolicy"] is {} policy&&
         JsonNode.DeepEquals(policy,JsonSerializer.SerializeToNode(selected??PricingPolicy,RiskJobs.Json));
     internal sealed record PreparedReportingFx(FxReportingSelection Selection,FxObservedTable Table,
         ImmutableDictionary<ReferenceKey,ImmutableArray<FxTableLeg>> Paths,ImmutableArray<FxBumpSpecification> Bumps,

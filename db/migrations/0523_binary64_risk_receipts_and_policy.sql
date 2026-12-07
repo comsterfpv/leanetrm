@@ -112,6 +112,7 @@ ALTER TABLE risk.jobs
             AND CASE
                   WHEN jsonb_typeof(binary64_receipt->'cancellationWarningDigitsThreshold') = 'number'
                   THEN (binary64_receipt->>'cancellationWarningDigitsThreshold')::numeric > 0
+                   AND (binary64_receipt->>'cancellationWarningDigitsThreshold')::numeric <= 16
                   ELSE false
                 END
             AND CASE
@@ -314,6 +315,7 @@ BEGIN
     OR jsonb_typeof(receipt_json->'cancellationWarningCount') <> 'number'
    THEN RAISE EXCEPTION 'risk_job_input';END IF;
    IF (receipt_json->>'cancellationWarningDigitsThreshold')::numeric <= 0
+    OR (receipt_json->>'cancellationWarningDigitsThreshold')::numeric > 16
     OR (receipt_json->>'maxDegreeOfParallelism')::numeric NOT BETWEEN 1 AND 2147483647
     OR (receipt_json->>'maxDegreeOfParallelism')::numeric <> trunc((receipt_json->>'maxDegreeOfParallelism')::numeric)
     OR (receipt_json->>'cancellationWarningCount')::numeric NOT BETWEEN 0 AND 2147483647
@@ -348,7 +350,9 @@ CREATE OR REPLACE FUNCTION risk.summary_inline_report(job risk.jobs)
  SET search_path TO 'pg_catalog'
 AS $function$
  SELECT risk.summary_pre_economic_lifecycle(job)
- ||jsonb_build_object('numericalPolicy',job.numerical_policy,'binary64Receipt',job.binary64_receipt)
+ ||CASE WHEN job.request->>'convention'='portfolio_instrument_repricing_v1'
+  THEN jsonb_build_object('numericalPolicy',job.numerical_policy,'binary64Receipt',job.binary64_receipt)
+  ELSE '{}'::jsonb END
  ||CASE WHEN jsonb_typeof(job.request->'volatilityBumps')='array' AND jsonb_array_length(job.request->'volatilityBumps')>0
   THEN jsonb_build_object('shocks',jsonb_array_length(job.request->'bumps')+jsonb_array_length(job.request->'volatilityBumps'))
   ELSE '{}'::jsonb END
