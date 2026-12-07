@@ -1,5 +1,63 @@
 # Local verification and continuous integration
 
+## Feature evidence requirement and per-flow recording — 2026-12-07
+
+Commits `712258f` and `cb89e84`, after `ca491206` on PR #535's branch, make the
+recording a requirement for new or materially changed GUI workflows and record
+each flow a pull request changes ([the evidence contract](feature-evidence.md),
+D555). The checks below ran locally; hosted CI and the Feature video and Feature
+evidence workflows report on the pull request.
+
+Clean commit `cb89e849f86405f6d0f92274a6372876fdddbdeb` recorded the party
+revision flow (`--flow party-revision`) in a Linux cloud container, as root
+inside an unprivileged user namespace, with PostgreSQL 19.0, .NET 10.0.402, Node
+24.22.0, Chrome for Testing 158.0.8127.88 and FFmpeg/ffprobe 6.1.1. Every
+business assertion of the shared flow passed. The result is a 30.9-second
+1440×1000 H.264 video with a caption track and a manifest naming that commit
+(`dirty: false`). All four media hashes match the manifest, the whole video
+decoded without errors, and the filled entry form and the saved result, with
+revision 2, the locked identity code and both names in history, were inspected.
+
+An independent review of the first local version found five issues, fixed with
+regression tests:
+
+- A GUI change started no recording, and the check accepted a link to any run
+  of the repository. A change under `web/src/` now records every flow. The
+  check asks GitHub whether a linked run is a completed, successful Feature
+  video run of the pull request's head branch and repository that still keeps
+  an unexpired MP4; an unknown run is refused, and an unanswered lookup fails
+  with a request to rerun.
+- A pull request to a branch other than the default always failed, because its
+  diff was refused. The check now compares the tested merge with its first
+  parent for any target; CI selection keeps the default-branch guard.
+- Fenced code, unclosed comments, indented and closed headings, repeated
+  sections and list, quote, task-box and bold forms of the reason did not
+  follow GitHub's rendering. Run against both versions, the earlier check
+  handled 17 of 22 such cases wrongly; the new check handles all 22.
+- Capture and publication tests passed with a hard-coded flow. They now use a
+  synthetic flow, and CRLF with closing hashes and a multi-line comment are
+  covered.
+- The guidance described one recording script per flow, omitted the recorder's
+  fixed fixtures and limits, skipped misnamed scripts silently and checked
+  closed pull requests. AGENTS.md, the guide, the template, plan.md,
+  CONTRIBUTING.md and D555 now agree; a misnamed `record-*.mjs` fails flow
+  selection; the check runs only on open pull requests; harness files the
+  recorder calls directly re-record every flow.
+
+At `cb89e84` the complete Python discovery suite passed (394 tests, in the user
+namespace), including 48 CI impact, 18 feature video and 21 feature evidence
+tests, as did the standalone dependency boundary and the four Node capture
+checks. The new Python files pass locked Ruff lint and format in full; the
+changed definitions in `tools/ci_impact.py` and `tests/test_ci_impact.py` pass
+both within their ranges. ty reports only the existing `log_message` override in
+`tests/test_ci_impact.py`: the six caller diagnostics that the new
+`changed_paths` return type introduced are fixed in `cb89e84`. Both workflow
+files parse as YAML; actionlint was not available.
+
+One `gh api` query of this repository's Feature video runs confirmed the fields
+the check compares, including a workflow `path` without a ref suffix. The
+check's own GitHub lookup ran only against a fake opener in tests.
+
 ## Feature evidence pilot — 2026-12-07
 
 Clean commit `63c0a2454193d321a0af88765ca63609d468756a` recorded the shared
