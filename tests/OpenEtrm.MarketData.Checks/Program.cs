@@ -22,6 +22,8 @@ if(args is ["--p48c-bench"]){P48cLowRankAndSideCsrChecks.RunBenchmark();return;}
 if(args is ["--curves-graph-opt"]){CurvesAndGraphOptimizationChecks.Run();return;}
 if(args is ["--p48a-numerics"]){ExactDecimalInt128Checks.Run();DeterministicBinary64Checks.Run();return;}
 if(args is ["--p48b-slab-codec"]){CurveGridSlabCodecChecks.Run();return;}
+if(args is ["--p48d-soa"]){FtrSoaKernelChecks.Run();return;}
+if(args is ["--p48d-bench"]){FtrSoaKernelChecks.RunBenchmark();return;}
 
 if(args is ["--crude-indexed-cash"]){CrudeIndexedCashChecks.Run();return;}
 if(args is ["--crude-assessment-side"]){CrudeAssessmentSideChecks.Run();return;}
@@ -795,6 +797,7 @@ passed += CurvesAndGraphOptimizationChecks.Run();
 passed += ExactDecimalInt128Checks.Run();
 passed += DeterministicBinary64Checks.Run();
 passed += CurveGridSlabCodecChecks.Run();
+passed += FtrSoaKernelChecks.Run();
 RegionalFoundationsChecks.Run();passed++;
 Console.WriteLine($"{passed} managed core checks passed.");
 

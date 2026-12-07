@@ -3,7 +3,8 @@
 ## P48C Side-level CSR, qualified intra-hub cancellation skipping and Low-Rank Factor Monte Carlo (`perf/p48c-side-csr-lowrank-mc`, PR branch)
 
 Verified on 7 December 2026 on PR branch `perf/p48c-side-csr-lowrank-mc`
-(branched from `master` `01733d2` after PR #531 merged; pending review and merge;
+(branched from `master` `01733d2` after PR #531 merged, then merged with
+`origin/master` `efc2bd9` after PR #535/#536/#539; pending review and merge;
 not deployed or qualified for production; architecture proposal
 [P48](decisions.md#proposed-architecture-p-records) /
 [ftr-scale-architecture-design.md](ftr-scale-architecture-design.md)), in a Linux
@@ -21,7 +22,206 @@ repository `global.json` remains untouched at `10.0.402`).
 | `python3 tools/check_standalone.py` | Passed (`13` managed projects; standalone boundary verified) |
 | `OpenEtrm.MarketData.Checks --p48c-bench` (uncontended Release, 3-sample median after Tier-1 warm-up on 2-vCPU X64 AVX2+FMA) | Linear 48k obligations (`480k` pts, $K=32$, `10k` paths, 2T, `activeOptIdioNodes=0`): median **98.71 ms** (`92.58–119.21 ms`, `8.16 MiB` alloc); Mixed 50k FTR spreads with hub/zone options (`48k` obl + `1.5k` Bachelier + `500` Kirk = `20M` option-path evals, `480k` pts, $K=32$, `10k` paths, `activeOptIdioNodes=0`): 2T median **642.01 ms** (`619.84–689.87 ms`, `9.03 MiB` alloc, `189.5 MiB` RSS; 1T median `1,178.50 ms`, `1.84×` speedup, `1T == 2T` bit-identical); Mixed 50k FTR spreads with nodal idiosyncratic options (`activeOptIdioNodes=1,000`, `10M` additional counter-RNG nodal draws): 2T median **1,283.20 ms** (`1,277.99–1,479.06 ms`, `9.67 MiB` alloc, `189.5 MiB` RSS, `1T == 2T` bit-identical); Side-CSR + Cancellation Skipping (`100` nodes × `6m`, `600` intra-hub spreads, `6` per-month hub bumps = `13` scenarios): `1,199.51 ms` (`1,800` unitCalls) → **378.66 ms** (`600` unitCalls, `1,200` skipped, **3.17×** speedup, exact rational parity); see [risk-benchmark.md](risk-benchmark.md) |
 
-Remaining limits noted explicitly: database, live HTTP API, worker, browser, arm64 cross-architecture, and pinned SDK `10.0.402` CI checks were not run on this branch; API/database job-receipt persistence for `low_rank_factor_mc_binary64_v1`, first-class FTR `Side` definitions, and P48D SoA kernel extraction remain planned work.
+Remaining limits noted explicitly: database, live HTTP API, worker, browser, arm64 cross-architecture, and pinned SDK `10.0.402` CI checks were not run on this branch; API/database job-receipt persistence for `low_rank_factor_mc_binary64_v1` and first-class FTR `Side` definitions remain planned work.
+
+## Feature evidence requirement and per-flow recording — 2026-12-07
+
+Commits `712258f` and `cb89e84`, after `ca491206` on PR #535's branch, make the
+recording a requirement for new or materially changed GUI workflows and record
+each flow a pull request changes ([the evidence contract](feature-evidence.md),
+D558). The checks below ran locally; hosted CI and the Feature video and Feature
+evidence workflows report on the pull request.
+
+Clean commit `cb89e849f86405f6d0f92274a6372876fdddbdeb` recorded the party
+revision flow (`--flow party-revision`) in a Linux cloud container, as root
+inside an unprivileged user namespace, with PostgreSQL 19.0, .NET 10.0.402, Node
+24.22.0, Chrome for Testing 158.0.8127.88 and FFmpeg/ffprobe 6.1.1. Every
+business assertion of the shared flow passed. The result is a 30.9-second
+1440×1000 H.264 video with a caption track and a manifest naming that commit
+(`dirty: false`). All four media hashes match the manifest, the whole video
+decoded without errors, and the filled entry form and the saved result, with
+revision 2, the locked identity code and both names in history, were inspected.
+
+An independent review of the first local version found five issues, fixed with
+regression tests:
+
+- A GUI change started no recording, and the check accepted a link to any run
+  of the repository. A change under `web/src/` now records every flow. The
+  check asks GitHub whether a linked run is a completed, successful Feature
+  video run of the pull request's head branch and repository that still keeps
+  an unexpired MP4; an unknown run is refused, and an unanswered lookup fails
+  with a request to rerun.
+- A pull request to a branch other than the default always failed, because its
+  diff was refused. The check now compares the tested merge with its first
+  parent for any target; CI selection keeps the default-branch guard.
+- Fenced code, unclosed comments, indented and closed headings, repeated
+  sections and list, quote, task-box and bold forms of the reason did not
+  follow GitHub's rendering. Run against both versions, the earlier check
+  handled 17 of 22 such cases wrongly; the new check handles all 22.
+- Capture and publication tests passed with a hard-coded flow. They now use a
+  synthetic flow, and CRLF with closing hashes and a multi-line comment are
+  covered.
+- The guidance described one recording script per flow, omitted the recorder's
+  fixed fixtures and limits, skipped misnamed scripts silently and checked
+  closed pull requests. AGENTS.md, the guide, the template, plan.md,
+  CONTRIBUTING.md and D558 now agree; a misnamed `record-*.mjs` fails flow
+  selection; the check runs only on open pull requests; harness files the
+  recorder calls directly re-record every flow.
+
+At `cb89e84` the complete Python discovery suite passed (394 tests, in the user
+namespace), including 48 CI impact, 18 feature video and 21 feature evidence
+tests, as did the standalone dependency boundary and the four Node capture
+checks. The new Python files pass locked Ruff lint and format in full; the
+changed definitions in `tools/ci_impact.py` and `tests/test_ci_impact.py` pass
+both within their ranges. ty reports only the existing `log_message` override in
+`tests/test_ci_impact.py`: the six caller diagnostics that the new
+`changed_paths` return type introduced are fixed in `cb89e84`. Both workflow
+files parse as YAML; actionlint was not available.
+
+One `gh api` query of this repository's Feature video runs confirmed the fields
+the check compares, including a workflow `path` without a ref suffix. The
+check's own GitHub lookup ran only against a fake opener in tests.
+
+## Feature evidence pilot — 2026-12-07
+
+Clean commit `63c0a2454193d321a0af88765ca63609d468756a` recorded the shared
+synthetic party revision flow against a disposable PostgreSQL 19.0 database,
+this checkout's API and an owned Chrome browser. The result is a 30.47-second
+1440×1000 H.264 MP4 with captions, saved-result image and source manifest
+(`dirty: false`). The complete media decoded successfully; captured form and
+retained-history frames were visually inspected. Node 24.22.0, .NET 10.0.402,
+Chrome 158 and FFmpeg/ffprobe 9.1 were used on macOS. Generated media stays out
+of Git; the supplemental workflow produces downloadable evidence on Linux.
+
+The complete existing party browser suite passed, including immutable identity,
+both retained names, oversized-input refusal, uncertain-save retries under
+changed authority, recovery after a failed read and read-only access. The
+repository verification group passed (357 discovery tests at that run, 36
+settlement specification tests and the owned browser/process checks). The later
+Node-version guard and final recorder state passed all four focused Python and
+four JavaScript checks. New Python files passed pinned Ruff lint/format and ty;
+the added verification-runner line introduced no scoped findings. Workflow YAML
+parsed successfully. API/worker builds had zero warnings and errors.
+
+Independent review found a capture-directory cleanup issue when process shutdown
+was unconfirmed. Frames now share the owned database root and its retention
+gate; the failure-injection regression passed and follow-up review was clear.
+The initial visual check also led to explicit framing of the form and retained
+history.
+
+The [first Linux artifact run](https://github.com/zerodrift/leanetrm/actions/runs/47838182639)
+also passed: 30.63 seconds, clean tested merge
+`13b109665a59c780fd451d6a1fbb116e36d5eac9`, whose parents are master `777f2cee`
+and PR head `566c2942`. The downloaded bundle's manifest identity and every
+media hash were verified. The [artifact](https://github.com/zerodrift/leanetrm/actions/runs/47838182639/artifacts/16069075452)
+is retained for 30 days. These exact revisions identify the evidence; later
+documentation updates do not imply that all current-head CI has finished.
+
+The initial Cloud submission reported no available environment and created no
+task. A subsequent bounded Cloud follow-up on draft PR #535 verified the exact
+starting head `6023ba675fb4705499005496c50eaf4ecb0c37f3`, repository write
+permission, Actions/review reads and an ordinary Git push dry run from its
+isolated checkout. There were no inline review threads. Independent adversarial
+review of the branch found no actionable defects.
+
+Four additional Python regressions exercise the actual publication entry point:
+source changes, incomplete capture/cleanup and unavailable tool provenance leave
+no completed bundle or staging directory; an existing evidence directory remains
+untouched and prevents capture. All eight focused Python checks and four capture
+checks passed, with Node pinned to 24.22.0. The recorder and its Python tests
+passed locked Ruff lint/format and ty. These changes add tests and verification
+documentation; recording behavior is unchanged.
+
+The broader local checks passed: 362 Python discovery tests, 36 independent
+settlement specification tests, the standalone dependency boundary, six owned
+process-cleanup checks, and 66 browser-harness/diagnostic checks. Four optional
+real-browser fence checks were skipped because that invocation did not configure
+the browser executable. This follow-up did not rerun the full database/party
+integration suite locally; the existing recording and hosted CI identify that
+evidence separately.
+
+The [current starting-head video run](https://github.com/zerodrift/leanetrm/actions/runs/47839462538)
+passed against clean merge `3a329afb2bfdbbad60d19c23526468801e973dc6`, whose
+parents are base `777f2cee` and PR head `6023ba67`. The downloaded
+[bundle](https://github.com/zerodrift/leanetrm/actions/runs/47839462538/artifacts/16068173723)
+contains a 30.90-second 1440×1000 H.264 video with timed captions. Its source
+digest was independently recomputed from the merge's 4,382 Git blobs; the archive
+digest and all media hashes match. Full video decode passed and the final image
+was visually inspected for both retained revisions. Current-head CI completion
+is reported on the PR separately from this recording evidence.
+
+Broader workflow coverage and human acceptance of the format remain pending.
+No production or financial qualification is claimed; see
+[the evidence contract](feature-evidence.md).
+
+## P48D `.NET 10` SoA curve DAG & FTR compute kernel (`perf/p48d-soa-ftr-kernel`, PR branch)
+
+Verified on 6 December 2026 on PR branch `perf/p48d-soa-ftr-kernel` (over
+`master` `01733d2` after PR #531 merged Phase 0, P48C Slice 1A, Slice 1A-ext,
+P48B Slice 1B and managed P48A; pending review and merge; not deployed or
+qualified for production; architecture proposal
+[P48](decisions.md#proposed-architecture-p-records) /
+[ftr-scale-architecture-design.md](ftr-scale-architecture-design.md)), in a
+Linux x86-64 virtual machine with 2 logical CPUs (Ubuntu 24.04.5 LTS) and `.NET
+10.0.15` (host SDK `10.0.115` used via an external scratch `global.json`;
+repository `global.json` remains untouched at `10.0.402`). All checks ran in
+Release configuration with synthetic data after code audit, chunked parallel
+optimization, and adversarial edge-case hardening.
+
+| Check | Result |
+| --- | --- |
+| Release builds (`OpenEtrm.Shared.Checks`, `OpenEtrm.MarketData.Checks`, `OpenEtrm.Api.Checks`) | Passed, 0 warnings, 0 errors |
+| `OpenEtrm.MarketData.Checks --p48d-soa` | Passed (**8/8** `FtrSoaKernelChecks`: `CurveTopologyCodec` `ftr_topology_v1` `OETRMT01` round-trip, `LayoutSha256` parity vs `CurveGridSlabCodec.ComputeGridLayoutHash`, arbitrary node numbering Kahn sort, cycle/parent/scale/tenor/duplicate/corrupt-byte/trailing-byte refusals & zero-alloc leaf `CurveDagSoa.CollectAffectedPoints`; `MarketSlabView` direct & absent-ancestor `missing_grid_mark` refusal, grid-hash mismatch, discount/option/policy refusals; end-to-end oracle reconciliation against `RiskEngine.CalculateExact` & `RiskEngine.CalculateBinary64` for linear multi-hub/zone/PNode `+1`/`-1` FTR portfolios and `HeatRateCallInstrument` Kirk spread calls plus 30-digit `LatticeDecimal` Bachelier oracle; intra-hub zero-net-shift cancellation skipping bit-identity across linear/Bachelier with non-skip isolation proofs for lognormal Kirk and `MultiplyScale` curves; `VerifyAcceleratorAgainstBlackBox` parity, `CalculateFullLinearAcceleratedLadder` vs explicit ladder bit-identity, dense materialization, and `1e-12` finite-difference cancellation diagnostics; strict `1T == 2T == 4T == 8T` bit-identity and 5-permutation invariance + parallel exception/cancellation handling; adversarial edge-case parity covering negative `MultiplyScale`, zero-scale legs, pure-linear zero-merge & pure-option fast paths, exact linear+option CSR cancellation, empty portfolio/shocks & fast full-byte/tail-bit mask checks, option validation refusals, low-level binary corruption, `> 2^53` `i64e6` boundary fallback, multi-fault lowest-index parallel determinism across `1T/2T/4T/8T`, `captureDiagnostics` `true` vs `false` bit-identity across `0.05`/`1e-6`/`1e-12`, and verifier mismatch reporting; plus independent adversarial review regressions covering 32-byte 200k-node DoS allocation refusal, lone UTF-16 surrogates, chained `MultiplyScale` shock underflow to `0.0` non-cancellation warning, shocked endpoint `double.MaxValue` overflow on cancelling and non-cancelling spreads, `SoaFactorBookDiagnostic.IsOptionOnlySubBook` mixed-book reconciliation, widened `long` verification pair counts, extreme `1e200`/`1e-200` bump refusals, Kirk NYISO `-1` sign, Bachelier outright `SourcePoint == -1`, and `tau == 0.0` boundaries) |
+| `OpenEtrm.MarketData.Checks` full default suite | Passed (**873** managed core checks passed, including `FtrSoaKernelChecks` 8/8, P48A, P48B, P48C Slice 1A, and `curves-graph-opt`) |
+| `OpenEtrm.Shared.Checks` | Passed (**61** shared temporal checks + all connected graph, user time, bitemporal, `SignedRatio`, `IntegerRounding`, level-plan and moving-average checks) |
+| `OpenEtrm.Api.Checks` (default suite + `--p48b-slab-store` + `--economic-risk-contract`) | Passed (**110** `PASS` assertions across default suite incl. 10 preview adapter checks, `--p48b-slab-store`, and `--economic-risk-contract`) |
+| `OpenEtrm.MarketData.Checks --p48d-bench` (uncontended post-hardening Release, 20,000 nodes × 24m = 480,000 points, 50,000 FTR spreads across 10 books: 40k linear + 10k Bachelier, 2 vCPUs) | Passed: Topology (`578,616 B`) encode `37.96 ms` / decode+SHA-256 `25.92 ms`; Slab (`3,900,064 B`) encode `24.99 ms` / decode+SHA-256 `16.17 ms`; Build `CurveDagSoa 27.23 ms`, `MarketSlabView 47.63 ms`, `PortfolioSoa 158.08 ms`; **Base PV** `1T median = 9.96 ms`, `2T median = 6.93 ms` (target `< 50 ms`, `UnitEvals = 50,000`, `SideEvals = 90,000`); **Full 480k-factor Accelerated Ladder** `1T median = 180.31 ms`, `2T median = 151.29 ms` (target `< 500 ms`, `NNZ = 146,701`, `CurveEvals = 1,037,653`, `UnitEvals = 149,756`, `SkippedCancellations = 5,061`); **1,000-factor Black-Box Ladder** (`2T`, median of 3) `skip=true 8.83 ms` (`UnitEvals = 59,054`, `SkippedCancellations = 954`) vs `skip=false 11.86 ms` (`UnitEvals = 60,962`), bit-for-bit identical; outside-timing oracle (`100` sampled `(factor, book)` pairs) passed (`maxRelDelta = 1.20E-010`, `maxRelGamma = 2.57E-008`, `maxBaseDiff = 0.00E+000`); memory `heapDelta = 56.34 MiB`, `totalAllocAcrossAllRuns = 291.49 MiB`, `processWorkingSet = 190.80 MiB`; see [risk-benchmark.md](risk-benchmark.md) |
+| Standalone boundary & decision-number checks (`python3 tools/check_standalone.py`, `python3 -m unittest tests/test_decision_numbers.py`) | Passed (`13 managed projects; public database driver, pinned TypeScript/browser bundler and presentation components`; `2/2` unit tests OK) |
+
+Hardening items resolved during review on this branch:
+
+- Replaced per-leg/per-slot `Exception?[count]` parallel allocation and
+  per-element delegate dispatch in `FtrSoaEngine` with fixed-chunk parallel loops
+  and lock-guarded minimum-index failure capture (`RunParallelChunksWithScratch`
+  and `EvaluateBaseInternal`), preserving deterministic lowest-index exception
+  propagation (verified across `1T/2T/4T/8T` multi-fault runs) and rethrowing via
+  `cancellation.ThrowIfCancellationRequested()` so inner
+  `OperationCanceledException` instances carrying a different token are never
+  wrapped into `AggregateException`.
+- Converted `ShockSlotOutput` to a compact value type with inline single-book
+  entry storage, merged `AdjointWorkerScratch` `DirectWeights`/`AdjointValues`
+  into one array with reused per-worker scratch lists, added a zero-merge pure
+  linear CSR fast path, added fast byte-mask full-grid validation (with exact
+  first-missing-point `missing_grid_mark` parity across full bytes and tail
+  bits), and added a zero-allocation `EvaluateFiniteDifferenceFast` path proven
+  bit-for-bit identical to `DeterministicBinary64.FiniteDifferenceCheck`
+  (including `CancellationWarningCount`) across healthy, borderline, and
+  `1e-12` cancellation bumps.
+- Guarded `CurveTopologyCodec.Decode` against memory-amplification payloads by
+  enforcing `payload.Length - offset >= nodeCount * 19L` before allocating node
+  arrays or lookup dictionaries, and caught `EncoderFallbackException` in
+  `CurveTopologyCodec.Encode` so lone UTF-16 surrogates raise structured
+  `MarketDataException("curve_topology_node", ...)`.
+- Restricted qualified intra-hub cancellation skipping in `EvaluateCandidateLegs`
+  to genuinely non-zero identical shifts (`dSink != 0.0 && dSink == dSrc`) so
+  chained `MultiplyScale` shock underflow to `0.0` never increments
+  `SkippedCancellations` or suppresses finite-difference cancellation warnings;
+  validated finite shocked sink/source endpoints on both cancelling and
+  non-cancelling spread legs (`numeric_overflow` parity with outright/Kirk legs);
+  guarded zero-scale legs (`Scale == 0.0`) from setting `bookInputsChanged =
+  true`; added explicit `IsOptionOnlySubBook` scope tagging and
+  `TryGetDiagnosticEntry` on `SoaFactorBookDiagnostic` / `FtrSoaLadderResult`;
+  wrapped CSR prefix sums in `checked(...)` and widened
+  `SoaAcceleratorVerificationReport.BookFactorPairsCompared` to `long`; and
+  refused extreme finite-difference bump sizes whose `2*h` or `h^2` denominators
+  overflow or underflow (`risk_bump`).
+
+Remaining limits noted explicitly: database, live HTTP preview, worker, browser,
+pinned SDK `10.0.402` CI, and arm64 cross-architecture bit-identity checks were
+not run locally for this pure managed/docs branch; API/worker persistence wiring
+to feed stored `curve_grid_slabs` and booked FTR trades into `FtrSoaEngine`,
+low-rank factor Monte Carlo, distributed sharding, and production qualification
+remain planned work.
 
 ## Gas portfolio input batching and CI placement
 

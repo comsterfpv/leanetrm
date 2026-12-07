@@ -28,6 +28,11 @@ choices. Update the decision record when a decision changes.
 - As an exception (D150), the model-provider vendor names Anthropic, OpenAI,
   Google, xAI and Meta and their public API identifiers may appear in source,
   documentation, fixtures and commit messages. Ship no real token prices.
+- As an exception (D556), market-data vendors such as Bloomberg, LSEG, S&P
+  Global Commodity Insights (Platts) and Argus may be named in documentation,
+  the roadmap catalog and commit messages where the name tells practitioners
+  which interface is meant. Their intellectual property stays out: no field,
+  ticker or symbol catalogs, schemas, documentation text, data, logos or SDK code.
 - Public market, exchange and market-operator names are permitted. Use synthetic
   observations; external datasets require verified distribution rights.
 - Inspect the complete staged diff, generated files and commit identity before
@@ -249,6 +254,20 @@ choices. Update the decision record when a decision changes.
 - Use isolated disposable resources and synthetic data. Do not operate on
   existing applications or production when testing.
 - Run relevant correctness and integration checks before publishing changes.
+- A new or materially changed GUI workflow ships with a short synthetic
+  recording (`docs/feature-evidence.md`). Move the browser acceptance flow's
+  actions and assertions into `tests/browser/NAME-flow.mjs`, used by both the
+  acceptance suite and a recording script `tests/browser/record-NAME.mjs`. The
+  Feature video workflow records each flow a pull request adds or edits, and
+  every flow when `web/src/` or the recorder changes. Under the PR's "Feature
+  evidence" heading, link a Feature video run of the PR's branch and its tested
+  revision, or start a line with `Not applicable:` and the reason.
+  Backend-only, refactoring and invisible changes need test evidence, not a
+  staged UI demo. The Feature evidence check enforces this for changes under
+  `web/src/` and confirms a linked run with GitHub.
+- PostgreSQL refuses to run as root. Where commands run as root, run database
+  checks and recordings in an unprivileged user namespace:
+  `unshare --user --map-user=1000 --map-group=1000 -- python3 tools/check_all.py ...`.
 - Python adopts the ruff settings in `pyproject.toml` one definition at a time.
   When you add or change a function, method or class, leave that definition
   compliant: run `uv run --locked ruff check <file>` and fix the findings
