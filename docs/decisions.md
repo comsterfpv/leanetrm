@@ -14150,3 +14150,57 @@ self-hosted static `.js` asset.
   opts in explicitly via `script-src 'self'` in its own `LANDING_HEADERS` (with
   no `'unsafe-inline'`, no inline scripts, and no third-party script origins).
 
+## D556 — Market-data vendor names where they help practitioners
+
+Status: proposed on PR branch (2026-12-07) at the product owner's request, with
+the practitioner items in the [roadmap](roadmap.md).
+
+### Why
+
+Traders, schedulers, operations staff and quants know a market-data interface by
+the vendor that supplies it. "A licensed market-data vendor feed" does not tell
+them whether the terminal or feed their desk already licenses is on the roadmap.
+The company-name rule in AGENTS.md admitted only public market, exchange and
+market-operator names and, under D150, model-provider names.
+
+### The decision
+
+- Market-data vendors, such as Bloomberg, LSEG, S&P Global Commodity Insights
+  (Platts) and Argus, may be named in documentation, the roadmap catalog and
+  commit messages where the name tells a practitioner which interface is meant.
+- Their intellectual property stays out: no field, ticker or symbol catalogs,
+  schemas, documentation text, sample or licensed data, logos, or code from
+  their software development kits. An adapter is written clean-room and tested
+  on synthetic data; each installation brings its own licensed access and
+  entitlements ([licensing boundary](exchange-connectors.md#licensing-and-clean-room-boundary)).
+- A vendor's name claims no partnership, endorsement or certification. The
+  roadmap status states what exists; an upcoming interface is not a supported
+  one.
+- Product comparisons and customer names remain excluded.
+
+## D557 — Practitioner items on the roadmap
+
+Status: proposed on PR branch (2026-12-07) at the product owner's request.
+
+### Why
+
+Operations staff, schedulers, quants, traders and accountants read the roadmap,
+not only developers. Areas they depend on daily were missing from it or appeared
+only inside other items: the move from forward value to fixed and settled cash,
+rolling prompt contracts, yield curve construction, FX hedges with quanto and
+compo payoffs, and market-data vendor interfaces.
+
+### The decision
+
+- The [roadmap catalog](roadmap-data.json) lists these as items of their own and
+  adds a view by practitioner role: traders, schedulers, settlements and
+  operations, quants and risk, and accountants and controllers. Each item's
+  status comes from the code and its owning guide, not from this decision.
+- Bootstrapping zero curves from market instruments, which the plan recorded as
+  not planned, moves onto the roadmap for the currency discount curves now
+  entered as zero rates. Quanto and compo payoffs and commodity legs paid in
+  another currency, unsupported and without a design, join bookable FX hedges
+  on the roadmap. Market-data vendor connectors, already planned separately, are
+  named under D556.
+- This decision designs and implements none of them. Each needs its design, a
+  named consumer and independent oracles before implementation.

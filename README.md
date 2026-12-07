@@ -98,7 +98,8 @@ defines the supported contract and limits.
 
 - **GitHub zoomable breakdown (static):** [Graphical capability & roadmap map](docs/roadmap.md)
   (generated from [docs/roadmap-data.json](docs/roadmap-data.json) by `tools/render_roadmap.py`),
-  with expandable per-asset tables and Known/Unknown Unknowns scoping gates.
+  with expandable tables by practitioner role and by asset class, and
+  Known/Unknown Unknowns scoping gates.
 - **Interactive pivot explorer:** [leanetrm.com/roadmap](https://leanetrm.com/roadmap)
   (paired site update; pivots by asset class, lifecycle stage, delivery horizon,
   Known/Unknown Unknowns and a live Desk Fit Evaluator).

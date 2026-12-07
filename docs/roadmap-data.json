@@ -19,7 +19,7 @@
       "id": "planned",
       "label": "Upcoming Roadmap",
       "short": "Upcoming",
-      "description": "Specified and named product or back-office increments sequenced next."
+      "description": "Named product or back-office increments on the delivery plan, each designed and independently checked before it is built."
     },
     {
       "id": "unknown",
@@ -275,9 +275,9 @@
       "asset": "common",
       "stage": "pricing",
       "status": "planned",
-      "title": "SVI Surfaces, OTC Vol Interpolation, Cross-Expiry Options & FX Payoffs",
-      "built": "Surface-backed option valuation, curve vol term structures and FX spot/forward tables are complete.",
-      "gap": "SVI/arbitrage checks (Inc 6), OTC off-anchor strike/time vol interpolation (Inc 7), cross-expiry option strategies, LTD/margined-premium option styles, cross-currency legs, quanto/compo pricing and bookable FX hedges.",
+      "title": "SVI Surfaces, OTC Vol Interpolation & Cross-Expiry Options",
+      "built": "Surface-backed option valuation and curve vol term structures are complete.",
+      "gap": "SVI/arbitrage checks (Inc 6), OTC off-anchor strike/time vol interpolation (Inc 7), cross-expiry option strategies and LTD/margined-premium option styles.",
       "doc": "docs/vol-surfaces.md"
     },
     {
@@ -299,7 +299,47 @@
       "title": "Commercial Price-Agency Licenses & Live Market-Data Entitlements",
       "built": "Clean-room intake boundaries, SHA-256 provenance and strict non-redistribution rules are enforced.",
       "gap": "Live commercial curve/index/assessment feeds, vendor redistribution entitlements, publication-finality SLA rules and regional European/Canadian collectors depend on each installation's licensed data contracts.",
-      "doc": "docs/market-data.md"
+      "doc": "docs/exchange-connectors.md"
+    },
+    {
+      "id": "c-prc-8",
+      "asset": "common",
+      "stage": "pricing",
+      "status": "built",
+      "title": "Rolling Prompt Contracts & Roll Rules",
+      "built": "Prompt curves in the Curve builder (an NG prompt starting recipe) and swaps that fix on the nth nearby futures settlement roll at each contract's recorded expiry or on roll dates entered per contract. Booked swaps keep the dated contracts they resolved, and charts show each underlying contract's own history.",
+      "gap": "A CL prompt starting recipe, roll rules such as a set number of business days before expiry, continuous or back-adjusted price histories for charts and VaR, and automated-close risk for prompt-observed positions remain upcoming.",
+      "doc": "docs/schedules-and-contract-sequences.md"
+    },
+    {
+      "id": "c-prc-9",
+      "asset": "common",
+      "stage": "pricing",
+      "status": "planned",
+      "title": "Yield Curve Bootstrapping from Deposits, Futures & Swaps",
+      "built": "Currency yield curves are entered as zero rates per tenor with explicit day count (ACT/365F, ACT/360), compounding (simple, continuous, annual), interpolation (log-linear discount factor, linear zero) and extrapolation, and discount each payment date.",
+      "gap": "Bootstrapping zero curves from overnight fixings, deposits, rate futures and OIS or interest-rate swaps with their conventions and independent checks; 30/360 and ACT/ACT ISDA day counts, semi-annual and quarterly compounding, and cubic-spline and monotone-convex interpolation.",
+      "doc": "docs/curve-definitions.md"
+    },
+    {
+      "id": "c-prc-10",
+      "asset": "common",
+      "stage": "pricing",
+      "status": "planned",
+      "title": "FX Forwards & Swaps, Cross-Currency Legs, Quanto & Compo",
+      "built": "FX spot and forward tables with CSV import, explicit triangulation, FX conversion curves, reporting-currency P&L and FX delta and gamma in Markets → FX markets.",
+      "gap": "Booking FX forwards and swaps as hedges, commodity legs paid in another currency, quanto and compo payoffs, and calibration to observed forwards and cross-currency basis.",
+      "doc": "docs/fx-reporting-design.md"
+    },
+    {
+      "id": "c-prc-11",
+      "asset": "common",
+      "stage": "pricing",
+      "status": "planned",
+      "title": "Market-Data Vendor Interfaces (Bloomberg, LSEG, Platts, Argus)",
+      "built": "Market data arrives today from CME and ICE settlement files, scheduled PJM and ERCOT price collection, and CSV imports for ISO prices, interval series and FX tables.",
+      "gap": "Clean-room connectors for Bloomberg, LSEG, S&P Global Commodity Insights (Platts) and Argus terminals, APIs and end-of-day files, mapping each vendor series to an explicit curve input with its publication time and revisions. Each installation brings its own license and entitlements.",
+      "doc": "docs/exchange-connectors.md"
     },
     {
       "id": "c-rsk-1",
@@ -433,6 +473,16 @@
       "built": "Counterparty documents separate tax-treatment elections and payment evidence from trade economics.",
       "gap": "Bank payment execution rails (ISO 20022 / SWIFT / ACH), automated bank-statement reconciliation and jurisdiction-specific VAT/GST/excise/severance tax rules depend on each entity's treasury and tax regime.",
       "doc": "docs/settlement-documents.md"
+    },
+    {
+      "id": "c-set-5",
+      "asset": "common",
+      "stage": "settlement",
+      "status": "active",
+      "title": "Forward to Fixed to Settled: Period Lifecycle & Realized P&L",
+      "built": "Financial swap periods move from forward value to fixed, determined and paid, with realized and unrealized P&L per period. Physical gas separates unrealized value from realized but unsettled gas days. Futures carry daily variation margin, and expiring options exercise into futures. End-of-day sweeps run futures margin, option expiry and swap determinations.",
+      "gap": "Crude and LNG refuse in-term lifecycle, PPAs stop at a settlement preview, and heat-rate calls and operating rights have no settlement lifecycle. Settlement-day variation margin is not yet rebuilt natively, and the general P&L report refuses a scope with unsupported variation margin, exercise transfers or other lifecycle gaps.",
+      "doc": "docs/pnl-lifecycle-qualification.md"
     },
     {
       "id": "c-acc-1",
@@ -1045,6 +1095,7 @@
         "c-cap-2",
         "c-prc-1",
         "c-prc-2",
+        "c-prc-8",
         "c-rsk-1",
         "c-rsk-2",
         "c-rsk-3",
@@ -1059,6 +1110,7 @@
         "g-phy-2",
         "g-phy-3",
         "g-phy-4",
+        "c-set-5",
         "g-set-1",
         "g-acc-1",
         "c-acc-3"
@@ -1085,6 +1137,7 @@
         "p-rsk-1",
         "p-phy-1",
         "p-phy-2",
+        "c-set-5",
         "p-set-1",
         "p-set-2",
         "p-set-3"
@@ -1098,6 +1151,7 @@
         "c-cap-1",
         "c-cap-2",
         "c-prc-1",
+        "c-prc-8",
         "c-rsk-1",
         "c-rsk-4",
         "r-cap-1",
@@ -1107,6 +1161,7 @@
         "r-phy-2",
         "r-phy-3",
         "r-phy-4",
+        "c-set-5",
         "r-set-1",
         "r-acc-1",
         "c-acc-1",
@@ -1130,6 +1185,10 @@
         "c-prc-4",
         "c-prc-5",
         "c-prc-7",
+        "c-prc-8",
+        "c-prc-9",
+        "c-prc-10",
+        "c-prc-11",
         "c-rsk-1",
         "c-rsk-2",
         "c-rsk-3",
@@ -1138,7 +1197,112 @@
         "c-rsk-6",
         "c-phy-2",
         "c-set-1",
+        "c-set-5",
         "c-set-3"
+      ]
+    }
+  ],
+  "practitionerViews": [
+    {
+      "id": "traders",
+      "label": "Traders",
+      "needs": "Book, amend and hedge deals and watch positions, prices and P&L.",
+      "ids": [
+        "c-cap-1",
+        "c-cap-3",
+        "c-cap-5",
+        "g-cap-1",
+        "g-cap-2",
+        "p-cap-1",
+        "p-cap-2",
+        "r-cap-1",
+        "l-cap-1",
+        "c-prc-8",
+        "c-prc-10",
+        "c-prc-6",
+        "c-rsk-1",
+        "c-rsk-3"
+      ]
+    },
+    {
+      "id": "schedulers",
+      "label": "Schedulers",
+      "needs": "Nominate, schedule and confirm physical flows and track imbalances, storage, transport and custody.",
+      "ids": [
+        "c-phy-1",
+        "g-phy-1",
+        "g-phy-2",
+        "g-phy-3",
+        "g-phy-4",
+        "p-phy-1",
+        "p-phy-2",
+        "r-phy-1",
+        "r-phy-2",
+        "r-phy-3",
+        "l-phy-1",
+        "l-phy-2",
+        "c-phy-3"
+      ]
+    },
+    {
+      "id": "operations",
+      "label": "Settlements & operations",
+      "needs": "Confirm trades, take in exchange fills and settlement prices, determine fixings, invoice, net, collect and pay, and answer margin calls.",
+      "ids": [
+        "c-cap-2",
+        "c-cap-4",
+        "c-prc-4",
+        "c-set-5",
+        "c-phy-2",
+        "c-set-1",
+        "c-set-2",
+        "g-set-1",
+        "r-set-1",
+        "l-set-1",
+        "p-set-1",
+        "p-set-2",
+        "c-set-3",
+        "c-set-4"
+      ]
+    },
+    {
+      "id": "quants",
+      "label": "Quants & risk",
+      "needs": "Build curves and volatility surfaces, value options and structured deals, and measure Greeks, VaR, margin and P&L explain.",
+      "ids": [
+        "c-prc-1",
+        "c-prc-8",
+        "c-prc-9",
+        "c-prc-3",
+        "c-prc-10",
+        "c-prc-2",
+        "c-prc-5",
+        "c-prc-11",
+        "g-prc-2",
+        "g-prc-3",
+        "p-prc-3",
+        "p-prc-4",
+        "c-rsk-1",
+        "c-rsk-2",
+        "c-rsk-4"
+      ]
+    },
+    {
+      "id": "accountants",
+      "label": "Accountants & controllers",
+      "needs": "Accrue, cost inventory, post journals, reconcile realized and unrealized P&L and close the period.",
+      "ids": [
+        "c-set-5",
+        "c-acc-1",
+        "c-acc-2",
+        "c-acc-3",
+        "g-acc-1",
+        "r-acc-1",
+        "l-acc-1",
+        "p-acc-1",
+        "n-acc-1",
+        "c-set-2",
+        "c-set-4"
       ]
     }
   ]
