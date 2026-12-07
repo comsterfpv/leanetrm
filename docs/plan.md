@@ -309,22 +309,27 @@ explicit. Planned delivery areas include:
   (P48B), inverted CSR risk dispatch with qualified FTR obligation/option
   accelerators and low-rank factor Monte Carlo (P48C), and a runtime-agnostic SoA
   compute-kernel ABI (P48D) using optimized `.NET 10` first (keeping a lean Rust
-  kernel as a Phase 2 option). On PR branch `perf/phase0-quick-wins` (pending
-  review and merge; not deployed or qualified), Phase 0 hot-path fixes and Slice 1A of
-  P48C (2-level inverted CSR `curveNode -> scopes -> bookHoldings` dispatch,
-  sparse `CurveModel.Materialize` and incremental child `RequireInputs`) are
-  implemented. On `consolidate/perf-520-521` and this Wave 3 branch (pending
-  merge; not deployed or qualified), Curves & Graph follow-on optimizations,
-  managed P48A (`Int128` exact fast paths and explicit opt-in
-  `deterministic_binary64_v1`), and Slice 1B of P48B (migration `0504` packed
-  LZ4 `curve_grid_slabs`, populated monthly RANGE+BRIN upgrades on
-  `power_data.prices` and `market_data.interval_series_values`, statement-level
-  `guard_definition`/`guard_observation` triggers, `CurveGridSlabCodec`
+  kernel as a Phase 2 option). Phase 0 hot-path fixes, Slice 1A of P48C (2-level
+  inverted CSR dispatch, sparse `CurveModel.Materialize` and incremental child
+  `RequireInputs`), Curves & Graph follow-on optimizations, managed P48A (`Int128`
+  exact fast paths and explicit opt-in `deterministic_binary64_v1`), and Slice 1B
+  of P48B (migration `0504` packed LZ4 `curve_grid_slabs`, populated monthly
+  RANGE+BRIN upgrades on `power_data.prices` and `market_data.interval_series_values`,
+  statement-level `guard_definition`/`guard_observation` triggers, `CurveGridSlabCodec`
   `ftr_slab_i64e6_v1`, typed binary `CurveGridSlabStore` and
-  `PreviewDatabase.ReadObservationRows`) are implemented. Persisted P48A
-  job-receipt storage/API wiring, remaining P48C items (Side-level CSR, FTR
-  sides, accelerators, low-rank MC), P48D kernel extraction, arm64 cross-arch CI,
-  and uncontended post-merge benchmarks remain proposed/pending.
+  `PreviewDatabase.ReadObservationRows`) **merged on `master` in PR #531** (`01733d2`;
+  not deployed or qualified). On PR branch `perf/p48c-side-csr-lowrank-mc` (pending
+  review and merge; not deployed or qualified), P48C Side-level CSR
+  (`curveNode -> Side -> unitScope -> bookNetHoldings`), qualified intra-hub
+  cancellation skipping (`NodeEpoch` pre-filter, cached `BaseSideContexts` discounts
+  and base price ratios, exact quote-bounds preservation), `DeterministicCounterRng`
+  (`philox4x32_10_polar_ieee754_v1`), and opt-in `LowRankFactorMonteCarlo`
+  (`low_rank_factor_mc_binary64_v1`, $K \in [1, 100]$, $F \le 4\text{M}$, complete-pivoted
+  $B \times B$ multi-book PSD idiosyncratic Cholesky, 8-path SIMD FMA + bit-identical
+  AVX2 `BachelierOptionPrice8`/`KirkSpreadCallPrice8`, worker-local scratch reuse,
+  scale-safe `StdDev`, and SoA canonical reduction) are implemented. Persisted P48A/P48C job-receipt storage/API wiring, first-class FTR
+  Obligation/Option `Side` definitions, P48D kernel extraction, arm64 cross-arch CI,
+  and production qualification remain proposed/pending.
 
 These are requirements and proposed delivery boundaries, not implemented modules
 or committed completion dates. First contracts, markets, methods and accounting

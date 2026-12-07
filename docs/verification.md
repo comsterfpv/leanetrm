@@ -1,5 +1,28 @@
 # Local verification and continuous integration
 
+## P48C Side-level CSR, qualified intra-hub cancellation skipping and Low-Rank Factor Monte Carlo (`perf/p48c-side-csr-lowrank-mc`, PR branch)
+
+Verified on 7 December 2026 on PR branch `perf/p48c-side-csr-lowrank-mc`
+(branched from `master` `01733d2` after PR #531 merged; pending review and merge;
+not deployed or qualified for production; architecture proposal
+[P48](decisions.md#proposed-architecture-p-records) /
+[ftr-scale-architecture-design.md](ftr-scale-architecture-design.md)), in a Linux
+x86-64 virtual machine with 2 logical CPUs (`Intel Xeon @ 2.30 GHz`, AVX2+FMA) and
+`.NET 10.0.15` (host SDK `10.0.115` used via an external scratch `global.json`;
+repository `global.json` remains untouched at `10.0.402`).
+
+| Check | Result |
+| --- | --- |
+| Release builds (`OpenEtrm.MarketData.Checks`, `OpenEtrm.Shared.Checks`, `OpenEtrm.Api.Checks`) | Passed, 0 warnings, 0 errors |
+| `OpenEtrm.MarketData.Checks --p48c-checks` | **14/14** passed: Side-level CSR shared-`Side` indexing & leaf `FuturesContract` dispatch; qualified intra-hub cancellation skipping bit-for-bit exact rational parity (`Books` & `Holdings`, 1T & 4T); safety invariants refusing non-zero net shift, `ScaleAdd`, asymmetric `QuantityRatio`, differing monthly allocations, differing payment dates/discounts, and nonlinear instruments; exact curve quote-bounds validation preservation on cancelled spreads; depth-1 layered base scenario (`WithShifts`) cancellation skipping exact `GraphWork` and rational parity (zero extra `baseMarket.Price` calls or `ReusedReads`); `DeterministicCounterRng` statelessness, order-independence, negative-index refusal, and 200k-draw moment/CDF checks; `LowRankFactorMonteCarlo` explicit opt-in policy, bounds, Kirk domain refusal (1T & 4T) and cancellation; $F=500 > 128$, $K=16$ linear analytical Gaussian VaR/ES & Euler component reconciliation oracle; multi-book complete-pivoted $B \times B$ PSD Cholesky exact cross-book idiosyncratic cancellation (including irrational $\sqrt{2}$ variance, 3-book offset + independent node, shared option-node linear hedge, multi-scale 3-book and 2-book residual-variance preservation, extreme $\sigma=10^{-180}, w=10^{180}$ and $\sigma=10^{180}, w=10^{-180}$ scaling, and small-scale $10^{-20}$ per-entry reconstruction); Bachelier + Kirk nonlinear FTR option independent brute-force pathwise oracle plus 4-lane/8-lane AVX2 `BachelierOptionPrice4/8` & `KirkSpreadCallPrice4/8` bit-identity and explicit invalid-parameter refusal (`right`, `stdDev`, `strike`, `discount`); strict `1T == 2T == 4T == 8T` bit-for-bit determinism across $K \in \{16, 32, 64, 100\}$; and canonical `+0.0` base option PV normalization, dual-fault 8-path lowest-lane exception precedence, and scale-safe `StdDevPnL` above $10^{154}$ |
+| `OpenEtrm.MarketData.Checks` full default suite + targeted `--p48a-numerics`, `--p48c-csr-dispatch`, `--curves-graph-opt` | Passed (**879/879** managed core checks, including `14/14` `P48cLowRankAndSideCsrChecks`, `DeterministicBinary64Checks` exact `GraphWork` parity with `NodeEpoch` pre-filtering, and `CurvesAndGraphOptimizationChecks` mid-run parallel cancellation with caller-token propagation and cached `BaseSideContexts` discount reuse) |
+| `OpenEtrm.Shared.Checks` (Release) | Passed |
+| `OpenEtrm.Api.Checks` (Release) | Passed (all preview adapter, layout, PPA, risk job and bundle checks) |
+| `python3 tools/check_standalone.py` | Passed (`13` managed projects; standalone boundary verified) |
+| `OpenEtrm.MarketData.Checks --p48c-bench` (uncontended Release, 3-sample median after Tier-1 warm-up on 2-vCPU X64 AVX2+FMA) | Linear 48k obligations (`480k` pts, $K=32$, `10k` paths, 2T, `activeOptIdioNodes=0`): median **98.71 ms** (`92.58–119.21 ms`, `8.16 MiB` alloc); Mixed 50k FTR spreads with hub/zone options (`48k` obl + `1.5k` Bachelier + `500` Kirk = `20M` option-path evals, `480k` pts, $K=32$, `10k` paths, `activeOptIdioNodes=0`): 2T median **642.01 ms** (`619.84–689.87 ms`, `9.03 MiB` alloc, `189.5 MiB` RSS; 1T median `1,178.50 ms`, `1.84×` speedup, `1T == 2T` bit-identical); Mixed 50k FTR spreads with nodal idiosyncratic options (`activeOptIdioNodes=1,000`, `10M` additional counter-RNG nodal draws): 2T median **1,283.20 ms** (`1,277.99–1,479.06 ms`, `9.67 MiB` alloc, `189.5 MiB` RSS, `1T == 2T` bit-identical); Side-CSR + Cancellation Skipping (`100` nodes × `6m`, `600` intra-hub spreads, `6` per-month hub bumps = `13` scenarios): `1,199.51 ms` (`1,800` unitCalls) → **378.66 ms** (`600` unitCalls, `1,200` skipped, **3.17×** speedup, exact rational parity); see [risk-benchmark.md](risk-benchmark.md) |
+
+Remaining limits noted explicitly: database, live HTTP API, worker, browser, arm64 cross-architecture, and pinned SDK `10.0.402` CI checks were not run on this branch; API/database job-receipt persistence for `low_rank_factor_mc_binary64_v1`, first-class FTR `Side` definitions, and P48D SoA kernel extraction remain planned work.
+
 ## Removal of compatibility paths written before D541, continued (`claude/d541-removals-1-11-to-1-14`, PR branch)
 
 Each change is its own commit on this branch, from `master` `26bee07f` after

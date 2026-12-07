@@ -192,6 +192,32 @@ only affected scopes rather than scanning the portfolio. Base PV (`301.1 ms` /
 dominate the remaining time; this local harness is not a checked-in CI benchmark
 or a 20,000-curve production qualification.
 
+## P48C Side-level CSR, qualified cancellation skipping and Low-Rank Factor Monte Carlo (`perf/p48c-side-csr-lowrank-mc`, PR branch)
+
+Observation on 2026-12-07 on PR branch `perf/p48c-side-csr-lowrank-mc` (pending
+review and merge; not deployed or qualified for production): `.NET 10.0.15` (host
+SDK `10.0.115` via external scratch `global.json`; repository `global.json` stays
+pinned at `10.0.402`), Ubuntu 24.04.5 LTS, X64 (`Intel Xeon @ 2.30 GHz`, AVX2+FMA),
+2 logical processors, Release, uncontended runs after Tier-1 warm-up. Reproduce via:
+
+```sh
+dotnet run --project tests/OpenEtrm.MarketData.Checks -c Release -- --p48c-bench
+```
+
+| Workload | Grid / contracts / scenarios | Threads / SIMD kernel | Median (min–max, 3 samples) | Phase breakdown (last sample) | Allocations / RSS | Evaluated work & parity |
+| --- | --- | --- | ---: | --- | ---: | --- |
+| Low-Rank MC — Linear FTR obligations (`low_rank_factor_mc_binary64_v1`) | 480,000 curve pts (20k nodes × 24m), $K=32$, 48,000 spreads across 4 books, 10,000 paths | 2T / `avx2_fma_2x4_v1` | **98.71 ms** (92.58–119.21 ms) | pre `70.87 ms`, sim `14.47 ms`, red `7.23 ms` | 8.16 MiB / 189.5 MiB RSS | 86,875 active pts; `activeOptIdioNodes=0`; complete-pivoted $B \times B$ Cholesky idio; `VaR95=12761.15`, `ES95=16005.75` |
+| Low-Rank MC — Mixed 50k FTR spreads (hub/zone options, `activeOptIdioNodes=0`) | 480,000 curve pts, $K=32$, 48,000 obligations + 1,500 Bachelier + 500 Kirk across 4 books, 10,000 paths | 2T / `avx2_fma_2x4_v1` | **642.01 ms** (619.84–689.87 ms) | pre `41.25 ms`, sim `564.05 ms`, red `14.51 ms` | 9.03 MiB / 189.5 MiB RSS | 20,000,000 live nonlinear option-path evals; `activeOptIdioNodes=0`; `1T == 2T` bit-identical (`VaR95=17730.30`, `ES95=22711.10`) |
+| Low-Rank MC — Mixed 50k FTR spreads (hub/zone options, single-threaded reference) | Same 480,000 curve pts, $K=32$, 50,000 spreads, `activeOptIdioNodes=0`, 10,000 paths | 1T / `avx2_fma_2x4_v1` | **1,178.50 ms** (1,168.66–1,236.38 ms) | pre `44.33 ms`, sim `1,127.97 ms`, red `6.18 ms` | 9.03 MiB / 189.5 MiB RSS | 1.84× 2T speedup; bit-for-bit identical to 2T |
+| Low-Rank MC — Mixed 50k FTR spreads (nodal-idiosyncratic options, `activeOptIdioNodes=1,000`) | 480,000 curve pts, $K=32$, 48,000 obligations + 1,500 Bachelier (375 nodal-idio) + 500 Kirk (125 nodal-idio) across 4 books, 10,000 paths | 2T / `avx2_fma_2x4_v1` | **1,283.20 ms** (1,277.99–1,479.06 ms) | pre `33.07 ms`, sim `1,236.84 ms`, red `8.06 ms` | 9.67 MiB / 189.5 MiB RSS | 20,000,000 live option-path evals + 10,000,000 shared counter-RNG nodal idio draws (`activeOptIdioNodes=1,000`); `1T == 2T` bit-identical (`VaR95=17299.88`, `ES95=22302.97`) |
+| Side-level CSR + Qualified Intra-Hub Cancellation Skipping (`exact_rational_portfolio_repricing_v1`) | 100 nodes × 6m, 600 shared `FloatingSide`s, 600 intra-hub FTR spreads across 4 books, 6 per-month hub bumps (13 scenarios) | 1T (exact rational) | **378.66 ms** vs. 1,199.51 ms off (**3.17×** faster) | Exact rational `Books` mode | — | `unitCalls`: 1,800 → **600** (`1,200` skipped cancellations, `1,100` `IndexedSideHits`); bit-for-bit exact rational parity |
+
+Setup of the synthetic 480k × $K=32$ factor model and 50,000 spread descriptors took
+`294.63 ms` outside timed `LowRankFactorMonteCarlo.Run` execution. All option evaluations
+use pure IEEE-754 bit-identical `DeterministicBinary64.BachelierOptionPrice8` /
+`KirkSpreadCallPrice8` and `DeterministicCounterRng` (`philox4x32_10_polar_ieee754_v1`)
+with zero platform `libm` calls and thread-local worker scratch reuse.
+
 These managed benchmarks do not measure database throughput, authorization,
 retained-context resolution, serialization, rate/volatility shock grids,
 futures variation margin, settlement PV or production capacity.
