@@ -12,12 +12,13 @@ export function setupRiskViews(o:{show:(view:RiskView)=>void;open:()=>void;onPag
  let current:RiskView='risk',wanted:RiskView|undefined,shown=false;
  function sync(){for(const view of riskViews){button(view).disabled=o.busy();button(view).classList.toggle('active',shown&&view===current);}}
  function select(view:RiskView){current=view;sync();o.show(view);}
- for(const view of riskViews)button(view).onclick=()=>{
+ function open(view:RiskView){
   if(o.busy()||!o.available())return;
   if(!o.onPage()){wanted=view;o.open();}
   else if(view!==current)select(view);
- };
- return {sync,select,current:()=>current,
+ }
+ for(const view of riskViews)button(view).onclick=()=>open(view);
+ return {sync,select,open,want(view:RiskView){wanted=view;},current:()=>current,
   // Called as the app moves to a page. An address or the assistant arriving at Risk without choosing a view opens Reports.
   page(page:string){shown=page==='risk';if(shown)select(wanted??'risk');wanted=undefined;sync();},
   reset(){current='risk';wanted=undefined;shown=false;sync();},

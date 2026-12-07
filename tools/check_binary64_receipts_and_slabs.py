@@ -2,9 +2,9 @@
 """End-to-end PostgreSQL 19, HTTP API, and RiskWorker qualification for P48A/P48B.
 
 Verifies:
-1. Migration 0523_binary64_risk_receipts_and_policy.sql:
+1. Migration 0524_binary64_risk_receipts_and_policy.sql:
    - D541 predecessor upgrade guards (drift & missing-helper refusals on all 5 guarded helpers),
-   - D541 populated-database upgrade (0522 -> 0523) preserving pre-existing exact-rational
+   - D541 populated-database upgrade (0523 -> 0524) preserving pre-existing exact-rational
      risk.jobs rows with numerical_policy='exact_rational_portfolio_repricing_v1' and NULL
      binary64_receipt,
    - Table CHECK constraints and risk.guard_inputs() immutability on numerical_policy and
@@ -76,7 +76,7 @@ from seed_fixture_market import load_market
 from seed_session_closes import seed as seed_session_closes
 from synthetic_side_calendars import all_dates_policy
 
-MIGRATION = "0523_binary64_risk_receipts_and_policy.sql"
+MIGRATION = "0524_binary64_risk_receipts_and_policy.sql"
 EXACT_POLICY = "exact_rational_portfolio_repricing_v1"
 BINARY64_POLICY = "deterministic_binary64_v1"
 REDUCTION_POLICY = "canonical_pairwise_tree_v1"
@@ -287,7 +287,9 @@ def main() -> None:
                 "--auth-local=trust",
                 "--auth-host=reject",
                 "--encoding=UTF8",
-                "--locale=C",
+                # Linux en_US sorts underscores differently from C; upgrade
+                # identity guards must not inherit the database collation.
+                "--locale=en_US.UTF-8",
                 "--no-instructions",
                 "--username=preview_owner",
             ],
@@ -330,13 +332,13 @@ def main() -> None:
         assert Path(query("SHOW data_directory;")).resolve() == data_dir
 
         # =====================================================================
-        # 1. Apply 0001..0522 and verify D541 upgrade guards for 0523
+        # 1. Apply 0001..0523 and verify D541 upgrade guards for 0524
         # =====================================================================
         all_migrations = sorted(
             (ROOT / "db/migrations").glob("[0-9][0-9][0-9][0-9]_*.sql")
         )
-        mig_0523 = next((p for p in all_migrations if p.name == MIGRATION), None)
-        assert mig_0523 is not None, f"Missing {MIGRATION}"
+        mig_0524 = next((p for p in all_migrations if p.name == MIGRATION), None)
+        assert mig_0524 is not None, f"Missing {MIGRATION}"
         pre_migs = [p for p in all_migrations if p.name < MIGRATION]
         post_migs = [p for p in all_migrations if p.name > MIGRATION]
 
@@ -355,15 +357,15 @@ def main() -> None:
         )
         check_upgrade_guard(
             query,
-            mig_0523,
-            number="0523",
+            mig_0524,
+            number="0524",
             guard="p48a_receipt_upgrade",
             signatures=guarded_signatures,
         )
         for sig in guarded_signatures:
             res = run_sql(
-                f"BEGIN; ALTER FUNCTION {sig} RENAME TO synthetic_missing_0523_helper;"
-                + migration_body(mig_0523.read_text())
+                f"BEGIN; ALTER FUNCTION {sig} RENAME TO synthetic_missing_0524_helper;"
+                + migration_body(mig_0524.read_text())
                 + "ROLLBACK;",
                 checked=False,
             )
@@ -372,11 +374,11 @@ def main() -> None:
                 res.stderr,
             )
         check(
-            "migration 0523 D541 upgrade guards refuse drifted or missing predecessor helpers (all 5 helpers)"
+            "migration 0524 D541 upgrade guards refuse drifted or missing predecessor helpers (all 5 helpers)"
         )
 
         # =====================================================================
-        # 2. Seed pre-0523 populated database including existing risk.jobs rows
+        # 2. Seed pre-0524 populated database including existing risk.jobs rows
         # =====================================================================
         reference_sql, market_sql, security_sql, manifest = baseline_fixture(ROOT)
         query(reference_sql)
@@ -467,7 +469,7 @@ def main() -> None:
         }
         pre_frame = {
             "id": str(uuid4()),
-            "name": "Synthetic pre-0523 retained inputs",
+            "name": "Synthetic pre-0524 retained inputs",
             "at": at,
             "contextId": None,
             "observationIds": frame_seed["observationIds"],
@@ -514,7 +516,7 @@ def main() -> None:
             "numericalPolicy": EXACT_POLICY,
             "detail": "books",
             "stress": [],
-            "engineVersion": "synthetic_pre0523_engine_v1",
+            "engineVersion": "synthetic_pre0524_engine_v1",
             "pricingPolicy": {
                 "curveNumericalPolicy": "exact_18_fractional_abs_lt_1e24_v1",
                 "riskNumericalPolicy": EXACT_POLICY,
@@ -532,7 +534,7 @@ def main() -> None:
         claimed_pre = json.loads(
             query(
                 "SET SESSION AUTHORIZATION preview_risk_worker;"
-                "SELECT risk.claim(30,'synthetic_pre0523_engine_v1');"
+                "SELECT risk.claim(30,'synthetic_pre0524_engine_v1');"
             )
         )
         assert claimed_pre["jobId"] == pre_completed["jobId"]
@@ -548,8 +550,8 @@ def main() -> None:
         )
         assert finish_state == "completed"
 
-        # Apply 0523 (+ any later migrations) onto populated DB.
-        query(mig_0523.read_text() + "\n" + "\n".join(p.read_text() for p in post_migs))
+        # Apply 0524 (+ any later migrations) onto populated DB.
+        query(mig_0524.read_text() + "\n" + "\n".join(p.read_text() for p in post_migs))
 
         upgraded_completed = json.loads(
             as_user(f"SELECT risk.read('{pre_completed['jobId']}')")
@@ -558,7 +560,7 @@ def main() -> None:
             as_user(f"SELECT risk.read('{pre_queued['jobId']}')")
         )
         check(
-            "populated 0522 -> 0523 upgrade preserves pre-existing completed & queued exact-rational risk.jobs rows",
+            "populated 0523 -> 0524 upgrade preserves pre-existing completed & queued exact-rational risk.jobs rows",
             upgraded_completed["state"] == "completed"
             and upgraded_completed["numericalPolicy"] == EXACT_POLICY
             and upgraded_completed["binary64Receipt"] is None
@@ -716,7 +718,7 @@ def main() -> None:
             "risk.jobs CHECK constraints, risk.guard_inputs immutability, and risk.submit/finish guards enforce binary64 receipt invariants"
         )
 
-        # Cancel the leftover pre-0523 queued job so RiskWorker later claims only new jobs.
+        # Cancel the leftover pre-0524 queued job so RiskWorker later claims only new jobs.
         as_user(f"SELECT risk.cancel('{pre_queued['jobId']}')")
 
         # =====================================================================

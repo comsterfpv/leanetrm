@@ -86,7 +86,7 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         FuturesOptionValuationPolicy.Release2);
     internal static PortfolioValuationPolicy AccountingPricingPolicy=>PricingPolicy;
     // Whether a retained report was calculated under exact rational portfolio repricing
-    // (preserving compatibility with pre-0523 summaries that omitted numericalPolicy).
+    // (preserving compatibility with pre-0524 summaries that omitted numericalPolicy).
     internal static bool IsExactRationalReport(JsonObject value) =>
         value["binary64Receipt"] is null
         && value["numericalPolicy"]?.GetValue<string>() is null or RiskEngine.ExactNumericalPolicy;

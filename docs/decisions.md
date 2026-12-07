@@ -29,8 +29,8 @@ in the merged text. This follow-up resolves those contracts before implementatio
 
 The synthetic F0 scope and 56 acceptance cases are retained with explicit edge
 cases. This design correction is merged and grants no live financial authority.
-D544 records merged F1–F2; D554 records F3 implemented on this branch, pending
-integration. F4–F11 remain planned.
+D544 records merged F1–F2; D554 records F3 implemented in this revision;
+deployment qualification remains separate. F4–F11 remain planned.
 The older F0 record below remains history where this correction supersedes it.
 
 ## Parcel and shared accounting F0 — selections approved, 2026-12-05
@@ -686,7 +686,7 @@ through the evidence and acceptance criteria in the plan.
 | P45 | Improve page control and application knowledge | Scope narrowed 2026-11-28 to [page feedback and installed-release help](assistant-tools-design.md). D468 implements reporting corrections; live observations, typed action completion receipts, full physical reader composition and application-help retrieval remain proposed. Browser/Python-terminal execution is a separate in-progress workstream as of 2026-11-30; see the delivery status update above. D284's business approval, D407's configured guidance and O29's browser authority boundary remain in force. The proposal grants no runtime capability or installation enablement. |
 | P46 | Add counterparty settlement statements and documents above the native cash ledgers | [Counterparty statements design](superpowers/specs/2026-12-02-counterparty-statements-design.md), proposed 2026-12-02 and revised after independent review: effective-dated settlement terms keyed by agreement code; statements per agreement, delivery month and exact currency over existing native documents; numbered, gapless invoices, net statements and set-based adjustment documents; then a statement of account, cash application, received-invoice matching and further products. No second payable, no new rounding, no inferred netting, terms or due dates, and no FX. Gas is the first consumer. On 2026-12-02 the owner selected the maintainer's recommendation for all eight policies: all three procedures elected per agreement, due grouping by local date or instant, gapless chronological series per legal entity, a printable page with optional stored dispatch PDF, a single digest-bound reviewed issue, second-person approval of remittance changes, a full credit note with replacement, and gas first. Phase A (settlement terms, the statement read and its screens) is implemented under D515 and merged (PR #455), not deployed. Phase B's first slice (document series, billing details, issuing invoices and net statements, the Documents page) is implemented under D523 and merged (PR #463), not deployed; remittance instructions, the full credit note and dispatch remain |
 | P47 | Add one cross-product read of determined obligations and recorded cash to the Settlements group | Proposed implementation of D507 beside P46: [line contract, counting rules, source inventory, phases and acceptance cases](plan.md#settlements-view-d507). It shares P46 Phase C's typed product adapters and adds the sources that design does not list: futures variation margin, listed-option premium, commissions, owned gas and net-settlement cash. External cash and its gross applications are separate measures; superseding payment revisions count once at the knowledge cutoff; each response states its coverage. It adds no table, role or document store of its own. Validate with the plan's independent examples and a stated read workload before widening beyond the first sources |
-| P48 | Scale valuation, risk and market storage to FTR-grade nodal curve grids (20k–50k curves, 50k+ location spreads) | Proposed 2026-12-05 ([FTR-scale architecture design](ftr-scale-architecture-design.md)), not merged and not qualified. Four staged slices: P48A explicit `deterministic_binary64_v1` risk/option mode alongside an `Int128` exact-rational fast path; P48B packed `curve_grid_slabs` (`PARTITION BY RANGE (business_date)` + BRIN + LZ4 exact `i64e6` slabs with D282 set-based RLS, extending D258), monthly partitioned/BRIN `power_data.prices` and `interval_series_values`, statement-level triggers and typed binary reads; P48C inverted sparse CSR risk dispatch, first-class FTR obligation/option compositions with optional qualified sparse-linear/AAD accelerators validated against generic black-box repricing, and low-rank factor Monte Carlo; P48D runtime-agnostic SoA compute-kernel ABI. After Phase 0 measurement on 2026-12-05, the owner selected optimized `.NET 10` behind the P48D SoA boundary for Phase 1/2 first (keeping a lean Rust kernel as a drop-in Phase 2 option if multi-GB GC tail latency or cross-arch CORE-MATH becomes binding), starting with P48C inverted CSR risk dispatch |
+| P48 | Scale valuation, risk and market storage to FTR-grade nodal curve grids (20k–50k curves, 50k+ location spreads) | Proposed 2026-12-05 ([FTR-scale architecture design](ftr-scale-architecture-design.md)); Phase 0, managed P48A, Slice 1B storage and sparse graph/risk dispatch are implemented in this revision. Deployment qualification remains separate; the guide distinguishes the remaining proposed work. Four staged slices: P48A explicit `deterministic_binary64_v1` risk/option mode alongside an `Int128` exact-rational fast path; P48B packed `curve_grid_slabs` (`PARTITION BY RANGE (business_date)` + BRIN + LZ4 exact `i64e6` slabs with D282 set-based RLS, extending D258), monthly partitioned/BRIN `power_data.prices` and `interval_series_values`, statement-level triggers and typed binary reads; P48C inverted sparse CSR risk dispatch, first-class FTR obligation/option compositions with optional qualified sparse-linear/AAD accelerators validated against generic black-box repricing, and low-rank factor Monte Carlo; P48D runtime-agnostic SoA compute-kernel ABI. After Phase 0 measurement on 2026-12-05, the owner selected optimized `.NET 10` behind the P48D SoA boundary for Phase 1/2 first (keeping a lean Rust kernel as a drop-in Phase 2 option if multi-GB GC tail latency or cross-arch CORE-MATH becomes binding), starting with P48C inverted CSR risk dispatch |
 
 ### Local proposal — structured power products
 
@@ -12614,9 +12614,8 @@ ticket and so takes no option fill.
 ## D536 — Assistant reads large results by outline and parts
 
 Date: 2026-12-05. Status: the bounded saved P&L summary merged through PR #498
-at `d21031f9`; the general outline/part extension is implemented on branch
-`claude/peaceful-keller-9wnid5` (pending merge). Deployment qualification is
-separate.
+at `d21031f9`; the general outline/part extension is implemented in this revision.
+Deployment qualification remains separate.
 
 Context. P&L explain is a Risk view the assistant is asked from but could not
 read: no `portfolio/pnl/*` request was in its operation catalog. A person who
@@ -13489,7 +13488,6 @@ replays withheld older migrations must apply them before 0490, because they
 alter trade tables under their former names; the preview does so for the two
 flows that replay such a chain.
 
-
 ## D543 — Reviewed application of later exchange revisions to a booked trade
 
 Date: 2026-12-05. Status: implemented; merged in PR #513. It is step 1 of the
@@ -13604,9 +13602,9 @@ contracts and no live accounting policy.
 
 ## D548 — ISO market topology, versioned pricing nodes, multi-component LMPs and auction clearing prices
 
-Implemented on local branch `iso-slice-1-topology-lmp` (migration
-`0505_iso_topology_and_lmp_components.sql`, pending review, merge and
-deployment). Realizes Slice 1 of the owner-approved seven-slice
+Implemented in this revision (migration
+`0505_iso_topology_and_lmp_components.sql`); deployment qualification remains
+separate. Realizes Slice 1 of the owner-approved seven-slice
 [FTR and ISO products design](superpowers/specs/2026-12-05-ftr-and-iso-products-design.md)
 (PR #500, merged on `master`). Owning contract:
 [ISO market topology and LMPs](iso-topology-and-lmp.md).
@@ -13693,8 +13691,7 @@ new screens.
 
 ## D549 — The installation decides what the assistant may do, for all pages and page by page
 
-Date: 2026-12-06. Status: implemented on branch `claude/peaceful-keller-9wnid5`
-(pending review; not merged or deployed).
+Date: 2026-12-06. Status: implemented in this revision (deployment qualification remains separate).
 
 Context. The owner has directed that the repository stays a blank slate an
 installation shapes for itself, prompts included, with nothing hard-coded for
@@ -13757,8 +13754,7 @@ page they read. The runtime set version is unchanged.
 
 ## D550 — Vol surfaces, Surface definitions and Options are open to the assistant
 
-Date: 2026-12-06. Status: implemented on branch `claude/peaceful-keller-9wnid5`
-(pending review; not merged or deployed).
+Date: 2026-12-06. Status: implemented in this revision (deployment qualification remains separate).
 
 Context. The three pages were identity-only: a question could be asked from
 them, but the assistant read nothing there, so the volatility film could not be
@@ -13826,17 +13822,18 @@ Yield scenarios are parallel additive annual-zero-rate shifts only. P&L rho uses
 ordinary scenario PV, preserves rate conventions and reports signed currency per
 positive basis point independently of numerical bump size. Only an evidenced
 common change across exact tenor series is attributed; nonparallel changes stay
-in residual with a diagnostic. IR delta interfaces, curve-owned rate defaults,
-projection-rate consumers and FX risk are subsequent explicit contracts, described
-in [the delivery plan](curve-risk-settings.md#interest-rate-and-fx-delivery-plan).
+in residual with a diagnostic. IR delta interfaces, curve-owned rate defaults and
+projection-rate consumers remain planned in
+[the delivery plan](curve-risk-settings.md#interest-rate-and-fx-delivery-plan).
+D552 implements interactive FX preview risk under its own explicit contract;
+durable FX job overlays remain open.
 
 Implementation and qualification status are recorded in [the plan](plan.md#curve-owned-shock-defaults-d502).
 
 
 ## D552 — First-class user-supplied FX tables, connected FX conversion, symmetric FX risk and the FX Markets workspace
 
-Date: 2026-12-06. Status: implemented on local branch
-`fx-native-and-regional-foundations` (pending review; not merged or deployed).
+Date: 2026-12-06. Status: implemented in this revision; deployment qualification remains separate.
 
 Context. D509 and D511 established managed zero-basis covered-interest-parity
 (CIP) FX curves, dated-cash translation and reporting-currency P&L, but no
@@ -13923,8 +13920,7 @@ deployment remains a separate gate.
 
 ## D553 — Positive quote multipliers across regional commodity modules, captured IANA DST gas-day clocks and multi-currency display hygiene
 
-Date: 2026-12-06. Status: implemented on local branch
-`fx-native-and-regional-foundations` (pending review; not merged or deployed).
+Date: 2026-12-06. Status: implemented in this revision; deployment qualification remains separate.
 
 Context. Several commodity modules previously required `quote.multiplier = 1`
 (blocking sub-unit regional quotes such as UK NBP pence/therm with
@@ -14005,7 +14001,7 @@ separate future work.
 
 ## D554 — Reviewed parcel cost sources and immutable operational statements
 
-Implemented on this branch, pending integration. Migration 0522 implements F3
+Implemented in this revision; deployment qualification remains separate. Migration 0522 implements F3
 under the settled F0 financial policies. Acquisition adoption pins full goods-only
 receipt/terms or the exact active equal-total native invoice as evidence for one
 component. Initial incurred freight lines require explicit supplier, service,
@@ -14030,9 +14026,93 @@ populated upgrade does.
 agent role templates. Existing F2 holders gain no financial writing rights.
 F3 extends the session operations and adds no separate human screen. Count, work,
 canonical-input and whole-wire limits are explicit refusals, never truncation or
-native physical/cash admission rules. See the [F3 contract](crude-parcel-cost.md#f3-source-adoption-and-statements-d548).
+native physical/cash admission rules. See the [F3 contract](crude-parcel-cost.md#f3-source-adoption-and-statements-d554).
 
 F4 owns replacement freight totals and adjustment bridges; F5/F11 own consolidated
 human/assistant workflows. F7–F10 own AP/accruals, financial recognition, journals
 and close. F3 costs and evidence repair establish no book-completeness or
 production-accounting qualification.
+## D545 — Desk perspectives (Phase 1)
+
+Status: decided by the owner (2026-12-06); Phase 1 implemented in this revision;
+deployment qualification remains separate. Phases 2–3
+remain proposed in
+[desk perspectives and skins](superpowers/specs/2026-12-06-desk-perspectives-and-skins-design.md).
+
+### Why
+
+LeanETRM serves both cross-asset portfolio work (Blotter, Risk, bilateral
+Settlements, Accounting close, Reference Data, Administration) and commodity-
+or instrument-specific desk work (Operating facilities, Gas/Power/Crude/LNG
+scheduling desks, and planned ISO Power and logistics workbenches). Only
+`Scheduling` previously offered a desk switcher (`D461`), while other groups
+remained flat. Reusing `security.workspaces` to split desks would break
+cross-commodity instruments (such as Heat-Rate Call Options and Thermal Tolls),
+multi-commodity Blotter/Risk/VaR runs and shared counterparty settlements.
+
+### The decision
+
+- **Strictly presentation within one `security.workspace`.** The UI labels this
+  layer **Perspectives**, distinct from `security.workspaces`. All commodities
+  stay in one shared ledger, curve graph, risk engine and authorization boundary.
+  A perspective curates sidebar groups, pinned saved Blotter views, optional
+  `schedulingDesk` selection and landing view for the current human account.
+- **Built-in presets and `All` compatibility.** The managed backend dynamically
+  computes six built-in presets (`All`, `Power & ISO`, `Gas`, `Crude`, `LNG`,
+  `Risk & Settlements`) filtered by the caller's live permissions; empty
+  curated presets are omitted, while `All` is always available and
+  non-deletable. Inside `All`, `Scheduling` retains `#scheduling-desks`
+  (`Gas | Power | Crude | LNG`, D461) so shared `Trade deliveries` remains
+  switchable by desk; curated presets and personal perspectives apply their
+  declared `schedulingDesk` automatically.
+- **D79 layout purity and closed `version: 1` schema.** Migration
+  `0523_presentation_perspectives.sql` adds `presentation.perspectives`,
+  `presentation.perspective_selection` and `presentation.perspective_requests`
+  with forced row-level security bound to `security.perspective_identity()`
+  (`SECURITY DEFINER`, owned by `openetrm_security_owner`). Only active human
+  sessions with an unexpired request context, no agent delegation, no API token,
+  no pilot run and at least one current workspace permission can read or mutate
+  perspectives; hosted accounts require a bound hosted session. Definitions
+  accept only the closed Phase 1 `version: 1` contract (strict duplicate-key
+  and lone-surrogate refusal, `<= 24,000` UTF-8 bytes in PostgreSQL `jsonb`,
+  at most 20 personal perspectives per account, 1–8 groups, 1–16 entries per
+  group, reserved preset names rejected). Financial context fields (`asOf`,
+  `snapshotId`, `knownAt`), valuation policies and unimplemented Phase 2 fields
+  (`defaultFilters`, `docks`) are refused with `perspective_invalid`.
+- **D238 idempotency, concurrency and unavailable-entry honesty.** Writes
+  (`POST /api/perspectives/save`, `/delete`, `/select`) acquire a per-account
+  transaction advisory lock, recheck `security.perspective_identity()`, replay
+  identical `requestId` outcomes from immutable `presentation.perspective_requests`
+  (before validating current mutable state so post-deletion retries replay
+  faithfully) and reject conflicting reuse (`perspective_request_conflict`) or
+  stale `expectedVersion` (`perspective_conflict`). Deleting the active
+  personal perspective atomically resets selection to `preset: all`. When later
+  permission changes or Blotter view deletions invalidate a saved entry,
+  `GET /api/perspectives/catalog` flags `unavailableEntries` (`permission_unavailable`
+  or `blotter_view_missing`) so live navigation omits them and the editor shows
+  plain-language notices without silently substituting another page.
+- **Historical views and leave guards.** Direct human perspective saves,
+  deletes and switches remain permitted while viewing historical market or
+  knowledge contexts (matching `presentation.table_views`,
+  `presentation.dashboard_layouts` and `presentation.user_preferences`), never
+  mutating financial data or header context coordinates. Switching perspectives
+  respects `mayLeave` unsaved-edit prompts and retains unconfirmed
+  `PendingCommand` retries across leave and unload checks.
+- **Workspace AI assistant integration.** `AssistantOperations` registers
+  `perspectives.catalog_v1` (read, `CurrentOnly = true`, `NeedsFinancialContext = false`)
+  and approval-required `perspectives.save_v1` (with optional atomic `activate`)
+  and `perspectives.select_v1` under `UseAssistantWorkspace`; deletion is
+  excluded from assistant operations. `/api/assistant/actions/review` attaches
+  a backend-validated plain-language preview (`action`, target `existingName` /
+  `targetFound` / `versionMatches`, landing view, included groups, hidden pages
+  relative to `All`, missing Blotter views or unauthorized pages) rendered in
+  the review dialog with raw JSON inside `Audit & technical details`.
+
+### Remaining scope (Phases 2–3)
+
+Panel- and capability-scoped assistant prompt cutover (retiring
+`assistant.is_prompt_page(text)` and single-row `assistant.turn_prompt_pins` in
+favor of `assistant.prompt_panel_scopes`, multi-panel
+`assistant.turn_instruction_pins` and canonical composite `page_report`),
+composed multi-pane docks with typed selection channels, and optional
+workspace-shared read-only templates remain proposed and unimplemented.

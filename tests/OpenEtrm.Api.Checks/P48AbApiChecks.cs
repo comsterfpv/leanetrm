@@ -245,7 +245,7 @@ internal static class P48AbApiChecks
         var valid = Binary64ReceiptPayload.From(coreReceipt, cancellationWarningCount: 1);
         Binary64ReceiptPayload.Validate(valid);
 
-        // Verify exact serialized JSON keys match migration 0523 CHECK constraint.
+        // Verify exact serialized JSON keys match migration 0524 CHECK constraint.
         var json = JsonSerializer.SerializeToElement(valid, RiskJobs.Json);
         var actualKeys = json.EnumerateObject().Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray();
         var expectedKeys = new[]
@@ -277,7 +277,7 @@ internal static class P48AbApiChecks
     {
         var basePolicyNode = JsonSerializer.SerializeToNode(PortfolioRiskPreview.AccountingPricingPolicy, RiskJobs.Json)!;
 
-        // Exact rational report (explicit policy) and legacy pre-0523 summary (no numericalPolicy key) match stated base policy.
+        // Exact rational report (explicit policy) and legacy pre-0524 summary (no numericalPolicy key) match stated base policy.
         var exactReport = new JsonObject
         {
             ["numericalPolicy"] = RiskEngine.ExactNumericalPolicy,
@@ -289,8 +289,8 @@ internal static class P48AbApiChecks
         };
         Require(PortfolioRiskPreview.UnderStatedPricingPolicy(exactReport), "Exact rational report must satisfy UnderStatedPricingPolicy.");
         Require(RiskPricingPolicies.StatedId(exactReport) == "base", "Exact rational report must resolve StatedId 'base'.");
-        Require(PortfolioRiskPreview.UnderStatedPricingPolicy(legacySummary), "Pre-0523 exact summary must satisfy UnderStatedPricingPolicy.");
-        Require(RiskPricingPolicies.StatedId(legacySummary) == "base", "Pre-0523 exact summary must resolve StatedId 'base'.");
+        Require(PortfolioRiskPreview.UnderStatedPricingPolicy(legacySummary), "Pre-0524 exact summary must satisfy UnderStatedPricingPolicy.");
+        Require(RiskPricingPolicies.StatedId(legacySummary) == "base", "Pre-0524 exact summary must resolve StatedId 'base'.");
 
         // deterministic_binary64_v1 report (inline or chunked summary) MUST return false / null!
         var binary64Report = new JsonObject

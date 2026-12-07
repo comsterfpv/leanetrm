@@ -48,7 +48,8 @@ BEGIN
      ]::text[])
   ) v(signature, expected_sha, expected_secdef, expected_lang, expected_acl) LOOP
     SELECT * INTO STRICT p FROM pg_proc WHERE oid = to_regprocedure(spec.signature);
-    SELECT array_agg(x::text ORDER BY x::text) INTO actual_acl
+    -- Compare byte-sorted ACL entries independently of database locale.
+    SELECT array_agg(x::text ORDER BY x::text COLLATE "C") INTO actual_acl
     FROM unnest(coalesce(p.proacl, acldefault('f', p.proowner))) x;
     IF encode(sha256(convert_to(pg_get_functiondef(p.oid), 'UTF8')), 'hex') <> spec.expected_sha
        OR p.proowner <> 'openetrm_security_owner'::regrole

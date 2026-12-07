@@ -117,9 +117,9 @@ point stays as recorded. Checking out an earlier release tag does not restore a
 dropped function or a revoked right; to return to an earlier release, restore
 the backup taken before the upgrade.
 
-- **Direct futures-option events (migration 0492).** `POST /api/options/exercise`,
+- **Direct futures-option events (migration 0493).** `POST /api/options/exercise`,
   `options/assignment`, `options/instruction` and `options/expiry`, which only
-  refused, are removed. Migration 0492 drops `security.record_futures_option_event`
+  refused, are removed. Migration 0493 drops `security.record_futures_option_event`
   and `security.process_futures_option_expiry`, which have had no runtime grant
   since migration 0262, and `options/status` reports booking operations only.
   Record exercise, assignment, instructions and expiry as Lifecycle actions.
@@ -128,54 +128,54 @@ the backup taken before the upgrade.
   `swaps/settlement/payment` and `swaps/settlement/net`, which only refused, are
   removed; `swaps/settlement/status` remains. Record determinations, payments and
   net settlements as Lifecycle actions. No migration. Prerequisite: none.
-- **Per-question history choice and `turns_v22` (migration 0493).** An ask
+- **Per-question history choice and `turns_v22` (migration 0494).** An ask
   carrying `searchHistory` is refused as malformed and writes nothing. The
   migration drops the `assistant.ask_turn` overload that accepted the field, and
   turns run only under `turns_v23`. An API from a release that carries migration
   0340 but not 0365 asks under `turns_v22`; one that carries 0365 but not 0375
-  sends every ask, and one that carries 0375 but not 0493 an ask carrying the
+  sends every ask, and one that carries 0375 but not 0494 an ask carrying the
   field, through the dropped overload. Those asks fail while such an API serves
   on the upgraded schema. Prerequisite: no `turns_v22` turn is queued, running
   or cancelling. The migration refuses until then; starting the installed
   release once and stopping it ends such turns as interrupted.
-- **Agent-version save without an operating role (migration 0494).**
+- **Agent-version save without an operating role (migration 0495).**
   `POST /api/settings/ai/agents/save` and the original
   `assistant.save_agent_version` signature are removed. Save through
   `POST /api/settings/ai/agents/save-operating-role`, naming the operating role;
   `none` saves what the removed route saved. The assistant no longer proposes an
   agent-version save, and authorizing such a proposal recorded before the upgrade
   is refused as unavailable. An API from a release that carries migration 0121
-  but not 0494 saves an agent version without an operating role through the
+  but not 0495 saves an agent version without an operating role through the
   dropped signature, so that save fails while such an API serves on the upgraded
   schema. Prerequisite: none; authorize first any pending proposal to save an
   agent version that should still apply.
-- **Futures commands without execution brokers (migration 0495).** A futures
+- **Futures commands without execution brokers (migration 0496).** A futures
   booking or amendment, or a futures-option booking, that names no clearing
   broker is refused with `execution_brokers`, a retry included. The migration
   drops the signatures that replayed commands accepted before brokers were
   required, and their admission check. Revisions recorded without brokers stay
   as recorded. An API from a release before the one that first carries migration
-  0495 sends a futures command naming no clearing broker, as every command did
+  0496 sends a futures command naming no clearing broker, as every command did
   before D494, to the dropped signatures; that command fails while such an API
   serves on the upgraded schema. Prerequisite: none. A command first sent before
   brokers were required no longer returns its first outcome on retry: without
   brokers it is refused, and with them it conflicts with its receipt. Its sender
   reads that outcome with `futures/status` or `options/status`.
-- **Risk job list without a convention filter (migration 0496).** The migration
+- **Risk job list without a convention filter (migration 0497).** The migration
   drops the one-argument `risk.list`, kept beside the filtered list since
   migration 0074; every job list names its convention filter, NULL for all
   conventions. An API from a release that carries migration 0073 but not 0080
   lists futures risk jobs (`GET /api/futures/risk/jobs`) through it, so that
   list fails while such an API serves on the upgraded schema. No API since the
   release that first carries migration 0080 calls it. Prerequisite: none.
-- **Worker claims that name no operations (migration 0497).** The migration
+- **Worker claims that name no operations (migration 0498).** The migration
   drops the two `automation.claim_next` signatures that named no operation
   list: the readiness-only claim and the claim taking a pilot flag. Every claim
   names the operations its worker supports. A worker from a release that
   carries migration 0035 but not 0094 claims through them, so its claims fail
   while it runs on the upgraded schema. No worker since the release that first
   carries migration 0094 calls them. Prerequisite: none.
-- **Tool steps recorded without the walkthrough check (migration 0499).** The
+- **Tool steps recorded without the walkthrough check (migration 0500).** The
   migration revokes the application's right to call the nine-argument
   `assistant.record_tool_step` directly. Every tool step is recorded through the
   ten-argument entry point, which checks a walkthrough's presentation plan and
@@ -291,11 +291,12 @@ the backup taken before the upgrade.
   A job still queued after it stays queued until it is cancelled; queue it
   again from this release.
 - **Persisted `deterministic_binary64_v1` risk receipts and numerical policy
-  (migration 0523, pending PR branch `perf/p48ab-receipts-cache-api`).**
-  Migration `0523_binary64_risk_receipts_and_policy.sql` is an additive schema
+  (migration 0524, pending PR branch `perf/p48ab-receipts-cache-api`).**
+  Migration `0524_binary64_risk_receipts_and_policy.sql` is an additive schema
   transition on `risk.jobs` guarded by `p48a_receipt_upgrade` across its five
   predecessor risk helpers (`risk.guard_inputs`, `risk.submit`,
-  `risk.finish_inline_report`, `risk.summary_inline_report`, `risk.read`).
+  `risk.finish_inline_report`, `risk.summary_inline_report`, `risk.read`) using
+  locale-independent `C`-collation ACL comparisons.
   Pre-existing `risk.jobs` rows receive `numerical_policy =
   'exact_rational_portfolio_repricing_v1'` and `binary64_receipt = NULL` without
   rewriting any retained result, request, or receipt; `numerical_policy` is
@@ -305,10 +306,10 @@ the backup taken before the upgrade.
   opt-in only for static curve-bump `books` runs over supported instruments and
   refuses unsupported modes or instruments with `unsupported_numerical_policy`.
   Prerequisite: none (no required intermediate stop). An installed API or worker
-  from before migration 0523 continues running exact-rational jobs on the
+  from before migration 0524 continues running exact-rational jobs on the
   upgraded schema until cutover; queued jobs retain their engine fingerprint, so
   only matching-release workers claim `deterministic_binary64_v1` runs. To return
-  to an earlier release after applying migration 0523, restore the pre-upgrade
+  to an earlier release after applying migration 0524, restore the pre-upgrade
   backup. The hosted gateway template (`deploy/nginx.conf.template`) adds
   matching `6m` (`6144 KiB`) and `12m` (`12288 KiB`) body limits and JSON `413`
   responses for `POST /api/market-data/curve-grids` and
