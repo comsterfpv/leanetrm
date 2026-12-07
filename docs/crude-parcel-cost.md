@@ -4,7 +4,7 @@ Status: F0 selections and review corrections are merged through PR #514.
 F1–F2 merged in PR #518: a pure exact cost
 oracle, accepted accounting-book coverage, explicit enrollment and native dispatch
 participation. F3 source adoption and retained operational cost statements are
-implemented on this branch, pending integration; F4–F11 remain planned.
+implemented in this revision; deployment qualification remains separate; F4–F11 remain planned.
 No live-book activation, installed financial
 recognition policy, journals or production accounting qualification is claimed.
 The [implementation plan](crude-parcel-plan.md) retains the selected synthetic

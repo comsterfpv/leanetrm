@@ -1,6 +1,6 @@
 # ISO market topology, versioned pricing nodes, multi-component LMPs and auction clearing prices
 
-Status: implemented on local branch `iso-slice-1-topology-lmp` (D548, migration `0505_iso_topology_and_lmp_components.sql`, pending review, merge and deployment). See [the phased FTR and ISO products design](superpowers/specs/2026-12-05-ftr-and-iso-products-design.md) for the broader seven-slice architecture.
+Status: implemented in this revision (D548, migration `0505_iso_topology_and_lmp_components.sql`); deployment qualification remains separate. See [the phased FTR and ISO products design](superpowers/specs/2026-12-05-ftr-and-iso-products-design.md) for the broader seven-slice architecture.
 
 This document defines the implemented Slice 1 contract for North American ISO/RTO market definitions, versioned pricing-node (pnode / settlement point) registries, exact-rational node remappings, multi-component LMP interval storage and signed path-spread evaluation, and unit-basis-aware ISO auction clearing price normalization.
 

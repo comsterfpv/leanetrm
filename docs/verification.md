@@ -13016,3 +13016,16 @@ checks after applying the complete migration chain. Independent review re-ran
 the managed discovery and focused browser regressions and found the four
 reported integration issues resolved. The full PR CI and hosted migration/release
 qualification remain separate gates.
+
+### Integration upgrade locale regression (2026-12-06)
+
+An isolated physical-clone rehearsal stopped at migration 0504 before production
+activation: the database used `en_US.utf8`, whose name ordering differs from the
+byte-sorted predecessor trigger inventory. The migration now compares its exact
+ACL and trigger identities under explicit `C` collation. The disposable P48B
+PostgreSQL suite uses `en_US.UTF-8` so Linux CI exercises this ordering. The
+corrected migration and subsequent migrations through 0523 passed on the isolated
+clone with original-row and sequence preservation. All 34 disposable PostgreSQL
+19/LZ4 storage and typed C# hydration checks passed locally; the full default
+preview check also passed. A fresh complete rehearsal and exact-release
+qualification remain required before activation.

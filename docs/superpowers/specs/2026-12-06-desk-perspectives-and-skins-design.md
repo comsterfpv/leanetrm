@@ -2,7 +2,7 @@
 
 Date: 2026-12-06
 
-Status: **Phase 1 (D545) implemented and verified on PR branch `feat/desk-perspectives-phase1` (pending review, merge and deployment); Phases 2–3 remain proposed.** The UI uses **Perspectives** (distinct from `security.workspaces`). Exact local checks performed are recorded in [verification.md](../../verification.md#desk-perspectives--phase-1-d545-pr-branch-featdesk-perspectives-phase1); Phases 2–3 remain unqualified proposals.
+Status: **Phase 1 (D545) implemented and verified in this revision (deployment qualification remains separate); Phases 2–3 remain proposed.** The UI uses **Perspectives** (distinct from `security.workspaces`). Exact local checks performed are recorded in [verification.md](../../verification.md#desk-perspectives--phase-1-d545-pr-branch-featdesk-perspectives-phase1); Phases 2–3 remain unqualified proposals.
 
 ## 1. Intent and Problem Statement
 
@@ -252,7 +252,7 @@ To support composed screens cleanly without dual legacy paths (D541), Phase 2 ex
 
 ## 8. Delivery Order
 
-1. **Phase 1 — Perspectives, Built-In Presets, and AI Perspective Proposals (implemented locally, pending review/merge):**
+1. **Phase 1 — Perspectives, Built-In Presets, and AI Perspective Proposals (implemented in this revision; deployment qualification remains separate):**
    - Migration `0523_presentation_perspectives.sql`, backend validator/store (`src/OpenEtrm.Api/Perspectives.cs`), and `/api/perspectives/*` routes.
    - Top-of-sidebar Perspective switcher preserving `#scheduling-desks` inside `All` (while curated presets and personal perspectives apply their declared `schedulingDesk` automatically) and preserving every existing page ID, permission gate, leave guard, and pending-command recovery path.
    - Personal perspective editor (clone preset, pick/reorder entries and pinned Blotter views, pick landing page, switch/delete).

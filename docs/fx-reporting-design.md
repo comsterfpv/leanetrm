@@ -1,7 +1,7 @@
 # FX curves and reporting-currency P&L
 
-Status: selected design, 2026-11-30; extended on local branch
-`fx-native-and-regional-foundations` (2026-12-06, not yet merged or deployed).
+Status: implemented in this revision; deployment qualification remains separate.
+The initial design was selected on 2026-11-30 and extended on 2026-12-06.
 [D509](decisions.md#d509--initial-fx-development-scope) records the initial
 scope; [D511](decisions.md#d511--fx-first-delivery-contracts) selects the CIP
 curve and P&L contracts; [D510](decisions.md#d510--original-and-restated-native-pnl-contexts)
@@ -10,7 +10,7 @@ covers independent endpoint cutoffs; and
 adds persisted user-supplied FX spot/forward tables, connected graph FX
 conversion, symmetric FX risk and the **Markets → FX markets** workspace.
 
-Implemented on the local branch:
+Implemented in this revision:
 - Managed same-anchor CIP FX curves, scheduled fixing selection, exact-date
   settlement, explicit direct/inverse/two-leg paths, reporting P&L over
   complete native points and recorded dated-cash conversion.
@@ -257,7 +257,7 @@ Paid trade cash stops carrying trade FX exposure; subsequent bank-balance FX
 requires its own owner/consumer. Contractual fee Sides retain their economics:
 D496 separates commissions, not every charge named a fee.
 
-## Risk and pending integration
+## Risk contracts and remaining integration
 
 Native Instrument/Side PV remains authoritative. Shared managed reporting
 valuation adds declared conversion dependencies and revalues through the same
@@ -269,10 +269,10 @@ A cross-pair display can group those contributions but must not invent a third
 independent factor. Quote direction is part of factor identity: a relative shock
 to EUR/USD is not the same relative shock to its reciprocal.
 
-Index default shocks/Greek improvements are **pending in separate work**, not a
-dependency already implemented here. Until integrated, requests retain their
-explicit existing bump policies. Conversion factor identity, units, defaults and
-overrides must remain versioned with each run.
+Configured native price and volatility shock settings are implemented under
+D551; see [curve risk settings](curve-risk-settings.md). FX scenarios retain their
+own explicit versioned contracts. Conversion factor identity, units, defaults
+and overrides remain pinned with each run.
 
 ## Independent acceptance examples
 
