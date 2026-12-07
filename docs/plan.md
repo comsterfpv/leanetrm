@@ -403,7 +403,22 @@ explicit. Planned delivery areas include:
   `ConnectedPortfolioRisk` Side-level CSR, low-rank factor Monte Carlo,
   `COPY BINARY`, API/worker wiring to load persisted slabs into `FtrSoaEngine`,
   reverse-mode AAD, distributed sharding, paged 20k+ curve UI tables, and arm64
-  cross-arch CI) remain planned/pending.
+  cross-arch CI) remain planned/pending. On PR branch
+  `perf/p48c-side-csr-lowrank-mc` (PR #537, pending review and
+  merge; not deployed or qualified), P48C Side-level CSR
+  (`curveNode -> Side -> unitScope -> bookNetHoldings`), qualified intra-hub
+  cancellation skipping (`NodeEpoch` pre-filter, cached `BaseSideContexts` discounts
+  and base price ratios, exact quote-bounds preservation), `DeterministicCounterRng`
+  (`philox4x32_10_polar_ieee754_v1`), and opt-in `LowRankFactorMonteCarlo`
+  (`low_rank_factor_mc_binary64_v1`, $K \in [1, 100]$, $F \le 4\text{M}$, complete-pivoted
+  $B \times B$ multi-book PSD idiosyncratic Cholesky, 8-path SIMD FMA + bit-identical
+  AVX2 `BachelierOptionPrice8`/`KirkSpreadCallPrice8`, worker-local scratch reuse,
+  scale-safe `StdDev`, and SoA canonical reduction) are implemented. Persisted
+  P48A/P48C job-receipt storage/API wiring, first-class persisted FTR
+  `Instrument`/`Side` booking/UI compositions, API/worker wiring to load
+  persisted slabs into `FtrSoaEngine`, reverse-mode AAD, distributed sharding,
+  paged 20k+ curve UI tables, arm64 cross-arch CI, and production qualification
+  remain planned/pending.
 
 The remaining proposed delivery boundaries do not imply implemented modules
 or committed completion dates. First contracts, markets, methods and accounting
@@ -4321,4 +4336,3 @@ executable PJM and ERCOT acceptance suites:
 | 5 | ISO settlement statements, charge-code reconciliation, resettlements and disputes ([iso-settlement-charges.md](iso-settlement-charges.md)) | Not started |
 | 6 | ISO capacity (RPM, ICAP, FCM, PRA, RA; ERCOT energy-only refusal) and ancillary services | Not started |
 | 7 | DA/RT physical energy schedules, internal bilateral transactions (IBTs) and real-time imbalance | Not started |
-
