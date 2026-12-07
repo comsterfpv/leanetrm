@@ -43,7 +43,7 @@ agreements, obligations, settlements and their allocation history. Bilateral
 and cleared cross-margining remain separate proposed phases.
 
 D548, implemented on local branch `iso-slice-1-topology-lmp` (migration
-`0503_iso_topology_and_lmp_components.sql`, pending review, merge and
+`0505_iso_topology_and_lmp_components.sql`, pending review, merge and
 deployment), implements Slice 1 of the seven-slice
 [FTR and ISO products design](superpowers/specs/2026-12-05-ftr-and-iso-products-design.md):
 sealed 7-ISO market reference contracts (`ref_data.iso_markets`), bitemporal
@@ -66,11 +66,11 @@ native Instrument/Side PV and scenario-based repricing. On local branch
 `fx-native-and-regional-foundations` (pending review; not merged or deployed),
 D552 adds persisted immutable user-supplied FX spot/forward tables and
 currency discount-default / fixing governance RPCs
-(`0518_fx_tables_and_discount_defaults.sql`), connected `fx_convert` recipes and
+(`0520_fx_tables_and_discount_defaults.sql`), connected `fx_convert` recipes and
 `GraphSession<T>.WithOverlay(...)` / `FxShift` scenario layers, exact
 base/up/down reporting FX Delta and Gamma (`FxPortfolioRisk`), Blotter / P&L /
 Portfolio Risk `reportingFx` integration, and the presentation-only
-**Markets → FX markets** workspace. D549 (`0494_regional_multipliers_dst_and_power_currencies.sql`)
+**Markets → FX markets** workspace. D549 (`0521_regional_multipliers_dst_and_power_currencies.sql`)
 lifts `multiplier = 1` restrictions to strictly positive quote multipliers across
 regional commodity modules (HRCO, certified LNG, crude, gas storage, curve/vol
 marks, power previews and exchange intake), admits captured IANA DST gas-day
@@ -1583,6 +1583,23 @@ profile fields and cross-window live synchronization remain outside that contrac
 D427 additionally saves the human's personal chat-history search opt-in here.
 Turn admission reads and pins that choice on the server; it cannot grant another
 person's data or replace current user/agent authority.
+
+D545 (Phase 1, implemented on PR branch `feat/desk-perspectives-phase1`, pending review/merge) adds account-owned
+**Desk perspectives** (`0523_presentation_perspectives.sql`) strictly inside one
+`security.workspace` — never as a replacement for tenant/workspace isolation.
+A perspective selects built-in permission-filtered desk presets (`All`,
+`Power & ISO`, `Gas`, `Crude`, `LNG`, `Risk & Settlements`) or personal
+sidebar groupings, pinned saved Blotter views, `schedulingDesk` and landing
+view, enforced with forced row-level security (`security.perspective_identity()`),
+D79 layout purity and D238 request-id replay. Inside `All`, `Scheduling` retains
+D461's desk switcher (`Gas | Power | Crude | LNG`). The workspace AI assistant
+can inspect permitted pages (`perspectives.catalog_v1`) and propose
+human-approved saves or switches (`perspectives.save_v1`,
+`perspectives.select_v1`) with a backend-validated plain-language preview.
+Phases 2–3 (panel-scoped assistant prompt cutover, composite `page_report`,
+composed multi-pane docks, selection channels and shared templates) remain
+proposed in
+[desk perspectives and skins](superpowers/specs/2026-12-06-desk-perspectives-and-skins-design.md).
 
 Modules have explicit contracts. The domain and numerical core do not depend on
 web frameworks, persistence libraries, model-provider SDKs or browser state.

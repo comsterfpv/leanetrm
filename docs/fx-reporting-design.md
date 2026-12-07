@@ -15,7 +15,7 @@ Implemented on the local branch:
   settlement, explicit direct/inverse/two-leg paths, reporting P&L over
   complete native points and recorded dated-cash conversion.
 - Immutable user-supplied FX spot/forward tables (`FxObservedTable`, migration
-  `0518_fx_tables_and_discount_defaults.sql`) with explicit interpolation
+  `0520_fx_tables_and_discount_defaults.sql`) with explicit interpolation
   (`fx_table_linear_days_v1`, `fx_table_exact_pillar_only_v1`,
   `fx_table_spot_only_v1`) and extrapolation (`none`, `flat_nearest_pillar_v1`)
   policies, CSV parsing in the managed backend, explicit triangulation path

@@ -484,7 +484,7 @@ statement reconciliation and financial-accounting work for each.
   persisted margin calls/collateral and live exchange/clearing qualification
   remain planned. See [exchange connectors](docs/exchange-connectors.md) and
   [margin adapters](docs/margin-adapters.md).
-- **ISO market topology, pricing nodes, multi-component LMPs and auction clearing marks (D548, local branch `iso-slice-1-topology-lmp`, migration `0503_iso_topology_and_lmp_components.sql`, pending review and merge):**
+- **ISO market topology, pricing nodes, multi-component LMPs and auction clearing marks (D548, local branch `iso-slice-1-topology-lmp`, migration `0505_iso_topology_and_lmp_components.sql`, pending review and merge):**
   sealed 7-ISO market contracts (`ref_data.iso_markets` covering PJM, ERCOT,
   MISO, CAISO, NYISO, ISO-NE and SPP with explicit clocks including MISO
   non-DST fixed EST, 5m/15m/60m cadences, NYISO `-1` congestion sign and SI
@@ -671,6 +671,12 @@ statement reconciliation and financial-accounting work for each.
   [Side inspection limits](docs/side-schedules.md#implementer-contract-d353)
 - **Dashboard:** account-owned layouts, curve levels/history and positions from
   saved risk run definitions; see [implemented widgets and limits](docs/market-dashboard.md)
+- **Perspectives (D545, Phase 1 on PR branch):** account-owned sidebar curation
+  strictly within one workspace (built-in permission-filtered desk presets
+  `All`, `Power & ISO`, `Gas`, `Crude`, `LNG` and `Risk & Settlements`, plus
+  personal sidebar groupings, pinned Blotter views, landing views and
+  review-and-confirm AI assistant proposals); see
+  [desk perspectives design](docs/superpowers/specs/2026-12-06-desk-perspectives-and-skins-design.md)
 - **History:** browse supported market and trade history at explicit business and
   knowledge times; trading-history cutover boundaries refuse earlier trade contexts.
   Close-based views use the latest close in force for the selected session and

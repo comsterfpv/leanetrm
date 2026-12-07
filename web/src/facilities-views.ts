@@ -40,7 +40,7 @@ export function setupFacilityViews(o:{view:()=>FacilityView;choose:(view:Facilit
   try{await o.open(()=>{wanted=view;arrive?.();});}finally{if(wanted===view)wanted=undefined;}
  }
  for(const view of facilityViews)button(view).onclick=()=>void open(view);
- return {sync,open,
+ return {sync,open,want(view:FacilityView){wanted=view;},
   // Called as the app moves to a page, before that page reads.
   page(page:string){shown=page==='facilities';if(shown){const view=wanted??o.fallback();if(view)o.prepare(view);}wanted=undefined;sync();},
   reset(){wanted=undefined;shown=false;sync();},

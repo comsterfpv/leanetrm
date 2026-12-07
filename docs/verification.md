@@ -664,6 +664,36 @@ hosted deployment were not run locally; Slices 2–7 (FTR/CRR/TCR/TCC booking,
 valuation, risk, options/ARRs, virtuals, ISO charge-code statements, capacity/
 ancillary products, DA/RT physical schedules/IBTs) and AI assistant tools for
 the two ISO pages remain future work.
+## Desk perspectives — Phase 1 (D545, PR branch `feat/desk-perspectives-phase1`)
+
+Verified locally on 6 December 2026 on Linux x86-64 with `.NET 10.0.402`,
+PostgreSQL 19.0 (disposable isolated instance), Node.js 22 and headless Chrome
+(`/usr/bin/google-chrome`), after resolving all findings from an independent
+adversarial security and correctness review (0 Critical, 7 High, 5 Medium,
+3 Low) and rebasing onto `origin/master` (`26bee07`). Pending PR CI, review,
+merge and hosted deployment.
+
+| Check | Result |
+| --- | --- |
+| Managed builds (`src/OpenEtrm.Api`, `tests/OpenEtrm.Api.Checks`) | Passed post-rebase, 0 warnings, 0 errors |
+| `OpenEtrm.Api.Checks` (`--perspectives`, `--assistant-workspace`, `--assistant-prompts`) | All 3 suites passed post-rebase (exit 0) |
+| Database login boundary profiles (`tools/check_database_login_boundaries.py --no-build`) | Passed post-rebase with `track_commit_timestamp` on and off (applying migrations through `0523_presentation_perspectives.sql`) |
+| Live PostgreSQL + HTTP API (`tools/check_perspectives.py` via `tools/run_preview.py --no-build --check`) | **19/19** desk perspectives checks passed pre-rebase on identical SQL/C#/Python logic (schema/reserved-name/financial-field refusals, D238 replay including post-deletion replay, conflict detection, active-delete reset to `preset: all`, cross-user RLS, forced RLS on all 3 tables, `immutable_perspective_requests` trigger, `security.perspective_identity()` zero-row refusal without context, role downgrade `permission_unavailable`, zero-role/disabled 403, restore retention, and 20-perspective limit) |
+| Assistant workspace preview suite (`tools/run_preview.py --no-build --assistant-workspace-check`) | **117/117** assistant workspace integration checks passed post-rebase (migrations through `0523_presentation_perspectives.sql`) |
+| Web build (`npm run build --prefix web` — `tsc && node build.mjs`) | Passed post-rebase (exit 0) |
+| Real-Chrome browser & targeted web suite (`CHROME_BIN=/usr/bin/google-chrome`, 11 test files covering `perspectives`, `perspectives-browser`, `assistant-authorization-browser`, `scheduling-layout-browser`, `scheduling-desks-browser`, `theme`, `navigation-groups`, `scheduling-desks`, `point-trader-mark-app`, `ppa-navigation`, `account-read-refresh`) | **83/83** passed post-rebase, 0 failed, 0 skipped |
+| Full sequential web unit suite (`node --test --test-concurrency=1 web/tests/*.test.mjs`) | **1,921** passed post-rebase, 0 failed (925 browser-gated tests skipped without `CHROME_BIN`) |
+| Standalone boundary & Python unit tests (`tools/check_standalone.py`, `tests/test_decision_numbers.py`, `tests/test_check_all.py`, `tests/test_migration_identity.py`, `tests/test_migration_spliced_conditions.py`, `tests/test_public_routes.py`, `tests/test_ci_impact.py`) | Passed post-rebase (`check_standalone.py` exit 0; **129/129** tests passed) |
+| Python lint & type checks (`uv run --locked ruff check`, `ruff format --check`, `ty check --output-format concise` on `tools/check_perspectives.py` and touched lines) | Passed post-rebase (0 findings on new file and touched lines) |
+
+Remaining limits: full `tools/run_preview.py --check` exceeded the 10-minute
+single-command wall-clock limit on later unrelated preview checks after
+completing `check_perspectives` (19/19), `check_table_views`,
+`check_dashboard_layout`, `check_swaps` and `check_schedule_booking`; full
+repository CI (`tools/check_all.py`) and hosted deployment checks have not run
+locally; Phases 2–3 (panel-scoped assistant prompt cutover, composite
+`page_report`, composed multi-pane docks, selection channels and
+workspace-shared templates) remain proposed and unimplemented.
 
 ## Phase 0 managed hot-path optimizations and P48C Slice 1A inverted CSR risk dispatch (`perf/phase0-quick-wins`, PR branch)
 
@@ -12970,3 +13000,19 @@ Reported findings were fixed and regression checks pass. Hosted CI and the full
 multi-partition suite remain integration gates. F4 freight replacements, F5 human
 workflows, F7–F10 accounting/close and F11 assistant equivalence remain future work;
 these checks do not qualify production accounting or financial close.
+
+## Outstanding PR integration checks (2026-12-06)
+
+On the integration of PR #531 with PR #532, the API check project and browser
+assets built successfully. All 353 Python unit checks passed. The Perspectives
+managed check covers the integrated FX/ISO market-page permission boundary.
+Failing-first browser checks reproduced lost save recovery and the absent
+pending-state notification, and a deferred catalog response reproduced stale
+selection replacement. The corrected focused browser suite passed all five
+checks with no skips. A managed discovery regression reproduced and then passed
+the non-page Perspectives discovery case under installation page restrictions.
+The PostgreSQL 19/LZ4 assistant-workspace integration suite passed all 129
+checks after applying the complete migration chain. Independent review re-ran
+the managed discovery and focused browser regressions and found the four
+reported integration issues resolved. The full PR CI and hosted migration/release
+qualification remain separate gates.

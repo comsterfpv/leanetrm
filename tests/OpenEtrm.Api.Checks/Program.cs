@@ -5,6 +5,7 @@ using OpenEtrm.Api;
 using OpenEtrm.MarketData;
 using var nativeInputs=NativeReadInputs.Open(args);
 if(args is ["--crude-parcel-costs"]){CrudeParcelCostApiChecks.Run();return;}
+if(args is ["--perspectives"]){PerspectiveChecks.Run();return;}
 if(args is ["--programmatic-api"]){ProgrammaticApiChecks.Run();return;}
 if(args is ["--p48b-slab-store"]){CurveGridSlabStoreChecks.Run();return;}
 if(args is ["--p48b-slab-store-live",var p48bFixture]){await CurveGridSlabStoreChecks.RunLive(p48bFixture);return;}
