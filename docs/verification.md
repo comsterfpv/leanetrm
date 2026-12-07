@@ -32,56 +32,88 @@ same container, and a three-lane run of any integration group other than
 
 ### Hosted runs
 
-CI now uses two lanes for `database` and the integration groups. Both runs below
-used three, and no hosted run has yet used two.
+CI uses two lanes for `database` and the sixteen integration groups.
 
 On 4 December 2026 a manually dispatched full gate ran on GitHub-hosted
-`ubuntu-24.04` runners in a fork, on commit `c70763eb` (run 47253987891). That
-commit carries the lanes, the fixture change and three lanes for `database` and
-the integration groups only. All 20 groups passed, and the gate completed in
-40 minutes from dispatch.
+`ubuntu-24.04` runners in a fork, on commit `c70763eb` (run 47253987891) with
+three lanes for `database` and the integration groups. All 20 groups passed, and
+the gate completed in 40 minutes from dispatch. The same day a pull request run
+on the upstream repository, on commit `87b935cf` with the same three lanes
+(run 47260502846), failed: sixteen groups passed, while four groups each lost
+one check to a time limit (`reference` browser suite 180 s after SQLSTATE 57014;
+`risk` Monte Carlo submission 503 after SQLSTATE 57014; `portfolio` `dotnet
+publish` 90 s; `gas-browser` `check_gas_balance_fee_browser` 900 s).
 
-The comparison is with four sequential full runs of 3 December 2026 on the
-upstream repository, so the runners may not be identical.
+CI then switched to two lanes (`cba83009`), and two full pull-request runs ran
+on `zerodrift/leanetrm` on 4 December 2026:
 
-| Group | Hosted run with lanes | Earlier sequential runs |
-| --- | --- | --- |
-| `gas` | 34 min | 62–90 min |
-| `lifecycle` | 31 min | 50–75 min |
-| `physical` | 30 min | 37–38 min |
-| `gas-native` | 27 min | 38–51 min |
-| `gas-browser` | 27 min | 31–47 min |
-| `standard` | 27 min | 26–29 min |
-| `portfolio` | 25 min | 40–58 min |
-| `trading` | 21 min | 35–54 min |
-| `risk` | 20 min | 30–41 min |
-| `ppa` | 15 min | 29–41 min |
-| `reference` | 14 min | 24–28 min |
-| `workspace` | 14 min | 22–33 min |
-| `assistant` | 12 min | 17–21 min |
-| `database` | 11 min | 18–26 min |
-| `exchange`, one check | 40 min | 40–64 min |
-| `settlement`, one check | 17 min | 14–23 min |
-| `managed`, one checkout | 18 min | 10–17 min |
+- **Run 47356074691 (`214d93fb`, two lanes):** **all 20 verification groups
+  passed**, and the complete gate finished in **48 minutes** (down from 60–90
+  minutes sequentially).
+- **Run 47372916523 (`4e6d2608`, two lanes):** **19 of 20 verification groups
+  passed**; `Synthetic verification (database)` failed when
+  `check_vol_surface_close_sweeps.py`'s live `vol_surface_fit_v1` worker hit its
+  300 s `risk_timeout` under two-lane load (`410 s` total for that check). Later
+  managed hot-path optimizations merged on 6 December reduced the same live fit
+  to 29 s sequentially on `master` (run 47831401858).
 
-`exchange` is now the longest job. It holds a single check, which lanes do not
-split.
+| Group | 3-lane fork run (`47253987891`) | 2-lane PR run (`47356074691`) | Earlier sequential runs (3 Dec) |
+| --- | --- | --- | --- |
+| `exchange`, one check | 40 min | 48 min | 40–64 min |
+| `lifecycle` | 31 min | 42 min | 50–75 min |
+| `gas` | 34 min | 35 min | 62–90 min |
+| `physical` | 30 min | 33 min | 37–38 min |
+| `standard` | 27 min | 31 min | 26–29 min |
+| `risk` | 20 min | 26 min | 30–41 min |
+| `gas-native` | 27 min | 26 min | 38–51 min |
+| `trading` | 21 min | 23 min | 35–54 min |
+| `portfolio` | 25 min | 23 min | 40–58 min |
+| `gas-browser` | 27 min | 20 min | 31–47 min |
+| `ppa` | 15 min | 20 min | 29–41 min |
+| `database` | 11 min | 15 min | 18–26 min |
+| `workspace` | 14 min | 15 min | 22–33 min |
+| `reference` | 14 min | 14 min | 24–28 min |
+| `settlement`, one check | 17 min | 14 min | 14–23 min |
+| `managed`, one checkout | 18 min | 12 min | 10–17 min |
+| `assistant` | 12 min | 12 min | 17–21 min |
+| `recovery` | — | 11 min | — |
+| `frontend`, one checkout | — | 9 min | — |
+| `repository`, one checkout | — | 2 min | — |
 
-The same day a pull request run on the upstream repository, on commit `87b935cf`
-with the same three lanes (run 47260502846), failed. Sixteen groups passed. Four
-groups each lost one check to a time limit, and every other check in those
-groups passed:
+`exchange` remains the longest job because it holds a single check, which lanes
+do not split.
 
-| Group | Check | Limit exceeded |
-| --- | --- | --- |
-| `reference` | custom curve graphs and editor | 180 s for the browser suite, after a cancelled query (SQLSTATE 57014) in a market-closes read |
-| `risk` | large retained report custody and exact reconstruction | Monte Carlo job submission returned 503 `risk_job_outcome_unknown`, after a cancelled query (SQLSTATE 57014) |
-| `portfolio` | generated pilot close, actual worker and immutable report | 90 s for `dotnet publish` of the worker |
-| `gas-browser` | `check_gas_balance_fee_browser` | 900 s for the browser script |
+### Post-merge maintainer follow-up (7 December 2026)
 
-Not established: that two lanes keep these checks inside their limits, and how
-long the groups take with two. Other wall-clock windows of a few seconds remain
-in the native helpers.
+Merged `origin/master` (`f14545c`, keeping `9685c11`'s verified PostgreSQL 19.0
+lock refresh and renumbering `D528` to `D558`), explicitly refused `--jobs > 1`
+for `--group all` and `--group repository`, added upfront `CHECK_PROJECTS`
+builds to `managed` preparation so `check_monte_carlo_numerics.py` and
+`check_gas_swing_unit_numerics.py` always have `OpenEtrm.MarketData.Checks.dll`
+in concurrent lanes, hardened `run_lanes` (`ThreadPoolExecutor`, immediate
+`stop.set()` before output flushing, locked queue/stop checks, `FAIL` headings,
+trailing-newline guard, checkout/secondary failure logging, and `BaseException`
+precedence) and `copy_checkout` (`GIT_*` environment isolation and path
+deduplication), tightened `tools/physical_option_admission_fixture.py` to check
+`IS DISTINCT FROM` against `original_until`, brought all changed Python
+definitions into `ruff`/`ty` compliance, and reconciled `tests/README.md` and
+`tools/README.md` with `master`. Independent adversarial review findings
+(including the `managed` lane build gap, `run_lanes` stop/logging races, and
+the `physical_option_admission_fixture.py` `NULL` guard and `ruff` scope) were
+resolved before pushing.
+
+| Check (7 December 2026, Linux x86-64, Python 3.12) | Result |
+| --- | --- |
+| `python3 -m unittest tests.test_check_all tests.test_decision_numbers tests.test_ci_impact` | 133 passed (84 in `tests.test_check_all`, including 8 concurrent-lane and admission-fixture tests) |
+| `python3 tools/check_standalone.py` | Passed (13 managed projects) |
+| `python3 tools/check_deployment.py` | Passed |
+| `uv run --locked ruff check` & `ruff format --range` on all changed Python definitions (`tools/check_all.py`, `tools/physical_option_admission_fixture.py`, `tests/test_check_all.py`) | 0 findings on changed definitions |
+| `uv run --locked ty check --output-format concise tools/check_all.py tests/test_check_all.py tools/physical_option_admission_fixture.py` | 0 diagnostics on changed definitions |
+
+Not yet established on the merged head: a fresh hosted two-lane CI run over
+`master` `f14545c` (pending push to PR #474) and local PostgreSQL database
+checks (no local PostgreSQL binaries in this environment). Other wall-clock
+windows of a few seconds remain in the native helpers.
 
 ## P48D `.NET 10` SoA curve DAG & FTR compute kernel (`perf/p48d-soa-ftr-kernel`, PR branch)
 

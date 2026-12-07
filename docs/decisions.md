@@ -14209,26 +14209,36 @@ compo payoffs, and market-data vendor interfaces.
 
 D405 runs each verification group as one job whose checks run one after another,
 so a job lasts the sum of its checks. D558 lets `tools/check_all.py --jobs N` run
-a group's checks in up to N concurrent lanes on the same runner. It changes no
-check, group or selection rule, and the default remains one sequential run in
-the checkout.
+a lane-capable group's checks in up to N concurrent lanes on the same runner. It
+changes no check, group or selection rule, and the default remains one sequential
+run in the checkout.
 
 Each lane copies the checkout's tracked and unignored files into a temporary
 directory, runs the group's preparation there (locked restores, `npm ci` and
 builds, marked `prepares` in the gate), and then takes unstarted checks from a
 queue shared by the lanes. Every check runs exactly once, in a tree where checks
 run one at a time. A lane's output is printed whole when its command ends. A
-failure lets running checks finish, starts no further check and fails the group.
-CI passes `--jobs 2` to the database and integration jobs. The `repository`,
-`frontend` and `managed` jobs keep one checkout: in local qualification three
-lanes did not shorten `managed`, whose time is two processor-bound checks.
+failure or interruption lets running checks finish, starts no further check and
+fails the group. `--jobs` above `1` is explicitly refused for `--group all` (so
+the complete local gate keeps its single-checkout build order without running
+`--no-build` checks ahead of unbuilt assets) and for `--group repository`
+(because lane checkouts omit `.git`, which repository checks inspect). CI passes
+`--jobs 2` to the database and integration jobs. The `repository`, `frontend`
+and `managed` jobs keep one checkout: in local qualification three lanes did not
+shorten `managed`, whose time is two processor-bound checks.
 
 Lanes share the runner's processors, so a check that depends on a short
 wall-clock window or a fixed time limit is more exposed. One such window, in the
-physical option admission fixture, missed under load and now waits on the
-deadline itself. CI first used three lanes: one hosted full run passed, and the
-next lost four checks in four jobs to time limits, so CI uses two. Other
-windows of a few seconds remain in the native helpers; the
+physical option admission fixture, missed under load; the fixture now starts its
+probe with five seconds left, asserts that it bound the original grant before
+sleeping, and waits past the original deadline itself. CI first used three lanes
+(one hosted full run passed in 40 minutes, and the next lost four checks in four
+jobs to time limits), so CI uses two. With two lanes on 4 December 2026, one
+hosted full PR run passed all 20 groups in 48 minutes and a second passed 19 of
+20 before `database` hit a 300 s risk-fit timeout in
+`check_vol_surface_close_sweeps.py` (before 6 December managed hot-path
+optimizations cut that fit to 29 s sequentially on `master`). Other windows of a
+few seconds remain in the native helpers; the
 [verification record](verification.md#concurrent-verification-lanes-d558-pr-474-branch)
 states what was run.
 
@@ -14241,6 +14251,9 @@ Rejected:
 
 - Running checks concurrently in one checkout. Concurrent builds of one project
   write the same intermediate and output files.
+- Running `--group all` or `--group repository` with `--jobs > 1`. `--group all`
+  depends on sequential shared builds before `--no-build` integration checks,
+  and `--group repository` requires `.git` metadata omitted from lane copies.
 - Marking individual checks as safe to share a checkout. The property depends on
   every helper a check imports, and nothing would detect a later regression.
 - Copying build outputs into each lane instead of preparing there. Restored

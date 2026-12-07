@@ -39,7 +39,8 @@ These projects are used in two ways:
 
 Because of the second use, an edit to `OpenEtrm.Api.Checks` or
 `OpenEtrm.MarketData.Checks` selects every CI group. Edits to
-`OpenEtrm.Rates.Checks` and `OpenEtrm.Shared.Checks` select only `managed`.
+`OpenEtrm.Rates.Checks` and `OpenEtrm.Shared.Checks` select `repository` and
+`managed`.
 
 `OpenEtrm.Api.Checks` also compiles a few source files linked from
 `OpenEtrm.MarketData.Checks` and `fixtures/`, so those files have more than one
@@ -47,24 +48,26 @@ consumer.
 
 ## Browser scenarios
 
-Each scenario in `browser/` exports a `run` function that drives the real
-application in an installed Chromium-compatible browser. `owned-browser.mjs`
-starts the browser process, hands the scenario its page actions, and stops the
-process afterwards.
+Each scenario in `browser/` drives the real application in an installed
+Chromium-compatible browser via `owned-browser.mjs`, which starts the browser
+process, hands the scenario its page actions, and stops the process afterwards.
 
-[`browser/run.mjs`](browser/run.mjs) is the only entry point. It takes the
-application URL, the browser path and an optional suite flag, and maps the flag
-to a list of scenarios; with no flag it runs the standard suites. It is not run
-by hand: a preview check starts the database, API and web application first and
-then launches it.
+Preview browser suites enter through [`browser/run.mjs`](browser/run.mjs), which
+takes the application URL, the browser path and an optional suite flag, and maps
+the flag to a list of scenarios; with no flag it runs the standard suites. It is
+not run by hand: a preview check starts the database, API and web application
+first and then launches it.
 
 ```sh
 python3 tools/run_preview.py --pg-bin … --dotnet … --check \
   --gas-swing-check --browser-check --browser /path/to/browser
 ```
 
-A new scenario must be imported and mapped to a suite flag in `run.mjs`, and
-that flag must be reached from a preview check listed in `tools/check_all.py`.
+Standalone `tools/check_*_browser.py` helpers also invoke dedicated
+`tests/browser/*.mjs` scripts directly after starting their own disposable API
+and cluster. A new preview scenario must be imported and mapped to a suite flag
+in `run.mjs` (or invoked from a dedicated `*_browser.py` helper) and reached
+from a check listed in `tools/check_all.py`.
 
 The `*.test.mjs` files in `browser/` are different: they are Node unit tests of
 the harness itself and run in the `repository` group with `node --test`.

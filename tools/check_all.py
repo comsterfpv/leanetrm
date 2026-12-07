@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """Run the synthetic verification suites with explicitly supplied local tools."""
 import argparse
-from collections import deque
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+from collections import deque
+from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CHECK_PROJECTS = (
@@ -93,86 +95,184 @@ SHARED_GROUPS = ('repository', 'frontend', 'managed', 'database')
 ALL_GROUPS = (*SHARED_GROUPS, *GROUPS)
 
 
-def copy_checkout(destination, *, source=ROOT):
-    """Copy the tracked and unignored working files, so a lane restores, builds and runs in a tree of its own."""
-    names = subprocess.check_output(['git', 'ls-files', '--cached', '--others', '--exclude-standard', '-z'], cwd=source)
-    for name in filter(None, names.split(b'\0')):
+def copy_checkout(destination: Path, *, source: Path = ROOT) -> None:
+    """Copy tracked and unignored files so each lane builds and runs in its own tree."""
+    destination.mkdir(parents=True, exist_ok=True)
+    git_env = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR")
+    }
+    names = subprocess.check_output(
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+        cwd=source,
+        env=git_env,
+    )
+    for name in dict.fromkeys(filter(None, names.split(b"\0"))):
         original = source / os.fsdecode(name)
-        if original.is_symlink() or original.is_file():  # A tracked file can be deleted in the working tree.
+        if original.is_symlink() or original.is_file():
+            # A tracked file can be deleted in the working tree.
             copy = destination / os.fsdecode(name)
             copy.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(original, copy, follow_symlinks=False)
 
 
-def run_lanes(preparation, checks, jobs, environment, run, checkout):
+def run_lanes(
+    preparation: Sequence[tuple[str, list[str]]],
+    checks: Sequence[tuple[str, list[str]]],
+    jobs: int,
+    environment: Mapping[str, str],
+    run: Callable[..., object],
+    checkout: Callable[[Path], object],
+) -> None:
     """Run the checks in `jobs` concurrent lanes.
 
-    Each lane owns a copy of the checkout, prepares it, then takes the next unstarted check until none remains.
-    Lanes share no build output, so a check that rebuilds or publishes a project cannot disturb another lane.
-    A failure lets the running checks finish, starts no further check and is raised.
+    Each lane owns a copy of the checkout, prepares it, then takes the next
+    unstarted check until none remains. Lanes share no build output, so a check
+    that rebuilds or publishes a project cannot disturb another lane. A failure
+    lets running checks finish, starts no further check and is raised.
     """
-    pending, failures, printing = deque(checks), [], threading.Lock()
+    pending = deque(checks)
+    queue_lock = threading.Lock()
+    printing = threading.Lock()
+    stop = threading.Event()
 
-    def execute(lane, root, label, command):
+    def execute(lane: int, root: Path, label: str, command: list[str]) -> None:
         started = time.monotonic()
         with printing:
-            print(f'START {label} [lane {lane}]', flush=True)
+            print(f"START {label} [lane {lane}]", flush=True)
+        failed = False
         with tempfile.TemporaryFile() as output:
             try:
-                run(command, cwd=root, env=environment, check=True, stdout=output, stderr=subprocess.STDOUT)
+                run(
+                    command,
+                    cwd=root,
+                    env=environment,
+                    check=True,
+                    stdout=output,
+                    stderr=subprocess.STDOUT,
+                )
+            except BaseException:
+                # Signal sibling lanes before blocking on printing.
+                failed = True
+                stop.set()
+                raise
             finally:
                 output.seek(0)
+                text = output.read().decode(errors="replace")
+                if text and not text.endswith("\n"):
+                    text += "\n"
+                heading = "FAIL" if failed else "CHECK"
                 with printing:
-                    print(f'CHECK {label} [lane {lane}, {time.monotonic() - started:.0f}s]')
-                    print(output.read().decode(errors='replace'), end='', flush=True)
+                    print(
+                        f"{heading} {label} [lane {lane}, {time.monotonic() - started:.0f}s]"
+                    )
+                    print(text, end="", flush=True)
 
-    def work(lane, root):
+    def work(lane: int, root: Path) -> None:
         try:
-            checkout(root)
+            if stop.is_set():
+                return
+            try:
+                checkout(root)
+            except BaseException as failure:
+                stop.set()
+                with printing:
+                    print(
+                        f"FAIL checkout [lane {lane}]: {type(failure).__name__}: {failure}",
+                        flush=True,
+                    )
+                raise
             for label, command in preparation:
-                if failures:
+                if stop.is_set():
                     return
                 execute(lane, root, label, command)
-            while not failures:
-                try:
+            while True:
+                with queue_lock:
+                    if stop.is_set() or not pending:
+                        return
                     label, command = pending.popleft()
-                except IndexError:
-                    return
                 execute(lane, root, label, command)
-        except BaseException as failure:  # An interrupted lane stops the others as a failed one does.
-            failures.append(failure)
+        except BaseException:
+            stop.set()
+            raise
 
-    with tempfile.TemporaryDirectory(prefix='openetrm-lanes-', ignore_cleanup_errors=True) as directory:
-        lanes = [threading.Thread(target=work, args=(number, Path(directory) / f'lane-{number}'))
-                 for number in range(1, jobs + 1)]
-        for lane in lanes:
-            lane.start()
+    first_failure: BaseException | None = None
+    with (
+        tempfile.TemporaryDirectory(
+            prefix="openetrm-lanes-", ignore_cleanup_errors=True
+        ) as directory,
+        ThreadPoolExecutor(max_workers=jobs) as pool,
+    ):
+        futures = [
+            pool.submit(work, number, Path(directory) / f"lane-{number}")
+            for number in range(1, jobs + 1)
+        ]
         try:
-            for lane in lanes:
-                lane.join()
-        except BaseException as failure:
-            failures.insert(0, failure)
-            for lane in lanes:
-                lane.join()
-    if failures:
-        raise failures[0]
+            for future in as_completed(futures):
+                if (failure := future.exception()) is None:
+                    continue
+                if first_failure is None:
+                    first_failure = failure
+                else:
+                    with printing:
+                        print(
+                            f"FAIL additional lane error: {type(failure).__name__}: {failure}",
+                            flush=True,
+                        )
+                    if not isinstance(failure, Exception) and isinstance(
+                        first_failure, Exception
+                    ):
+                        first_failure = failure
+        except BaseException:
+            stop.set()
+            raise
+    if first_failure is not None:
+        raise first_failure
 
 
-def run_checks(pg_bin, dotnet, browser, *, group='all', jobs=1, run=subprocess.run, checkout=copy_checkout):
-    if group not in ('all', *ALL_GROUPS):
-        raise ValueError(f'Unknown verification group: {group}')
+def run_checks(
+    pg_bin: Path,
+    dotnet: Path,
+    browser: Path,
+    *,
+    group: str = "all",
+    jobs: int = 1,
+    run: Callable[..., object] = subprocess.run,
+    checkout: Callable[[Path], object] = copy_checkout,
+) -> None:
+    """Run the selected verification group sequentially or in concurrent lanes."""
+    if group not in ("all", *ALL_GROUPS):
+        raise ValueError(f"Unknown verification group: {group}")
     if jobs < 1:
-        raise ValueError('--jobs must be at least 1.')
-    if not __debug__ or os.environ.get('PYTHONOPTIMIZE') not in (None, '', '0'):
-        raise ValueError('Python assertions must remain enabled for verification.')
-    environment = {**os.environ, 'DOTNET_CLI_TELEMETRY_OPTOUT': '1', 'DOTNET_NOLOGO': '1',
-                   'CHROME_BIN': str(browser), 'OPENETRM_CHECK_BROWSER': str(browser), 'DOTNET': str(dotnet)}
+        raise ValueError("--jobs must be at least 1.")
+    if jobs > 1 and group in ("all", "repository"):
+        raise ValueError(
+            f"--jobs above 1 is not supported for --group {group}; "
+            "use a lane-capable verification group or --jobs 1."
+        )
+    if not __debug__ or os.environ.get("PYTHONOPTIMIZE") not in (None, "", "0"):
+        raise ValueError("Python assertions must remain enabled for verification.")
+    environment = {
+        **os.environ,
+        "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
+        "DOTNET_NOLOGO": "1",
+        "CHROME_BIN": str(browser),
+        "OPENETRM_CHECK_BROWSER": str(browser),
+        "DOTNET": str(dotnet),
+    }
 
-    selected = []
+    selected: list[tuple[bool, str, list[str]]] = []
 
-    def check(label, command, *, suite='repository', prepares=False):
-        """Select a command. `prepares` marks a restore, install or build that every concurrent lane repeats."""
-        if group == 'all' or suite == group:
+    def check(
+        label: str,
+        command: list[str],
+        *,
+        suite: str = "repository",
+        prepares: bool = False,
+    ) -> None:
+        """Select a command; `prepares` marks setup each concurrent lane repeats."""
+        if group == "all" or suite == group:
             selected.append((prepares, label, command))
 
     check('verification runner', [sys.executable, '-m', 'unittest', 'discover',
@@ -203,7 +303,18 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', jobs=1, run=subprocess.r
     check('locked frontend install', ['npm', 'ci', '--prefix', 'web', '--ignore-scripts'], suite='frontend', prepares=True)
     check('frontend build and checks', ['npm', 'test', '--prefix', 'web'], suite='frontend')
     for project in dict.fromkeys(project for project, _ in CHECK_PROJECTS):
-        check(f'locked restore: {Path(project).stem}', [str(dotnet), 'restore', project, '--locked-mode'], suite='managed', prepares=True)
+        check(
+            f"locked restore: {Path(project).stem}",
+            [str(dotnet), "restore", project, "--locked-mode"],
+            suite="managed",
+            prepares=True,
+        )
+        check(
+            f"managed build: {Path(project).stem}",
+            [str(dotnet), "build", project, "--no-restore"],
+            suite="managed",
+            prepares=True,
+        )
     for project, arguments in CHECK_PROJECTS:
         command = [str(dotnet), 'run', '--no-restore', '--project', project]
         check(' '.join((Path(project).stem, *arguments)), [*command, '--', *arguments] if arguments else command, suite='managed')
@@ -653,47 +764,81 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', jobs=1, run=subprocess.r
     preview_check('parametric VaR/ES, retained history custody and graphical reports', [*preview, '--parametric-risk-check', '--browser-check', '--browser', str(browser)], suite='risk')
     preview_check('aligned held-factor history and graphical diagnostics', [*preview, '--factor-history-check', '--browser-check', '--browser', str(browser)], suite='risk')
     preview_check('mixed-period preview', [*preview, '--example', 'mixed-gas'])
-    preparation = [(label, command) for prepares, label, command in selected if prepares]
+    preparation = [
+        (label, command) for prepares, label, command in selected if prepares
+    ]
     checks = [(label, command) for prepares, label, command in selected if not prepares]
     # A single check gains nothing from a second checkout.
     if min(jobs, len(checks)) > 1:
-        run_lanes(preparation, checks, min(jobs, len(checks)), environment, run, checkout)
+        run_lanes(
+            preparation, checks, min(jobs, len(checks)), environment, run, checkout
+        )
     else:
         for _, label, command in selected:
-            print(f'CHECK {label}', flush=True)
+            print(f"CHECK {label}", flush=True)
             run(command, cwd=ROOT, env=environment, check=True)
-    message = ('All synthetic verification suites passed.' if group == 'all'
-               else f'Synthetic verification group {group} passed.')
+    message = (
+        "All synthetic verification suites passed."
+        if group == "all"
+        else f"Synthetic verification group {group} passed."
+    )
     print(message, flush=True)
 
 
-def main():
+def main() -> int:
+    """Parse CLI tool paths and run the requested synthetic verification group."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--pg-bin', type=Path, required=True, help='Installed stock PostgreSQL binaries')
-    parser.add_argument('--dotnet', type=Path, required=True, help='Installed SDK matching global.json')
-    parser.add_argument('--browser', type=Path, required=True, help='Installed Chromium-compatible executable')
-    parser.add_argument('--group', choices=('all', *ALL_GROUPS), default='all',
-                        help='CI partition; integration groups build assets without repeating shared checks')
-    parser.add_argument('--jobs', type=int, default=1,
-                        help='Concurrent lanes; above 1, each lane prepares and runs checks in its own copy of the checkout')
+    parser.add_argument(
+        "--pg-bin", type=Path, required=True, help="Installed stock PostgreSQL binaries"
+    )
+    parser.add_argument(
+        "--dotnet", type=Path, required=True, help="Installed SDK matching global.json"
+    )
+    parser.add_argument(
+        "--browser",
+        type=Path,
+        required=True,
+        help="Installed Chromium-compatible executable",
+    )
+    parser.add_argument(
+        "--group",
+        choices=("all", *ALL_GROUPS),
+        default="all",
+        help="CI partition; integration groups build assets without repeating shared checks",
+    )
+    parser.add_argument(
+        "--jobs",
+        type=int,
+        default=1,
+        help="Concurrent lanes; above 1, each lane prepares and runs checks in its own copy of the checkout",
+    )
     args = parser.parse_args()
-    pg_bin, dotnet, browser = (p.resolve() for p in (args.pg_bin, args.dotnet, args.browser))
+    pg_bin, dotnet, browser = (
+        p.resolve() for p in (args.pg_bin, args.dotnet, args.browser)
+    )
     binaries = [dotnet, browser]
-    if args.group in ('all', 'database', *GROUPS):
-        binaries.extend(pg_bin / name for name in ('initdb', 'pg_ctl', 'psql'))
+    if args.group in ("all", "database", *GROUPS):
+        binaries.extend(pg_bin / name for name in ("initdb", "pg_ctl", "psql"))
     for binary in binaries:
         if not binary.is_file():
-            parser.error(f'Missing installed binary: {binary}')
-    expected_node = 'v' + (ROOT / '.node-version').read_text().strip()
-    actual_node = subprocess.check_output(['node', '--version'], cwd=ROOT, text=True).strip()
+            parser.error(f"Missing installed binary: {binary}")
+    expected_node = "v" + (ROOT / ".node-version").read_text().strip()
+    actual_node = subprocess.check_output(
+        ["node", "--version"], cwd=ROOT, text=True
+    ).strip()
     if actual_node != expected_node:
-        parser.error(f'Use Node {expected_node} from .node-version; found {actual_node}')
+        parser.error(
+            f"Use Node {expected_node} from .node-version; found {actual_node}"
+        )
     try:
         run_checks(pg_bin, dotnet, browser, group=args.group, jobs=args.jobs)
     except ValueError as error:
         parser.error(str(error))
     except subprocess.CalledProcessError as error:
-        print(f'Verification stopped after exit status {error.returncode}.', file=sys.stderr)
+        print(
+            f"Verification stopped after exit status {error.returncode}.",
+            file=sys.stderr,
+        )
         return error.returncode
     return 0
 

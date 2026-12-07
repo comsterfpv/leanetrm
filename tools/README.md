@@ -80,9 +80,9 @@ The sixteen integration groups each cover one area of the product end to end:
 | `trading` | Swap authoring, booking workflow, demo instruments, close-out, execution commissions |
 | `lifecycle` | Native lifecycle, margin, option expiry and gas correction helpers; lifecycle browsers; schedulers |
 | `physical` | Facilities, storage, transport capacity and routes, delivery workbench, structured power, crude, LNG |
-| `gas` | Gas preview workflows: operations, billing, charges, swing, amendments, indexed and in-term |
+| `gas` | Remaining gas preview workflows: operations, billing, charges, amendments, indexed and in-term |
 | `gas-native` | Gas native, populated-upgrade and retained-worker helpers |
-| `gas-browser` | Gas application-browser checks |
+| `gas-browser` | Gas application-browser checks, plus the complete cash-out and swing previews |
 | `portfolio` | Economic workers, projection scope, pilot close, connected portfolio, valuation status |
 | `settlement` | Scheduled swap settlement |
 | `ppa` | Power curves and context, PPA bookings, quarter-hour settlement, existing-close risk |
@@ -90,12 +90,16 @@ The sixteen integration groups each cover one area of the product end to end:
 
 Every integration group and `database` begins by building its own inputs: locked
 `npm ci` and web build, then locked restore and build of `OpenEtrm.Api.Checks`,
-`OpenEtrm.Worker` and `OpenEtrm.MarketData.Checks`. Checks after that point pass
-`--no-build` and use those outputs.
+`OpenEtrm.Worker` and `OpenEtrm.MarketData.Checks` (plus `tools/OpenEtrm.Seed`
+in `reference` and `trading`). Checks after that point pass `--no-build` to
+reuse those outputs, though some helpers still rebuild or publish inside their
+own checkout tree.
 
 Groups exist to bound wall-clock time, so they are sized by duration, not by
 subject alone. The three `gas` groups are one area split by kind of check, and
-`recovery`, `settlement` and `exchange` each hold one long workflow.
+`settlement` and `exchange` each hold one long workflow (while `recovery` holds
+both the PostgreSQL major-upgrade check and the close-risk lease-recovery
+workflow).
 
 ## Kinds of check
 
@@ -140,7 +144,11 @@ two checks cannot safely run at once in the same tree.
 ## Concurrent lanes
 
 With `--jobs N` above one, the runner starts up to N lanes, never more than the
-group has checks. Each lane:
+group has checks. `--jobs` above one is supported only for lane-capable groups
+(`frontend`, `managed`, `database` and the sixteen integration groups);
+`--group all` and `--group repository` reject `--jobs > 1` so the complete gate
+keeps its single-checkout build order and repository checks keep `.git`
+metadata. Each lane:
 
 1. Copies the checkout's tracked and unignored files into a temporary directory.
    Build outputs, `node_modules` and Git history are not copied.
@@ -155,8 +163,8 @@ across lanes it is not, so a check must not depend on an earlier check having ru
 
 A lane's output is collected and printed whole when the command ends, under its
 usual `CHECK` line with the lane number and duration. A `START` line marks when
-it began. When a command fails, running checks finish, no further check starts,
-and the runner exits with the failure.
+it began. When a command fails or is interrupted, running checks finish, no
+further check starts, and the runner exits with the failure.
 
 A new restore, install or build that later checks rely on must be marked
 `prepares=True`, or only one lane will have it.

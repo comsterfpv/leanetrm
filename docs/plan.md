@@ -1772,11 +1772,14 @@ selection and coverage-derived dependency analysis remain future work. See
 [CI impact selection](ci-impact.md) for implemented boundaries and qualification.
 Gas native, browser and preview consumers run as three independently prepared
 jobs to keep the existing complete workload within each job's time budget.
-D558 (PR #474 branch) runs a job's checks in concurrent lanes, each in its own
-prepared copy of the checkout. With three lanes one hosted full run passed in 40
-minutes and the next timed out four checks, so CI uses two; a hosted run with
-two lanes is pending, and
-splitting the longest single checks and narrower path selection remain future work.
+D558 (PR #474 branch) runs a lane-capable group's checks in concurrent lanes,
+each in its own prepared copy of the checkout. After three lanes passed one
+hosted full run in 40 minutes and timed out four checks in another, CI uses two
+lanes for `database` and the integration groups (one 4 December hosted full run
+passed all 20 groups in 48 minutes; a second passed 19 of 20 before a 300 s
+risk-fit timeout in `database`, and hosted qualification on the merged PR head
+is pending). Splitting the longest single checks and narrower path selection
+remain future work.
 
 The default public page, `robots.txt` and hosted gateway route contract are
 available separately from the authenticated workspace (D163, D520), including
