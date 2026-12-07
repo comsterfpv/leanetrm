@@ -1,14 +1,24 @@
 """Independent multi-side gas booking oracles in an owned synthetic database."""
+from collections.abc import Callable
 from copy import deepcopy
 from decimal import Decimal
 from fractions import Fraction
 from uuid import uuid4
-from synthetic_side_calendars import side_calendar_policy
+
 from preview_client import PreviewClient, initial_frame
-from preview_fixture import held_gas_measures, trade_booking, futures_brokers
+from preview_fixture import futures_brokers, held_gas_measures, trade_booking
+from synthetic_side_calendars import side_calendar_policy
 
 
-def run_checks(url,query=None,manifest=None,run_worker=None):
+def run_checks(
+    url: str,
+    query: Callable[[str], str] | None = None,
+    manifest: dict | None = None,
+    run_worker: Callable[[], int | None] | None = None,
+    *,
+    include_portfolio_batches: bool = False,
+) -> None:
+    """Check composed gas booking, exact retained values and optional portfolio batches."""
     c=PreviewClient(url);c.bootstrap();c.call('profile',{'profile':'trader'})
     frame=initial_frame(c.call('workspace'),'2020-12-18')
     context={'snapshotId':frame['id'],'convention':'physical_gas_fixed_quantity_v4','knowledgeMode':'current'}
@@ -171,3 +181,8 @@ def run_checks(url,query=None,manifest=None,run_worker=None):
 
     from check_multimonth_gas_booking import run_checks as check_multimonth
     check_multimonth(url,query,manifest,run_worker)
+
+    if include_portfolio_batches:
+        from check_gas_portfolio_batches import run_checks as check_portfolio_batches
+
+        check_portfolio_batches(url, body)

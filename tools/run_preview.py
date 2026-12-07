@@ -1627,7 +1627,14 @@ def main():
                     query("CREATE ROLE preview_gas_in_term_loader LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS INHERIT IN ROLE openetrm_runtime,openetrm_gas_in_term_loader;")
                 if args.gas_composition_check:
                     from check_gas_composition import run_checks as check_gas_composition
-                    check_gas_composition(url,query,manifest,run_worker=run_worker)
+
+                    check_gas_composition(
+                        url,
+                        query,
+                        manifest,
+                        run_worker=run_worker,
+                        include_portfolio_batches=True,
+                    )
                 if args.gas_imbalance_check:
                     from check_gas_imbalance import run_checks as check_gas_imbalance
                     check_gas_imbalance(url,query,manifest,run_worker,admin_load_in_term)
@@ -1732,7 +1739,14 @@ def main():
                     delivery_quantity_fixture=check_gas_delivery_quantity(url,query,manifest,run_gas_worker)
                 if args.gas_composition_check:
                     from check_gas_composition import run_checks as check_gas_composition
-                    check_gas_composition(url,query,manifest,run_worker=run_gas_worker)
+
+                    check_gas_composition(
+                        url,
+                        query,
+                        manifest,
+                        run_worker=run_gas_worker,
+                        include_portfolio_batches=True,
+                    )
                 if args.gas_amendments_check:
                     from check_gas_amendments import run_checks as check_gas_amendments
                     amendment_fixture=check_gas_amendments(url,query,manifest,run_worker=run_gas_worker)

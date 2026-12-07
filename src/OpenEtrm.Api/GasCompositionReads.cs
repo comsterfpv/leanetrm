@@ -7,7 +7,7 @@ namespace OpenEtrm.Api;
 
 internal sealed record GasPreparationWork(int ComposedBindings, int HeaderBatches, int TermBatches, int AssignmentReads);
 
-// A bounded batch inside one admitted Blotter read. Native RLS still admits
+// A bounded batch inside one admitted held-position read. Native RLS still admits
 // every selected revision and component; programs and their authority are read
 // separately for every binding. Only exact setup metadata is shared in the batch.
 internal sealed class GasCompositionReads(NpgsqlConnection connection, InputFrame frame,
