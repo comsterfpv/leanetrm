@@ -1,5 +1,135 @@
 # Local verification and continuous integration
 
+## Feature evidence requirement and per-flow recording — 2026-12-07
+
+Commits `712258f` and `cb89e84`, after `ca491206` on PR #535's branch, make the
+recording a requirement for new or materially changed GUI workflows and record
+each flow a pull request changes ([the evidence contract](feature-evidence.md),
+D558). The checks below ran locally; hosted CI and the Feature video and Feature
+evidence workflows report on the pull request.
+
+Clean commit `cb89e849f86405f6d0f92274a6372876fdddbdeb` recorded the party
+revision flow (`--flow party-revision`) in a Linux cloud container, as root
+inside an unprivileged user namespace, with PostgreSQL 19.0, .NET 10.0.402, Node
+24.22.0, Chrome for Testing 158.0.8127.88 and FFmpeg/ffprobe 6.1.1. Every
+business assertion of the shared flow passed. The result is a 30.9-second
+1440×1000 H.264 video with a caption track and a manifest naming that commit
+(`dirty: false`). All four media hashes match the manifest, the whole video
+decoded without errors, and the filled entry form and the saved result, with
+revision 2, the locked identity code and both names in history, were inspected.
+
+An independent review of the first local version found five issues, fixed with
+regression tests:
+
+- A GUI change started no recording, and the check accepted a link to any run
+  of the repository. A change under `web/src/` now records every flow. The
+  check asks GitHub whether a linked run is a completed, successful Feature
+  video run of the pull request's head branch and repository that still keeps
+  an unexpired MP4; an unknown run is refused, and an unanswered lookup fails
+  with a request to rerun.
+- A pull request to a branch other than the default always failed, because its
+  diff was refused. The check now compares the tested merge with its first
+  parent for any target; CI selection keeps the default-branch guard.
+- Fenced code, unclosed comments, indented and closed headings, repeated
+  sections and list, quote, task-box and bold forms of the reason did not
+  follow GitHub's rendering. Run against both versions, the earlier check
+  handled 17 of 22 such cases wrongly; the new check handles all 22.
+- Capture and publication tests passed with a hard-coded flow. They now use a
+  synthetic flow, and CRLF with closing hashes and a multi-line comment are
+  covered.
+- The guidance described one recording script per flow, omitted the recorder's
+  fixed fixtures and limits, skipped misnamed scripts silently and checked
+  closed pull requests. AGENTS.md, the guide, the template, plan.md,
+  CONTRIBUTING.md and D558 now agree; a misnamed `record-*.mjs` fails flow
+  selection; the check runs only on open pull requests; harness files the
+  recorder calls directly re-record every flow.
+
+At `cb89e84` the complete Python discovery suite passed (394 tests, in the user
+namespace), including 48 CI impact, 18 feature video and 21 feature evidence
+tests, as did the standalone dependency boundary and the four Node capture
+checks. The new Python files pass locked Ruff lint and format in full; the
+changed definitions in `tools/ci_impact.py` and `tests/test_ci_impact.py` pass
+both within their ranges. ty reports only the existing `log_message` override in
+`tests/test_ci_impact.py`: the six caller diagnostics that the new
+`changed_paths` return type introduced are fixed in `cb89e84`. Both workflow
+files parse as YAML; actionlint was not available.
+
+One `gh api` query of this repository's Feature video runs confirmed the fields
+the check compares, including a workflow `path` without a ref suffix. The
+check's own GitHub lookup ran only against a fake opener in tests.
+
+## Feature evidence pilot — 2026-12-07
+
+Clean commit `63c0a2454193d321a0af88765ca63609d468756a` recorded the shared
+synthetic party revision flow against a disposable PostgreSQL 19.0 database,
+this checkout's API and an owned Chrome browser. The result is a 30.47-second
+1440×1000 H.264 MP4 with captions, saved-result image and source manifest
+(`dirty: false`). The complete media decoded successfully; captured form and
+retained-history frames were visually inspected. Node 24.22.0, .NET 10.0.402,
+Chrome 158 and FFmpeg/ffprobe 9.1 were used on macOS. Generated media stays out
+of Git; the supplemental workflow produces downloadable evidence on Linux.
+
+The complete existing party browser suite passed, including immutable identity,
+both retained names, oversized-input refusal, uncertain-save retries under
+changed authority, recovery after a failed read and read-only access. The
+repository verification group passed (357 discovery tests at that run, 36
+settlement specification tests and the owned browser/process checks). The later
+Node-version guard and final recorder state passed all four focused Python and
+four JavaScript checks. New Python files passed pinned Ruff lint/format and ty;
+the added verification-runner line introduced no scoped findings. Workflow YAML
+parsed successfully. API/worker builds had zero warnings and errors.
+
+Independent review found a capture-directory cleanup issue when process shutdown
+was unconfirmed. Frames now share the owned database root and its retention
+gate; the failure-injection regression passed and follow-up review was clear.
+The initial visual check also led to explicit framing of the form and retained
+history.
+
+The [first Linux artifact run](https://github.com/zerodrift/leanetrm/actions/runs/47838182639)
+also passed: 30.63 seconds, clean tested merge
+`13b109665a59c780fd451d6a1fbb116e36d5eac9`, whose parents are master `777f2cee`
+and PR head `566c2942`. The downloaded bundle's manifest identity and every
+media hash were verified. The [artifact](https://github.com/zerodrift/leanetrm/actions/runs/47838182639/artifacts/16069075452)
+is retained for 30 days. These exact revisions identify the evidence; later
+documentation updates do not imply that all current-head CI has finished.
+
+The initial Cloud submission reported no available environment and created no
+task. A subsequent bounded Cloud follow-up on draft PR #535 verified the exact
+starting head `6023ba675fb4705499005496c50eaf4ecb0c37f3`, repository write
+permission, Actions/review reads and an ordinary Git push dry run from its
+isolated checkout. There were no inline review threads. Independent adversarial
+review of the branch found no actionable defects.
+
+Four additional Python regressions exercise the actual publication entry point:
+source changes, incomplete capture/cleanup and unavailable tool provenance leave
+no completed bundle or staging directory; an existing evidence directory remains
+untouched and prevents capture. All eight focused Python checks and four capture
+checks passed, with Node pinned to 24.22.0. The recorder and its Python tests
+passed locked Ruff lint/format and ty. These changes add tests and verification
+documentation; recording behavior is unchanged.
+
+The broader local checks passed: 362 Python discovery tests, 36 independent
+settlement specification tests, the standalone dependency boundary, six owned
+process-cleanup checks, and 66 browser-harness/diagnostic checks. Four optional
+real-browser fence checks were skipped because that invocation did not configure
+the browser executable. This follow-up did not rerun the full database/party
+integration suite locally; the existing recording and hosted CI identify that
+evidence separately.
+
+The [current starting-head video run](https://github.com/zerodrift/leanetrm/actions/runs/47839462538)
+passed against clean merge `3a329afb2bfdbbad60d19c23526468801e973dc6`, whose
+parents are base `777f2cee` and PR head `6023ba67`. The downloaded
+[bundle](https://github.com/zerodrift/leanetrm/actions/runs/47839462538/artifacts/16068173723)
+contains a 30.90-second 1440×1000 H.264 video with timed captions. Its source
+digest was independently recomputed from the merge's 4,382 Git blobs; the archive
+digest and all media hashes match. Full video decode passed and the final image
+was visually inspected for both retained revisions. Current-head CI completion
+is reported on the PR separately from this recording evidence.
+
+Broader workflow coverage and human acceptance of the format remain pending.
+No production or financial qualification is claimed; see
+[the evidence contract](feature-evidence.md).
+
 ## P48D `.NET 10` SoA curve DAG & FTR compute kernel (`perf/p48d-soa-ftr-kernel`, PR branch)
 
 Verified on 6 December 2026 on PR branch `perf/p48d-soa-ftr-kernel` (over
