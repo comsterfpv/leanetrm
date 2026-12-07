@@ -109,11 +109,35 @@ static class IsoFtrApiChecks
             """{"requestId":"11111111-1111-1111-1111-111111111111","isoAccountId":"22222222-2222-2222-2222-222222222222","hourStartUtc":"2026-07-06T12:00:00Z","snapshotId":"33333333-3333-3333-3333-333333333333"}""",
             jsonOpts), "DetermineIsoFtrAccountHourFundingRequest must reject removed snapshotId field");
 
-        // 7. PageReports registers blotter_new_ftr and blotter_iso_ftr
+        // 7. Slice 3 closed JSON DTOs reject unmapped fields and margin registry lists ISO credit methodologies
+        RequireThrows<JsonException>(() => JsonSerializer.Deserialize<BookIsoFtrOptionRequest>(
+            """{"requestId":"11111111-1111-1111-1111-111111111111","extraField":1}""", jsonOpts),
+            "BookIsoFtrOptionRequest must reject unmapped JSON fields");
+        RequireThrows<JsonException>(() => JsonSerializer.Deserialize<RecordIsoBillingDeterminantsRequest>(
+            """{"requestId":"11111111-1111-1111-1111-111111111111","extraField":1}""", jsonOpts),
+            "RecordIsoBillingDeterminantsRequest must reject unmapped JSON fields");
+        RequireThrows<JsonException>(() => JsonSerializer.Deserialize<AllocateIsoArrRequest>(
+            """{"requestId":"11111111-1111-1111-1111-111111111111","extraField":1}""", jsonOpts),
+            "AllocateIsoArrRequest must reject unmapped JSON fields");
+        RequireThrows<JsonException>(() => JsonSerializer.Deserialize<ConvertIsoArrToFtrRequest>(
+            """{"requestId":"11111111-1111-1111-1111-111111111111","extraField":1}""", jsonOpts),
+            "ConvertIsoArrToFtrRequest must reject unmapped JSON fields");
+        RequireThrows<JsonException>(() => JsonSerializer.Deserialize<SaveIsoAuctionBidPortfolioRequest>(
+            """{"requestId":"11111111-1111-1111-1111-111111111111","extraField":1}""", jsonOpts),
+            "SaveIsoAuctionBidPortfolioRequest must reject unmapped JSON fields");
+        RequireThrows<JsonException>(() => JsonSerializer.Deserialize<EvaluateIsoFtrCreditRequest>(
+            """{"methodology":"IsoPjmFtrCredit","extraField":1}""", jsonOpts),
+            "EvaluateIsoFtrCreditRequest must reject unmapped JSON fields");
+        Require(MarginAnalyticsStore.SupportedMethodologies.Any(m => m.MethodFamily == "IsoPjmFtrCredit" && m.MethodVersion == "pjm_ftr_credit_v1"),
+            "MarginAnalyticsStore must expose IsoPjmFtrCredit (pjm_ftr_credit_v1)");
+        Require(MarginAnalyticsStore.SupportedMethodologies.Any(m => m.MethodFamily == "IsoErcotCrrCredit" && m.MethodVersion == "ercot_crr_credit_v1"),
+            "MarginAnalyticsStore must expose IsoErcotCrrCredit (ercot_crr_credit_v1)");
+
+        // 8. PageReports registers blotter_new_ftr and blotter_iso_ftr
         Require(PageReports.NotSupported.Contains("blotter_new_ftr") && PageReports.NotSupported.Contains("blotter_iso_ftr"),
             "blotter_new_ftr and blotter_iso_ftr must be registered in PageReports");
 
-        Console.WriteLine("PASS ISO FTR API intake parser, trimming, billing guard, 1 MB cap, closed DTO contracts, and page report classification");
+        Console.WriteLine("PASS ISO FTR API intake parser, trimming, billing guard, 1 MB cap, Slice 2 & 3 closed DTO contracts, ISO credit registration, and page report classification");
     }
 
     private static void Require(bool condition, string message)

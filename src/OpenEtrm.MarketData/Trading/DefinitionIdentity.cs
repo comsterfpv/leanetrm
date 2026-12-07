@@ -143,6 +143,7 @@ public sealed record DefinitionIdentity(string Version, string Digest, string Ca
             OpenEtrm.Shared.Numerics.SignedRatio r => ["signed_ratio", r.Numerator.ToString(CultureInfo.InvariantCulture), r.Denominator.ToString(CultureInfo.InvariantCulture)],
             UnitPrice p => ["price", p.Value, p.Unit],
             ExactUnitPrice p => ["exact_unit_price_v1",p.Numerator,p.Denominator,p.Unit],
+            ExactMoney m => ["exact_money_v1", m.Numerator, m.Denominator, m.Currency],
             PriceUnit u => ["price_unit", u.Currency, u.Quantity, u.Multiplier],
             FloatingObservation o => ["observation",o.From,o.To,o.AveragingQuantity],
             SwapProjection p => ["projection", p.Market, p.Contract, p.AveragingQuantity],

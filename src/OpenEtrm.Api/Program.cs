@@ -257,9 +257,11 @@ const string malformed="The request is incomplete or malformed.";
         => (422,p.MessageText.StartsWith("exchange_",StringComparison.Ordinal)?p.MessageText:"exchange_input",ExchangeIntakeStore.Refusal(p.MessageText)),
     Exception when context.Items.ContainsKey("iso_write_attempted") && e is (NpgsqlException and not PostgresException) or OperationCanceledException
         => (503,"iso_outcome_unknown","The ISO market data operation outcome is unknown. Retry the unchanged original request ID or reload the workspace to reconcile."),
-    MarketDataException m when m.Code.StartsWith("iso_",StringComparison.Ordinal)
+    MarketDataException m when m.Code.StartsWith("iso_",StringComparison.Ordinal)||m.Code.StartsWith("ercot_",StringComparison.Ordinal)
         => (m.Code is "iso_denied" or "iso_ftr_denied"?403:m.Code.EndsWith("_missing",StringComparison.Ordinal)?404:m.Code.Contains("conflict",StringComparison.Ordinal)||m.Code=="iso_ftr_award_already_booked"?409:422,m.Code,m.Message),
-    PostgresException p when p.MessageText.StartsWith("iso_ftr_",StringComparison.Ordinal)
+    PostgresException p when apiPath.StartsWithSegments("/api/iso") && p.MessageText=="trade_limit_reached"
+        => (422,"trade_limit_reached","This workspace has reached its active trade limit."),
+    PostgresException p when p.MessageText.StartsWith("iso_ftr_",StringComparison.Ordinal)||p.MessageText.StartsWith("iso_arr_",StringComparison.Ordinal)||p.MessageText.StartsWith("ercot_",StringComparison.Ordinal)
         => (p.SqlState=="42501"||p.MessageText is "iso_ftr_denied" or "iso_ftr_unavailable"?403:p.SqlState=="P0002"||p.MessageText.EndsWith("_missing",StringComparison.Ordinal)?404:p.SqlState is "40001" or "23505"||p.MessageText.Contains("conflict",StringComparison.Ordinal)||p.MessageText=="iso_ftr_award_already_booked"?409:422,p.MessageText,IsoFtrStore.Refusal(p.MessageText)),
     PostgresException p when apiPath.StartsWithSegments("/api/iso") && p.SqlState=="42501"
         => (403,p.MessageText.StartsWith("iso_",StringComparison.Ordinal)?p.MessageText:"iso_denied",IsoTopologyStore.Refusal("iso_denied")),
@@ -268,7 +270,7 @@ const string malformed="The request is incomplete or malformed.";
     PostgresException p when apiPath.StartsWithSegments("/api/iso") && p.SqlState is "40001" or "23505"
         => (409,p.MessageText.StartsWith("iso_",StringComparison.Ordinal)?p.MessageText:"iso_conflict",IsoTopologyStore.Refusal(p.MessageText)),
     PostgresException p when apiPath.StartsWithSegments("/api/iso") && p.SqlState is "P0001" or "22023" or "23514" or "23503" or "23502" or "22P02" or "22P05" or "22003" or "22007" or "22008" or "55000"
-        => (422,p.MessageText.StartsWith("iso_",StringComparison.Ordinal)?p.MessageText:"iso_input",p.MessageText.StartsWith("iso_ftr_",StringComparison.Ordinal)?IsoFtrStore.Refusal(p.MessageText):IsoTopologyStore.Refusal(p.MessageText)),
+        => (422,p.MessageText.StartsWith("iso_",StringComparison.Ordinal)||p.MessageText.StartsWith("ercot_",StringComparison.Ordinal)?p.MessageText:"iso_input",p.MessageText.StartsWith("iso_ftr_",StringComparison.Ordinal)||p.MessageText.StartsWith("iso_arr_",StringComparison.Ordinal)||p.MessageText.StartsWith("ercot_",StringComparison.Ordinal)?IsoFtrStore.Refusal(p.MessageText):IsoTopologyStore.Refusal(p.MessageText)),
     Exception when context.Items.ContainsKey("fx_write_attempted") && e is (NpgsqlException and not PostgresException) or OperationCanceledException
         => (503,"fx_outcome_unknown","The FX operation outcome is unknown. Retry the unchanged original request identity or reload the workspace to reconcile."),
     PostgresException p when apiPath.StartsWithSegments("/api/fx") && p.SqlState=="42501"
@@ -2142,6 +2144,7 @@ MarginTradingOperation marginTradingOp=(c,readReq,run,requireScenario)=>TradingR
 api.MapExchangeIntake(database,futuresStore,CurrentMarketOperation("exchange_intake_historical","Return to working data to import exchange data, save mappings, promote observations, or book or amend STP executions."),sessionFuturesOp,hosted is null && database.Manifest.Mode=="local-synthetic-preview");
 api.MapIsoTopology(database,CurrentMarketOperation("iso_historical","Return to working data to record ISO market topology, pricing nodes, remaps, multi-component LMPs, or auction clearing marks."));
 api.MapIsoFtr(database,CurrentMarketOperation("iso_ftr_historical","Return to working data to book ISO FTR/CRR obligations, stage or book awards, or record funding and payments."));
+api.MapIsoFtrSlice3(database,CurrentMarketOperation("iso_ftr_historical","Return to working data to book ISO FTR/CRR options, record billing determinants, allocate or convert ARRs, or stage auction bid portfolios."),marginTradingOp);
 api.MapMarginAnalytics(database,futuresStore,marginTradingOp);
 api.MapPost("/physical/power-trades/get",(HttpContext c,StructuredPowerTradeReadRequest body)=>
 {

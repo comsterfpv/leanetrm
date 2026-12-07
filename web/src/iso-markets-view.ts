@@ -522,7 +522,7 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
  root.classList.add('exchange-intake');
  root.dataset.isoView='auctions';
 
- type Tab='lmp'|'auctions'|'awards'|'funding';
+ type Tab='lmp'|'auctions'|'awards'|'funding'|'bids'|'arrs'|'options';
  let active=false;
  let activeTab:Tab='lmp';
  let topology:IsoTopologyResponse|null=null;
@@ -540,17 +540,21 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
  const layouts=new Map<string,GridLayout>();
  let zoneRedrawers:(()=>void)[]=[];
 
- const intro=el('p','Inspect multi-component nodal LMPs, compute signed ISO path spreads, normalize auction clearing prices, stage and book FTR/CRR auction awards, and manage participant-hour funding and excess congestion allocations.','exchange-intake-intro');
+ const intro=el('p','Inspect multi-component nodal LMPs, compute signed ISO path spreads, normalize auction clearing prices, stage bid portfolios and awards, manage ARRs and self-schedule conversions, record ERCOT §7.9.1.2 determinants, and track participant-hour funding.','exchange-intake-intro');
  const tiles=el('div',undefined,'exchange-intake-tiles');
  const message=el('p',undefined,'exchange-intake-message');message.setAttribute('role','status');
  const tabBar=el('div',undefined,'page-tabs exchange-intake-tabs');tabBar.setAttribute('role','tablist');
  const body=el('div',undefined,'exchange-intake-body');
 
+ const opsTabs:ReadonlySet<Tab>=new Set(['awards','funding','bids','arrs','options']);
  const tabs:[Tab,string][]=[
   ['lmp','Multi-component LMPs & spreads'],
   ['auctions','Auction clearing prices & MTA'],
   ['awards','Award intake'],
   ['funding','Account funding'],
+  ['bids','Bid portfolios'],
+  ['arrs','ARRs & conversions'],
+  ['options','FTR options & ERCOT §7.9.1.2'],
  ];
  const tabButtons=new Map<Tab,HTMLButtonElement>();
  for(const [id,label] of tabs){
@@ -558,7 +562,7 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
   btn.type='button';btn.setAttribute('role','tab');btn.dataset.isoTab=id;
   btn.onclick=()=>{
    activeTab=id;
-   if((id==='awards'||id==='funding')&&topology){
+   if(opsTabs.has(id)&&topology){
     void (async()=>{pending=true;try{await ftrOps.load();if(active)render();}finally{pending=false;}})();
    }else{
     render();
@@ -642,7 +646,7 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
    if(selectedAuctionId&&!topology.auctions.some(a=>a.id===selectedAuctionId)){selectedAuctionId=null;clearingPrices=null;}
    if(!selectedAuctionId&&topology.auctions.length)selectedAuctionId=topology.auctions[0].id;
    if(selectedAuctionId)await loadAuctionMarks(selectedAuctionId);
-   if(activeTab==='awards'||activeTab==='funding')await ftrOps.load();
+   if(opsTabs.has(activeTab))await ftrOps.load();
    if(active)render();
   }catch(e){
    message.textContent=errMsg(e);
@@ -1086,7 +1090,10 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
   if(activeTab==='lmp')renderLmpTab();
   else if(activeTab==='auctions')renderAuctionsTab();
   else if(activeTab==='awards')ftrOps.renderAwardsTab(body,topology);
-  else ftrOps.renderFundingTab(body,topology);
+  else if(activeTab==='funding')ftrOps.renderFundingTab(body,topology);
+  else if(activeTab==='bids')ftrOps.renderBidsTab(body,topology);
+  else if(activeTab==='arrs')ftrOps.renderArrsTab(body,topology);
+  else ftrOps.renderOptionsTab(body,topology);
  }
 
  return {

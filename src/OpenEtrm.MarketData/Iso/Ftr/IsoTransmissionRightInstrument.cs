@@ -19,6 +19,7 @@ public sealed record IsoFtrValuationBreakdown(
 public sealed record IsoTransmissionRightInstrument : SidedInstrument
 {
     public const string ModelVersion = "iso_ftr_obligation_pv_v1";
+    public const string OptionModelVersion = "iso_ftr_option_pv_v1";
     private static readonly ExactDecimal PlusOne = ExactDecimal.Parse("1");
     private static readonly ExactDecimal MinusOne = ExactDecimal.Parse("-1");
 
@@ -29,7 +30,10 @@ public sealed record IsoTransmissionRightInstrument : SidedInstrument
     public string TouClassCode { get; }
     public DateOnly DeliveryFrom { get; }
     public DateOnly DeliveryTo { get; }
-    public IsoFtrValuationPolicy ValuationPolicy { get; }
+    public IsoFtrRightKind RightKind { get; }
+    public IsoFtrValuationPolicy? ValuationPolicy { get; }
+    public IsoFtrOptionValuationPolicy? OptionValuationPolicy { get; }
+    public IsoFtrOptionSettlementPolicy? OptionSettlementPolicy { get; }
     public IsoFtrSettlementMeasure SettlementMeasure { get; }
     public int CongestionPayoffSign { get; }
     public IsoFtrAcquisitionSide AcquisitionSide { get; }
@@ -49,7 +53,10 @@ public sealed record IsoTransmissionRightInstrument : SidedInstrument
         string touClassCode,
         DateOnly deliveryFrom,
         DateOnly deliveryTo,
-        IsoFtrValuationPolicy valuationPolicy,
+        IsoFtrRightKind rightKind,
+        IsoFtrValuationPolicy? valuationPolicy,
+        IsoFtrOptionValuationPolicy? optionValuationPolicy,
+        IsoFtrOptionSettlementPolicy? optionSettlementPolicy,
         IsoFtrSettlementMeasure settlementMeasure,
         int congestionPayoffSign,
         IsoFtrAcquisitionSide acquisitionSide)
@@ -62,7 +69,10 @@ public sealed record IsoTransmissionRightInstrument : SidedInstrument
         TouClassCode = touClassCode;
         DeliveryFrom = deliveryFrom;
         DeliveryTo = deliveryTo;
+        RightKind = rightKind;
         ValuationPolicy = valuationPolicy;
+        OptionValuationPolicy = optionValuationPolicy;
+        OptionSettlementPolicy = optionSettlementPolicy;
         SettlementMeasure = settlementMeasure;
         CongestionPayoffSign = congestionPayoffSign;
         AcquisitionSide = acquisitionSide;
@@ -115,7 +125,8 @@ public sealed record IsoTransmissionRightInstrument : SidedInstrument
         return new IsoTransmissionRightInstrument(
             id, memberships, sinkSide.IsoMarketKey, sinkSide.IsoMarketCode,
             sourceSide.NodeId, sinkSide.NodeId, sinkSide.TouClassCode,
-            sinkSide.DeliveryFrom, sinkSide.DeliveryTo, sinkSide.ValuationPolicy,
+            sinkSide.DeliveryFrom, sinkSide.DeliveryTo, IsoFtrRightKind.Obligation,
+            sinkSide.ValuationPolicy, null, null,
             sinkSide.SettlementMeasure, sinkSide.CongestionPayoffSign, acquisitionSide);
     }
 
@@ -138,12 +149,38 @@ public sealed record IsoTransmissionRightInstrument : SidedInstrument
         return new IsoTransmissionRightInstrument(
             id, memberships, pathSide.IsoMarketKey, pathSide.IsoMarketCode,
             pathSide.SourceNodeId, pathSide.SinkNodeId, pathSide.TouClassCode,
-            pathSide.DeliveryFrom, pathSide.DeliveryTo, IsoFtrValuationPolicy.PathSpreadCurve,
+            pathSide.DeliveryFrom, pathSide.DeliveryTo, IsoFtrRightKind.Obligation,
+            IsoFtrValuationPolicy.PathSpreadCurve, null, null,
             pathSide.SettlementMeasure, pathSide.CongestionPayoffSign, acquisitionSide);
     }
 
+    public static IsoTransmissionRightInstrument CreateOption(
+        Guid id,
+        IsoPathCongestionOptionSide optionSide,
+        IsoFtrAcquisitionSide acquisitionSide)
+    {
+        ArgumentNullException.ThrowIfNull(optionSide);
+        ArgumentNullException.ThrowIfNull(acquisitionSide);
+
+        RequireAcquisitionAlignment(optionSide.IsoMarketKey, optionSide.IsoMarketCode, optionSide.Currency,
+            optionSide.PowerQuantity, optionSide.DeliveryFrom, optionSide.DeliveryTo, acquisitionSide);
+
+        ImmutableArray<SideMembership> memberships =
+        [
+            new(optionSide, PlusOne),
+            new(acquisitionSide, MinusOne),
+        ];
+        return new IsoTransmissionRightInstrument(
+            id, memberships, optionSide.IsoMarketKey, optionSide.IsoMarketCode,
+            optionSide.SourceNodeId, optionSide.SinkNodeId, optionSide.TouClassCode,
+            optionSide.DeliveryFrom, optionSide.DeliveryTo, IsoFtrRightKind.Option,
+            null, optionSide.OptionValuationPolicy, optionSide.OptionSettlementPolicy,
+            optionSide.SettlementMeasure, optionSide.CongestionPayoffSign, acquisitionSide);
+    }
+
     public override UnitPricingContract Declare(UnitValuationContext context) =>
-        new(Id, ModelVersion, DependenciesAt(context.Snapshot), UnitQuantity.Specification, Currency)
+        new(Id, RightKind == IsoFtrRightKind.Option ? OptionModelVersion : ModelVersion,
+            DependenciesAt(context.Snapshot), UnitQuantity.Specification, Currency)
         {
             Time = ValuationTimeDependency.Pinned,
         };
@@ -159,7 +196,7 @@ public sealed record IsoTransmissionRightInstrument : SidedInstrument
             return;
         }
         throw new MarketDataException("settlement_scope",
-            "An ISO transmission right obligation admits only null or acquisition cashflow binding valuation state.");
+            "An ISO transmission right admits only null or acquisition cashflow binding valuation state.");
     }
 
     public void ValidateTradeTerms(
@@ -178,7 +215,9 @@ public sealed record IsoTransmissionRightInstrument : SidedInstrument
             case IsoFtrAcquisitionKind.PrimaryAuction:
                 if (mwQuantity.CompareTo(default) <= 0)
                     throw new MarketDataException("iso_ftr_primary_quantity",
-                        "Primary ISO auction ownership requires strictly positive MW quantity; book counterflow on the reversed path (Sink -> Source).");
+                        RightKind == IsoFtrRightKind.Option
+                            ? "Primary ISO auction options require strictly positive MW quantity; book a reverse option on (Sink -> Source) rather than a negative MW primary trade."
+                            : "Primary ISO auction ownership requires strictly positive MW quantity; book counterflow on the reversed path (Sink -> Source).");
                 if (AcquisitionSide.BillingSchedulePolicy == IsoFtrBillingSchedulePolicy.SecondaryBilateral)
                     throw new MarketDataException("iso_ftr_billing_schedule",
                         "Primary ISO auction trades cannot use secondary bilateral billing.");
@@ -188,6 +227,9 @@ public sealed record IsoTransmissionRightInstrument : SidedInstrument
                 break;
 
             case IsoFtrAcquisitionKind.ArrSelfScheduleZeroCost:
+                if (RightKind == IsoFtrRightKind.Option)
+                    throw new MarketDataException("iso_ftr_option_arr_unsupported",
+                        "ARR self-schedule conversion creates a zero-cost FTR Obligation, not an FTR Option.");
                 if (mwQuantity.CompareTo(default) <= 0)
                     throw new MarketDataException("iso_ftr_primary_quantity",
                         "ARR self-scheduled FTR ownership requires strictly positive MW quantity.");
@@ -208,6 +250,9 @@ public sealed record IsoTransmissionRightInstrument : SidedInstrument
                         "Secondary bilateral FTR transfers require an explicit entitlement settlement basis.");
                 if (basis == IsoFtrEntitlementSettlementBasis.IsoFundedPassthrough)
                 {
+                    if (RightKind == IsoFtrRightKind.Option)
+                        throw new MarketDataException("iso_ftr_settlement_basis",
+                            "Secondary FTR option transfers support gross target allocation settlement only; ISO funded passthrough applies to obligations.");
                     if (pinnedEntitlementTradeId is null || pinnedEntitlementTradeId == Guid.Empty)
                         throw new MarketDataException("iso_ftr_passthrough_pin",
                             "ISO funded passthrough secondary transfers must pin the original primary FTR entitlement trade.");
@@ -267,6 +312,12 @@ public sealed record IsoTransmissionRightInstrument : SidedInstrument
                         settled = Math.Min(settled, cong.SettledHours);
                         totalHours = Math.Max(totalHours, sideTotal);
                     }
+                }
+                else if (member.Value is IsoOptionSideValuation opt)
+                {
+                    settled = opt.SettledHours;
+                    totalHours = opt.TotalHours;
+                    hoursCaptured = true;
                 }
             }
         }

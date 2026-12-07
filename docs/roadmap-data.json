@@ -670,11 +670,11 @@
       "id": "p-cap-3",
       "asset": "power",
       "stage": "capture",
-      "status": "active",
-      "title": "ISO FTR/CRR/TCR/TCC Obligations & Options / ARRs (Slices 2-3)",
-      "built": "Slice 1 7-ISO market topology/nodes/LMPs/auctions implemented; Slice 2 FTR/CRR/TCR/TCC Obligation instruments (IsoTransmissionRightInstrument), reusable node/path congestion and acquisition Sides, upfront/pro-rata billing, payment liquidation, reviewed CSV/JSON award intake and Blotter/New trade UI implemented on pending PR #542 (D559).",
-      "gap": "FTR/CRR Options, ARRs (beyond zero-cost ARR-to-FTR self-schedules), auction bid staging and ISO credit checks (Slice 3).",
-      "doc": "docs/iso-ftr-obligations.md"
+      "status": "built",
+      "title": "ISO FTR/CRR/TCR/TCC Obligations, Options, ARRs & Bid Staging (Slices 2-3)",
+      "built": "Slice 1 7-ISO market topology/nodes/LMPs/auctions merged; Slice 2 FTR/CRR/TCR/TCC Obligation instruments, reusable node/path congestion and acquisition Sides, upfront/pro-rata billing, payment liquidation and reviewed CSV/JSON award intake (pending PR #542, D559); Slice 3 capability-gated FTR/CRR Options (PJM/ERCOT Hub-LZ & §7.9.1.2 RN derated; NYISO/ISO-NE/SPP refused), LSE ARRs with atomic MW-conserving self-schedule conversion to zero-cost FTRs, and pre-auction bid staging with live merit-order reconciliation (D560).",
+      "gap": "ERCOT Option with Refund, option payment-installment tracking and live external ISO portal bid/award upload remain future work.",
+      "doc": "docs/iso-ftr-options-arrs-credit.md"
     },
     {
       "id": "p-cap-4",
@@ -720,21 +720,21 @@
       "id": "p-prc-4",
       "asset": "power",
       "stage": "pricing",
-      "status": "active",
+      "status": "built",
       "title": "FTR Nodal/MTA Valuation & Bachelier Spread-Option Engine",
-      "built": "Slice 1 auction clearing price normalizer, exact TOU hour counters and signed path spreads; Slice 2 nodal, mark-to-auction (MTA) and path-spread FTR Obligation valuation, DST-aware DA fixing rules and participant-account operating-hour funding proration from certified DA LMPs implemented on pending PR #542 (D559).",
-      "gap": "Deterministic Bachelier spread-option model with ERCOT RN derating for FTR/CRR Options (Slice 3).",
-      "doc": "docs/iso-ftr-obligations.md"
+      "built": "Slice 1 auction clearing price normalizer, exact TOU hour counters and signed path spreads; Slice 2 nodal, mark-to-auction (MTA) and path-spread FTR Obligation valuation, DST-aware DA fixing rules and participant-account funding proration (pending PR #542, D559); Slice 3 deterministic 30-digit Bachelier spread-option engine (path normal vol or nodal vols + correlation), option MTA, certified ERCOT §7.9.1.2 RN derating and remaining-MW ARR valuation (D560).",
+      "gap": "ERCOT Option with Refund cap modeling and FTR-scale compiled CSR pricing accelerators (P48C) remain upcoming.",
+      "doc": "docs/iso-ftr-options-arrs-credit.md"
     },
     {
       "id": "p-rsk-1",
       "asset": "power",
       "stage": "risk",
       "status": "built",
-      "title": "PPA, HRCO, ISO FTR & Operating-Right Hedge Risk",
-      "built": "Interactive and queued portfolio risk for PPAs, HRCOs and ISO FTR/CRR/TCR/TCC obligations (generic scenario repricing with D516 cross-book Instrument and cross-path nodal Side reuse, NYISO sign handling and durable async worker parity on pending PR #542), joint price/volatility risk and side-by-side hedge comparisons (futures, swaps, heat-rate swaps, options, HRCOs vs saved thermal/battery/solar rights) with net P&L, delta and gamma.",
-      "gap": "Operating plans stay fixed during hedge comparison; FTR-scale CSR accelerators, FTR option/virtual portfolio risk and ISO credit exposure arrive in P48C and Slices 3-4.",
-      "doc": "docs/structured-power-trading.md"
+      "title": "PPA, HRCO, ISO FTR/Option, Credit & Operating-Right Hedge Risk",
+      "built": "Interactive and queued portfolio risk for PPAs, HRCOs, ISO FTR obligations (D559), Bachelier FTR/CRR options (positive Gamma & durable async worker parity) and ARRs (D560) with D516 cross-book/Side reuse, plus clean-room PJM FTR Credit and ERCOT CRR Credit InternalEstimate assessments in Risk -> Margin, joint price/volatility risk and side-by-side hedge comparisons.",
+      "gap": "Operating plans stay fixed during hedge comparison; FTR-scale CSR accelerators, virtual portfolio risk and persisted historical ISO credit runs arrive in P48C and Slice 4+.",
+      "doc": "docs/iso-ftr-options-arrs-credit.md"
     },
     {
       "id": "p-phy-1",

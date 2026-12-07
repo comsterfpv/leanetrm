@@ -479,14 +479,14 @@ internal static class IsoFtrPortfolio
         return (actualBuilder.ToImmutable(), mtaBuilder.ToImmutable());
     }
 
-    private static IsoFtrTouGridTerm ParseTouGrid(JsonElement el) => new(
+    internal static IsoFtrTouGridTerm ParseTouGrid(JsonElement el) => new(
         el.Text("clockFingerprint"),
         el.GetProperty("intervalMinutes").GetInt32(),
         el.Text("nonHolidaysMask"),
         el.Text("holidaysMask"),
         [..el.GetProperty("holidays").EnumerateArray().Select(d => DateOnly.ParseExact(d.GetString()!, "yyyy-MM-dd", CultureInfo.InvariantCulture))]);
 
-    private static IsoFtrActualRuleTerm ParseActualRule(JsonElement el) => new(
+    internal static IsoFtrActualRuleTerm ParseActualRule(JsonElement el) => new(
         el.Text("anchor"),
         el.GetProperty("offsetMinutes").GetInt32(),
         el.Text("version"));

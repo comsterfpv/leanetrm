@@ -326,6 +326,42 @@ migration also registers `blotter_new_ftr` and `blotter_iso_ftr` in
   and Chrome UI flows. Returning to a pre-0524 release requires restoring the
   backup taken before the upgrade.
 
+### ISO FTR / CRR options, ARRs, bid staging and ISO credit (D560, migration 0525)
+
+Migration [0525_iso_ftr_options_arrs_bids_credit.sql](../db/migrations/0525_iso_ftr_options_arrs_bids_credit.sql)
+adds Slice 3 persistence and applies directly after `0524_iso_ftr_obligations.sql`
+with no intermediate stop and zero conversion or rewrite of existing trades,
+positions, market data, closes or retained results. Prerequisites: schema
+through `0524`, a verified pre-upgrade backup, and matching API, risk-worker and
+browser release artifacts.
+
+- **Affected interfaces:** adds 12 `openetrm_security_owner` append-only tables
+  with `FORCE ROW LEVEL SECURITY` (`private_storage`), 8 runtime-only
+  `SECURITY DEFINER` RPCs (revoked from `PUBLIC` and `openetrm_risk_worker`), 6
+  risk-worker-admitted read RPCs (`iso_ftr_option_position_scope`,
+  `read_iso_ftr_option_positions`, `read_iso_ftr_option_evidence`,
+  `iso_arr_position_scope`, `read_iso_arr_positions`,
+  `read_iso_arr_clearing_evidence`), `/api/iso/ftr/{options,arrs,bids,credit}/*`
+  routes, `IsoPjmFtrCredit` / `IsoErcotCrrCredit` in `Risk → Margin`, and
+  Blotter / New trade / Bid portfolios / ARRs & conversions / FTR options &
+  ERCOT §7.9.1.2 presentation views.
+- **Gateway body limits:** re-render `deploy/nginx.conf.template` via
+  `tools/gateway_configuration.py`, validate with `nginx -t`, install and reload
+  nginx so `/api/iso/ftr/bids/save` and
+  `/api/iso/ftr/options/determinants/record` accept up to 4 MiB alongside the
+  Slice 1–2 ISO intake routes. An earlier rendered gateway refuses payloads over
+  32 KiB with HTTP 413.
+- **Upgrade rehearsal and recovery:** `python3 tools/check_iso_ftr_slice3.py
+  --pg-bin <PG_BIN>` verifies a populated `0524 -> 0525` upgrade, all 12
+  RLS-enforced tables, the 8/6 RPC privilege split and untouched D542
+  trade-ledger invariants on a disposable PostgreSQL cluster;
+  `tools/run_preview.py --iso-ftr-slice3-check --browser-check` exercises live
+  API, Bachelier positive Gamma & durable worker parity, ERCOT §7.9.1.2 RN
+  derating, atomic ARR self-schedule conversion & D375 replay, merit-order bid
+  reconciliation, `Risk → Margin` ISO credit estimates and Chrome UI flows.
+  Returning to a pre-0525 release requires restoring the backup taken before the
+  upgrade.
+
 ## Page assistant
 
 The page assistant runs under `--hosted-pilot` ([ai-assistant.md](ai-assistant.md) §11,

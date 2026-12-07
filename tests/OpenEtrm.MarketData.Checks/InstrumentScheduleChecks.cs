@@ -42,6 +42,7 @@ internal static class InstrumentScheduleChecks
         GasUnfixedDeliveryChecks.Run(Inspect);
         CashSideAlignmentChecks.Run(Inspect);
         IsoFtrObligationChecks.InspectSchedules(Inspect);
+        IsoFtrSlice3Checks.InspectSchedules(Inspect);
         AdditionalFixtures(Inspect);
 
         // This legacy class deliberately refuses the Side-context valuation

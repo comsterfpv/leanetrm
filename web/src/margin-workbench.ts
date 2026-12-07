@@ -2,7 +2,7 @@ import {renderDataGrid,emptyGridLayout,type GridHandle,type GridLayout} from './
 import {renderChart,clearChart} from './chart-view.js';
 import {userTime} from './user-time-display.js';
 import {
- auditDetails,clearingMethodLabel,marginComponentLabel,marginExclusionReasonLabel,
+ auditDetails,clearingMethodLabel,isoCreditGroupLabel,marginComponentLabel,marginExclusionReasonLabel,
  marginMethodFamilyLabel,marginResultKindLabel,provenanceLabel
 } from './display-labels.js';
 
@@ -71,7 +71,7 @@ export type MarginEvaluateResponse={
  components:MarginComponentLine[];excludedPositions:MarginExcludedPosition[];
 };
 
-type MethodologyId='NativeScenarioScan'|'LocalSpanRiskArray'|'BcbsIoscoSchedule';
+type MethodologyId='NativeScenarioScan'|'LocalSpanRiskArray'|'BcbsIoscoSchedule'|'IsoPjmFtrCredit'|'IsoErcotCrrCredit';
 type TableName='contracts'|'components'|'excluded'|'clearing-compare';
 
 const node=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string,css?:string)=>{
@@ -91,18 +91,22 @@ const scenarioLabels:Record<string,string>={
  Span16PointWorst:'16-scenario SPAN worst',
  Schedule_Posted:'BCBS–IOSCO Posted',
  Schedule_Received:'BCBS–IOSCO Received',
+ PjmFtrCredit:'PJM FTR Credit (Clean-Room)',
+ ErcotCrrCredit:'ERCOT CRR Credit (Clean-Room)',
 };
 
 const fallbackMethodLabels:Record<string,string>={
  NativeScenarioScan:'Futures Scenario Scan (PV)',
  LocalSpanRiskArray:'16-Scenario SPAN Risk Array (Clean-Room)',
  BcbsIoscoSchedule:'BCBS-IOSCO Standardized Schedule (NGR)',
+ IsoPjmFtrCredit:'ISO PJM FTR Credit (Clean-Room)',
+ IsoErcotCrrCredit:'ISO ERCOT CRR Credit (Clean-Room)',
 };
 
 /**
- * Interactive Futures Margin Analytics workbench (Risk -> Margin, D532).
- * Presentation-only: all valuations, scenario PV shocks, SPAN risk arrays, BCBS-IOSCO schedules
- * and deterministic SHA-256 audit receipts are produced by the managed backend.
+ * Interactive Futures Margin & ISO FTR Credit Analytics workbench (Risk -> Margin, D532, D560).
+ * Presentation-only: all valuations, scenario PV shocks, SPAN risk arrays, BCBS-IOSCO schedules,
+ * ISO FTR/CRR credit assessments and deterministic SHA-256 audit receipts are produced by the managed backend.
  */
 export function setupMarginWorkbench(root:HTMLElement,o:{
  api:Api;
@@ -133,6 +137,12 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
  let direction:'Posted'|'Received'='Posted';
  let commodityAddOnRate='0.15';
  let netToGrossRatio='0.60';
+ let isoParameterSetVersion='pjm_tariff_2026_v1';
+ let isoMinimumPerMwhFloor='0.10';
+ let isoUndiversifiedAdderPerMwh='0.05';
+ let isoForwardAuctionExposureMultiplier='0.50';
+ let isoNegativeObligationBufferMultiplier='1.25';
+ let isoPostedCreditLimit='';
 
  const tables=new Map<TableName,GridHandle>(),layouts=new Map<string,GridLayout>();
  const chartHosts=new Set<HTMLElement>();
@@ -151,7 +161,8 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
  const cleanIso=(iso:string)=>iso.replace(/(\.\d{3})\d+/,'$1');
  const timeNode=(iso:string)=>userTime(cleanIso(iso),o.zone());
  const methodName=(id:string)=>catalog?.methodologies.find(m=>m.id===id)?.label??fallbackMethodLabels[id]??marginMethodFamilyLabel(id);
- const groupLabel=(code:string|null)=>!code||code.toUpperCase()==='PORTFOLIO'?'Portfolio':code;
+ const isIsoCreditMethod=(m:string)=>m==='IsoPjmFtrCredit'||m==='IsoErcotCrrCredit';
+ const groupLabel=(code:string|null)=>!code||code.toUpperCase()==='PORTFOLIO'?'Portfolio':(isoCreditGroupLabel(code)??code);
  const contractLabel=(c:MarginContractAttribution)=>`${c.exchangeCode} ${c.productCode} · ${c.maturityPeriod} (${c.futuresSeriesCode})`;
 
  const sameCurrency=(a:string|null|undefined,b:string|null|undefined)=>!!a&&!!b&&a.trim().toUpperCase()===b.trim().toUpperCase();
@@ -183,11 +194,14 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
 
  function renderProvenance(){
   provenance.replaceChildren();
+  const isIso=isIsoCreditMethod(evaluation?.methodology??methodology);
   const lead=node('div',undefined,'margin-provenance-lead');
   lead.append(
    node('span','INTERNAL ESTIMATE','margin-provenance-pill'),
-   node('strong','Futures margin analytics'),
-   node('span','Internal analytical estimate only — not an official exchange or clearing-house margin call. All shocks and parameters are explicit inputs.')
+   node('strong',isIso?'ISO FTR & CRR credit analytics':'Futures margin & ISO credit analytics'),
+   node('span',isIso
+    ?'Internal analytical estimate only — not an official ISO credit call. All tariff rule parameters are explicit inputs.'
+    :'Internal analytical estimate only — not an official exchange, clearing-house, or ISO margin/credit call. All shocks and parameters are explicit inputs.')
   );
   provenance.append(lead);
   if(catalog){
@@ -288,6 +302,17 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
     addText('Extreme move cover fraction (0..1)','param-extreme-cover',extremeMoveCoverFraction,'0.35',v=>{extremeMoveCoverFraction=v;});
     addText('Initial / maintenance ratio (≥ 1.0)','param-init-maint',initialToMaintenanceRatio,'1.10',v=>{initialToMaintenanceRatio=v;});
     addGrossCheckbox();
+   }else if(methodology==='IsoPjmFtrCredit'){
+    addText('Pinned PJM tariff rule version','param-iso-rule',isoParameterSetVersion,'pjm_tariff_2026_v1',v=>{isoParameterSetVersion=v;});
+    addText('Minimum credit floor (USD/MWh, ≥ 0)','param-iso-floor',isoMinimumPerMwhFloor,'0.10',v=>{isoMinimumPerMwhFloor=v;});
+    addText('Undiversified adder (USD/MWh, ≥ 0)','param-iso-adder',isoUndiversifiedAdderPerMwh,'0.05',v=>{isoUndiversifiedAdderPerMwh=v;});
+    addText('Posted credit limit / collateral (optional, ≥ 0)','param-iso-limit',isoPostedCreditLimit,'e.g. 50000',v=>{isoPostedCreditLimit=v;});
+   }else if(methodology==='IsoErcotCrrCredit'){
+    addText('Pinned ERCOT NPRR rule version','param-iso-rule',isoParameterSetVersion,'ercot_nprr_2026_v1',v=>{isoParameterSetVersion=v;});
+    addText('Forward auction exposure factor (≥ 0)','param-iso-fwd-mult',isoForwardAuctionExposureMultiplier,'0.50',v=>{isoForwardAuctionExposureMultiplier=v;});
+    addText('Negative obligation buffer multiplier (≥ 1.0)','param-iso-neg-mult',isoNegativeObligationBufferMultiplier,'1.25',v=>{isoNegativeObligationBufferMultiplier=v;});
+    addText('Minimum credit floor (USD/MWh, ≥ 0)','param-iso-floor',isoMinimumPerMwhFloor,'0.15',v=>{isoMinimumPerMwhFloor=v;});
+    addText('Posted credit limit / collateral (optional, ≥ 0)','param-iso-limit',isoPostedCreditLimit,'e.g. 50000',v=>{isoPostedCreditLimit=v;});
    }else{
     const dirLabel=node('label','Margin direction');
     const dirSel=node('select');dirSel.dataset.margin='param-direction';dirSel.disabled=isDisabled();
@@ -302,6 +327,8 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
 
   methodSel.onchange=()=>{
    methodology=methodSel.value as MethodologyId;
+   if(methodology==='IsoPjmFtrCredit'&&isoParameterSetVersion.startsWith('ercot_'))isoParameterSetVersion='pjm_tariff_2026_v1';
+   if(methodology==='IsoErcotCrrCredit'&&isoParameterSetVersion.startsWith('pjm_'))isoParameterSetVersion='ercot_nprr_2026_v1';
    renderMethodParams();
   };
   renderMethodParams();
@@ -415,6 +442,32 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
     extremeMoveCoverFraction:extC,initialToMaintenanceRatio:imr
    };
   }
+  if(methodology==='IsoPjmFtrCredit'){
+   const rule=isoParameterSetVersion.trim(),floor=isoMinimumPerMwhFloor.trim(),adder=isoUndiversifiedAdderPerMwh.trim(),lim=isoPostedCreditLimit.trim();
+   if(!rule)return 'Supply an explicit pinned PJM tariff rule version.';
+   if(!isNonNegDecimal(floor))return 'Supply an explicit non-negative minimum per-MWh floor (for example 0.10).';
+   if(!isNonNegDecimal(adder))return 'Supply an explicit non-negative undiversified adder per MWh (for example 0.05).';
+   if(lim&&!isNonNegDecimal(lim))return 'Posted credit limit must be non-negative or left blank.';
+   return {
+    context:ctx,methodology,bookIds,portfolioIds,isoMarketCode:'pjm',
+    parameterSetVersion:rule,minimumPerMwhFloor:floor,undiversifiedAdderPerMwh:adder,
+    postedCreditLimit:lim||null
+   };
+  }
+  if(methodology==='IsoErcotCrrCredit'){
+   const rule=isoParameterSetVersion.trim(),fwd=isoForwardAuctionExposureMultiplier.trim(),neg=isoNegativeObligationBufferMultiplier.trim(),floor=isoMinimumPerMwhFloor.trim(),lim=isoPostedCreditLimit.trim();
+   if(!rule)return 'Supply an explicit pinned ERCOT NPRR rule version.';
+   if(!isNonNegDecimal(fwd))return 'Supply an explicit non-negative forward auction exposure multiplier (for example 0.50).';
+   if(!isPositiveDecimal(neg))return 'Supply an explicit negative obligation buffer multiplier (≥ 1.0, for example 1.25).';
+   if(!isNonNegDecimal(floor))return 'Supply an explicit non-negative minimum per-MWh floor (for example 0.15).';
+   if(lim&&!isNonNegDecimal(lim))return 'Posted credit limit must be non-negative or left blank.';
+   return {
+    context:ctx,methodology,bookIds,portfolioIds,isoMarketCode:'ercot',
+    parameterSetVersion:rule,forwardAuctionExposureMultiplier:fwd,
+    negativeObligationBufferMultiplier:neg,minimumPerMwhFloor:floor,
+    postedCreditLimit:lim||null
+   };
+  }
   const addOn=commodityAddOnRate.trim(),ngr=netToGrossRatio.trim();
   if(!isPositiveDecimal(addOn))return 'Supply an explicit positive commodity add-on rate (for example 0.15) for BCBS–IOSCO schedule.';
   if(!isNonNegDecimal(ngr))return 'Supply an explicit Net-to-Gross ratio between 0 and 1 (for example 0.60) for BCBS–IOSCO schedule.';
@@ -426,7 +479,7 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
 
  async function runEvaluate(payload:Record<string,unknown>){
   const token=++actionToken,ticket=++epoch;working=true;sync();
-  statusLine.textContent=`Running ${methodName(methodology)} on live futures books…`;
+  statusLine.textContent=`Running ${methodName(methodology)} on booked positions…`;
   try{
    const res=await o.api<MarginEvaluateResponse>('margin/evaluate',payload);
    if(ticket!==epoch)return;
@@ -437,8 +490,8 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
    renderResults();
    const ccyNote=res.currencySummaries.length
     ?res.currencySummaries.map(s=>`${s.portfolioInitialMargin} ${s.currencyDisplayCode}`).join(', ')
-    :'no valued futures positions in scope';
-   statusLine.textContent=`Completed ${methodName(res.methodology)} · Portfolio IM: ${ccyNote}${res.excludedPositions.length?` · ${res.excludedPositions.length} position(s) excluded`:''}.`;
+    :'no valued positions in scope';
+   statusLine.textContent=`Completed ${methodName(res.methodology)} · Portfolio requirement: ${ccyNote}${res.excludedPositions.length?` · ${res.excludedPositions.length} position(s) excluded`:''}.`;
   }catch(error){
    if(ticket===epoch)statusLine.textContent=error instanceof Error?error.message:String(error);
   }finally{
@@ -451,7 +504,7 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
   if(!evaluation)return;
 
   if(!evaluation.currencySummaries.length){
-   resultsHost.append(node('p','No valued futures positions were available in the selected scope for this methodology.','exchange-intake-empty'));
+   resultsHost.append(node('p','No valued positions were available in the selected scope for this methodology.','exchange-intake-empty'));
    if(evaluation.excludedPositions.length)renderExcludedSection(evaluation.excludedPositions);
    return;
   }
@@ -485,12 +538,13 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
    );
    kpiGrid.append(card);
   };
-  addKpi('Portfolio Initial Margin',`${summary.portfolioInitialMargin} ${ccy}`,`${evaluation.grossPositionMargined?'Gross margined':evaluation.methodology==='NativeScenarioScan'?'Parallel ±shock across currency':'Netted portfolio'} · ${summary.contractCount} contracts`,'portfolio-im','accent');
+  const isIso=isIsoCreditMethod(evaluation.methodology);
+  addKpi(isIso?'Portfolio Credit Requirement':'Portfolio Initial Margin',`${summary.portfolioInitialMargin} ${ccy}`,`${isIso?'Gross ISO credit':evaluation.grossPositionMargined?'Gross margined':evaluation.methodology==='NativeScenarioScan'?'Parallel ±shock across currency':'Netted portfolio'} · ${summary.contractCount} ${isIso?'positions':'contracts'}`,'portfolio-im','accent');
   addKpi('Maintenance Margin',summary.maintenanceMargin?`${summary.maintenanceMargin} ${ccy}`:'—',summary.maintenanceMargin?'Explicit ratio / SPAN maintenance':'Not requested (optional)','maintenance-im');
-  addKpi(evaluation.methodology==='BcbsIoscoSchedule'?'Gross Schedule IM':'Standalone IM Sum',`${summary.standaloneImSum} ${ccy}`,`${summary.tradePositionCount} trade position(s) in scope`,'standalone-im');
-  addKpi(evaluation.methodology==='BcbsIoscoSchedule'?'NGR Relief':'Portfolio Netting Benefit',`${summary.nettingBenefit} ${ccy}`,'Standalone sum minus portfolio IM','netting-benefit',summary.nettingBenefit!=='0'&&summary.nettingBenefit!=='0.00'?'gain':undefined);
-  addKpi('Worst-Case Scenario',scenarioLabels[summary.worstScenario]??summary.worstScenario,`Execution P&L: ${summary.totalExecutionPnl} ${ccy}`,'worst-scenario');
-  addKpi('Coverage',`${summary.tradePositionCount} valued / ${evaluation.excludedPositions.length} excluded`,evaluation.excludedPositions.length?'Inspect excluded positions below':'All visible futures positions covered','coverage',evaluation.excludedPositions.length?'warn':undefined);
+  addKpi(isIso?'Position Credit Sum':evaluation.methodology==='BcbsIoscoSchedule'?'Gross Schedule IM':'Standalone IM Sum',`${summary.standaloneImSum} ${ccy}`,`${summary.tradePositionCount} trade position(s) in scope`,'standalone-im');
+  addKpi(evaluation.methodology==='BcbsIoscoSchedule'?'NGR Relief':'Portfolio Netting Benefit',`${summary.nettingBenefit} ${ccy}`,isIso?'Gross per-path ISO credit (no cross-path netting)':'Standalone sum minus portfolio IM','netting-benefit',summary.nettingBenefit!=='0'&&summary.nettingBenefit!=='0.00'?'gain':undefined);
+  addKpi(isIso?'Credit Rule Scope':'Worst-Case Scenario',scenarioLabels[summary.worstScenario]??summary.worstScenario,`${isIso?'Unpaid acquisition':'Execution P&L'}: ${summary.totalExecutionPnl} ${ccy}`,'worst-scenario');
+  addKpi('Coverage',`${summary.tradePositionCount} valued / ${evaluation.excludedPositions.length} excluded`,evaluation.excludedPositions.length?'Inspect excluded positions below':(isIso?'All visible ISO FTR/CRR positions covered':'All visible futures positions covered'),'coverage',evaluation.excludedPositions.length?'warn':undefined);
   resultsHost.append(kpiGrid);
 
   if(comparisonStatement)renderClearingComparison(resultsHost,comparisonStatement,summary,ccyComponents,evaluation);
@@ -501,7 +555,17 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
 
    const ladderHost=node('div',undefined,'margin-chart-card');ladderHost.dataset.margin='chart-scenarios';
    chartGrid.append(ladderHost);chartHosts.add(ladderHost);
-   if(evaluation.methodology==='NativeScenarioScan'){
+   if(isIso){
+    renderChart(ladderHost,{
+     title:'Position Credit vs Unpaid Acquisition',
+     subtitle:`Internal ISO credit requirement and unpaid acquisition per path (${ccy})`,
+     axis:'category',categoryTitle:'Path',unit:ccy,kind:'bar',
+     series:[
+      {name:'Credit requirement',points:ccyContracts.map(c=>({x:c.contractKey,label:`${c.futuresSeriesCode} (${c.maturityPeriod})`,y:c.standaloneIm}))},
+      {name:'Unpaid acquisition',points:ccyContracts.map(c=>({x:c.contractKey,label:`${c.futuresSeriesCode} (${c.maturityPeriod})`,y:c.executionPnl}))}
+     ]
+    });
+   }else if(evaluation.methodology==='NativeScenarioScan'){
     renderChart(ladderHost,{
      title:'Scenario PV Shock Ladder',
      subtitle:`Present value per contract (${ccy}) · Base vs Down/Up shock`,
@@ -537,11 +601,11 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
    const attrHost=node('div',undefined,'margin-chart-card');attrHost.dataset.margin='chart-attribution';
    chartGrid.append(attrHost);chartHosts.add(attrHost);
    renderChart(attrHost,{
-    title:evaluation.methodology==='BcbsIoscoSchedule'?'Gross Schedule IM by Contract':'Standalone Initial Margin by Contract',
-    subtitle:`${ccyContracts.length} contract(s) · exact amounts (${ccy})`,
-    axis:'category',categoryTitle:'Contract',unit:ccy,kind:'bar',orientation:'horizontal',
+    title:isIso?'Credit Requirement by Path':evaluation.methodology==='BcbsIoscoSchedule'?'Gross Schedule IM by Contract':'Standalone Initial Margin by Contract',
+    subtitle:`${ccyContracts.length} ${isIso?'position(s)':'contract(s)'} · exact amounts (${ccy})`,
+    axis:'category',categoryTitle:isIso?'Path':'Contract',unit:ccy,kind:'bar',orientation:'horizontal',
     series:[{
-     name:evaluation.methodology==='BcbsIoscoSchedule'?'Gross Schedule IM':'Standalone IM',
+     name:isIso?'Credit Requirement':evaluation.methodology==='BcbsIoscoSchedule'?'Gross Schedule IM':'Standalone IM',
      points:ccyContracts.map(c=>({
       x:c.contractKey,label:`${c.futuresSeriesCode} (${c.maturityPeriod})`,
       y:c.standaloneIm,text:`${c.standaloneIm} ${ccy}`
@@ -551,7 +615,23 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
   }
 
   const detailHost=node('section',undefined,'exchange-intake-detail');detailHost.dataset.margin='contract-detail';
-  if(evaluation.methodology==='BcbsIoscoSchedule'){
+  if(isIso){
+   drawTable('contracts',resultsHost,`ISO FTR / CRR position credit attribution (${ccy})`,
+    ['Path & right','Delivery window','Books','Long MW','Short MW','Net MW','Effective mark','Net PV','Credit req.','Unpaid acquisition','Notional'],
+    ['contract','maturity','books','long','short','net','mark','basePv','im','pnl','notional'],
+    ccyContracts.map(c=>[
+     c.contractKey,c.maturityPeriod,c.bookNames,
+     rawNum(c.longLots),rawNum(c.shortLots),rawNum(c.netLots),rawNum(c.markPrice),
+     rawNum(c.basePv),rawNum(c.standaloneIm),rawNum(c.executionPnl),rawNum(c.grossNotional)
+    ]),
+    ccyContracts.map(c=>c.contractKey),[3,4,5,6,7,8,9,10],
+    index=>{selectedContractKey=ccyContracts[index].contractKey;renderContractDetail(detailHost,ccyContracts[index],evaluation!.methodology);return true;},
+    ccyContracts.map(c=>[
+     contractLabel(c),c.maturityPeriod,c.bookNames,
+     c.longLots,c.shortLots,c.netLots,c.markPrice,
+     c.basePv??'—',c.standaloneIm,c.executionPnl,c.grossNotional
+    ]));
+  }else if(evaluation.methodology==='BcbsIoscoSchedule'){
    drawTable('contracts',resultsHost,`Contract & position schedule attribution (${ccy})`,
     ['Contract','Curve','Maturity','Books','Long','Short','Net','Mark','Add-on Rate','Gross IM','Net IM (NGR)','Execution P&L','Notional'],
     ['contract','curve','maturity','books','long','short','net','mark','addOn','grossIm','netIm','pnl','notional'],
@@ -799,6 +879,8 @@ export function setupMarginWorkbench(root:HTMLElement,o:{
   shockFraction='0.10';maintenanceRatio='';priceScanFraction='0.10';intraCommoditySpreadRate='0';
   extremeMoveMultiplier='3.0';extremeMoveCoverFraction='0.35';initialToMaintenanceRatio='1.10';
   direction='Posted';commodityAddOnRate='0.15';netToGrossRatio='0.60';
+  isoParameterSetVersion='pjm_tariff_2026_v1';isoMinimumPerMwhFloor='0.10';isoUndiversifiedAdderPerMwh='0.05';
+  isoForwardAuctionExposureMultiplier='0.50';isoNegativeObligationBufferMultiplier='1.25';isoPostedCreditLimit='';
   clearAllCharts();clearAllTables();layouts.clear();
   provenance.replaceChildren();configCard.replaceChildren();resultsHost.replaceChildren();statusLine.textContent='';
  }

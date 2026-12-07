@@ -1175,6 +1175,8 @@ def run_checks(url, query, manifest):
         "NativeScenarioScan",
         "LocalSpanRiskArray",
         "BcbsIoscoSchedule",
+        "IsoPjmFtrCredit",
+        "IsoErcotCrrCredit",
     ], m_cat["methodologies"]
     assert any(b["id"] == book_a["id"] for b in m_cat["books"]), m_cat["books"]
 

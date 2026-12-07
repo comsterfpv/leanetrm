@@ -13371,3 +13371,93 @@ duplicate-actual, and UI capability-gating findings; all findings were resolved
 and re-verified above. Not yet completed on the updated head: full updated-head
 hosted Linux CI across all 22 checks, Docker release qualification, and hosted
 deployment. Slices 3–7 remain future work.
+
+### Slice 3 ISO FTR / CRR options, ARRs, auction bid staging and ISO credit assessment (D560) — 2026-12-07
+
+Verified locally on branch `iso-slice-3-options-arrs-credit` (stacked over PR
+#542's `a6abe1f`, migration `0525_iso_ftr_options_arrs_bids_credit.sql`; local
+branch, pending push, PR review, merge and deployment). All checks ran on
+isolated disposable stock PostgreSQL 19.0, .NET SDK 10.0.402, Node 24.22.0 and
+headless Chrome 158 using synthetic data only.
+
+- **Builds:** `dotnet build src/OpenEtrm.Api/OpenEtrm.Api.csproj`,
+  `dotnet build src/OpenEtrm.Worker/OpenEtrm.Worker.csproj`,
+  `dotnet build tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj`,
+  `dotnet build tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj`, and
+  `npm run build --prefix web` (`tsc && node build.mjs`) all passed with 0
+  warnings and 0 errors.
+- **Managed domain & API checks:**
+  - `OpenEtrm.MarketData.Checks --iso-ftr-slice3` passed deterministic 24-digit
+    `LatticeDecimal` Bachelier spread-call pricing (exact `|forwardSpread| >= 12 * totalStdDev`
+    guard, zero-vol intrinsic parity, symmetric positive time value), PJM/MISO/ISO-NE/CAISO/SPP
+    `standard_da_spread_option_v1` Bachelier & MTA option valuation with positive
+    generic `RiskEngine` Gamma, NYISO `iso_ftr_options_unsupported` refusal, ERCOT
+    `ercot_crr_option_hub_lz_v1` vs. `ercot_rn_ptp_option_derated_v1` (ERCOT
+    §7.9.1.2 `Min(Target, HedgeValue) - DeratingAmount`, Hub/LZ refusal on RN
+    sinks, Option-with-Refund refusal), secondary option `iso_funded_passthrough_v1`
+    refusal, exact `ExactMoney` `DefinitionIdentity` hashing under D516,
+    LSE ARR valuation & atomic partial/full self-schedule conversion conservation,
+    pre-auction merit-order bid reconciliation (with duplicate `BidId` and
+    `bidPrice >= clearingPrice` enforcement), and additive PJM/ERCOT clean-room
+    ISO credit methodologies (`pjm_ftr_credit_v1`, `ercot_crr_credit_v1`,
+    optional `PostedCollateral`, `InternalEstimate`, deterministic SHA-256).
+  - `OpenEtrm.MarketData.Checks --iso-ftr`, `--unit-reuse` (all D516 unit/Side
+    reuse gates including `IsoOptionSide` and `IsoArrSide`), `--instrument-schedule`
+    (32 instrument families), and `--margin-adapters` all passed.
+  - `OpenEtrm.Api.Checks --iso-ftr` and `--iso-topology` passed closed Slice 2
+    and Slice 3 DTO contracts, ISO credit methodology registration, and page
+    report classification.
+- **Database upgrade, ceiling audit & security (`0524 -> 0525`):**
+  - `python3 tools/check_iso_ftr_slice3.py --pg-bin /usr/lib/postgresql/19/bin`
+    passed populated upgrade `0524 -> 0525`, verifying all 12
+    `openetrm_security_owner` `FORCE ROW LEVEL SECURITY` (`private_storage`)
+    append-only tables, 8 runtime-only `SECURITY DEFINER` RPCs (explicitly denied
+    to `PUBLIC` and `openetrm_risk_worker`), 6 risk-worker-admitted read RPCs
+    (`search_path = pg_catalog`, `TimeZone = 'UTC'`), and untouched D542 official
+    trade-ledger boundary (`check_trade_ledger`).
+  - `python3 tools/check_workspace_trade_ceiling.py --pg-bin /usr/lib/postgresql/19/bin`
+    passed cleanly.
+- **Live PostgreSQL 19 + HTTP + Risk Worker + Chrome browser E2E:**
+  - `python3 tools/run_preview.py --pg-bin /usr/lib/postgresql/19/bin --dotnet ... --no-build --iso-ftr-slice3-check --browser-check --browser /usr/bin/google-chrome`
+    passed all 7 live E2E stages (PJM Bachelier & MTA options with D516 reuse,
+    secondary short option, NYISO refusal, positive Gamma & durable worker
+    parity; ERCOT Hub/LZ vs. §7.9.1.2 derated Resource-Node option `+12800`
+    target / `-3200` derating and refund refusal; ARR 50 MW -> 20 MW zero-cost
+    FTR + 30 MW cash ARR exact `70400` conservation, full 10 MW conversion = `0`
+    PV, over-conversion refusal, and D375 historical cutoff replay; pre-auction
+    bids & merit-order reconciliation `25` full / `10` partial / `15` rejected,
+    `15000` credit headroom, NYISO option bid refusal; ISO PJM `9797.76688 USD`
+    and ERCOT `11308 USD` credit via `Risk -> Margin` and direct route parity as
+    `InternalEstimate` with SHA-256 determinism and zero silent defaults; and
+    12-table RLS/immutability/RBAC `403`/closed-query `422`) plus all 12 owned
+    headless Chrome browser checks (`tests/browser/iso-ftr-slice3.mjs`).
+  - `python3 tools/run_preview.py --pg-bin /usr/lib/postgresql/19/bin --dotnet ... --no-build --iso-ftr-check --browser-check --browser /usr/bin/google-chrome`
+    passed all Slice 2 live E2E and 9 Chrome browser regression checks on the
+    Slice 3 branch.
+- **Frontend, standalone, roadmap & Python static checks:**
+  - `node --test web/tests/*.test.mjs` passed 1,943 tests (0 failed, 942
+    browser-only skipped), and `node --test web/tests/iso-ftr-slice3.test.mjs web/tests/summary-strip.test.mjs`
+    passed 16/16 tests after final fixes.
+  - `python3 tools/check_standalone.py` (13 managed projects) and
+    `python3 tools/render_roadmap.py --check` passed.
+  - `python3 -m unittest tests/test_check_all.py tests/test_decision_numbers.py tests/test_ci_impact.py`
+    passed (78 + 50 tests; prior full discovery suite passed 400/401 before
+    adding `--iso-ftr-slice3` to `tests/test_check_all.py`, after which all 78
+    `test_check_all.py` checks passed including `test_iso_ftr_slice3_checks_run_in_gate`).
+  - Pinned `uv run --locked ruff check`, `ruff format --check` and `ty check`
+    passed in full on new `tools/check_iso_ftr_slice3.py` and across all changed
+    blocks in `tools/check_all.py`, `tools/run_preview.py`,
+    `tools/check_exchange_intake.py`, and `tests/test_check_all.py`.
+
+Independent adversarial review identified 19 findings across domain, SQL `0525`,
+API, frontend, and test scopes (including `ExactMoney` D516 identity hashing,
+`LatticeDecimal` Bachelier division guard, exact-tick option maturity, secondary
+option passthrough refusal, additive credit components & optional collateral,
+D375 ARR conversion cutoff visibility, `ReadMarketData` guards on bid/determinant
+reads, `TradingBlotter.ReadEmptyDirectory` & `RiskTradeScope.Read` registration,
+signed-safe credit rate extraction with explicit 6-decimal Half-Even rounding,
+and ISO credit component labels/chart separation in `Risk -> Margin`); all
+findings were resolved and re-verified above. Not yet completed: remote push,
+PR creation, Feature video recording under [feature-evidence.md](feature-evidence.md),
+hosted Linux CI across all groups (including full `--exchange-intake-check`),
+Docker release qualification, and hosted deployment. Slices 4–7 remain future work.

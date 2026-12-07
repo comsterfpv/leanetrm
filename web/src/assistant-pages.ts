@@ -93,7 +93,7 @@ export function pageReport(state:PageState):PageReport{
       if(state.entry)return {page:entryPages[state.entry.product??'none'],selection:state.entry.product==='rec'||state.entry.product==='ftr'?{}:state.assistant??{},layout,...pointers};
       if(!state.trade&&state.lens==='risk')return {page:'blotter_risk_lens',selection:state.assistant??{},layout,...pointers};
       const t=state.trade,v=state.view,pivot=v.mode==='pivot';
-      if(t?.instrumentType==='operating_right'||t?.instrumentType==='rec_forward'||t?.instrumentType==='iso_ftr_obligation')return {page:t.instrumentType==='operating_right'?'blotter_operating_right':t.instrumentType==='rec_forward'?'blotter_rec_forward':'blotter_iso_ftr',selection:{},layout,...pointers};
+      if(t?.instrumentType==='operating_right'||t?.instrumentType==='rec_forward'||t?.instrumentType==='iso_ftr_obligation'||t?.instrumentType==='iso_ftr_option'||t?.instrumentType==='iso_arr')return {page:t.instrumentType==='operating_right'?'blotter_operating_right':t.instrumentType==='rec_forward'?'blotter_rec_forward':'blotter_iso_ftr',selection:{},layout,...pointers};
       return {page:'blotter',layout,...pointers,selection:t?{view:'trade',mode:null,bookIds:null,portfolioIds:null,groupBy:null,measures:null,tradeId:t.tradeId,instrumentType:t.instrumentType,revision:t.revision}
         :{view:'blotter',mode:v.mode,bookIds:[...v.bookIds],portfolioIds:[...v.portfolioIds],groupBy:pivot?[...v.groupBy]:[],measures:pivot?[...v.measures]:[],
           tradeId:null,instrumentType:null,revision:null}};

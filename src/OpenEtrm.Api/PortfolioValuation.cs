@@ -577,6 +577,22 @@ public sealed class PortfolioValuation(PreviewDatabase database)
             materialized.Add(new(market.Data,market.Frame,market.Snapshot,market.Portfolio,IsoFtrPositions.Measure));
             evidence.AddRange(market.Evidence);
         }
+        var isoFtrOptions=await IsoFtrSlice3Portfolio.PrepareOptions(connection,database,frame,
+            await IsoFtrOptionPositions.Read(connection,database.Manifest,bookIds,[],ct,trades:selection?.Ids),
+            MarketInputSelection.WithRoot(data,frame,supplemental),retainedGraphs is not null,ct);
+        foreach(var market in isoFtrOptions)
+        {
+            materialized.Add(new(market.Data,market.Frame,market.Snapshot,market.Portfolio,IsoFtrOptionPositions.Measure));
+            evidence.AddRange(market.Evidence);
+        }
+        var isoArrs=await IsoFtrSlice3Portfolio.PrepareArrs(connection,database,frame,
+            await IsoArrPositions.Read(connection,database.Manifest,bookIds,[],ct,trades:selection?.Ids),
+            MarketInputSelection.WithRoot(data,frame,supplemental),retainedGraphs is not null,ct);
+        foreach(var market in isoArrs)
+        {
+            materialized.Add(new(market.Data,market.Frame,market.Snapshot,market.Portfolio,IsoArrPositions.Measure));
+            evidence.AddRange(market.Evidence);
+        }
         var crude=await CrudePortfolio.Prepare(connection,database,frame,
             await CrudePositions.Read(connection,database.Manifest,bookIds,[],ct,trades:selection?.Ids),
             MarketInputSelection.WithRoot(data,frame,supplemental),retainedGraphs is not null,ct);

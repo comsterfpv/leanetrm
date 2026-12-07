@@ -45,8 +45,107 @@ public enum IsoFtrFundingAttributionPolicy
     ProRataPositiveTargets = 1,
 }
 
+public enum IsoFtrRightKind
+{
+    Obligation = 1,
+    Option = 2,
+}
+
+public enum IsoFtrOptionSettlementPolicy
+{
+    StandardDaSpreadOption = 1,
+    ErcotCrrOptionHubLz = 2,
+    ErcotRnPtpOptionDerated = 3,
+}
+
+public enum IsoFtrOptionValuationPolicy
+{
+    BachelierHourlySpreadOption = 1,
+    MarkToAuctionOption = 2,
+    PathOptionMark = 3,
+}
+
+public static class IsoErcotSettlementPoints
+{
+    public static bool IsHubOrLoadZone(string? settlementPointType) =>
+        settlementPointType is "HU" or "SH" or "AH" or "LZ" or "LZ_DC";
+
+    public static bool IsResourceNode(string? settlementPointType) =>
+        settlementPointType is "RN" or "PCCRN" or "LCCRN" or "PUN";
+}
+
 public static class IsoFtrWire
 {
+    public static IsoFtrRightKind ParseRightKind(string? value) => value switch
+    {
+        "obligation" => IsoFtrRightKind.Obligation,
+        "option" => IsoFtrRightKind.Option,
+        "option_with_refund" or "ercot_ptp_option_with_refund_v1" =>
+            throw new MarketDataException("ercot_ptp_option_with_refund_unsupported",
+                "ERCOT PTP Option with Refund is explicitly unsupported until a dedicated tariff-versioned policy is qualified."),
+        _ => throw new MarketDataException("iso_ftr_right_kind",
+            "Choose a supported FTR right kind (obligation or option).")
+    };
+
+    public static string Wire(IsoFtrRightKind value) => value switch
+    {
+        IsoFtrRightKind.Obligation => "obligation",
+        IsoFtrRightKind.Option => "option",
+        _ => throw new MarketDataException("iso_ftr_right_kind", "Unsupported FTR right kind.")
+    };
+
+    public static IsoFtrOptionSettlementPolicy ParseOptionSettlementPolicy(string? value) => value switch
+    {
+        "standard_da_spread_option_v1" => IsoFtrOptionSettlementPolicy.StandardDaSpreadOption,
+        "ercot_crr_option_hub_lz_v1" => IsoFtrOptionSettlementPolicy.ErcotCrrOptionHubLz,
+        "ercot_rn_ptp_option_derated_v1" => IsoFtrOptionSettlementPolicy.ErcotRnPtpOptionDerated,
+        "ercot_ptp_option_with_refund_v1" or "option_with_refund" =>
+            throw new MarketDataException("ercot_ptp_option_with_refund_unsupported",
+                "ERCOT PTP Option with Refund is explicitly unsupported until a dedicated tariff-versioned policy is qualified."),
+        _ => throw new MarketDataException("iso_ftr_option_settlement_policy",
+            "Choose a supported FTR/CRR option settlement policy (standard DA spread option, ERCOT Hub/Load Zone option, or ERCOT Resource-Node derated option).")
+    };
+
+    public static string Wire(IsoFtrOptionSettlementPolicy value) => value switch
+    {
+        IsoFtrOptionSettlementPolicy.StandardDaSpreadOption => "standard_da_spread_option_v1",
+        IsoFtrOptionSettlementPolicy.ErcotCrrOptionHubLz => "ercot_crr_option_hub_lz_v1",
+        IsoFtrOptionSettlementPolicy.ErcotRnPtpOptionDerated => "ercot_rn_ptp_option_derated_v1",
+        _ => throw new MarketDataException("iso_ftr_option_settlement_policy", "Unsupported FTR/CRR option settlement policy.")
+    };
+
+    public static IsoFtrOptionValuationPolicy ParseOptionValuationPolicy(string? value) => value switch
+    {
+        "bachelier_hourly_spread_option_v1" => IsoFtrOptionValuationPolicy.BachelierHourlySpreadOption,
+        "mark_to_auction_option_v1" => IsoFtrOptionValuationPolicy.MarkToAuctionOption,
+        "path_option_mark_v1" => IsoFtrOptionValuationPolicy.PathOptionMark,
+        _ => throw new MarketDataException("iso_ftr_option_valuation_policy",
+            "Choose a supported FTR/CRR option valuation policy (Bachelier hourly spread option, mark-to-auction option, or path option mark).")
+    };
+
+    public static string Wire(IsoFtrOptionValuationPolicy value) => value switch
+    {
+        IsoFtrOptionValuationPolicy.BachelierHourlySpreadOption => "bachelier_hourly_spread_option_v1",
+        IsoFtrOptionValuationPolicy.MarkToAuctionOption => "mark_to_auction_option_v1",
+        IsoFtrOptionValuationPolicy.PathOptionMark => "path_option_mark_v1",
+        _ => throw new MarketDataException("iso_ftr_option_valuation_policy", "Unsupported FTR/CRR option valuation policy.")
+    };
+
+    public static IsoFtrVolatilityInputMode ParseVolatilityInputMode(string? value) => value switch
+    {
+        "path_normal_spread_vol_v1" => IsoFtrVolatilityInputMode.PathNormalSpreadVol,
+        "nodal_normal_vol_with_correlation_v1" => IsoFtrVolatilityInputMode.NodalNormalVolWithCorrelation,
+        _ => throw new MarketDataException("iso_ftr_option_vol_mode",
+            "Choose an explicit Bachelier volatility input mode (path normal spread volatility or nodal normal volatilities with correlation).")
+    };
+
+    public static string Wire(IsoFtrVolatilityInputMode value) => value switch
+    {
+        IsoFtrVolatilityInputMode.PathNormalSpreadVol => "path_normal_spread_vol_v1",
+        IsoFtrVolatilityInputMode.NodalNormalVolWithCorrelation => "nodal_normal_vol_with_correlation_v1",
+        _ => throw new MarketDataException("iso_ftr_option_vol_mode", "Unsupported Bachelier volatility input mode.")
+    };
+
     public static IsoFtrValuationPolicy ParseValuationPolicy(string? value) => value switch
     {
         "nodal_congestion_curve_v1" => IsoFtrValuationPolicy.NodalCongestionCurve,

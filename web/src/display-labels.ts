@@ -40,6 +40,8 @@ export const marginMethodFamilyLabels:Readonly<Record<string,string>>={
  CmeSpan2:'CME SPAN 2',
  IceIrm:'ICE IRM',
  BilateralStandardizedSchedule:'BCBS–IOSCO standardized schedule',
+ IsoPjmFtrCredit:'PJM FTR credit (clean-room)',
+ IsoErcotCrrCredit:'ERCOT CRR credit (clean-room)',
 };
 export const positionReconciliationLabels:Readonly<Record<string,string>>={
  Matched:'Matched',
@@ -327,6 +329,36 @@ const isoAccountRoleLabels:Record<string,string>={
  scheduling_coordinator:'Scheduling coordinator',
 };
 
+const isoFtrOptionSettlementLabels:Record<string,string>={
+ standard_da_spread_option_v1:'Standard DA spread option',
+ ercot_crr_option_hub_lz_v1:'ERCOT Hub / Load Zone PTP option',
+ ercot_rn_ptp_option_derated_v1:'ERCOT §7.9.1.2 Resource-Node PTP option (derated)',
+};
+const isoFtrOptionValuationLabels:Record<string,string>={
+ bachelier_hourly_spread_option_v1:'Bachelier hourly spread option',
+ mark_to_auction_option_v1:'Mark-to-auction (option)',
+ path_option_mark_v1:'Path option forward mark',
+};
+const isoFtrVolatilityModeLabels:Record<string,string>={
+ path_normal_spread_vol_v1:'Path normal spread volatility',
+ nodal_normal_vol_with_correlation_v1:'Nodal normal volatilities & correlation',
+};
+const isoBidStatusLabels:Record<string,string>={
+ ClearedFull:'Cleared (full)',
+ ClearedPartial:'Cleared (partial)',
+ Rejected:'Rejected',
+ UnmatchedAward:'Unmatched award',
+};
+const isoCreditGroupLabels:Record<string,string>={
+ pjm_path_exposure:'PJM path exposure',
+ pjm_floor_and_adder:'PJM minimum floor & undiversified adder',
+ pjm_total_credit:'PJM total credit requirement',
+ ercot_auction_exposure:'ERCOT forward auction exposure',
+ ercot_neg_obligation_buf:'ERCOT negative obligation buffer',
+ ercot_min_credit_floor:'ERCOT minimum credit floor',
+ ercot_total_credit:'ERCOT total credit requirement',
+};
+
 export const isoLmpStructureLabel=(code:string|null|undefined)=>lookup(isoLmpStructureLabels,code);
 export const isoVirtualRtBasisLabel=(code:string|null|undefined)=>lookup(isoVirtualRtBasisLabels,code);
 export const isoFtrMeasureLabel=(code:string|null|undefined)=>lookup(isoFtrMeasureLabels,code);
@@ -349,4 +381,9 @@ export const isoFtrBillingPolicyLabel=(code:string|null|undefined)=>lookup(isoFt
 export const isoFtrExcessKindLabel=(code:string|null|undefined)=>lookup(isoFtrExcessKindLabels,code);
 export const isoFtrFundingAttributionLabel=(code:string|null|undefined)=>lookup(isoFtrFundingAttributionLabels,code);
 export const isoAccountRoleLabel=(code:string|null|undefined)=>lookup(isoAccountRoleLabels,code);
+export const isoFtrOptionSettlementLabel=(code:string|null|undefined)=>lookup(isoFtrOptionSettlementLabels,code);
+export const isoFtrOptionValuationLabel=(code:string|null|undefined)=>lookup(isoFtrOptionValuationLabels,code);
+export const isoFtrVolatilityModeLabel=(code:string|null|undefined)=>lookup(isoFtrVolatilityModeLabels,code);
+export const isoBidStatusLabel=(code:string|null|undefined)=>lookup(isoBidStatusLabels,code);
+export const isoCreditGroupLabel=(code:string|null|undefined)=>isoCreditGroupLabels[code??'']??null;
 

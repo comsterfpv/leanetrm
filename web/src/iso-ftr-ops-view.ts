@@ -1,6 +1,8 @@
 import {
  auditDetails,
  isoAccountRoleLabel,
+ isoBidStatusLabel,
+ isoErcotSpTypeLabel,
  isoFtrAcquisitionKindLabel,
  isoFtrBillingPolicyLabel,
  isoFtrExcessKindLabel,
@@ -8,6 +10,7 @@ import {
  isoFtrValuationPolicyLabel,
  isoPriceUnitBasisLabel,
  isoProvenanceLabel,
+ isoRightTypeLabel,
 } from './display-labels.js';
 import {
  MAX_ISO_UPLOAD_BYTES,
@@ -18,6 +21,136 @@ import {
 } from './iso-markets-model.js';
 import {displayExactInstant,displayName,publicText} from './market-view.js';
 import {zonedField} from './user-time.js';
+
+export interface IsoBidBlockRow{
+ id:string;
+ bidOrdinal:number;
+ bidCode:string;
+ sourceNodeId:string;
+ sourceNodeCode:string;
+ sinkNodeId:string;
+ sinkNodeCode:string;
+ touClassId:string;
+ touClassCode:string;
+ touClassDisplayName?:string;
+ rightKind:string;
+ bidMw:string;
+ bidPricePerMw:string;
+ priceUnitBasis:string;
+ estimatedCreditRequired:string;
+}
+
+export interface IsoBidReconciliationLine{
+ bidId:string|null;
+ bidCode:string|null;
+ matchedAwardRowId:string|null;
+ externalAwardId:string|null;
+ sourceNodeCode:string;
+ sinkNodeCode:string;
+ touClassCode:string;
+ touClassDisplayName?:string;
+ rightKind:string;
+ status:string;
+ bidMw:string;
+ clearedMw:string;
+ rejectedMw:string;
+ bidPricePerMw:string|null;
+ clearingPricePerMw:string|null;
+ clearingMarginPerMw:string|null;
+}
+
+export interface IsoBidPortfolioRow{
+ id:string;
+ isoMarketCode:string;
+ isoAccountId:string;
+ externalAccountId:string;
+ accountDisplayName:string;
+ bookId:string;
+ bookName:string;
+ auctionId:string;
+ auctionCode:string;
+ roundNumber:number;
+ portfolioCode:string;
+ revisionNumber:number;
+ creditLimit:string|null;
+ currencyCode:string;
+ memo:string|null;
+ bids:IsoBidBlockRow[];
+ reconciliation:{
+  totalBidMw:string;
+  totalClearedMw:string;
+  totalRejectedMw:string;
+  totalUnmatchedAwardMw:string;
+  totalEstimatedCredit:string;
+  creditHeadroom:string|null;
+  fullClearedCount:number;
+  partialClearedCount:number;
+  rejectedCount:number;
+  unmatchedAwardCount:number;
+  lines:IsoBidReconciliationLine[];
+ };
+}
+
+export interface IsoArrConversionRow{
+ id:string;
+ convertedMw:string;
+ linkedFtrTradeId:string;
+ linkedFtrBindingId:string;
+ linkedFtrTradeReference:string;
+ convertedAtUtc:string;
+ memo:string|null;
+}
+
+export interface IsoArrAllocationRow{
+ arrTradeId:string;
+ tradeReference:string;
+ instrumentReference:string;
+ bookId:string;
+ bookName:string;
+ isoMarketCode:string;
+ isoMarketName:string;
+ isoAccountId:string;
+ externalAccountId:string;
+ sourceNodeId:string;
+ sourceNodeCode:string;
+ sinkNodeId:string;
+ sinkNodeCode:string;
+ touClassId:string;
+ touClassCode:string;
+ touClassDisplayName:string;
+ stageCode:string;
+ linkedAuctionId:string;
+ linkedAuctionCode:string;
+ deliveryFrom:string;
+ deliveryTo:string;
+ currencyCode:string;
+ allocatedMw:string;
+ convertedMw:string;
+ remainingCashArrMw:string;
+ presentValue:string|null;
+ eligibleHours:number|null;
+ valuationError:string|null;
+ conversions:IsoArrConversionRow[];
+}
+
+export interface IsoBillingDeterminantRow{
+ id:string;
+ isoMarketCode:string;
+ determinantKind:string;
+ sourceNodeId:string;
+ sourceNodeCode:string;
+ sinkNodeId:string;
+ sinkNodeCode:string;
+ sinkSettlementPointType:string|null;
+ hourStartUtc:string;
+ hourEndUtc:string;
+ deratingAmountPerMw:string;
+ hedgeValuePerMw:string;
+ currencyCode:string;
+ revisionNumber:number;
+ provenanceKind:string;
+ documentSha256:string;
+}
 
 type Api=<T>(path:string,body?:unknown)=>Promise<T>;
 
@@ -250,6 +383,11 @@ export function createIsoFtrOpsTabs(host:IsoFtrOpsHost){
  let catalog:IsoFtrCatalogState|null=null;
  let awards:IsoFtrAwardsState|null=null;
  let funding:IsoFtrFundingState|null=null;
+ let bidPortfolios:IsoBidPortfolioRow[]=[];
+ let arrAllocations:IsoArrAllocationRow[]=[];
+ let determinants:IsoBillingDeterminantRow[]=[];
+ let selectedBidPortfolioId:string|null=null;
+ let selectedArrTradeId:string|null=null;
  let accessError:string|null=null;
  const selectedStagedIds=new Set<string>();
 
@@ -260,6 +398,10 @@ export function createIsoFtrOpsTabs(host:IsoFtrOpsHost){
  const pendingFactor=createPending();
  const pendingDet=createPending();
  const pendingExcess=createPending();
+ const pendingBidSave=createPending();
+ const pendingArrAlloc=createPending();
+ const pendingArrConv=createPending();
+ const pendingBillDet=createPending();
 
  async function loadAll(){
   accessError=null;
@@ -270,18 +412,29 @@ export function createIsoFtrOpsTabs(host:IsoFtrOpsHost){
    catalog=cat;
    const caps=capabilitiesOf(cat);
    if(caps.canReadTrades){
-    const [awd,fnd]=await Promise.all([
+    const [awd,fnd,bidsRes,arrsRes,detsRes]=await Promise.all([
      host.api<IsoFtrAwardsState>(`iso/ftr/awards${q}`),
      host.api<IsoFtrFundingState>(`iso/ftr/funding${q}`),
+     host.api<{portfolios:IsoBidPortfolioRow[]}>(`iso/ftr/bids${q}`),
+     host.api<{allocations:IsoArrAllocationRow[]}>(`iso/ftr/arrs${q}`),
+     host.api<{determinants:IsoBillingDeterminantRow[]}>(`iso/ftr/options/determinants${q}`),
     ]);
     awards=awd;funding=fnd;
+    bidPortfolios=bidsRes.portfolios??[];
+    arrAllocations=arrsRes.allocations??[];
+    determinants=detsRes.determinants??[];
+    if(selectedBidPortfolioId&&!bidPortfolios.some(p=>p.id===selectedBidPortfolioId))selectedBidPortfolioId=null;
+    if(!selectedBidPortfolioId&&bidPortfolios.length)selectedBidPortfolioId=bidPortfolios[0].id;
+    if(selectedArrTradeId&&!arrAllocations.some(a=>a.arrTradeId===selectedArrTradeId))selectedArrTradeId=null;
+    if(!selectedArrTradeId&&arrAllocations.length)selectedArrTradeId=arrAllocations[0].arrTradeId;
     const openIds=new Set(awd.rows.filter(r=>!r.bookedTradeId).map(r=>r.id));
     for(const id of [...selectedStagedIds])if(!openIds.has(id))selectedStagedIds.delete(id);
    }else{
-    awards=null;funding=null;selectedStagedIds.clear();
+    awards=null;funding=null;bidPortfolios=[];arrAllocations=[];determinants=[];
+    selectedBidPortfolioId=null;selectedArrTradeId=null;selectedStagedIds.clear();
    }
   }catch(e){
-   catalog=null;awards=null;funding=null;
+   catalog=null;awards=null;funding=null;bidPortfolios=[];arrAllocations=[];determinants=[];
    accessError=errText(e);
   }
  }
@@ -857,16 +1010,607 @@ export function createIsoFtrOpsTabs(host:IsoFtrOpsHost){
   }
  }
 
+ function renderBidsTab(body:HTMLElement,topology:IsoTopologyResponse){
+  if(accessError){
+   body.append(el('p',accessError,'exchange-intake-empty'));
+   return;
+  }
+  if(!catalog){
+   body.append(el('p','Loading pre-auction bid portfolios and merit-order reconciliation…','exchange-intake-empty'));
+   return;
+  }
+  const caps=capabilitiesOf(catalog);
+  if(!caps.canReadTrades){
+   body.append(el('p','Viewing pre-auction bid portfolios and award reconciliation requires trade-read authority.','exchange-intake-empty'));
+   return;
+  }
+
+  if(bidPortfolios.length){
+   const list=bidPortfolios;
+   host.drawTable(
+    'ftr-bid-portfolios',body,`Pre-auction bid portfolios (${list.length} total)`,
+    ['ISO market','Portfolio','Rev','Account','Book','Auction','Bid MW','Cleared MW','Rejected MW','Credit limit','Headroom'],
+    ['iso','code','rev','acct','book','auct','bidmw','clrmw','rejmw','limit','headroom'],
+    ()=>list.map(p=>[
+     marketName(topology.markets,p.isoMarketCode),
+     p.portfolioCode,
+     String(p.revisionNumber),
+     p.externalAccountId,
+     displayName(p.bookName),
+     `${p.auctionCode} (R${p.roundNumber})`,
+     p.reconciliation.totalBidMw,
+     p.reconciliation.totalClearedMw,
+     p.reconciliation.totalRejectedMw,
+     p.creditLimit?formatCurrencyAmount(p.creditLimit,p.currencyCode):'Not specified',
+     p.reconciliation.creditHeadroom?formatCurrencyAmount(p.reconciliation.creditHeadroom,p.currencyCode):'—',
+    ]),
+    list.map(p=>p.id),[2,6,7,8,9,10],
+    idx=>{selectedBidPortfolioId=list[idx].id;host.redraw();return true;},
+   );
+
+   const chosen=list.find(p=>p.id===selectedBidPortfolioId)??list[0];
+   if(chosen){
+    const rec=chosen.reconciliation;
+    const lines=rec.lines;
+    host.drawTable(
+     'ftr-bid-reconciliation',body,
+     `Merit-order reconciliation · ${chosen.portfolioCode} (Rev ${chosen.revisionNumber}) — ${rec.fullClearedCount} full, ${rec.partialClearedCount} partial, ${rec.rejectedCount} rejected, ${rec.unmatchedAwardCount} unmatched awards`,
+     ['Bid code','Path','TOU','Right','Status','Bid MW','Cleared MW','Rejected MW','Bid price','Clearing price','Margin','Matched award'],
+     ['bid','path','tou','right','status','bidmw','clrmw','rejmw','bidpx','clrpx','margin','award'],
+     ()=>lines.map(l=>[
+      l.bidCode??'—',
+      `${l.sourceNodeCode} → ${l.sinkNodeCode}`,
+      l.touClassDisplayName||l.touClassCode,
+      isoRightTypeLabel(l.rightKind),
+      isoBidStatusLabel(l.status),
+      l.bidMw,
+      l.clearedMw,
+      l.rejectedMw,
+      l.bidPricePerMw?formatCurrencyAmount(l.bidPricePerMw,chosen.currencyCode):'—',
+      l.clearingPricePerMw?formatCurrencyAmount(l.clearingPricePerMw,chosen.currencyCode):'—',
+      l.clearingMarginPerMw?formatCurrencyAmount(l.clearingMarginPerMw,chosen.currencyCode):'—',
+      l.externalAwardId??'—',
+     ]),
+     lines.map((l,i)=>`${chosen.id}:${l.bidId??l.matchedAwardRowId??i}`),[5,6,7,8,9,10],
+    );
+    body.append(auditDetails('Audit & technical details (selected bid portfolio)',[
+     ['Bid Portfolio ID',chosen.id],
+     ['ISO Account ID',chosen.isoAccountId],
+     ['Auction ID',chosen.auctionId],
+     ['Book ID',chosen.bookId],
+     ['Estimated credit required',formatCurrencyAmount(rec.totalEstimatedCredit,chosen.currencyCode)],
+     ['Unmatched award MW',rec.totalUnmatchedAwardMw],
+    ]));
+   }
+  }else{
+   body.append(el('p','No pre-auction bid portfolios have been staged in this context yet.','exchange-intake-empty'));
+  }
+
+  if(caps.canBookAwards&&catalog.accounts.length&&catalog.books.length&&topology.auctions.length){
+   const bf=el('form',undefined,'exchange-intake-form');bf.noValidate=true;bf.id='iso-bid-portfolio-form';
+   bf.append(el('h4','Stage pre-auction bid portfolio'));
+   const box=el('div',undefined,'exchange-intake-fields');
+   const isoSel=el('select');isoSel.id='bid-iso-market';
+   for(const m of topology.markets)isoSel.append(new Option(m.name,m.code));
+   const acctSel=el('select');acctSel.id='bid-iso-account';
+   const bookSel=el('select');bookSel.id='bid-book';
+   for(const b of catalog.books)bookSel.append(new Option(`${displayName(b.portfolio)} · ${displayName(b.name)}`,b.id));
+   const aucSel=el('select');aucSel.id='bid-auction';
+   const codeIn=el('input');codeIn.id='bid-portfolio-code';codeIn.required=true;codeIn.placeholder='e.g. PJM-2026-Q3-BIDS';
+   const revIn=el('input');revIn.id='bid-revision';revIn.type='number';revIn.min='1';revIn.value='1';revIn.required=true;
+   const limIn=el('input');limIn.id='bid-credit-limit';limIn.inputMode='decimal';limIn.placeholder='Optional credit limit';
+   const memoIn=el('input');memoIn.id='bid-memo';memoIn.placeholder='Optional bid note';
+   box.append(
+    wrap('ISO market',isoSel),wrap('ISO account',acctSel),wrap('Book',bookSel),wrap('Auction',aucSel),
+    wrap('Portfolio code',codeIn),wrap('Revision',revIn),wrap('Credit limit (optional)',limIn),wrap('Memo',memoIn),
+   );
+
+   const blocksHost=el('div',undefined,'ftr-period-rows');
+   interface BidBlockUi{
+    row:HTMLElement;code:HTMLInputElement;src:HTMLSelectElement;sink:HTMLSelectElement;
+    tou:HTMLSelectElement;right:HTMLSelectElement;mw:HTMLInputElement;px:HTMLInputElement;
+    basis:HTMLSelectElement;estCr:HTMLInputElement;
+   }
+   const blockUis:BidBlockUi[]=[];
+
+   const fillIsoControls=()=>{
+    const iso=isoSel.value;
+    const market=topology.markets.find(m=>m.code===iso);
+    const supportsOpt=market?.ftrSupportsOptions===true;
+    acctSel.replaceChildren(...catalog!.accounts.filter(a=>a.isoMarketCode===iso).map(a=>new Option(`${a.externalAccountId} · ${a.displayName}`,a.id)));
+    aucSel.replaceChildren(...topology.auctions.filter(a=>a.isoMarketCode===iso).map(a=>new Option(`${a.auctionCode} · R${a.roundNumber} (${a.deliveryFrom}–${a.deliveryTo})`,a.id)));
+    const nodes=topology.nodesPage.rows.filter(n=>n.isoMarketCode===iso);
+    const tous=topology.touClasses.filter(t=>t.isoMarketCode===iso);
+    for(const b of blockUis){
+     const ps=b.src.value,pk=b.sink.value,pt=b.tou.value,pr=b.right.value;
+     b.src.replaceChildren(new Option('Choose source node…',''),...nodes.map(n=>new Option(`${n.nodeCode} · ${n.displayName}`,n.id)));
+     b.sink.replaceChildren(new Option('Choose sink node…',''),...nodes.map(n=>new Option(`${n.nodeCode} · ${n.displayName}`,n.id)));
+     if(nodes.some(n=>n.id===ps))b.src.value=ps;
+     if(nodes.some(n=>n.id===pk))b.sink.value=pk;
+     b.tou.replaceChildren(...tous.map(t=>new Option(displayName(t.displayName),t.id)));
+     if(tous.some(t=>t.id===pt))b.tou.value=pt;
+     b.right.replaceChildren(new Option(isoRightTypeLabel('obligation'),'obligation'));
+     if(supportsOpt)b.right.append(new Option(isoRightTypeLabel('option'),'option'));
+     if(pr==='option'&&supportsOpt)b.right.value='option';
+    }
+   };
+
+   const addBidBlock=()=>{
+    const row=el('div',undefined,'storage-ratchet-row');
+    const code=el('input');code.required=true;code.placeholder=`BID-${blockUis.length+1}`;code.dataset.bidField='code';
+    const src=el('select');src.dataset.bidField='source';
+    const sink=el('select');sink.dataset.bidField='sink';
+    const tou=el('select');tou.dataset.bidField='tou';
+    const right=el('select');right.dataset.bidField='right';
+    const mw=el('input');mw.inputMode='decimal';mw.required=true;mw.placeholder='e.g. 25';mw.dataset.bidField='mw';
+    const px=el('input');px.inputMode='decimal';px.required=true;px.placeholder='e.g. 4.50';px.dataset.bidField='price';
+    const basis=el('select');basis.dataset.bidField='basis';
+    for(const pb of ['per_mw_hour','per_mw_period','per_mw_calendar_day'])basis.append(new Option(isoPriceUnitBasisLabel(pb),pb));
+    const estCr=el('input');estCr.inputMode='decimal';estCr.required=true;estCr.placeholder='e.g. 1200';estCr.dataset.bidField='credit';
+    const rm=el('button','Remove block','secondary');rm.type='button';
+    rm.onclick=()=>{
+     const idx=blockUis.findIndex(x=>x.row===row);
+     if(idx>=0)blockUis.splice(idx,1);
+     row.remove();
+    };
+    row.append(
+     wrap('Bid code',code),wrap('Source node',src),wrap('Sink node',sink),wrap('TOU class',tou),
+     wrap('Right kind',right),wrap('Bid MW',mw),wrap('Bid price',px),wrap('Unit basis',basis),
+     wrap('Est. credit required',estCr),rm,
+    );
+    blocksHost.append(row);
+    blockUis.push({row,code,src,sink,tou,right,mw,px,basis,estCr});
+    fillIsoControls();
+   };
+
+   isoSel.onchange=fillIsoControls;
+   addBidBlock();
+
+   const addBtn=el('button','Add bid block','secondary');addBtn.type='button';addBtn.id='bid-add-block';
+   addBtn.onclick=addBidBlock;
+   const saveBtn=el('button','Save bid portfolio','primary');saveBtn.type='submit';saveBtn.id='bid-save-submit';
+   const act=el('div',undefined,'exchange-intake-action-box');act.append(addBtn,saveBtn);
+   bf.append(box,blocksHost,act);
+   bf.onsubmit=async ev=>{
+    ev.preventDefault();if(host.isDisabled())return;
+    if(!acctSel.value||!aucSel.value||!codeIn.value.trim()||!blockUis.length){
+     host.setMessage('Select ISO account and auction, enter portfolio code, and add at least one bid block.');return;
+    }
+    host.setBusy(true);host.setMessage('');
+    try{
+     const payload={
+      isoReferenceCatalogId:catalog!.referenceCatalogId,
+      isoReferenceRevisionId:catalog!.referenceRevisionId,
+      isoMarketCode:isoSel.value,
+      isoAccountId:acctSel.value,
+      bookId:bookSel.value,
+      auctionId:aucSel.value,
+      portfolioCode:codeIn.value.trim(),
+      revisionNumber:Number(revIn.value),
+      creditLimit:limIn.value.trim()||null,
+      memo:memoIn.value.trim()||null,
+      bids:blockUis.map(b=>({
+       bidCode:b.code.value.trim(),
+       sourceNodeId:b.src.value,
+       sinkNodeId:b.sink.value,
+       touClassId:b.tou.value,
+       rightKind:b.right.value,
+       bidMw:b.mw.value.trim(),
+       bidPricePerMw:b.px.value.trim(),
+       priceUnitBasis:b.basis.value,
+       estimatedCreditRequired:b.estCr.value.trim(),
+      })),
+     };
+     const requestId=pendingBidSave.forPayload(payload);
+     const res=await host.api<{bidPortfolioId:string;portfolioCode:string;bidCount:number;replayed?:boolean}>('iso/ftr/bids/save',{requestId,...payload});
+     pendingBidSave.clear();
+     selectedBidPortfolioId=res.bidPortfolioId;
+     host.setMessage(`Saved bid portfolio ${res.portfolioCode} (${res.bidCount} blocks${res.replayed?', already recorded':''}).`);
+     await host.reload();
+    }catch(e){host.setMessage(errText(e));}finally{host.setBusy(false);}
+   };
+   body.append(bf);
+  }
+ }
+
+ function renderArrsTab(body:HTMLElement,topology:IsoTopologyResponse){
+  if(accessError){
+   body.append(el('p',accessError,'exchange-intake-empty'));
+   return;
+  }
+  if(!catalog){
+   body.append(el('p','Loading Auction Revenue Rights (ARRs) and self-schedule conversions…','exchange-intake-empty'));
+   return;
+  }
+  const caps=capabilitiesOf(catalog);
+  if(!caps.canReadTrades){
+   body.append(el('p','Viewing Auction Revenue Rights and self-schedule conversions requires trade-read authority.','exchange-intake-empty'));
+   return;
+  }
+
+  if(arrAllocations.length){
+   const list=arrAllocations;
+   host.drawTable(
+    'ftr-arr-allocations',body,`Allocated Auction Revenue Rights (${list.length} total)`,
+    ['Trade','ISO market','Stage','Account','Path','TOU','Linked auction','Delivery window','Allocated MW','Converted MW','Remaining cash MW','Present value'],
+    ['trade','iso','stage','acct','path','tou','auct','win','alloc','conv','rem','pv'],
+    ()=>list.map(a=>[
+     a.tradeReference,
+     a.isoMarketName,
+     a.stageCode,
+     a.externalAccountId,
+     `${a.sourceNodeCode} → ${a.sinkNodeCode}`,
+     a.touClassDisplayName||a.touClassCode,
+     a.linkedAuctionCode,
+     formatDateRange(a.deliveryFrom,a.deliveryTo),
+     a.allocatedMw,
+     a.convertedMw,
+     a.remainingCashArrMw,
+     a.presentValue!==null?formatCurrencyAmount(a.presentValue,a.currencyCode):a.valuationError??'—',
+    ]),
+    list.map(a=>a.arrTradeId),[8,9,10,11],
+    idx=>{selectedArrTradeId=list[idx].arrTradeId;host.redraw();return true;},
+   );
+
+   const chosen=list.find(a=>a.arrTradeId===selectedArrTradeId)??list[0];
+   if(chosen){
+    if(chosen.conversions.length){
+     const convs=chosen.conversions;
+     host.drawTable(
+      'ftr-arr-conversions',body,`Self-schedule conversions · ${chosen.tradeReference} (${chosen.convertedMw} of ${chosen.allocatedMw} MW converted)`,
+      ['Converted MW','Linked zero-cost FTR trade','Converted time','Memo'],
+      ['mw','ftr','time','memo'],
+      z=>convs.map(c=>[
+       `${c.convertedMw} MW`,
+       c.linkedFtrTradeReference,
+       displayExactInstant(c.convertedAtUtc,z),
+       c.memo??'—',
+      ]),
+      convs.map(c=>c.id),[0],undefined,true,
+     );
+    }
+    body.append(auditDetails('Audit & technical details (selected ARR allocation)',[
+     ['ARR Trade ID',chosen.arrTradeId],
+     ['Instrument Reference',chosen.instrumentReference],
+     ['Linked Auction ID',chosen.linkedAuctionId],
+     ['ISO Account ID',chosen.isoAccountId],
+     ['Source Node ID',chosen.sourceNodeId],
+     ['Sink Node ID',chosen.sinkNodeId],
+    ]));
+   }
+  }else{
+   body.append(el('p','No Auction Revenue Rights (ARRs) have been allocated in this context yet.','exchange-intake-empty'));
+  }
+
+  // Allocate LSE ARR form
+  if(caps.canBookAwards&&catalog.accounts.length&&catalog.books.length&&catalog.legalEntities.length&&catalog.counterparties.length&&topology.auctions.length){
+   const af=el('form',undefined,'exchange-intake-form');af.noValidate=true;af.id='iso-arr-allocate-form';
+   af.append(el('h4','Allocate LSE Auction Revenue Right (ARR)'));
+   const box=el('div',undefined,'exchange-intake-fields');
+   const isoSel=el('select');isoSel.id='arr-iso-market';
+   for(const m of topology.markets)isoSel.append(new Option(m.name,m.code));
+   const acctSel=el('select');acctSel.id='arr-iso-account';
+   const bookSel=el('select');bookSel.id='arr-book';
+   for(const b of catalog.books)bookSel.append(new Option(`${displayName(b.portfolio)} · ${displayName(b.name)}`,b.id));
+   const srcSel=el('select');srcSel.id='arr-source-node';
+   const sinkSel=el('select');sinkSel.id='arr-sink-node';
+   const touSel=el('select');touSel.id='arr-tou-class';
+   const aucSel=el('select');aucSel.id='arr-linked-auction';
+   const stageIn=el('input');stageIn.id='arr-stage-code';stageIn.required=true;stageIn.placeholder='e.g. Stage 1A';
+   const fromIn=el('input');fromIn.id='arr-delivery-from';fromIn.type='date';fromIn.required=true;
+   const toIn=el('input');toIn.id='arr-delivery-to';toIn.type='date';toIn.required=true;
+   const mwIn=el('input');mwIn.id='arr-allocated-mw';mwIn.inputMode='decimal';mwIn.required=true;mwIn.placeholder='e.g. 50';
+   const tdIn=el('input');tdIn.id='arr-trade-date';tdIn.type='date';tdIn.required=true;
+   const lagIn=el('input');lagIn.id='arr-payment-lag';lagIn.type='number';lagIn.min='0';lagIn.max='90';lagIn.required=true;lagIn.placeholder='e.g. 10';
+   const leSel=el('select');leSel.id='arr-legal-entity';
+   for(const le of catalog.legalEntities)leSel.append(new Option(`${le.name} (${le.code})`,le.id));
+   const cpSel=el('select');cpSel.id='arr-counterparty';
+   for(const cp of catalog.counterparties)cpSel.append(new Option(`${cp.name} (${cp.code})`,cp.id));
+   const extIn=el('input');extIn.id='arr-external-id';extIn.placeholder='Optional ISO ARR ID';
+   const memoIn=el('input');memoIn.id='arr-memo';memoIn.placeholder='Optional allocation note';
+
+   const refillArrIso=()=>{
+    const iso=isoSel.value;
+    acctSel.replaceChildren(...catalog!.accounts.filter(a=>a.isoMarketCode===iso).map(a=>new Option(`${a.externalAccountId} · ${a.displayName}`,a.id)));
+    const nodes=topology.nodesPage.rows.filter(n=>n.isoMarketCode===iso);
+    srcSel.replaceChildren(new Option('Choose source node…',''),...nodes.map(n=>new Option(`${n.nodeCode} · ${n.displayName}`,n.id)));
+    sinkSel.replaceChildren(new Option('Choose sink node…',''),...nodes.map(n=>new Option(`${n.nodeCode} · ${n.displayName}`,n.id)));
+    touSel.replaceChildren(...topology.touClasses.filter(t=>t.isoMarketCode===iso).map(t=>new Option(displayName(t.displayName),t.id)));
+    aucSel.replaceChildren(...topology.auctions.filter(a=>a.isoMarketCode===iso).map(a=>new Option(`${a.auctionCode} · R${a.roundNumber} (${a.deliveryFrom}–${a.deliveryTo})`,a.id)));
+   };
+   refillArrIso();
+   isoSel.onchange=refillArrIso;
+
+   box.append(
+    wrap('ISO market',isoSel),wrap('ISO account',acctSel),wrap('Book',bookSel),
+    wrap('Source node',srcSel),wrap('Sink node',sinkSel),wrap('TOU class',touSel),
+    wrap('Linked FTR auction',aucSel),wrap('Allocation stage',stageIn),
+    wrap('Delivery start',fromIn),wrap('Delivery end (exclusive)',toIn),
+    wrap('Allocated MW',mwIn),wrap('Trade date',tdIn),wrap('Payment lag days (0–90)',lagIn),
+    wrap('Legal entity',leSel),wrap('Counterparty',cpSel),
+    wrap('External allocation ID (optional)',extIn),wrap('Memo',memoIn),
+   );
+   const allocBtn=el('button','Allocate ARR','primary');allocBtn.type='submit';allocBtn.id='arr-allocate-submit';
+   const act=el('div',undefined,'exchange-intake-action-box');act.append(allocBtn);
+   af.append(box,act);
+   af.onsubmit=async ev=>{
+    ev.preventDefault();if(host.isDisabled())return;
+    const le=catalog!.legalEntities.find(x=>x.id===leSel.value);
+    const cp=catalog!.counterparties.find(x=>x.id===cpSel.value);
+    if(!catalog!.definitionRevisionId||!le||!cp||!acctSel.value||!srcSel.value||!sinkSel.value||!touSel.value||!aucSel.value||!stageIn.value.trim()||!fromIn.value||!toIn.value||!mwIn.value.trim()||!tdIn.value||!lagIn.value.trim()){
+     host.setMessage('Complete ISO account, path, TOU class, linked auction, stage, delivery dates, MW, trade date, payment lag days, and parties.');return;
+    }
+    host.setBusy(true);host.setMessage('');
+    try{
+     const payload={
+      snapshotId:host.snapshotId()||null,
+      tradeId:null,
+      bookId:bookSel.value,
+      definitionRevisionId:catalog!.definitionRevisionId,
+      isoReferenceCatalogId:catalog!.referenceCatalogId,
+      isoReferenceRevisionId:catalog!.referenceRevisionId,
+      isoMarketCode:isoSel.value,
+      isoAccountId:acctSel.value,
+      sourceNodeId:srcSel.value,
+      sinkNodeId:sinkSel.value,
+      touClassId:touSel.value,
+      stageCode:stageIn.value.trim(),
+      linkedAuctionId:aucSel.value,
+      deliveryFrom:fromIn.value,
+      deliveryTo:toIn.value,
+      allocatedMw:mwIn.value.trim(),
+      tradeDate:tdIn.value,
+      legalEntityId:le.id,legalEntityRevision:le.revision,
+      counterpartyId:cp.id,counterpartyRevision:cp.revision,
+      externalAllocationId:extIn.value.trim()||null,
+      paymentLagDays:Number(lagIn.value),
+      memo:memoIn.value.trim()||null,
+     };
+     const requestId=pendingArrAlloc.forPayload(payload);
+     const res=await host.api<{tradeId:string;tradeReference:string;replayed?:boolean}>('iso/ftr/arrs/allocate',{requestId,...payload});
+     pendingArrAlloc.clear();
+     selectedArrTradeId=res.tradeId;
+     host.setMessage(`Allocated ARR ${res.tradeReference}${res.replayed?' (already recorded)':''}.`);
+     await host.reload();
+    }catch(e){host.setMessage(errText(e));}finally{host.setBusy(false);}
+   };
+   body.append(af);
+  }
+
+  // Self-schedule conversion form (only for ARRs with remaining cash MW > 0)
+  const convertible=arrAllocations.filter(a=>Number(a.remainingCashArrMw)>0);
+  if(caps.canBookAwards&&convertible.length&&catalog.legalEntities.length&&catalog.counterparties.length){
+   const cf=el('form',undefined,'exchange-intake-form');cf.noValidate=true;cf.id='iso-arr-convert-form';
+   cf.append(el('h4','Convert remaining cash ARR MW to zero-cost FTR obligation'));
+   const box=el('div',undefined,'exchange-intake-fields');
+   const arrSel=el('select');arrSel.id='arr-convert-trade';
+   for(const a of convertible)
+    arrSel.append(new Option(`${a.tradeReference} · ${a.sourceNodeCode} → ${a.sinkNodeCode} (${a.remainingCashArrMw} of ${a.allocatedMw} MW remaining)`,a.arrTradeId));
+   if(selectedArrTradeId&&convertible.some(a=>a.arrTradeId===selectedArrTradeId))arrSel.value=selectedArrTradeId;
+   const convMw=el('input');convMw.id='arr-convert-mw';convMw.inputMode='decimal';convMw.required=true;convMw.placeholder='e.g. 20';
+   const valSel=el('select');valSel.id='arr-convert-val-policy';
+   valSel.append(new Option(isoFtrValuationPolicyLabel('mark_to_auction_nodal_v1'),'mark_to_auction_nodal_v1'));
+   const billSel=el('select');billSel.id='arr-convert-bill-policy';
+   for(const bp of ['upfront_auction_invoice_v1','pro_rata_monthly_installment_v1','pro_rata_daily_installment_v1'])
+    billSel.append(new Option(isoFtrBillingPolicyLabel(bp),bp));
+   const basisSel=el('select');basisSel.id='arr-convert-unit-basis';
+   for(const pb of ['per_mw_period','per_mw_hour','per_mw_calendar_day'])basisSel.append(new Option(isoPriceUnitBasisLabel(pb),pb));
+   const ruleSel=el('select');ruleSel.id='arr-convert-actual-rule';
+   const syncConvRule=()=>{
+    const picked=convertible.find(a=>a.arrTradeId===arrSel.value);
+    ruleSel.replaceChildren(new Option('Due interval actuals','interval_actual_due_v1'));
+    if(picked?.isoMarketCode==='pjm')ruleSel.append(new Option('PJM day-ahead normal release replay','pjm_da_normal_release_replay_v1'));
+   };
+   syncConvRule();
+   arrSel.onchange=syncConvRule;
+   const tdIn=el('input');tdIn.id='arr-convert-trade-date';tdIn.type='date';tdIn.required=true;
+   const upIn=el('input');upIn.id='arr-convert-upfront-time';
+   const upLbl=wrap('Upfront payment time (required for upfront billing)',upIn);
+   const upCtrl=zonedField(upIn,host.zone,host.api,{allowNow:true});
+   const lagIn=el('input');lagIn.id='arr-convert-payment-lag';lagIn.type='number';lagIn.min='0';lagIn.max='90';lagIn.placeholder='e.g. 10';
+   const leSel=el('select');leSel.id='arr-convert-legal-entity';
+   for(const le of catalog.legalEntities)leSel.append(new Option(`${le.name} (${le.code})`,le.id));
+   const cpSel=el('select');cpSel.id='arr-convert-counterparty';
+   for(const cp of catalog.counterparties)cpSel.append(new Option(`${cp.name} (${cp.code})`,cp.id));
+   const memoIn=el('input');memoIn.id='arr-convert-memo';memoIn.placeholder='Optional conversion memo';
+
+   const syncConvBill=()=>{upLbl.hidden=billSel.value!=='upfront_auction_invoice_v1';};
+   syncConvBill();
+   billSel.onchange=syncConvBill;
+
+   box.append(
+    wrap('ARR allocation',arrSel),wrap('Convert MW',convMw),wrap('FTR valuation policy',valSel),
+    wrap('Billing schedule',billSel),wrap('Price unit basis',basisSel),wrap('Actual LMP release rule',ruleSel),
+    wrap('Trade date',tdIn),upLbl,wrap('Payment lag days (0–90)',lagIn),
+    wrap('Legal entity',leSel),wrap('Counterparty',cpSel),wrap('Memo',memoIn),
+   );
+   const convBtn=el('button','Convert ARR to zero-cost FTR','primary');convBtn.type='submit';convBtn.id='arr-convert-submit';
+   const act=el('div',undefined,'exchange-intake-action-box');act.append(convBtn);
+   cf.append(box,act);
+   cf.onsubmit=async ev=>{
+    ev.preventDefault();if(host.isDisabled())return;
+    const le=catalog!.legalEntities.find(x=>x.id===leSel.value);
+    const cp=catalog!.counterparties.find(x=>x.id===cpSel.value);
+    if(!le||!cp||!convMw.value.trim()||!tdIn.value){
+     host.setMessage('Enter convert MW, trade date, legal entity, and counterparty.');return;
+    }
+    host.setBusy(true);host.setMessage('');
+    try{
+     const upfrontPaymentAtUtc=billSel.value==='upfront_auction_invoice_v1'?await upCtrl.instant():null;
+     const payload={
+      snapshotId:host.snapshotId()||null,
+      arrTradeId:arrSel.value,
+      convertMw:convMw.value.trim(),
+      valuationPolicy:valSel.value,
+      billingSchedulePolicy:billSel.value,
+      priceUnitBasis:basisSel.value,
+      tradeDate:tdIn.value,
+      legalEntityId:le.id,legalEntityRevision:le.revision,
+      counterpartyId:cp.id,counterpartyRevision:cp.revision,
+      actualRuleVersion:ruleSel.value,
+      upfrontPaymentAtUtc,
+      paymentLagDays:lagIn.value.trim()?Number(lagIn.value):null,
+      periods:null,
+      memo:memoIn.value.trim()||null,
+     };
+     const requestId=pendingArrConv.forPayload(payload);
+     const res=await host.api<{linkedFtrTradeReference:string;convertedMw:string;remainingCashArrMw:string;replayed?:boolean}>('iso/ftr/arrs/convert',{requestId,...payload});
+     pendingArrConv.clear();
+     host.setMessage(`Converted ${res.convertedMw} MW into zero-cost FTR ${res.linkedFtrTradeReference} (${res.remainingCashArrMw} MW cash ARR remaining${res.replayed?', already recorded':''}).`);
+     await host.reload();
+    }catch(e){host.setMessage(errText(e));}finally{host.setBusy(false);}
+   };
+   body.append(cf);
+  }
+ }
+
+ function renderOptionsTab(body:HTMLElement,topology:IsoTopologyResponse){
+  if(accessError){
+   body.append(el('p',accessError,'exchange-intake-empty'));
+   return;
+  }
+  if(!catalog){
+   body.append(el('p','Loading ERCOT §7.9.1.2 Resource-Node PTP option billing determinants…','exchange-intake-empty'));
+   return;
+  }
+  const caps=capabilitiesOf(catalog);
+  if(caps.canReadTrades){
+   if(determinants.length){
+    const list=determinants;
+    host.drawTable(
+     'ftr-ercot-determinants',body,`Certified ERCOT §7.9.1.2 billing determinants (${list.length} rows)`,
+     ['ISO market','Path','Sink SP type','Operating hour start','Operating hour end','Derating / MW','Hedge value / MW','Revision','Provenance'],
+     ['iso','path','sp','start','end','der','hdg','rev','prov'],
+     z=>list.map(d=>[
+      marketName(topology.markets,d.isoMarketCode),
+      `${d.sourceNodeCode} → ${d.sinkNodeCode}`,
+      d.sinkSettlementPointType?isoErcotSpTypeLabel(d.sinkSettlementPointType):'—',
+      displayExactInstant(d.hourStartUtc,z),
+      displayExactInstant(d.hourEndUtc,z),
+      formatCurrencyAmount(d.deratingAmountPerMw,d.currencyCode),
+      formatCurrencyAmount(d.hedgeValuePerMw,d.currencyCode),
+      String(d.revisionNumber),
+      isoProvenanceLabel(d.provenanceKind),
+     ]),
+     list.map(d=>d.id),[5,6,7],undefined,true,
+    );
+    const latest=list[0];
+    body.append(auditDetails('Audit & technical details (latest ERCOT §7.9.1.2 determinant)',[
+     ['Determinant ID',latest.id],
+     ['Source Node ID',latest.sourceNodeId],
+     ['Sink Resource Node ID',latest.sinkNodeId],
+     ['Provenance',isoProvenanceLabel(latest.provenanceKind)],
+     ['Document SHA-256',latest.documentSha256],
+    ]));
+   }else{
+    body.append(el('p','No certified ERCOT §7.9.1.2 Resource-Node PTP option billing determinants have been recorded yet.','exchange-intake-empty'));
+   }
+  }else{
+   body.append(el('p','Viewing certified ERCOT §7.9.1.2 billing determinants requires trade-read authority.','exchange-intake-empty'));
+  }
+
+  if(caps.canRecordFundingFactors){
+   const ercotNodes=topology.nodesPage.rows.filter(n=>n.isoMarketCode==='ercot');
+   const rnSinks=ercotNodes.filter(n=>n.settlementPointType&&['RN','PCCRN','LCCRN','PUN'].includes(n.settlementPointType));
+   if(ercotNodes.length>=2&&rnSinks.length>=1){
+    const df=el('form',undefined,'exchange-intake-form');df.noValidate=true;df.id='iso-ercot-determinants-form';
+    df.append(el('h4','Record certified ERCOT §7.9.1.2 hourly billing determinant'));
+    const box=el('div',undefined,'exchange-intake-fields');
+    const srcSel=el('select');srcSel.id='det-source-node';
+    srcSel.append(new Option('Choose source node…',''));
+    for(const n of ercotNodes)srcSel.append(new Option(`${n.nodeCode} · ${n.displayName}${n.settlementPointType?' · '+isoErcotSpTypeLabel(n.settlementPointType):''}`,n.id));
+    const sinkSel=el('select');sinkSel.id='det-sink-node';
+    sinkSel.append(new Option('Choose Resource-Node sink…',''));
+    for(const n of rnSinks)sinkSel.append(new Option(`${n.nodeCode} · ${n.displayName} · ${isoErcotSpTypeLabel(n.settlementPointType)}`,n.id));
+    const startIn=el('input');startIn.id='det-hour-start';
+    const startLbl=wrap('Operating hour start',startIn);
+    const startCtrl=zonedField(startIn,host.zone,host.api,{allowNow:true});
+    const endIn=el('input');endIn.id='det-hour-end';
+    const endLbl=wrap('Operating hour end',endIn);
+    const endCtrl=zonedField(endIn,host.zone,host.api,{allowNow:true});
+    const derIn=el('input');derIn.id='det-derating';derIn.inputMode='decimal';derIn.required=true;derIn.placeholder='e.g. 20.00';
+    const hdgIn=el('input');hdgIn.id='det-hedge';hdgIn.inputMode='decimal';hdgIn.required=true;hdgIn.placeholder='e.g. 80.00';
+    const revIn=el('input');revIn.id='det-revision';revIn.type='number';revIn.min='1';revIn.value='1';revIn.required=true;
+    const provSel=el('select');provSel.id='det-provenance';
+    for(const p of ['OperatorRetainedFile','OfficialIsoApi','SyntheticFixture'])provSel.append(new Option(isoProvenanceLabel(p),p));
+    const shaIn=el('input');shaIn.id='det-sha256';shaIn.required=true;shaIn.placeholder='64-char hex SHA-256 or upload file below';
+    const evFile=el('input');evFile.type='file';
+    evFile.onchange=async()=>{
+     const f=evFile.files?.[0];if(!f)return;
+     shaIn.value=await computeFileSha256Hex(f);
+    };
+    box.append(
+     wrap('ERCOT source node',srcSel),wrap('ERCOT Resource-Node sink',sinkSel),
+     startLbl,endLbl,
+     wrap('Derating amount per MW (USD)',derIn),wrap('Hedge value per MW (USD)',hdgIn),
+     wrap('Provider revision',revIn),wrap('Provenance',provSel),
+     wrap('Source document SHA-256',shaIn),wrap('Hash retained evidence file (optional)',evFile),
+    );
+    const btn=el('button','Record ERCOT §7.9.1.2 determinant','primary');btn.type='submit';btn.id='det-record-submit';
+    const act=el('div',undefined,'exchange-intake-action-box');act.append(btn);
+    df.append(box,act);
+    df.onsubmit=async ev=>{
+     ev.preventDefault();if(host.isDisabled())return;
+     const sha=shaIn.value.trim().toLowerCase();
+     if(!srcSel.value||!sinkSel.value){
+      host.setMessage('Choose distinct ERCOT source and Resource-Node sink nodes.');return;
+     }
+     if(!SHA256_RE.test(sha)){
+      host.setMessage('Supply a 64-character lowercase SHA-256 digest of the retained ERCOT settlement statement.');return;
+     }
+     if(!derIn.value.trim()||!hdgIn.value.trim()){
+      host.setMessage('Enter explicit derating amount and hedge value per MW.');return;
+     }
+     host.setBusy(true);host.setMessage('');
+     try{
+      const hStart=await startCtrl.instant();
+      const hEnd=await endCtrl.instant();
+      const payload={
+       isoReferenceCatalogId:topology.referenceCatalogId,
+       isoReferenceRevisionId:topology.referenceRevisionId,
+       isoMarketCode:'ercot',
+       determinantKind:'ercot_rn_ptp_option_derating_v1',
+       provenanceKind:provSel.value,
+       documentSha256:sha,
+       rows:[{
+        sourceNodeId:srcSel.value,
+        sinkNodeId:sinkSel.value,
+        hourStartUtc:hStart,
+        hourEndUtc:hEnd,
+        deratingAmountPerMw:derIn.value.trim(),
+        hedgeValuePerMw:hdgIn.value.trim(),
+        revisionNumber:Number(revIn.value),
+       }],
+      };
+      const requestId=pendingBillDet.forPayload(payload);
+      const res=await host.api<{insertedCount:number;idempotentCount:number;replayed?:boolean}>('iso/ftr/options/determinants/record',{requestId,...payload});
+      pendingBillDet.clear();
+      host.setMessage(`Recorded ERCOT §7.9.1.2 determinants (${res.insertedCount} new, ${res.idempotentCount} unchanged${res.replayed?', already recorded':''}).`);
+      await host.reload();
+     }catch(e){host.setMessage(errText(e));}finally{host.setBusy(false);}
+    };
+    body.append(df);
+   }else{
+    body.append(el('p','Register ERCOT pricing nodes including at least one Resource Node (RN, PCCRN, LCCRN, or PUN) under Reference Data → ISO markets & nodes before recording §7.9.1.2 determinants.','exchange-intake-empty'));
+   }
+  }
+ }
+
  return {
   load:loadAll,
   renderAwardsTab,
   renderFundingTab,
+  renderBidsTab,
+  renderArrsTab,
+  renderOptionsTab,
   stagedCount:()=>awards?.rows.length??0,
   determinationsCount:()=>funding?.accountHourDeterminations.length??0,
   reset(){
-   catalog=null;awards=null;funding=null;accessError=null;selectedStagedIds.clear();
+   catalog=null;awards=null;funding=null;bidPortfolios=[];arrAllocations=[];determinants=[];
+   selectedBidPortfolioId=null;selectedArrTradeId=null;accessError=null;selectedStagedIds.clear();
    pendingAcct.clear();pendingMap.clear();pendingImport.clear();pendingBook.clear();
    pendingFactor.clear();pendingDet.clear();pendingExcess.clear();
+   pendingBidSave.clear();pendingArrAlloc.clear();pendingArrConv.clear();pendingBillDet.clear();
   },
  };
 }

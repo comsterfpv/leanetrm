@@ -132,6 +132,10 @@ internal sealed class TradePositionFacts(PreviewDatabase database)
             facts.Add((Integer(storage.Head,"trade_reference"),storage.Fact()));
         foreach(var isoFtr in await IsoFtrPositions.Read(connection,manifest,bookIds,portfolioIds,ct))
             facts.Add((Integer(isoFtr.Head,"trade_reference"),isoFtr.Fact()));
+        foreach(var isoOpt in await IsoFtrOptionPositions.Read(connection,manifest,bookIds,portfolioIds,ct))
+            facts.Add((Integer(isoOpt.Head,"trade_reference"),isoOpt.Fact()));
+        foreach(var isoArr in await IsoArrPositions.Read(connection,manifest,bookIds,portfolioIds,ct))
+            facts.Add((Integer(isoArr.Head,"trade_reference"),isoArr.Fact()));
         foreach(var agreement in await GasParkLoanPositions.Read(connection,database,view.CalculationFrame,bookIds,portfolioIds,ct))
             facts.Add((agreement.Agreement.GetProperty("tradeReference").GetInt32(),agreement.Fact()));
         foreach(var custody in await GasParkCustodyPositions.Read(connection,database,view.CalculationFrame,bookIds,portfolioIds,ct))
@@ -140,7 +144,7 @@ internal sealed class TradePositionFacts(PreviewDatabase database)
             facts.Add((transport.Agreement.GetProperty("tradeReference").GetInt32(),transport.Fact()));
         foreach(var option in await FuturesOptionPositions.Read(connection,manifest,bookIds,portfolioIds,ct))
             facts.AddRange(option.Facts().Select(fact=>(Integer(option.Head,"trade_reference"),fact)));
-        await RequireHeads(connection,scopeBooks,[..facts.Where(f=>f.Position.InstrumentType is OperatingPositions.Type or RecPositions.Type or HeatRateCallPositions.Type or GasStoragePositions.Type or IsoFtrPositions.Type).Select(f=>f.Position.TradeId).Distinct()],ct);
+        await RequireHeads(connection,scopeBooks,[..facts.Where(f=>f.Position.InstrumentType is OperatingPositions.Type or RecPositions.Type or HeatRateCallPositions.Type or GasStoragePositions.Type or IsoFtrPositions.Type or IsoFtrOptionPositions.Type or IsoArrPositions.Type).Select(f=>f.Position.TradeId).Distinct()],ct);
         if(facts.GroupBy(p=>(p.Position.TradeId,p.Position.BindingId)).Any(g=>g.Count()!=1)||
             facts.GroupBy(p=>p.Position.TradeId).Any(g=>g.Select(p=>p.Position.InstrumentType).Distinct().Count()!=1))throw Missing();
         return Page(facts.ToImmutable(),offset,limit);

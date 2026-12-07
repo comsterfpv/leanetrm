@@ -142,6 +142,14 @@ The default arrangement, top to bottom:
   open a docked FTR detail pane (`Target allocation PV`, `Acquisition cost PV`,
   `Net present value`, settled/unsettled hour counts, recorded payments and
   payment entry), and book from **New trade → Power → ISO FTR/CRR obligation**.
+  On branch `iso-slice-3-options-arrs-credit` ([D560](iso-ftr-options-arrs-credit.md)),
+  booked FTR/CRR options appear with the `FTR OPT` badge and
+  `ISO FTR/CRR option PV` strip tile (docked detail showing option settlement,
+  valuation, volatility mode, ERCOT sink SP type and §7.9.1.2 derating
+  adjustment), booked LSE ARRs appear with the `ARR` badge and `ISO ARR PV`
+  strip tile (showing remaining cash ARR MW, zero PV once fully converted, and
+  linked zero-cost FTR conversion history), and the ISO FTR/CRR ticket adds a
+  capability-gated Obligation vs. Option right-kind switch.
   The tiles' per-book
   bars and the position mix by commodity and instrument type move into the
   Charts pane as charts of their own; the risk tile's largest move and shock

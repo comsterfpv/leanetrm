@@ -72,11 +72,27 @@ parity), upfront and TOU-weighted pro-rata acquisition billing with atomic SQL
 payment conservation, reviewed CSV/JSON auction award intake, native
 participant-account operating-hour congestion funding computed strictly from
 certified DA hourly LMP actuals, and presentation-only Blotter, New trade,
-Award intake and Account funding workflows. FTR/CRR options, ARRs, bid staging
-and credit (Slice 3), virtuals (Slice 4), charge-code settlements (Slice 5),
-capacity/ancillary services (Slice 6) and DA/RT physical schedules/IBTs
-(Slice 7) remain future work; see
+Award intake and Account funding workflows; see
 [ISO FTR / CRR / TCR / TCC obligations](iso-ftr-obligations.md).
+
+D560, implemented locally on branch `iso-slice-3-options-arrs-credit`
+(migration `0525_iso_ftr_options_arrs_bids_credit.sql`, stacked on pending PR
+#542; pending review, merge and deployment), implements Slice 3:
+capability-gated FTR/CRR options (`IsoPathCongestionOptionSide` +
+`IsoTransmissionRightInstrument.CreateOption`) priced by a deterministic
+30-digit Bachelier normal spread-call engine (`BachelierSpreadCall`,
+`NormalDistribution.Pdf`), option mark-to-auction, or path option marks,
+explicit ERCOT Hub/LZ vs. Protocols §7.9.1.2 derated Resource-Node admission
+with certified hourly billing determinants (`settlement_data.iso_billing_determinants`),
+LSE Auction Revenue Rights (`IsoArrInstrument`/`IsoArrSide`) with atomic
+MW-conserving self-schedule conversion into zero-cost FTR obligations
+(`POST /api/iso/ftr/arrs/convert`), immutable pre-auction bid portfolios with
+live merit-order reconciliation (`IsoAuctionBidReconciler`), and clean-room
+`IsoPjmFtrCredit` (`pjm_ftr_credit_v1`) and `IsoErcotCrrCredit`
+(`ercot_crr_credit_v1`) `InternalEstimate` methodologies in `Risk → Margin`.
+Virtuals (Slice 4), charge-code settlements (Slice 5), capacity/ancillary
+services (Slice 6) and DA/RT physical schedules/IBTs (Slice 7) remain future
+work; see [ISO FTR / CRR options, ARRs, auction bid staging, and ISO credit assessment](iso-ftr-options-arrs-credit.md).
 
 ## FX tables, reporting translation and regional foundations (D552–D553)
 

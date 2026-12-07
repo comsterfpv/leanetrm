@@ -88,6 +88,8 @@ public sealed partial class TradingBlotter(PreviewDatabase database,FuturesStore
        OR EXISTS(SELECT 1 FROM jsonb_array_elements(security.heat_rate_call_position_scope($1,ARRAY[]::uuid[],ARRAY[]::uuid[],NULL)))
        OR EXISTS(SELECT 1 FROM jsonb_array_elements(security.gas_storage_position_scope($1,ARRAY[]::uuid[],ARRAY[]::uuid[],NULL)))
        OR EXISTS(SELECT 1 FROM jsonb_array_elements(security.iso_ftr_position_scope($1,ARRAY[]::uuid[],ARRAY[]::uuid[],NULL)))
+       OR EXISTS(SELECT 1 FROM jsonb_array_elements(security.iso_ftr_option_position_scope($1,ARRAY[]::uuid[],ARRAY[]::uuid[],NULL)))
+       OR EXISTS(SELECT 1 FROM jsonb_array_elements(security.iso_arr_position_scope($1,ARRAY[]::uuid[],ARRAY[]::uuid[],NULL)))
    """,manifest.CatalogId);
   var hasRevisions=(bool)(await command.ExecuteScalarAsync(ct)??throw new PreviewDeniedException());
   if(hasRevisions)return null;
@@ -121,8 +123,10 @@ public sealed partial class TradingBlotter(PreviewDatabase database,FuturesStore
   var heatRateCallRun=await HeatRateCallBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
   var gasStorageRun=await GasStorageBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
   var isoFtrRun=await IsoFtrBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
+  var isoFtrOptionRun=await IsoFtrOptionBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
+  var isoArrRun=await IsoArrBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
   var formats=await DealAmountFormats.All(connection,manifest.CatalogId,ct);
-  return new(view,summaries,futuresRun,swapRun,ppaRun,formats,sideSchedules,gasRun,crudeRun,optionRun,lngRun,parkLoanRun,custodyRun,transportRun,[operatingRun,recRun,heatRateCallRun,gasStorageRun,isoFtrRun]);
+  return new(view,summaries,futuresRun,swapRun,ppaRun,formats,sideSchedules,gasRun,crudeRun,optionRun,lngRun,parkLoanRun,custodyRun,transportRun,[operatingRun,recRun,heatRateCallRun,gasStorageRun,isoFtrRun,isoFtrOptionRun,isoArrRun]);
  }
  // The report of a view and, grouped from the same valuation, each requested summary in request order.
  public sealed record BlotterRead(object Blotter,ImmutableArray<Summary> Summaries);

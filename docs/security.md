@@ -72,6 +72,39 @@ disclosure. Historical pinned contexts hide future-effective trades (`404` on
 cross-catalog mismatch (`security.iso_ftr_visible`), and refuse all writes
 (`422 iso_ftr_historical`). See [iso-ftr-obligations.md](iso-ftr-obligations.md).
 
+## ISO FTR / CRR options, ARRs, bids and credit boundary (D560)
+
+Migration [0525_iso_ftr_options_arrs_bids_credit.sql](../db/migrations/0525_iso_ftr_options_arrs_bids_credit.sql)
+extends the ISO FTR security boundary with 12 immutable `openetrm_security_owner`
+tables (`iso_ftr_option_sides`, `iso_ftr_option_instruments`,
+`iso_ftr_option_memberships`, `iso_ftr_option_trade_revisions`,
+`iso_billing_determinants`, `iso_arr_sides`, `iso_arr_instruments`,
+`iso_arr_allocations`, `iso_arr_conversions`, `iso_auction_bid_portfolios`,
+`iso_auction_bids`, `iso_slice3_requests`), all enforcing `ENABLE` + `FORCE ROW
+LEVEL SECURITY` (`owner_access` and deny-direct-read `private_storage` policies)
+and `immutable_record` (`market_data.guard_knowledge_receipt()`). Access flows
+strictly through 14 `SECURITY DEFINER` RPCs pinned to `SET search_path =
+pg_catalog` and `SET TimeZone = 'UTC'`:
+
+- **8 runtime-only RPCs** (`EXECUTE` granted exclusively to `openetrm_runtime`,
+  revoked from `PUBLIC` and `openetrm_risk_worker`): `iso_slice3_check_request`,
+  `iso_ftr_book_option`, `iso_ftr_record_billing_determinants`,
+  `iso_arr_allocate`, `iso_arr_convert_to_ftr`, `iso_ftr_save_bid_portfolio`,
+  `iso_ftr_read_bid_portfolios`, and `iso_ftr_read_billing_determinants`.
+- **6 risk-worker-admitted read RPCs** (`EXECUTE` granted to `openetrm_runtime`
+  and `openetrm_risk_worker`): `iso_ftr_option_position_scope`,
+  `read_iso_ftr_option_positions`, `read_iso_ftr_option_evidence`,
+  `iso_arr_position_scope`, `read_iso_arr_positions`, and
+  `read_iso_arr_clearing_evidence`.
+
+Capability and permission separation mirrors Slice 2: `ImportObservations`
+(`editor`) records certified ERCOT §7.9.1.2 billing determinants without
+`ReadTrades` or trade disclosure; `ReadMarketData`-only `viewer` receives `403`
+on option, ARR, bid, determinant and credit reads; `BookTrade` gates option
+booking, ARR allocation/conversion and bid staging; `ReadMarketData + ReadTrades
++ RunScenario` gates ISO credit assessments (`IsoPjmFtrCredit`,
+`IsoErcotCrrCredit`). See [iso-ftr-options-arrs-credit.md](iso-ftr-options-arrs-credit.md).
+
 Status: current security persistence, scoped role templates and PostgreSQL RLS are
 implemented locally and tested in disposable resources. The private pilot has
 invited human accounts, authenticated sessions and session revocation; see

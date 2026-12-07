@@ -82,6 +82,10 @@ CHECK_PROJECTS = (
         "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
         ("--iso-ftr",),
     ),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--iso-ftr-slice3",),
+    ),
     ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--iso-ftr",)),
 )
 
@@ -258,6 +262,11 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
     check(
         "ISO FTR/CRR/TCR/TCC obligations migration upgrade (0524)",
         [sys.executable, "tools/check_iso_ftr.py", "--pg-bin", str(pg_bin)],
+        suite="database",
+    )
+    check(
+        "ISO FTR options, ARRs, bid staging and credit migration upgrade (0525)",
+        [sys.executable, "tools/check_iso_ftr_slice3.py", "--pg-bin", str(pg_bin)],
         suite="database",
     )
     check('owned reference metadata database',[sys.executable,'tools/check_reference_editing.py','--pg-bin',str(pg_bin)], suite='database')
@@ -585,6 +594,17 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
     preview_check(
         "ISO FTR/CRR/TCR/TCC obligations, D516 reuse, nodal RiskEngine shocks, award intake, funding and browser",
         [*preview, "--iso-ftr-check", "--browser-check", "--browser", str(browser)],
+        suite="ppa",
+    )
+    preview_check(
+        "ISO FTR/CRR options (Bachelier/MTA/ERCOT 7.9.1.2), ARRs, bid staging, ISO credit and browser",
+        [
+            *preview,
+            "--iso-ftr-slice3-check",
+            "--browser-check",
+            "--browser",
+            str(browser),
+        ],
         suite="ppa",
     )
     preview_check('isolated nested risk and durable workers', [*preview, '--risk-jobs-check', '--browser-check', '--browser', str(browser)], suite='risk')

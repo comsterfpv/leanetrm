@@ -112,9 +112,12 @@ are included in the implemented inventory.
 ### Trade capture and commercial controls
 
 - **Trade capture:** futures, listed American and European options on futures,
-  financial gas and power swaps, factor swaps, PPAs, and (on pending PR #542,
-  [D559](docs/iso-ftr-obligations.md)) ISO FTR/CRR/TCR/TCC obligations with exact
-  party references and retained history. **New trade** groups instruments by product family. From a supported
+  financial gas and power swaps, factor swaps, PPAs, (on pending PR #542,
+  [D559](docs/iso-ftr-obligations.md)) ISO FTR/CRR/TCR/TCC obligations, and
+  (locally on branch `iso-slice-3-options-arrs-credit`,
+  [D560](docs/iso-ftr-options-arrs-credit.md)) capability-gated ISO FTR/CRR
+  options and LSE Auction Revenue Rights (ARRs) with exact party references and
+  retained history. **New trade** groups instruments by product family. From a supported
   position in the Blotter, review an amendment or run trade risk; futures and
   financial swaps also support close-out and quantity-adjustment drafts.
   General termination and novation remain open; PPA termination has its own
@@ -520,11 +523,26 @@ statement reconciliation and financial-accounting work for each.
   auction award intake, native participant-account operating-hour congestion
   funding computed strictly from certified DA hourly LMP actuals (plus separate
   excess congestion / annual true-up distributions), and presentation-only
-  Blotter, New trade, Award intake and Account funding workflows. FTR/CRR
-  options, ARRs, bid staging and ISO credit (Slice 3), virtuals (Slice 4), ISO
-  charge-code statements (Slice 5), capacity/ancillary products (Slice 6) and
-  DA/RT physical schedules/IBTs (Slice 7) remain unimplemented. See
+  Blotter, New trade, Award intake and Account funding workflows. See
   [ISO FTR / CRR / TCR / TCC obligations](docs/iso-ftr-obligations.md).
+- **ISO FTR / CRR options, ARRs, auction bid staging and ISO credit (D560, local branch `iso-slice-3-options-arrs-credit`, migration `0525_iso_ftr_options_arrs_bids_credit.sql`, stacked on pending PR #542):**
+  capability-gated FTR/CRR options (`IsoPathCongestionOptionSide` +
+  `IsoTransmissionRightInstrument.CreateOption`, refusing options in non-option
+  ISOs such as NYISO/ISO-NE/SPP), deterministic 30-digit Bachelier normal
+  spread-option pricing (`BachelierSpreadCall`, `NormalDistribution.Pdf`),
+  option MTA and path option marks, explicit ERCOT Hub/LZ vs. Protocols §7.9.1.2
+  derated Resource-Node admission and certified hourly billing determinants,
+  generic `RiskEngine` positive Gamma and durable async risk worker parity, LSE
+  Auction Revenue Rights (`IsoArrInstrument`/`IsoArrSide`) with atomic
+  MW-conserving self-schedule conversion into zero-cost FTR obligations
+  (`POST /api/iso/ftr/arrs/convert`), immutable pre-auction bid portfolios with
+  live merit-order reconciliation, clean-room `IsoPjmFtrCredit` (`pjm_ftr_credit_v1`)
+  and `IsoErcotCrrCredit` (`ercot_crr_credit_v1`) `InternalEstimate`
+  methodologies in **Risk → Margin**, and presentation-only **Bid portfolios**,
+  **ARRs & conversions**, and **FTR options & ERCOT §7.9.1.2** workflows.
+  Virtuals (Slice 4), ISO charge-code statements (Slice 5), capacity/ancillary
+  products (Slice 6) and DA/RT physical schedules/IBTs (Slice 7) remain
+  unimplemented. See [ISO FTR / CRR options, ARRs, auction bid staging, and ISO credit assessment](docs/iso-ftr-options-arrs-credit.md).
 
 ### P&L, scenarios and portfolio risk
 
@@ -819,11 +837,17 @@ FTR/CRR/TCR/TCC obligation booking, valuation, generic scenario risk,
 acquisition billing, award intake and participant-account operating-hour
 funding are implemented on pending PR #542 (branch `iso-slice-2-ftr-obligations`,
 D559, migration `0524`, pending review and merge; see
-[ISO FTR / CRR / TCR / TCC obligations](docs/iso-ftr-obligations.md)). FTR/CRR
-options, ARRs, bid staging and ISO credit (Slice 3), INC/DEC bids and ISO
-virtual supply/demand trades (Slice 4), ISO charge-code settlement
-reconciliation (Slice 5), capacity/ancillary products (Slice 6) and DA/RT
-physical schedules/IBTs (Slice 7) remain outside current product coverage.
+[ISO FTR / CRR / TCR / TCC obligations](docs/iso-ftr-obligations.md)). Slice 3
+FTR/CRR options (Bachelier spread-option engine, option MTA, ERCOT Hub/LZ vs.
+§7.9.1.2 RN derating), LSE ARRs with atomic self-schedule conversion,
+pre-auction bid staging with merit-order reconciliation, and clean-room
+PJM/ERCOT credit assessment in **Risk → Margin** are implemented locally on
+branch `iso-slice-3-options-arrs-credit` (D560, migration `0525`, stacked on
+pending PR #542; see
+[ISO FTR / CRR options, ARRs, auction bid staging, and ISO credit assessment](docs/iso-ftr-options-arrs-credit.md)).
+INC/DEC bids and ISO virtual supply/demand trades (Slice 4), ISO charge-code
+settlement reconciliation (Slice 5), capacity/ancillary products (Slice 6) and
+DA/RT physical schedules/IBTs (Slice 7) remain outside current product coverage.
 Virtual PPAs are a separate, supported contract type. Transmission scheduling
 is explicitly TBD in the [Scheduling roadmap](docs/scheduling-roadmap.md).
 The implementation records do not establish performance as the sole remaining
@@ -1006,6 +1030,7 @@ automatically enrolled or ready to net.
 - [Crude parcel, LNG cargo and NGL accounting](docs/parcel-cargo-accounting.md)
 - [ISO market topology, pricing nodes, multi-component LMPs and auction clearing marks](docs/iso-topology-and-lmp.md)
 - [ISO FTR / CRR / TCR / TCC obligations](docs/iso-ftr-obligations.md)
+- [ISO FTR / CRR options, ARRs, auction bid staging, and ISO credit assessment](docs/iso-ftr-options-arrs-credit.md)
 - [ISO/RTO settlement charges and reconciliation](docs/iso-settlement-charges.md)
 - [Accounting coverage and policy boundary](docs/accounting-policy-boundary.md)
 - [Netting, margin methodologies and collateral design](docs/cross-trade-netting-margin-design.md)

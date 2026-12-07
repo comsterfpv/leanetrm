@@ -904,18 +904,65 @@ class CheckAllTests(unittest.TestCase):
 
     def test_futures_option_checks_run_in_the_gate(self) -> None:
         commands = []
-        run_checks(Path('/stock postgres/bin'), Path('/managed sdk/dotnet'), Path('/browser executable'),
-                   run=lambda command, **options: commands.append(command))
-        market = 'tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj'
-        runs = [c for c in commands if '--project' in c and c[c.index('--project') + 1] == market]
-        self.assertEqual([c[c.index('--project') + 2:] for c in runs],
-                         [[], ['--', '--futures-options'], ['--', '--spread-options'], ['--', '--unit-reuse'], ['--', '--exercise-rights'],
-                          ['--', '--gas-swing'], ['--', '--vol-surface'], ['--', '--curve-shock-defaults'], ['--', '--vol-surface-definitions'], ['--', '--vol-surface-valuation'], ['--', '--vol-surface-shocks'], ['--', '--vol-surface-sticky-moneyness'], ['--', '--vol-surface-model-slice-vegas'], ['--', '--curve-vol-term-structures'], ['--', '--calendar-policy'], ['--', '--payment-date-policy'],
-                          ['--', '--schedule-pivot'], ['--', '--fx-reporting'], ['--', '--regional'], ['--', '--hybrid-monte-carlo-risk'], ['--', '--execution-commissions'],
-                          ['--', '--exchange-connectors'], ['--', '--margin-adapters'], ['--', '--p48b-slab-codec'], ['--', '--iso-topology'], ['--', '--iso-ftr'],
-                          *[['--', flag] for flag in ('--power-flat', '--power-atc', '--power-product-averages',
-                                                      '--power-interval-quantities', '--ppa-sides')]])
-        restores = [c for c in commands if 'restore' in c and c[c.index('restore') + 1] == market]
+        run_checks(
+            Path("/stock postgres/bin"),
+            Path("/managed sdk/dotnet"),
+            Path("/browser executable"),
+            run=lambda command, **options: commands.append(command),
+        )
+        market = "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj"
+        runs = [
+            c
+            for c in commands
+            if "--project" in c and c[c.index("--project") + 1] == market
+        ]
+        self.assertEqual(
+            [c[c.index("--project") + 2 :] for c in runs],
+            [
+                [],
+                ["--", "--futures-options"],
+                ["--", "--spread-options"],
+                ["--", "--unit-reuse"],
+                ["--", "--exercise-rights"],
+                ["--", "--gas-swing"],
+                ["--", "--vol-surface"],
+                ["--", "--curve-shock-defaults"],
+                ["--", "--vol-surface-definitions"],
+                ["--", "--vol-surface-valuation"],
+                ["--", "--vol-surface-shocks"],
+                ["--", "--vol-surface-sticky-moneyness"],
+                ["--", "--vol-surface-model-slice-vegas"],
+                ["--", "--curve-vol-term-structures"],
+                ["--", "--calendar-policy"],
+                ["--", "--payment-date-policy"],
+                ["--", "--schedule-pivot"],
+                ["--", "--fx-reporting"],
+                ["--", "--regional"],
+                ["--", "--hybrid-monte-carlo-risk"],
+                ["--", "--execution-commissions"],
+                ["--", "--exchange-connectors"],
+                ["--", "--margin-adapters"],
+                ["--", "--p48b-slab-codec"],
+                ["--", "--iso-topology"],
+                ["--", "--iso-ftr"],
+                ["--", "--iso-ftr-slice3"],
+                *[
+                    ["--", flag]
+                    for flag in (
+                        "--power-flat",
+                        "--power-atc",
+                        "--power-product-averages",
+                        "--power-interval-quantities",
+                        "--ppa-sides",
+                    )
+                ],
+            ],
+        )
+        restores = [
+            c
+            for c in commands
+            if "restore" in c and c[c.index("restore") + 1] == market
+        ]
         self.assertEqual(len(restores), 1)
 
     def test_fx_and_regional_checks_run_in_gate(self) -> None:
@@ -1970,9 +2017,7 @@ class CheckAllTests(unittest.TestCase):
                 group,
             )
             upgrade = [
-                command
-                for command in commands
-                if "tools/check_iso_ftr.py" in command
+                command for command in commands if "tools/check_iso_ftr.py" in command
             ]
             self.assertEqual(
                 upgrade,
@@ -1981,9 +2026,7 @@ class CheckAllTests(unittest.TestCase):
                 else [],
                 group,
             )
-            preview = [
-                command for command in commands if "--iso-ftr-check" in command
-            ]
+            preview = [command for command in commands if "--iso-ftr-check" in command]
             self.assertEqual(
                 preview,
                 [
@@ -1997,6 +2040,72 @@ class CheckAllTests(unittest.TestCase):
                         "--no-build",
                         "--check",
                         "--iso-ftr-check",
+                        "--browser-check",
+                        "--browser",
+                        "/browser",
+                    ]
+                ]
+                if group in ("all", "ppa")
+                else [],
+                group,
+            )
+
+    def test_iso_ftr_slice3_checks_run_in_gate(self) -> None:
+        for group in ("all", *ALL_GROUPS):
+            commands: list[list[str]] = []
+            run_checks(
+                Path("/pg"),
+                Path("/sdk"),
+                Path("/browser"),
+                group=group,
+                run=lambda command, **options: commands.append(command),
+            )
+            managed = [command for command in commands if "--iso-ftr-slice3" in command]
+            self.assertEqual(
+                managed,
+                [
+                    [
+                        "/sdk",
+                        "run",
+                        "--no-restore",
+                        "--project",
+                        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+                        "--",
+                        "--iso-ftr-slice3",
+                    ],
+                ]
+                if group in ("all", "managed")
+                else [],
+                group,
+            )
+            upgrade = [
+                command
+                for command in commands
+                if "tools/check_iso_ftr_slice3.py" in command
+            ]
+            self.assertEqual(
+                upgrade,
+                [[sys.executable, "tools/check_iso_ftr_slice3.py", "--pg-bin", "/pg"]]
+                if group in ("all", "database")
+                else [],
+                group,
+            )
+            preview = [
+                command for command in commands if "--iso-ftr-slice3-check" in command
+            ]
+            self.assertEqual(
+                preview,
+                [
+                    [
+                        sys.executable,
+                        "tools/run_preview.py",
+                        "--pg-bin",
+                        "/pg",
+                        "--dotnet",
+                        "/sdk",
+                        "--no-build",
+                        "--check",
+                        "--iso-ftr-slice3-check",
                         "--browser-check",
                         "--browser",
                         "/browser",

@@ -11,6 +11,7 @@ public static class NormalDistribution
 {
     public const string ImplementationId = "normal_decimal_taylor_bisection_v1";
     public static LatticeDecimal Cdf(LatticeDecimal x) => LatticeDecimal.NormalCdf(x);
+    public static LatticeDecimal Pdf(LatticeDecimal x) => LatticeDecimal.NormalPdf(x);
     public static LatticeDecimal Inverse(LatticeDecimal probability) => LatticeDecimal.NormalInverse(probability);
 }
 
@@ -42,7 +43,85 @@ public readonly partial record struct LatticeDecimal
         return negative ? NormalScale - cdf : cdf;
     }
 
+    // Evaluates phi(x) = (1/sqrt(2*pi)) * exp(-x^2/2) at 90 fractional digits by
+    // summing exp(+x^2/2) with strictly positive terms (zero cancellation) and inverting.
+    private static BigInteger NormalPdfWide(LatticeDecimal x)
+    {
+        var value = BigInteger.Abs(x.scaled);
+        if (value >= 12 * Scale) return BigInteger.Zero;
+        if (value.IsZero) return NormalDensity;
+        var wide = value * NormalGuard;
+        var y = Round(wide * wide, 2 * NormalScale);
+        var term = NormalScale;
+        var expPos = NormalScale;
+        for (var n = 1; n <= 600; n++)
+        {
+            term = Round(term * y, NormalScale * n);
+            if (term.IsZero) break;
+            expPos += term;
+        }
+        return Round(NormalDensity * NormalScale, expPos);
+    }
+
     internal static LatticeDecimal NormalCdf(LatticeDecimal x) => new(Round(NormalWide(x), NormalGuard));
+
+    internal static LatticeDecimal NormalPdf(LatticeDecimal x) => new(Round(NormalPdfWide(x), NormalGuard));
+
+    // Evaluates exact Bachelier (normal) call unit price E[max(0, S + nu*Z)] = S*Phi(S/nu) + nu*phi(S/nu)
+    // using 90 fractional guard digits so deep-OTM spreads stay strictly non-negative and accurate.
+    internal static LatticeDecimal BachelierCallUnitPrice(LatticeDecimal forwardSpread, LatticeDecimal totalStdDev)
+    {
+        if (totalStdDev.scaled.Sign < 0)
+            throw new MarketDataException("bachelier_inputs", "Normal spread standard deviation must be nonnegative.");
+        if (totalStdDev.scaled.IsZero)
+            return Max(forwardSpread, default);
+        var tail = 12 * totalStdDev.scaled;
+        if (forwardSpread.scaled <= -tail)
+            return default;
+        if (forwardSpread.scaled >= tail)
+            return forwardSpread;
+        var d = forwardSpread / totalStdDev;
+        var cdfWide = NormalWide(d);
+        var pdfWide = NormalPdfWide(d);
+        var combined = forwardSpread.scaled * cdfWide + totalStdDev.scaled * pdfWide;
+        if (combined.Sign <= 0)
+            return default;
+        return new(Round(combined, NormalScale));
+    }
+
+    internal static (LatticeDecimal UnitPrice, LatticeDecimal Delta, LatticeDecimal Gamma, LatticeDecimal Vega)
+        BachelierCallEvaluate(LatticeDecimal forwardSpread, LatticeDecimal totalStdDev, LatticeDecimal sqrtT, LatticeDecimal discount)
+    {
+        if (totalStdDev.scaled.Sign < 0)
+            throw new MarketDataException("bachelier_inputs", "Normal spread standard deviation must be nonnegative.");
+        var half = Parse("0.5");
+        if (totalStdDev.scaled.IsZero)
+        {
+            var intrinsic = Max(forwardSpread, default);
+            var delta0 = forwardSpread.scaled.Sign > 0
+                ? discount
+                : forwardSpread.scaled.IsZero
+                    ? discount * half
+                    : default;
+            return (discount * intrinsic, delta0, default, default);
+        }
+        var tail = 12 * totalStdDev.scaled;
+        if (forwardSpread.scaled <= -tail)
+            return (default, default, default, default);
+        if (forwardSpread.scaled >= tail)
+            return (discount * forwardSpread, discount, default, default);
+
+        var d = forwardSpread / totalStdDev;
+        var cdfWide = NormalWide(d);
+        var pdfWide = NormalPdfWide(d);
+        var combined = forwardSpread.scaled * cdfWide + totalStdDev.scaled * pdfWide;
+        var undiscounted = combined.Sign <= 0 ? default : new LatticeDecimal(Round(combined, NormalScale));
+        var delta = discount * new LatticeDecimal(Round(cdfWide, NormalGuard));
+        var pdf = new LatticeDecimal(Round(pdfWide, NormalGuard));
+        var gamma = pdf.scaled.IsZero ? default : discount * (pdf / totalStdDev);
+        var vega = discount * sqrtT * pdf;
+        return (discount * undiscounted, delta, gamma, vega);
+    }
 
     internal static LatticeDecimal NormalInverse(LatticeDecimal p)
     {

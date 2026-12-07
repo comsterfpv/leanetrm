@@ -14321,3 +14321,98 @@ virtuals remain Slice 4; ISO settlement statements and charge codes remain
 Slice 5; capacity and ancillary services remain Slice 6; DA/RT physical schedules
 and IBTs remain Slice 7; downstream bilateral secondary-entitlement invoicing,
 live ISO portal scraping and AI assistant FTR tools remain future work.
+
+## D560 — ISO FTR / CRR options, ARRs, auction bid staging, and ISO credit assessment (Slice 3)
+
+Implemented locally on branch `iso-slice-3-options-arrs-credit` (migration
+`0525_iso_ftr_options_arrs_bids_credit.sql`, stacked on Slice 2 pending PR #542 /
+D559; pending review, merge and deployment). Implements Slice 3 of the
+seven-slice
+[FTR and ISO products design](superpowers/specs/2026-12-05-ftr-and-iso-products-design.md)
+on top of merged Slice 1 ([ISO market topology and LMPs](iso-topology-and-lmp.md),
+D548) and Slice 2 ([ISO FTR / CRR / TCR / TCC obligations](iso-ftr-obligations.md),
+D559). See [ISO FTR / CRR options, ARRs, auction bid staging, and ISO credit assessment](iso-ftr-options-arrs-credit.md)
+and the [pilot operations upgrade record](hosted-pilot.md#iso-ftr--crr-options-arrs-bid-staging-and-iso-credit-d560-migration-0525).
+
+Decision.
+- **Deterministic Bachelier normal spread-option pricing and D417/D516 option composition.**
+  `IsoPathCongestionOptionSide` (`Side`) and `IsoTransmissionRightInstrument.CreateOption`
+  (`SidedInstrument`, composing `path_congestion_option` `+1` and `acquisition_cost`
+  `-1`) extend ISO transmission rights to capability-gated FTR/CRR options while
+  refusing options in non-option ISOs (`ftr_supports_options = false`, including
+  NYISO, ISO-NE, MISO, CAISO and SPP) across domain, SQL and UI. Hourly spread
+  options price via `BachelierSpreadCall` in 30-digit fixed-point `LatticeDecimal`
+  with 90-digit-guard `NormalDistribution.Pdf` (exact normal call formula handling
+  negative/zero congestion spreads with deep-OTM non-negativity and `<1e-10`
+  quadrature oracle agreement) under explicit `bachelier_hourly_spread_option_v1`
+  (`path_normal_spread_vol_v1` or `nodal_normal_vol_with_correlation_v1`),
+  `mark_to_auction_option_v1` (`per_mw_hour`, `per_mw_period`, `per_mw_calendar_day`),
+  or `path_option_mark_v1`. Options deduplicate atomically across books (D516) and
+  reprice generically through `RiskEngine` and `--risk-worker` with strictly
+  positive Gamma for long positions and zero ISO-specific shock paths.
+- **Explicit ERCOT CRR Option Hub/LZ vs. §7.9.1.2 Resource-Node admission and derating.**
+  ERCOT options require an explicit settlement policy: `ercot_crr_option_hub_lz_v1`
+  admits only `HU`/`LZ`/`SH`/`AH` sink settlement points (refusing Resource Nodes
+  with `ercot_option_settlement_point`); `ercot_rn_ptp_option_derated_v1` admits
+  `RN`/`PCCRN`/`LCCRN`/`PUN` sinks and requires certified hourly §7.9.1.2 billing
+  determinants (`DeratingAmountPerMw` and `HedgeValuePerMw` in
+  `settlement_data.iso_billing_determinants`) for settled/due hours, refusing
+  missing determinants (`ercot_rn_option_determinants_missing`) rather than
+  silently substituting un-derated SPP spreads. ERCOT `option_with_refund` is
+  explicitly refused (`ercot_option_refund_unsupported`).
+- **LSE Auction Revenue Rights (ARRs) and atomic MW-conserving self-schedule conversion.**
+  `IsoArrInstrument` (`SidedInstrument`) composes `IsoArrSide` pinned to an
+  allocation `StageCode` and `LinkedAuctionId`, valuing remaining unconverted
+  cash ARR MW from D375-visible linked auction obligation clearing marks.
+  `POST /api/iso/ftr/arrs/convert` (`security.iso_arr_convert_to_ftr`) acquires an
+  advisory transaction lock, verifies $0 < Q_{\text{convert}} \le Q_{\text{allocated}} - Q_{\text{converted}}$
+  (`iso_arr_over_conversion`), atomically books a linked Slice 2 zero-cost FTR
+  obligation (`arr_self_schedule_zero_cost`, `acquisitionPrice = 0`) matching the
+  ARR's exact path/TOU/window/account/book, and records the conversion lineage.
+  Fully converted ARRs (`RemainingCashArrMw == 0`) value to exact `0` so Blotter
+  and portfolio PV never double-count.
+- **Pre-auction bid staging and live merit-order reconciliation.**
+  Immutable bid portfolio revisions (`trading.iso_auction_bid_portfolios` /
+  `iso_auction_bids`, 1–500 blocks, optional credit limit, refusing option bids in
+  non-option ISOs) reconcile live on read (`GET /api/iso/ftr/bids`) via
+  `IsoAuctionBidReconciler.Reconcile` in merit order against staged Slice 2 awards
+  into `ClearedFull`, `ClearedPartial`, `Rejected`, and `UnmatchedAward` lines
+  with exact clearing margin and credit headroom.
+- **Clean-room ISO FTR / CRR credit methodologies in `Risk → Margin`.**
+  `PjmFtrCreditMethodology` (`MarginMethodFamily.IsoPjmFtrCredit`,
+  `pjm_ftr_credit_v1`) and `ErcotCrrCreditMethodology`
+  (`MarginMethodFamily.IsoErcotCrrCredit`, `ercot_crr_credit_v1`) require explicit
+  pinned tariff parameters (zero silent defaults; `422 iso_credit_parameters`),
+  exclude other-ISO positions explicitly, apply negative-value obligation buffers
+  without applying negative-value buffers to long CRR options, and return
+  `MarginResultKind.InternalEstimate` (`isOfficialClearingStatement = false`) with
+  deterministic SHA-256 input/output digests via both `POST /api/margin/evaluate`
+  and `POST /api/iso/ftr/credit/evaluate`.
+- **Security, D238, D375, and D542.** Migration `0525_iso_ftr_options_arrs_bids_credit.sql`
+  adds 12 immutable `openetrm_security_owner` tables with `ENABLE`+`FORCE ROW
+  LEVEL SECURITY` (`private_storage`, `owner_access`, `immutable_record`), 8
+  runtime-only `SECURITY DEFINER` RPCs (revoked from `PUBLIC` and
+  `openetrm_risk_worker`), and 6 risk-worker-admitted position/evidence RPCs (all
+  pinned to `search_path = pg_catalog`, `TimeZone = 'UTC'`, checking the 100k
+  trade ceiling and keeping `trading_ledger.trades` D542 untouched). Historical
+  contexts isolate post-cutoff conversions, bids, and determinants and refuse
+  writes. `deploy/nginx.conf.template` and `Program.cs` enforce a 4 MiB body cap
+  on `/api/iso/ftr/bids/save` and `/api/iso/ftr/options/determinants/record`.
+- **Upgrade path (D541).** Migration `0525_iso_ftr_options_arrs_bids_credit.sql`
+  upgrades directly from `0524` with zero conversion of pre-existing business
+  data; verified on a populated disposable PostgreSQL 19 cluster via
+  `tools/check_iso_ftr_slice3.py` including D542 official trade-ledger checks.
+
+Rejected. Log-normal Black-76 on signed congestion spreads; silently falling back
+to un-derated SPP spreads when ERCOT §7.9.1.2 RN billing determinants are absent;
+admitting ERCOT Resource-Node sinks under Hub/LZ option policy or admitting
+`option_with_refund` without a refund-cap protocol; silent PJM/ERCOT credit
+tariff defaults; double-counting converted ARR MW alongside linked zero-cost FTRs;
+or client-side option/credit/reconciliation arithmetic in TypeScript.
+
+Remaining limitations. Virtuals and convergence bids remain Slice 4; ISO
+settlement statements and charge codes remain Slice 5; capacity and ancillary
+services remain Slice 6; DA/RT physical schedules and IBTs remain Slice 7; ERCOT
+Option with Refund, option installment payment recording, persisted historical
+credit runs, and live ISO portal scraping remain future work.
+

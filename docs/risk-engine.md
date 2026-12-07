@@ -37,6 +37,13 @@ interactive portfolio risk and durable async risk workers through this exact
 generic scenario boundary—with zero ISO-specific shock code, D516 cross-book
 unit reuse, cross-path nodal `IsoNodeCongestionSide` reuse across paths sharing
 a node, automatic NYISO `-1` congestion Delta inversion, and `Gamma = 0`.
+On branch `iso-slice-3-options-arrs-credit` ([D560](iso-ftr-options-arrs-credit.md)),
+capability-gated Bachelier FTR/CRR options (`IsoPathCongestionOptionSide` +
+`IsoTransmissionRightInstrument.CreateOption`) and LSE ARRs (`IsoArrInstrument`)
+reprice through the same generic scenario engine and durable async risk worker
+with D516 cross-book instrument reuse, strictly positive Gamma for long Bachelier
+options, negative Gamma for secondary short options, and exact zero PV for fully
+converted ARRs without double-counting linked zero-cost FTR obligations.
 
 Custom effective-version selection (D189) resolves before ordinary graph pricing.
 An admitted instrument/job keeps its exact recipe version even when a later

@@ -63,6 +63,23 @@ public sealed class IsoFtrStore(PreviewDatabase database)
         "iso_ftr_payment_conservation" => "This payment exceeds the remaining unpaid acquisition balance for this installment, or the installment has zero contractual cash.",
         "iso_ftr_da_source_ambiguous" => "Multiple visible day-ahead hourly LMP sources match this pricing node.",
         "iso_ftr_mta_ambiguous" => "Multiple cleared mark-to-auction marks tie on clearing timestamp and round for this delivery period.",
+        "iso_ftr_options_unsupported" => "The selected ISO market does not support FTR or CRR options.",
+        "iso_ftr_option_arr_unsupported" => "ARR self-schedule zero-cost conversion applies only to FTR obligations, never FTR options.",
+        "iso_ftr_option_settlement_policy" => "Choose a supported option settlement policy matching the selected ISO market.",
+        "ercot_ptp_option_with_refund_unsupported" => "ERCOT PTP Option with Refund is not supported until a dedicated tariff-versioned policy is qualified.",
+        "ercot_resource_node_option_derating_unsupported" => "ERCOT Resource-Node PTP Options cannot use the Hub/Load Zone policy; select the ERCOT §7.9.1.2 Resource-Node derated settlement policy.",
+        "ercot_option_settlement_point" => "ERCOT Hub/Load Zone PTP Options require a Hub or Load Zone sink settlement point.",
+        "ercot_rn_option_settlement_point" => "ERCOT §7.9.1.2 Resource-Node PTP Options require a Resource-Node sink settlement point (RN, PCCRN, LCCRN, or PUN).",
+        "ercot_rn_option_determinants" => "Supply valid non-negative ERCOT §7.9.1.2 derating amount and hedge value billing determinants over exact 1-hour UTC intervals.",
+        "ercot_rn_option_determinants_missing" => "ERCOT §7.9.1.2 Resource-Node PTP Option settlement requires certified hourly derating amount and hedge value billing determinants.",
+        "iso_ftr_determinant_conflict" => "A different ERCOT billing determinant revision already exists for this path, operating hour, and revision number.",
+        "iso_arr_quantity" => "ARR allocations require a strictly positive MW quantity.",
+        "iso_arr_missing" => "The selected ARR allocation was not found in the active catalog.",
+        "iso_arr_clearing_ambiguous" => "Both nodal and path clearing marks exist for this ARR linked auction; resolve the ambiguity explicitly.",
+        "iso_arr_conversion_quantity" => "ARR self-schedule conversion requires a strictly positive MW quantity.",
+        "iso_arr_over_conversion" => "ARR self-schedule conversion exceeds the remaining unconverted cash-settled ARR MW.",
+        "iso_arr_conversion_terms" => "ARR self-schedule conversion must create a zero-cost ARR FTR obligation matching the ARR's exact path, TOU class, delivery window, account, and book.",
+        "iso_ftr_bid_conflict" => "A different pre-auction bid portfolio already exists for this ISO account, auction, portfolio code, and revision.",
         _ => "The ISO FTR/CRR operation was refused by contract, data validation, or authority rules."
     };
 
@@ -289,6 +306,20 @@ public sealed class IsoFtrStore(PreviewDatabase database)
         DateTimeOffset executedAt,
         CancellationToken ct)
     {
+        var payload = await BuildObligationBookingPayload(connection, request, ct);
+        await using var cmd = new NpgsqlCommand("SELECT security.iso_ftr_book_obligation($1,$2,$3::jsonb,$4)::text", connection);
+        cmd.Parameters.AddWithValue(database.Manifest.CatalogId);
+        cmd.Parameters.AddWithValue(request.RequestId);
+        cmd.Parameters.AddWithValue(JsonSerializer.Serialize(payload, Json));
+        cmd.Parameters.AddWithValue(executedAt.ToUniversalTime());
+        return ParseJson((string)(await cmd.ExecuteScalarAsync(ct))!);
+    }
+
+    internal async Task<object> BuildObligationBookingPayload(
+        NpgsqlConnection connection,
+        BookIsoFtrObligationRequest request,
+        CancellationToken ct)
+    {
         RequireGuid(request.RequestId, "iso_ftr_input", "Supply a valid requestId.");
         RequireGuid(request.BookId, "iso_ftr_input", "Supply a valid bookId.");
         RequireGuid(request.IsoAccountId, "iso_ftr_input", "Supply a valid isoAccountId.");
@@ -391,7 +422,7 @@ public sealed class IsoFtrStore(PreviewDatabase database)
         instrument.ValidateTradeTerms(mwQty, acqKind, settleBasis, request.PinnedEntitlementTradeId);
         var instIdentity = instrument.EconomicIdentity;
 
-        var payload = new
+        return new
         {
             commandEnvelope = BuildBookCommandEnvelope(request),
             tradeId = request.TradeId,
@@ -437,13 +468,6 @@ public sealed class IsoFtrStore(PreviewDatabase database)
             },
             sides = sidePayloads,
         };
-
-        await using var cmd = new NpgsqlCommand("SELECT security.iso_ftr_book_obligation($1,$2,$3::jsonb,$4)::text", connection);
-        cmd.Parameters.AddWithValue(database.Manifest.CatalogId);
-        cmd.Parameters.AddWithValue(request.RequestId);
-        cmd.Parameters.AddWithValue(JsonSerializer.Serialize(payload, Json));
-        cmd.Parameters.AddWithValue(executedAt.ToUniversalTime());
-        return ParseJson((string)(await cmd.ExecuteScalarAsync(ct))!);
     }
 
     public async Task<JsonElement> ImportAwardBatch(NpgsqlConnection connection, ImportIsoFtrAwardsRequest request, CancellationToken ct)
@@ -1241,7 +1265,7 @@ public sealed class IsoFtrStore(PreviewDatabase database)
         return ParseJson((string)(await cmd.ExecuteScalarAsync(ct))!);
     }
 
-    private async Task<(string TouClassCode, TimeOfUse Mask)> LoadTouClassMask(
+    internal async Task<(string TouClassCode, TimeOfUse Mask)> LoadTouClassMask(
         NpgsqlConnection connection, Guid refCat, Guid refRev, string isoCode, Guid touClassId, int intervalMinutes, CancellationToken ct)
     {
         var topo = await new IsoTopologyStore(database).ReadTopology(connection, refCat, refRev, isoCode, null, null, "", 1, 0, ct);
@@ -1312,7 +1336,7 @@ public sealed class IsoFtrStore(PreviewDatabase database)
         return (single, single, []);
     }
 
-    private static ImmutableArray<IsoFtrAcquisitionInstallment> BuildInstallments(
+    internal static ImmutableArray<IsoFtrAcquisitionInstallment> BuildInstallments(
         IsoMarketContract contract,
         IsoFtrBillingSchedulePolicy billingPolicy,
         DateOnly from,
@@ -1394,7 +1418,7 @@ public sealed class IsoFtrStore(PreviewDatabase database)
         };
     }
 
-    private static object BuildAcqSidePayload(IsoFtrAcquisitionSide side)
+    internal static object BuildAcqSidePayload(IsoFtrAcquisitionSide side)
     {
         var id = side.EconomicIdentity;
         return new
@@ -1423,7 +1447,7 @@ public sealed class IsoFtrStore(PreviewDatabase database)
         };
     }
 
-    private static object SerializeTouGrid(IsoFtrTouGridTerm grid) => new
+    internal static object SerializeTouGrid(IsoFtrTouGridTerm grid) => new
     {
         clockFingerprint = grid.ClockFingerprint,
         intervalMinutes = grid.IntervalMinutes,
@@ -1441,14 +1465,14 @@ public sealed class IsoFtrStore(PreviewDatabase database)
         return ParseJson((string)(await cmd.ExecuteScalarAsync(ct))!);
     }
 
-    private (Guid CatalogId, Guid RevisionId) ResolveWriteReference(Guid? refCat, Guid? refRev)
+    internal (Guid CatalogId, Guid RevisionId) ResolveWriteReference(Guid? refCat, Guid? refRev)
     {
         if (refCat.HasValue != refRev.HasValue)
             throw new MarketDataException("iso_ftr_input", "Supply both isoReferenceCatalogId and isoReferenceRevisionId, or leave both empty.");
         return (refCat ?? database.Manifest.ReferenceCatalogId, refRev ?? database.Manifest.ReferenceRevisionId);
     }
 
-    private static void RequireGuid(Guid id, string code, string message)
+    internal static void RequireGuid(Guid id, string code, string message)
     {
         if (id == Guid.Empty) throw new MarketDataException(code, message);
     }
@@ -1459,14 +1483,14 @@ public sealed class IsoFtrStore(PreviewDatabase database)
         return new DateTimeOffset(d.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
     }
 
-    private static DateOnly ParseDate(string? value, string code)
+    internal static DateOnly ParseDate(string? value, string code)
     {
         if (string.IsNullOrWhiteSpace(value) || !DateOnly.TryParseExact(value.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d))
             throw new MarketDataException(code, "Supply an explicit yyyy-MM-dd calendar date.");
         return d;
     }
 
-    private static DateTimeOffset ParseUtcInstant(string? value, string code)
+    internal static DateTimeOffset ParseUtcInstant(string? value, string code)
     {
         if (string.IsNullOrWhiteSpace(value) ||
             !System.Text.RegularExpressions.Regex.IsMatch(value.Trim(), @"(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])$", System.Text.RegularExpressions.RegexOptions.CultureInvariant) ||
@@ -1475,6 +1499,6 @@ public sealed class IsoFtrStore(PreviewDatabase database)
         return dto.ToUniversalTime();
     }
 
-    private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-    private static JsonElement ParseJson(string text) { using var doc = JsonDocument.Parse(text); return doc.RootElement.Clone(); }
+    internal static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    internal static JsonElement ParseJson(string text) { using var doc = JsonDocument.Parse(text); return doc.RootElement.Clone(); }
 }
