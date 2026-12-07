@@ -1,10 +1,26 @@
 # Delivery plan and acceptance criteria
 
 This revision integrates the scope of consolidation PR #531 and Desk Perspectives
-PR #532, with contiguous migrations through `0523_presentation_perspectives.sql`.
-Deployment qualification remains separate. Personal
-perspectives include the integrated FX and ISO auction pages under their existing
-market-data permission.
+PR #532, with contiguous migrations through `0523_presentation_perspectives.sql`
+on `master` plus `0524_bounded_trading_visibility_and_lifecycle_auth.sql` (D555)
+on PR branch `fix/bounded-trading-visibility-lifecycle-auth`. Deployment
+qualification remains separate. Personal perspectives include the integrated FX
+and ISO auction pages under their existing market-data permission.
+
+D555 (implemented and locally verified on PR branch
+`fix/bounded-trading-visibility-lifecycle-auth`; merge, full CI and deployment
+qualification remain separate): migration
+`0524_bounded_trading_visibility_and_lifecycle_auth.sql` eliminates per-row
+catalog/authorization re-evaluation in `security.visible_trading_publications()`,
+`visible_reference_revisions()`, `visible_market_revisions()` and
+`visible_curve_grid_slabs()` and replaces nested per-permission lifecycle loops
+with single-pass set-based `security.grants_until` /
+`automation.lifecycle_grants_until`, while `FuturesLifecycleActions.Discover`
+deduplicates `settlement_data.read_futures_margin_state` to once per distinct
+matched trade so D493 close-triggered `futures.margin` sweeps stay inside
+`OpenEtrm.Worker`'s unchanged 5-second SQL command budget. See
+[D555](decisions.md#d555--bounded-trading-and-reference-visibility-single-pass-lifecycle-authorization-and-per-trade-futures-margin-discovery)
+and [verification](verification.md#bounded-trading-visibility-and-lifecycle-authorization-d555).
 
 Gas portfolio preparation reuses bounded composition reads within each resolved
 source, preserving exact binding revisions, retained cutoffs and per-binding

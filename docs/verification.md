@@ -1,5 +1,83 @@
 # Local verification and continuous integration
 
+## Bounded trading visibility and lifecycle authorization (D555)
+
+Local verification ran on PR branch
+`fix/bounded-trading-visibility-lifecycle-auth` (rebased on `master`
+`777f2cee`, 524 migrations through
+`0524_bounded_trading_visibility_and_lifecycle_auth.sql`) on Ubuntu 24.04 with
+stock PostgreSQL 19.0 (`/usr/lib/postgresql/19/bin`) and .NET SDK `10.0.402`:
+
+- **TDD baseline reproduction:** Before applying migration `0524`,
+  `tools/check_trading_visibility_and_lifecycle_auth.py --skip-upgrade-guards`
+  failed on `visible_trading_publications` with `lifecycle_context_until=138`
+  for `131` publications (confirming `O(N_publications)` per-row authorization).
+- **New qualification suite (`tools/check_trading_visibility_and_lifecycle_auth.py`, `84/84` PASS):**
+  - Migration `0524` upgrade guard tamper probes across all 17 guarded helpers:
+    body drift (including catalog helpers like `trading_catalogs`), search-path
+    independence, `PUBLIC` grant, revoked runtime grant, owner drift,
+    `SECURITY INVOKER` drift, `STRICT` drift, volatility drift, parallelism
+    drift, `LEAKPROOF` drift, and missing helper (`DROP FUNCTION`).
+  - Post-`0524` metadata and ACL verification across all 9 new/replaced
+    functions, including explicit `REVOKE ALL` denial for `public`,
+    `openetrm_runtime`, `openetrm_risk_worker`, `openetrm_scheduler` and
+    `openetrm_authenticator` on internal helpers `security.grants_until` and
+    `automation.lifecycle_grants_until`.
+  - `O(1)` visibility and single-pass authorization checks over `>= 120` trading
+    publications: `visible_trading_publications` (`trading_catalogs == 1`,
+    `lifecycle_context_until <= 10`), bound and unbound
+    `visible_reference_revisions`, `visible_market_revisions` and
+    `visible_curve_grid_slabs` (`<= 1` catalog evaluation each), and 10
+    `authority_until` calls invoking `lifecycle_permissions == 10` and set-based
+    `grants_until == 20` with zero per-permission loops.
+  - Security, temporal and edge-case semantics: midpoint knowledge cutoff
+    exclusion, unbound context returning 0 rows, immediate `ReadTrades`
+    revocation and lifecycle profile narrowing, `grants_until` fail-closed
+    handling (`NULL`, empty, `NULL`-element, 2D `text[]`, `+/-infinity`,
+    missing permission, disabled principal/membership, wrong workspace,
+    out-of-window bounds, `max(granted_to)` ignoring revoked longer grants then
+    `min` across permissions), expired job `lifecycle_authorized=true` vs
+    clamped `lifecycle_until`, exact `authorized_pre_pilot` parity when
+    `checked_at` precedes expiry, delegated agent / service / delegator clamping,
+    and `lifecycle_context_until` refusals on unlisted permission, stale
+    `security.epoch`, non-running run state, cancelled job state and mismatched
+    `pilot_runtime_logins`.
+  - Unfiltered `FuturesLifecycleActions.Discover` (`$3 IS NULL`) skipping a
+    later-booked trade with 0 due occurrences and executing exactly `1`
+    `read_futures_margin_state` call across 25 due occurrences, followed by a
+    real `OpenEtrm.Worker.dll --once` run under the unchanged 5-second SQL
+    `Command Timeout` determining all 25 occurrences with `read_futures_margin_state <= 6`
+    and total `trading_catalogs <= 40`.
+- **Managed builds & Python checks:**
+  - `OpenEtrm.Api.csproj` and `OpenEtrm.Worker.csproj` built with 0 warnings and
+    0 errors.
+  - `uv run --locked ruff check`, `uv run --locked ruff format --check` and
+    `uv run --locked ty check --output-format concise` passed with 0 findings on
+    `tools/check_trading_visibility_and_lifecycle_auth.py` and 0 findings on
+    modified lines in `tools/check_all.py` and `tests/test_check_all.py`.
+  - Full Python unit suite (`python3 -m unittest discover -s tests`): `355/355` OK
+    (including `77/77` in `tests/test_check_all.py`).
+- **Existing PostgreSQL 19.0 regression checks (all PASS):**
+  - `tools/check_permission_dispatch.py`
+  - `tools/check_close_sweeps.py` (all 5 multi-database scenarios)
+  - `tools/check_lifecycle_scheduling.py`
+  - `tools/check_close_visibility_scale.py`
+  - `tools/check_lifecycle_future_worker.py` (including full historical migration
+    upgrade guards and economic/margin worker replay)
+  - `tools/check_futures_margin_adoption.py` (including full historical migration
+    upgrade guards and deferred commit-admission expiry checks)
+- **Independent adversarial security and temporal review:** Reviewed `0524`,
+  `FuturesLifecycleActions.cs` and `check_trading_visibility_and_lifecycle_auth.py`.
+  All findings (restoring `authorized_pre_pilot(j)` parity on non-current
+  `checked_at` callers, replacing `NOT IN` with fail-closed `NOT EXISTS` plus
+  guarding all 4 catalog/cut helpers, guarding 2D `text[]` and `+/-infinity` in
+  `grants_until`, NULL-safe state/kind negations and `grants_deadline <= clock_timestamp()`
+  in `lifecycle_context_until`, explicit multi-role `REVOKE ALL`, and expanded
+  adversarial test assertions) were resolved and re-verified with the 84-check
+  run above.
+- **Remaining gates:** Full 20-group Linux CI on the PR, PR review/merge and
+  deployment qualification remain separate gates.
+
 ## Gas portfolio input batching and CI placement
 
 The gas portfolio loader now reuses the existing exact-revision composition

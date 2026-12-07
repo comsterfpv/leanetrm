@@ -1737,6 +1737,41 @@ class CheckAllTests(unittest.TestCase):
                 group,
             )
 
+    def test_bounded_trading_visibility_and_lifecycle_auth_check_runs_in_gate(
+        self,
+    ) -> None:
+        for group in ("all", *ALL_GROUPS):
+            commands = []
+            run_checks(
+                Path("/pg"),
+                Path("/sdk"),
+                Path("/browser"),
+                group=group,
+                run=lambda command, **options: commands.append(command),
+            )
+            native = [
+                command
+                for command in commands
+                if "tools/check_trading_visibility_and_lifecycle_auth.py" in command
+            ]
+            self.assertEqual(
+                native,
+                [
+                    [
+                        sys.executable,
+                        "tools/check_trading_visibility_and_lifecycle_auth.py",
+                        "--pg-bin",
+                        "/pg",
+                        "--dotnet",
+                        "/sdk",
+                        "--no-build",
+                    ]
+                ]
+                if group in ("all", "database")
+                else [],
+                group,
+            )
+
     def test_programmatic_api_v1_check_runs_in_gate(self) -> None:
         for group in ("all", *ALL_GROUPS):
             commands: list[list[str]] = []

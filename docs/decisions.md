@@ -14116,3 +14116,85 @@ favor of `assistant.prompt_panel_scopes`, multi-panel
 `assistant.turn_instruction_pins` and canonical composite `page_report`),
 composed multi-pane docks with typed selection channels, and optional
 workspace-shared read-only templates remain proposed and unimplemented.
+
+## D555 — Bounded trading and reference visibility, single-pass lifecycle authorization and per-trade futures margin discovery
+
+Status: implemented and locally verified on PR branch
+`fix/bounded-trading-visibility-lifecycle-auth` (migration
+`0524_bounded_trading_visibility_and_lifecycle_auth.sql`); merge, full CI and
+deployment qualification remain separate gates.
+
+Multi-month catalogs with over a hundred trading publications hit the unchanged
+5-second `OpenEtrm.Worker` SQL command budget (`Command Timeout=5`,
+`Maximum Pool Size=2`, `work_mem=4MB`) during native D493 close-triggered
+`futures.margin` sweeps because three per-row multipliers compounded inside
+`FuturesLifecycleActions.Discover`:
+
+1. `security.visible_trading_publications()` joined `trading.knowledge_receipts`
+   against `security.operation_knowledge` / `security.operation_trading` and
+   checked `IN (SELECT security.trading_catalogs('ReadTrades'))` per publication
+   row, invoking `security.market_access` and `automation.lifecycle_context_until`
+   $O(N_{\text{publications}})$ times per call. The sibling catalog visibility
+   functions `security.visible_reference_revisions()`,
+   `security.visible_market_revisions()` and `security.visible_curve_grid_slabs()`
+   had the same per-row catalog predicate pattern on unbound reads.
+2. `automation.lifecycle_context_until(uuid, text)` invoked
+   `automation.lifecycle_permissions` four times and re-evaluated principal
+   permissions in nested per-permission loops via
+   `automation.pilot_service_eligible` and `automation.lifecycle_until`,
+   scanning `security.role_permissions` dozens of times per `authority_until`
+   or `has_permission` call.
+3. `FuturesLifecycleActions.Discover` (`src/OpenEtrm.Api/FuturesLifecycleActions.cs`)
+   evaluated `settlement_data.read_futures_margin_state(...)` once per matching
+   occurrence row only to project `->> 'version'`, multiplying repeated trade
+   state reads by the number of due occurrences per trade.
+
+Migration `0524_bounded_trading_visibility_and_lifecycle_auth.sql` locks
+`security.epoch FOR UPDATE` and `pg_advisory_xact_lock(730849102)`, and fails
+closed unless all 17 replaced or depended helpers match their exact reviewed
+SHA-256 definitions (`COLLATE "C"`), `openetrm_security_owner` ownership,
+`SECURITY DEFINER`, `NOT STRICT`, `NOT LEAKPROOF`, volatility, `PARALLEL UNSAFE`,
+`search_path=pg_catalog` and exact ACLs (`acldefault` aware). It then applies:
+
+- **Single-cut, bounded catalog visibility.** `security.visible_trading_publications()`,
+  `security.visible_reference_revisions()`, `security.visible_market_revisions()`
+  and `security.visible_curve_grid_slabs()` hoist the bound operation read cut
+  once and evaluate `security.trading_catalogs(...)`, `security.market_catalogs(...)`
+  and `security.reference_catalogs(...)` once per call (using materialized CTEs
+  and fail-closed `NOT EXISTS` guards rather than three-valued `NOT IN`). No
+  visibility, effective-time, knowledge-cutoff or current-authority predicate
+  changes.
+- **Set-based, single-pass lifecycle authorization.** Adds internal owner-only
+  `security.grants_until(uuid, uuid, uuid, text[], timestamptz)` (rejecting
+  `NULL`, empty, non-1D, or `NULL`-element permission arrays and `NULL`/infinite
+  instants; taking `max(granted_to)` over non-revoked active grants per
+  permission and `min` across all required permissions) and internal owner-only
+  `automation.lifecycle_grants_until(automation.jobs, uuid, timestamptz, text[])`,
+  with explicit `REVOKE ALL` from `PUBLIC`, `openetrm_runtime`,
+  `openetrm_risk_worker`, `openetrm_scheduler` and `openetrm_authenticator`.
+  `automation.lifecycle_authorized` and `automation.lifecycle_until` use
+  `lifecycle_grants_until` while preserving `automation.authorized_pre_pilot(j)`
+  for exact parity on non-current `checked_at` callers.
+  `automation.lifecycle_context_until` performs one pass over the lifecycle run,
+  job, worker, security epoch, single `lifecycle_permissions` lookup and
+  `lifecycle_grants_until`, using NULL-safe comparisons and failing closed if
+  the resolved grant deadline has already passed (`<= clock_timestamp()`).
+- **Per-trade futures margin state discovery.** `FuturesLifecycleActions.Discover`
+  evaluates `settlement_data.read_futures_margin_state(...)` in a `MATERIALIZED`
+  CTE keyed by distinct `(catalog_id, trade_id, binding_id)` only after all
+  trade, adoption, policy, RLS, `o.at <= $2` and physical-delivery filters
+  complete, then joins the state version back to each due occurrence row.
+
+Rejected: relaxing `OpenEtrm.Worker`'s 5-second command timeout, connection pool
+or `work_mem` budgets; caching authorization decisions across calls or
+transactions; weakening `authorized_pre_pilot` parity on non-current `checked_at`
+reads; and skipping `security.epoch` or helper tamper attestation in the
+migration.
+
+Remaining limitations: full multi-group CI execution, PR review/merge and any
+hosted deployment qualification remain separate gates. Local disposable
+PostgreSQL 19.0 checks establish $O(1)$ per-call visibility/auth evaluation and
+sub-5-second synthetic worker execution rather than a general production latency
+SLA. See [the context contract](context.md#bounded-trading-and-reference-visibility-and-lifecycle-authorization-d555)
+and [verification](verification.md#bounded-trading-visibility-and-lifecycle-authorization-d555).
+

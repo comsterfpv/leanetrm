@@ -229,7 +229,29 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
         ],
         suite="database",
     )
-    check('bounded close visibility and headers (0482)',[sys.executable,'tools/check_close_visibility_scale.py','--pg-bin',str(pg_bin)], suite='database')
+    check(
+        "bounded close visibility and headers (0482)",
+        [
+            sys.executable,
+            "tools/check_close_visibility_scale.py",
+            "--pg-bin",
+            str(pg_bin),
+        ],
+        suite="database",
+    )
+    check(
+        "bounded trading visibility and lifecycle authorization (0524)",
+        [
+            sys.executable,
+            "tools/check_trading_visibility_and_lifecycle_auth.py",
+            "--pg-bin",
+            str(pg_bin),
+            "--dotnet",
+            str(dotnet),
+            "--no-build",
+        ],
+        suite="database",
+    )
     check(
         "programmatic API v1 (0483)",
         [
