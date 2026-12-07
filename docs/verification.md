@@ -1,5 +1,34 @@
 # Local verification and continuous integration
 
+## Feature evidence pilot — 2026-12-07
+
+Clean commit `63c0a2454193d321a0af88765ca63609d468756a` recorded the shared
+synthetic party revision flow against a disposable PostgreSQL 19.0 database,
+this checkout's API and an owned Chrome browser. The result is a 30.47-second
+1440×1000 H.264 MP4 with captions, saved-result image and source manifest
+(`dirty: false`). The complete media decoded successfully; captured form and
+retained-history frames were visually inspected. Node 24.22.0, .NET 10.0.402,
+Chrome 158 and FFmpeg/ffprobe 9.1 were used on macOS. Generated media stays out
+of Git; the supplemental workflow produces downloadable evidence on Linux.
+
+The complete existing party browser suite passed, including immutable identity,
+both retained names, oversized-input refusal, uncertain-save retries under
+changed authority, recovery after a failed read and read-only access. The
+repository verification group passed (357 discovery tests at that run, 36
+settlement specification tests and the owned browser/process checks). The later
+Node-version guard and final recorder state passed all four focused Python and
+four JavaScript checks. New Python files passed pinned Ruff lint/format and ty;
+the added verification-runner line introduced no scoped findings. Workflow YAML
+parsed successfully. API/worker builds had zero warnings and errors.
+
+Independent review found a capture-directory cleanup issue when process shutdown
+was unconfirmed. Frames now share the owned database root and its retention
+gate; the failure-injection regression passed and follow-up review was clear.
+The initial visual check also led to explicit framing of the form and retained
+history. Linux artifact generation, broader workflow coverage and verified Cloud
+PR follow-up remain separate pilot qualification steps. No production or
+financial qualification is claimed; see [the evidence contract](feature-evidence.md).
+
 ## Gas portfolio input batching and CI placement
 
 The gas portfolio loader now reuses the existing exact-revision composition
