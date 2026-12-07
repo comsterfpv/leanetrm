@@ -5,9 +5,12 @@ viewport recorder shares the party revision acceptance flow and packages a
 captioned 30–90 second video, saved-result image and source manifest. A separate
 CI workflow retains completed artifacts without adding a required merge gate.
 Frontend business PRs include a video or explain applicability; backend-only
-changes use ordinary test evidence. Remaining qualification: Linux artifact
-generation, human readability review, and a bounded Cloud PR follow-up with
-verified repository/Actions access. Expand to further shared acceptance flows
+changes use ordinary test evidence. Initial macOS and Linux recordings passed;
+the Linux bundle's clean tested merge revision and media hashes were verified
+(see the dated verification record). Remaining qualification: human acceptance
+of the recording format and a bounded Cloud PR follow-up with verified
+repository/Actions access. The initial Cloud launch had no available environment
+and started no remote task. Expand to further shared acceptance flows
 after the pilot; do not build duplicate commodity screens or a second demo suite.
 See [feature evidence and remote follow-up](feature-evidence.md).
 

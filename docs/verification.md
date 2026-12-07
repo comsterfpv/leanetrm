@@ -25,9 +25,20 @@ Independent review found a capture-directory cleanup issue when process shutdown
 was unconfirmed. Frames now share the owned database root and its retention
 gate; the failure-injection regression passed and follow-up review was clear.
 The initial visual check also led to explicit framing of the form and retained
-history. Linux artifact generation, broader workflow coverage and verified Cloud
-PR follow-up remain separate pilot qualification steps. No production or
-financial qualification is claimed; see [the evidence contract](feature-evidence.md).
+history.
+
+The [first Linux artifact run](https://github.com/zerodrift/leanetrm/actions/runs/47838182639)
+also passed: 30.63 seconds, clean tested merge
+`13b109665a59c780fd451d6a1fbb116e36d5eac9`, whose parents are master `777f2cee`
+and PR head `566c2942`. The downloaded bundle's manifest identity and every
+media hash were verified. The [artifact](https://github.com/zerodrift/leanetrm/actions/runs/47838182639/artifacts/16069075452)
+is retained for 30 days. These exact revisions identify the evidence; later
+documentation updates do not imply that all current-head CI has finished.
+
+The initial Cloud submission reported no available environment and created no
+task. Broader workflow coverage, human acceptance of the format and a verified
+Cloud handoff remain pending. No production or financial qualification is
+claimed; see [the evidence contract](feature-evidence.md).
 
 ## Gas portfolio input batching and CI placement
 
