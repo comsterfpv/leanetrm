@@ -5,6 +5,11 @@ definitions and original synthetic observations. It is selected independently of
 the original synthetic workspace, with separate catalog, identity-provider,
 workspace, sessions, pending commands and account layouts.
 
+The local D551 draft-risk integration selects curve-owned shocks by default and
+offers an explicit legacy one-tick selection. Actual native bumps and settings
+receipts accompany the result; quantity scaling and the existing execution-P&L
+valuation convention are unchanged. See [curve risk settings](curve-risk-settings.md).
+
 There are 20 real exchange futures product definitions. Thirteen monthly families have 78
 source-confirmed maturities from November 2026 through April 2027; 67 are executable.
 Eleven ICE year-end maturities retain their real last-trading dates with unknown cutoff
@@ -126,8 +131,9 @@ because an option and its underlying are calibrated under the same observation r
 
 ### Option lifecycle
 
-Each lifecycle event is one authorized operation. It needs the booking authority, current
-knowledge and a request identity (D238):
+Each lifecycle event is one Lifecycle action, reviewed and recorded under a saved action
+policy ([Lifecycle actions](lifecycle-actions.md)); there is no direct event route. It
+needs the booking authority, current knowledge and a request identity (D238):
 
 - a retry returns its first outcome, but only while the caller can still see the trade;
 - recording an existing fact again under a new request returns the existing record: the
@@ -135,8 +141,8 @@ knowledge and a request identity (D238):
 - a contrary instruction raises `option_instruction_conflict`, and an expiry on a
   different settlement raises `option_expiry_conflict`.
 
-- **`security.record_futures_option_event`** (`options/exercise`, `options/assignment`,
-  `options/instruction`):
+- **Exercise, assignment and instructions** (`option.exercise`, `option.assignment`,
+  `option.exercise_instruction`, `option.abandon_instruction`):
   - exercise closes lots of a long holding, assignment lots of a short holding, at the
     frame's time;
   - an event dated after the moment it is recorded raises `option_event_future` and
@@ -149,8 +155,8 @@ knowledge and a request identity (D238):
     (`option_instruction_window`); both its business time and the time it is recorded
     must be at or before the series' configured cutoff, so an older frame cannot file a
     late instruction. Instructions follow the cutoff, not the exercise calendar.
-- **`security.process_futures_option_expiry`** (`options/expiry`) closes a holding's
-  open lots at the option's expiry instant:
+- **Expiry** (`option.expiry`) closes a holding's open lots at the option's expiry
+  instant:
   - it can be recorded only once that instant has passed: a recording time before it
     raises `option_expiry_not_reached` and writes nothing, whatever the frame holds;
   - a filed instruction decides; otherwise the product's automatic exercise rule

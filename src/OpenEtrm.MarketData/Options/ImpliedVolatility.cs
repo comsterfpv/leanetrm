@@ -66,7 +66,12 @@ public static class ImpliedVolatility
 
     public static OptionCalibration Solve(FuturesOptionTerms terms, LatticeDecimal settlement, LatticeDecimal futures,
         LatticeDecimal discountToExpiry, LatticeDecimal clearingIncrement, DateTimeOffset valuationAt, OptionNumericalPolicy policy,
-        bool fallbackDeclared, CancellationToken ct)
+        bool fallbackDeclared, CancellationToken ct) =>
+        Solve(terms, settlement, futures, discountToExpiry, clearingIncrement, valuationAt, policy, fallbackDeclared, ct, latticeCache: null);
+
+    internal static OptionCalibration Solve(FuturesOptionTerms terms, LatticeDecimal settlement, LatticeDecimal futures,
+        LatticeDecimal discountToExpiry, LatticeDecimal clearingIncrement, DateTimeOffset valuationAt, OptionNumericalPolicy policy,
+        bool fallbackDeclared, CancellationToken ct, OptionLatticeCache? latticeCache)
     {
         if (settlement.CompareTo(Zero) < 0)
             throw new MarketDataException("option_input", $"The settlement price must not be negative; got {settlement}.");
@@ -90,7 +95,7 @@ public static class ImpliedVolatility
                 : $"At futures {futures} the tree's range admits no volatility above VolatilityMin {policy.VolatilityMin}.");
 
         LatticeDecimal Price(LatticeDecimal volatility) =>
-            FuturesOptionModels.UnitPrice(terms, futures, volatility, discountToExpiry, valuationAt, policy, ct);
+            FuturesOptionModels.UnitPrice(terms, futures, volatility, discountToExpiry, valuationAt, policy, ct, latticeCache);
         var series = $"{terms.Right} strike {terms.Strike} expiring {terms.ExpiryAt:O}";
 
         var floor = FuturesOptionModels.Floor(terms, futures, discountToExpiry);

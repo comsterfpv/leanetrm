@@ -37,14 +37,14 @@ public sealed partial class AgentTools
         {
             if(tool=="read_workspace_page")members.Exactly("page");else members.Exactly("page","operation");
             var page=members.Text("page",1,64);
-            if(!PageReports.All.Contains(page)&&!(tool=="discover_page_operations"&&page is "all" or IssueReports.Page))throw ToolInput.Invalid();
+            if(!PageReports.All.Contains(page)&&!(tool=="discover_page_operations"&&page is "all" or IssueReports.Page or Perspectives.Page))throw ToolInput.Invalid();
             var operation=tool=="discover_page_operations"&&members.Has("operation")?members.Text("operation",1,128):null;
             return new(Operations[tool=="read_workspace_page"?"workspace.page_v1":"workspace.discover_v1"],new WorkspaceArguments(tool,page,operation,null));
         }
         members.Exactly("operation","inputJson");
         var id=members.Text("operation",1,128);
         if(AssistantOperations.Find(id) is null)throw ToolInput.Invalid();
-        var input=AssistantWorkspace.ParseInput(members.Formula("inputJson"));
+        var input=AssistantWorkspace.ParseInput(members.Formula("inputJson"),tool=="read_page_operation");
         return new(Operations[tool=="read_page_operation"?"workspace.read_v1":"workspace.propose_v1"],new WorkspaceArguments(tool,null,id,input));
     }
     async Task<ToolStep> RunWorkspace(TurnReads turn,TurnTargets targets,string tool,JsonElement input,ToolCall call,WorkspaceArguments arguments,CancellationToken ct)
@@ -62,7 +62,7 @@ public sealed partial class AgentTools
             {
                 // Keep the actual operation permissions in the source set before execution, including a refusal.
                 access=[..access.Concat(AssistantWorkspace.Access(AssistantOperations.RequireRead(arguments.Operation!))).Distinct()];
-                var read=await workspace.Read(turn,arguments.Operation!,arguments.Input!.Value,ct);value=read.Value;
+                var read=await workspace.Read(turn,arguments.Operation!,arguments.Input!.Value,ct,parts:true);value=read.Value;
                 access=[..access.Concat(read.Access).Distinct()];
             }
             else
@@ -77,8 +77,17 @@ public sealed partial class AgentTools
                     value["pageStateSource"]=observed?"question":"unobserved";
                     if(PageReports.SelectedRead(arguments.Page!,selection) is {} selected)
                     {
-                        var selectedRead=await workspace.Read(turn,selected.Operation!,selected.Input!.Value,ct);
-                        value["selectedView"]=selectedRead.Value;access=[..access.Concat(selectedRead.Access).Distinct()];
+                        // The selected read is answered by its outline where it is too large, and a refusal is reported in its
+                        // place, so the rest of the page stays readable.
+                        try
+                        {
+                            var selectedRead=await workspace.Read(turn,selected.Operation!,selected.Input!.Value,ct,parts:true);
+                            value["selectedView"]=selectedRead.Value;access=[..access.Concat(selectedRead.Access).Distinct()];
+                        }
+                        catch(Exception e) when(e is ToolRefusal||Classify(e) is (_,ToolStepEnd.Refusal))
+                        {
+                            value["selectedView"]=JsonNode.Parse(Refusal(e is ToolRefusal refused?refused.Code:Classify(e).Item1!));
+                        }
                     }
                     else if(arguments.Page=="physical_operations"&&SelectedGasDay(selection,turn.Pin) is {} gasDay)
                     {
@@ -153,6 +162,6 @@ public sealed partial class AgentTools
         var content=Bounded(value,CountRows(value),limits)??throw new ToolRefusal("result_too_large");
         return(content,issued);
     }
-    static int CountRows(JsonNode? node)=>node switch
+    internal static int CountRows(JsonNode? node)=>node switch
     {JsonArray array=>(array.Any(n=>n is JsonObject)?array.Count:0)+array.Sum(CountRows),JsonObject obj=>obj.Sum(p=>CountRows(p.Value)),_=>0};
 }

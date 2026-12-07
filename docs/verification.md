@@ -1,9 +1,9 @@
 # Local verification and continuous integration
 
-## Concurrent verification lanes (D528, local)
+## Concurrent verification lanes (D558, PR #474 branch)
 
 Verified on 3 December 2026 on local branch `test-cleanup`, for decision
-[D528](decisions.md#d528--concurrent-verification-lanes-inside-a-job-local-branch).
+[D558](decisions.md#d558--concurrent-verification-lanes-inside-a-job-pr-474-branch).
 The groups ran in a Linux x86-64 container limited to 4 processors, with .NET
 SDK 10.0.402, Node 24.22.0, stock PostgreSQL 19.0 and headless Google Chrome
 158, from a disposable repository holding a copy of the working tree. Every
@@ -83,7 +83,1049 @@ Not established: that two lanes keep these checks inside their limits, and how
 long the groups take with two. Other wall-clock windows of a few seconds remain
 in the native helpers.
 
-## Persisted exchange intake, native observation promotion and workspace (D527, local)
+## P48D `.NET 10` SoA curve DAG & FTR compute kernel (`perf/p48d-soa-ftr-kernel`, PR branch)
+
+Verified on 6 December 2026 on PR branch `perf/p48d-soa-ftr-kernel` (over
+`master` `01733d2` after PR #531 merged Phase 0, P48C Slice 1A, Slice 1A-ext,
+P48B Slice 1B and managed P48A; pending review and merge; not deployed or
+qualified for production; architecture proposal
+[P48](decisions.md#proposed-architecture-p-records) /
+[ftr-scale-architecture-design.md](ftr-scale-architecture-design.md)), in a
+Linux x86-64 virtual machine with 2 logical CPUs (Ubuntu 24.04.5 LTS) and `.NET
+10.0.15` (host SDK `10.0.115` used via an external scratch `global.json`;
+repository `global.json` remains untouched at `10.0.402`). All checks ran in
+Release configuration with synthetic data after code audit, chunked parallel
+optimization, and adversarial edge-case hardening.
+
+| Check | Result |
+| --- | --- |
+| Release builds (`OpenEtrm.Shared.Checks`, `OpenEtrm.MarketData.Checks`, `OpenEtrm.Api.Checks`) | Passed, 0 warnings, 0 errors |
+| `OpenEtrm.MarketData.Checks --p48d-soa` | Passed (**8/8** `FtrSoaKernelChecks`: `CurveTopologyCodec` `ftr_topology_v1` `OETRMT01` round-trip, `LayoutSha256` parity vs `CurveGridSlabCodec.ComputeGridLayoutHash`, arbitrary node numbering Kahn sort, cycle/parent/scale/tenor/duplicate/corrupt-byte/trailing-byte refusals & zero-alloc leaf `CurveDagSoa.CollectAffectedPoints`; `MarketSlabView` direct & absent-ancestor `missing_grid_mark` refusal, grid-hash mismatch, discount/option/policy refusals; end-to-end oracle reconciliation against `RiskEngine.CalculateExact` & `RiskEngine.CalculateBinary64` for linear multi-hub/zone/PNode `+1`/`-1` FTR portfolios and `HeatRateCallInstrument` Kirk spread calls plus 30-digit `LatticeDecimal` Bachelier oracle; intra-hub zero-net-shift cancellation skipping bit-identity across linear/Bachelier with non-skip isolation proofs for lognormal Kirk and `MultiplyScale` curves; `VerifyAcceleratorAgainstBlackBox` parity, `CalculateFullLinearAcceleratedLadder` vs explicit ladder bit-identity, dense materialization, and `1e-12` finite-difference cancellation diagnostics; strict `1T == 2T == 4T == 8T` bit-identity and 5-permutation invariance + parallel exception/cancellation handling; adversarial edge-case parity covering negative `MultiplyScale`, zero-scale legs, pure-linear zero-merge & pure-option fast paths, exact linear+option CSR cancellation, empty portfolio/shocks & fast full-byte/tail-bit mask checks, option validation refusals, low-level binary corruption, `> 2^53` `i64e6` boundary fallback, multi-fault lowest-index parallel determinism across `1T/2T/4T/8T`, `captureDiagnostics` `true` vs `false` bit-identity across `0.05`/`1e-6`/`1e-12`, and verifier mismatch reporting; plus independent adversarial review regressions covering 32-byte 200k-node DoS allocation refusal, lone UTF-16 surrogates, chained `MultiplyScale` shock underflow to `0.0` non-cancellation warning, shocked endpoint `double.MaxValue` overflow on cancelling and non-cancelling spreads, `SoaFactorBookDiagnostic.IsOptionOnlySubBook` mixed-book reconciliation, widened `long` verification pair counts, extreme `1e200`/`1e-200` bump refusals, Kirk NYISO `-1` sign, Bachelier outright `SourcePoint == -1`, and `tau == 0.0` boundaries) |
+| `OpenEtrm.MarketData.Checks` full default suite | Passed (**873** managed core checks passed, including `FtrSoaKernelChecks` 8/8, P48A, P48B, P48C Slice 1A, and `curves-graph-opt`) |
+| `OpenEtrm.Shared.Checks` | Passed (**61** shared temporal checks + all connected graph, user time, bitemporal, `SignedRatio`, `IntegerRounding`, level-plan and moving-average checks) |
+| `OpenEtrm.Api.Checks` (default suite + `--p48b-slab-store` + `--economic-risk-contract`) | Passed (**110** `PASS` assertions across default suite incl. 10 preview adapter checks, `--p48b-slab-store`, and `--economic-risk-contract`) |
+| `OpenEtrm.MarketData.Checks --p48d-bench` (uncontended post-hardening Release, 20,000 nodes × 24m = 480,000 points, 50,000 FTR spreads across 10 books: 40k linear + 10k Bachelier, 2 vCPUs) | Passed: Topology (`578,616 B`) encode `37.96 ms` / decode+SHA-256 `25.92 ms`; Slab (`3,900,064 B`) encode `24.99 ms` / decode+SHA-256 `16.17 ms`; Build `CurveDagSoa 27.23 ms`, `MarketSlabView 47.63 ms`, `PortfolioSoa 158.08 ms`; **Base PV** `1T median = 9.96 ms`, `2T median = 6.93 ms` (target `< 50 ms`, `UnitEvals = 50,000`, `SideEvals = 90,000`); **Full 480k-factor Accelerated Ladder** `1T median = 180.31 ms`, `2T median = 151.29 ms` (target `< 500 ms`, `NNZ = 146,701`, `CurveEvals = 1,037,653`, `UnitEvals = 149,756`, `SkippedCancellations = 5,061`); **1,000-factor Black-Box Ladder** (`2T`, median of 3) `skip=true 8.83 ms` (`UnitEvals = 59,054`, `SkippedCancellations = 954`) vs `skip=false 11.86 ms` (`UnitEvals = 60,962`), bit-for-bit identical; outside-timing oracle (`100` sampled `(factor, book)` pairs) passed (`maxRelDelta = 1.20E-010`, `maxRelGamma = 2.57E-008`, `maxBaseDiff = 0.00E+000`); memory `heapDelta = 56.34 MiB`, `totalAllocAcrossAllRuns = 291.49 MiB`, `processWorkingSet = 190.80 MiB`; see [risk-benchmark.md](risk-benchmark.md) |
+| Standalone boundary & decision-number checks (`python3 tools/check_standalone.py`, `python3 -m unittest tests/test_decision_numbers.py`) | Passed (`13 managed projects; public database driver, pinned TypeScript/browser bundler and presentation components`; `2/2` unit tests OK) |
+
+Hardening items resolved during review on this branch:
+
+- Replaced per-leg/per-slot `Exception?[count]` parallel allocation and
+  per-element delegate dispatch in `FtrSoaEngine` with fixed-chunk parallel loops
+  and lock-guarded minimum-index failure capture (`RunParallelChunksWithScratch`
+  and `EvaluateBaseInternal`), preserving deterministic lowest-index exception
+  propagation (verified across `1T/2T/4T/8T` multi-fault runs) and rethrowing via
+  `cancellation.ThrowIfCancellationRequested()` so inner
+  `OperationCanceledException` instances carrying a different token are never
+  wrapped into `AggregateException`.
+- Converted `ShockSlotOutput` to a compact value type with inline single-book
+  entry storage, merged `AdjointWorkerScratch` `DirectWeights`/`AdjointValues`
+  into one array with reused per-worker scratch lists, added a zero-merge pure
+  linear CSR fast path, added fast byte-mask full-grid validation (with exact
+  first-missing-point `missing_grid_mark` parity across full bytes and tail
+  bits), and added a zero-allocation `EvaluateFiniteDifferenceFast` path proven
+  bit-for-bit identical to `DeterministicBinary64.FiniteDifferenceCheck`
+  (including `CancellationWarningCount`) across healthy, borderline, and
+  `1e-12` cancellation bumps.
+- Guarded `CurveTopologyCodec.Decode` against memory-amplification payloads by
+  enforcing `payload.Length - offset >= nodeCount * 19L` before allocating node
+  arrays or lookup dictionaries, and caught `EncoderFallbackException` in
+  `CurveTopologyCodec.Encode` so lone UTF-16 surrogates raise structured
+  `MarketDataException("curve_topology_node", ...)`.
+- Restricted qualified intra-hub cancellation skipping in `EvaluateCandidateLegs`
+  to genuinely non-zero identical shifts (`dSink != 0.0 && dSink == dSrc`) so
+  chained `MultiplyScale` shock underflow to `0.0` never increments
+  `SkippedCancellations` or suppresses finite-difference cancellation warnings;
+  validated finite shocked sink/source endpoints on both cancelling and
+  non-cancelling spread legs (`numeric_overflow` parity with outright/Kirk legs);
+  guarded zero-scale legs (`Scale == 0.0`) from setting `bookInputsChanged =
+  true`; added explicit `IsOptionOnlySubBook` scope tagging and
+  `TryGetDiagnosticEntry` on `SoaFactorBookDiagnostic` / `FtrSoaLadderResult`;
+  wrapped CSR prefix sums in `checked(...)` and widened
+  `SoaAcceleratorVerificationReport.BookFactorPairsCompared` to `long`; and
+  refused extreme finite-difference bump sizes whose `2*h` or `h^2` denominators
+  overflow or underflow (`risk_bump`).
+
+Remaining limits noted explicitly: database, live HTTP preview, worker, browser,
+pinned SDK `10.0.402` CI, and arm64 cross-architecture bit-identity checks were
+not run locally for this pure managed/docs branch; API/worker persistence wiring
+to feed stored `curve_grid_slabs` and booked FTR trades into `FtrSoaEngine`,
+low-rank factor Monte Carlo, distributed sharding, and production qualification
+remain planned work.
+
+## Gas portfolio input batching and CI placement
+
+The gas portfolio loader now reuses the existing exact-revision composition
+reader in bounded batches. Clean disposable checks passed for gas charges,
+gas compositions (including 33 distinct trades, exact per-trade PV/delta/gamma,
+retained replay and exclusion of a later booking), and retained risk jobs with
+current-authority and publication checks. API, API-check and worker builds had
+zero warnings or errors; managed input-reuse guards passed. The new Python
+helper and changed scopes passed the pinned Ruff and ty checks; existing
+caller diagnostics were compared with the original source and none were added.
+
+[The first PR CI run](https://github.com/zerodrift/leanetrm/actions/runs/47779171751)
+passed nineteen groups. Its gas job completed the new batch regression, the
+original charge/payment checks and the swing preview, then exceeded the
+90-minute job limit during the next delivery-quantity preview's setup. No
+financial assertion or worker input-loading failure was reported in that job.
+The swing preview now runs unchanged in the existing `gas-browser` group. This
+changes job ownership only; all assertions and deadlines remain required.
+
+The runner regression first failed the old ownership. After the move, all 123
+runner and impact-selection checks and all 354 repository unit checks passed.
+An exact comparison with the prior runner retained all 369 complete-gate
+commands and their order, all twenty group names, and every other group's
+command list. Only the swing preview moves from `gas` to `gas-browser`.
+Final updated-head CI, master publication, exact-artifact qualification and
+production rollout remain separate gates.
+
+## Removal of compatibility paths written before D541, continued (`claude/d541-removals-1-11-to-1-14`, PR branch)
+
+Each change is its own commit on this branch, from `master` `26bee07f` after
+PR #524 merged; migration numbers are this branch's. The entries record checks
+run on 6 December 2026: those before the last two ran on the branch of PR #524
+over `master` `b832d871`, before that PR merged; the last two record the upgrade
+from `master` and the checks run on this branch.
+
+- **Surface fits that name no volatility bump basis.** A surface fit's
+  sensitivity selection names its volatility bump basis: the API refuses one
+  that names none, or names it null, with `option_sensitivity_policy`, and
+  admission pins the basis of every fit. A fit pinned without a basis is still
+  planned under the absolute basis. Before the change, the option sensitivity
+  request check failed because a selection that named no basis was accepted,
+  and the volatility surface shock check failed because a fit that named none
+  was compared with a relative default shock as an absolute bump instead of
+  being refused. After it, those checks passed (6 and 4 checks), as did the
+  volatility surface definition check (4 checks), the options strategy request
+  check (8 checks) and the full API checks run (106 checks). The exchange
+  preview check, whose volatility surface check now also requires the refusal
+  of a fit that names no basis or names it null, passed with its browser
+  scenarios (618 checks, including 76 volatility surface browser checks).
+- **Refusal and label wording no release produces.** The page no longer
+  words the refusal codes `recipe_transform`, `custom_curve_coverage`,
+  `custom_curve_operator`, `custom_curve_limit`, `risk_engine_version`,
+  `risk_timeout` and `risk_input_timeout` or the PPA request refusal reason
+  `ppa_terms`, no longer labels the margin requirement source
+  `native_futures_execution_pnl`, and no longer reads a lifecycle outcome's
+  `acknowledgedVersion`. The repository history shows that none of them reaches
+  the page from a current API, database function or worker:
+  `recipe_transform` was last a refusal on 21 October 2026, the requirement
+  source was removed before any release carried it, the custom curve codes,
+  `ppa_terms` and `acknowledgedVersion` were never sent, and the three risk
+  codes are job failures, which the page reads from the failed job, never from
+  a refusal. The refusal, curve model, display label and request refusal unit
+  tests passed (44 tests), with the PPA refusal examples now using current
+  reasons. With this change and the next, the full web suite passed (2,838
+  tests).
+- **Preference saves in an earlier form.** Migration 0502 requires a new
+  preference save to state every member of the current form and lets it
+  collapse every current sidebar group. A save that names no `contractDisplay`
+  or `assistantSearchHistory`, or collapses a group the sidebar no longer has,
+  is refused with `user_preferences_input`. A save recorded in an earlier form
+  still replays its first outcome, and the validator of recorded versions
+  admits every form a release saved. The page reads a saved profile only in
+  the current form; it starts a profile saved in an earlier form from new
+  preferences and saves nothing until a time zone is chosen and saved. Before
+  the change, four preference unit tests failed: profiles without the history
+  search choice or the contract display were read with defaults, a profile
+  collapsing the earlier sidebar's settings menu was read without it, and a
+  profile in an earlier form was applied with its saved time zone. The
+  operating settings check failed because a save that named no contract
+  display was accepted, and the database refused a save that collapsed Risk,
+  Scheduling, Settlements, Reference Data or Administration. After it, those
+  unit tests passed (43 tests in their three files), as did the operating
+  settings check (35 checks, including migration 0502's refusal of a changed
+  helper, the refusal of each earlier form, a save that collapses every
+  current group and the replay of a save recorded in an earlier form). With
+  the two changes above, every restored project built, the check runner unit
+  tests passed (346 tests), as did the preview check (1,600 checks) and, with
+  its browser scenarios, the assistant workspace check (287 checks, including
+  the history search choice saved in the current form).
+- **Option volatility dynamics that a request does not state.** Where the risk
+  catalog offers the choice, a sensitivity or joint request that names none is
+  refused with `vol_dynamics`, and a choice stated elsewhere with
+  `vol_dynamics_policy`; the Risk page and the saved risk definition form start
+  at Sticky strike (v1), shown and changeable. Sticky strike is a fixed term of
+  the parametric, historical and Monte Carlo methods and of price-only trading
+  P&L, named on their results wherever the choice would apply, and migration
+  0503 records it on every saved risk definition version. Each check named here
+  failed before the code it covers: four saved definition unit tests, because
+  the form offered no choice and saved none; the Risk page browser test, because
+  a setup read again for other inputs named the untouched starting value as a
+  choice left out; the sticky moneyness API checks, with the name of sticky
+  strike removed from statistical results as the change's first version had it,
+  because a parametric result on a book with listed options priced from a bound
+  surface did not name it; the P&L page test, because a price-only report naming
+  sticky strike was headed as an option volatility attribution; the assistant's
+  P&L summary check, because the summary left out the vega measure; and the risk
+  results unit test, because the option valuation line named the dynamics by its
+  identifier. After the change they passed, as did the volatility surface sticky
+  moneyness checks (8 managed checks, including a price-only attribution that
+  names sticky strike for its price Greeks and refuses a name its opening
+  scenario does not carry) and the upgrade check (25 checks: migration 0503
+  gives every saved version sticky strike, keeps its other values, books, sizes
+  and save outcomes, and leaves risk jobs as they were, an unfinished one
+  included).
+- **The sticky moneyness API check.** The volatility surface valuation preview,
+  which runs this check and is not part of continuous integration, failed on
+  `master`: since 3 December the check has named a joint scenario convention
+  that no release accepts, and its trading P&L part, which that failure hid,
+  named the trader session's working snapshots in the risk session, which
+  refused them with `snapshot_missing`. Each fix is its own commit. With them
+  and the change above, the preview passed (136 checks), including price-only
+  trading P&L under surface-bound pricing, which names sticky strike on the
+  report and on each price Greek's contributions, and the refusal of a stated
+  choice there.
+- **Upgrade from `master`.** A local harness, not committed, ran `master`
+  `26bee07f` and this branch on one disposable database. The earlier release
+  saved three risk definition versions in its form (two definitions, one
+  revised) and ran each to completion; migrations 0502 and 0503 then applied
+  while a run it had queued was unfinished, and this branch's API and worker
+  took over. This branch read every earlier version as sticky strike with its
+  recorded terms, returned each earlier save's first outcome when it was
+  retried, refused a new save without the choice with `vol_dynamics` and saved
+  one that stated it, and left the queued run unclaimed until its owner
+  cancelled it. Each saved version, run again, gave the factor values the
+  earlier release computed (65 factors in five parts, and 5 in one part for each
+  of the others), naming no dynamics before or after (25 checks). Not covered: a
+  run retried across the restart, since a preview session does not survive the
+  API's restart, and a book where the choice applies, since no preview book run
+  under the definitions' held implied volatility pricing has a curve bound to a
+  surface's ATM volatility.
+- **This branch.** On its final tree every restored project built, and these
+  passed: the API checks (107), the sticky moneyness API checks (8), the
+  assistant workspace API checks (27), the market data checks (839 managed core
+  checks), the sticky moneyness and curve volatility term structure checks (8
+  and 7), the check runner unit tests (349), the database checks for migration
+  0503's upgrade (25), operating settings (35), risk jobs (18), sticky moneyness
+  (19) and curve volatility term structures (52), the standard preview (1,602
+  checks), the risk jobs preview with its browser scenarios (458), the
+  volatility surface valuation preview (136), the exchange preview with its
+  browser scenarios (618), the assistant workspace preview with its browser
+  scenarios (287) and the web suite (2,840 tests). The four projects not
+  restored locally were not built. The page benchmark did not run: it applies
+  the migrations without the database bootstrap, so migration 0185 refuses
+  before any page is seeded, and with the bootstrap added its fixture load is
+  refused with `read_inputs_required` as it records a contract-date version, on
+  `master` as here.
+
+## Removal of compatibility paths written before D541 (local)
+
+Each removal is its own local commit on `claude/laughing-gauss-4bbe79`. None is
+published. The entries record checks run on 5 and 6 December 2026 over `master`
+`7fe1c7ed`, and name each migration by its number after the branch was rebased
+onto `master` `805268d4` on 6 December 2026. The last entry records the checks
+run after the rebase.
+
+- **Gas physical source maps.** A retained gas Instrument requires its complete
+  physical source map; pooled geometry and the maps derived for direct callers
+  are removed. The new source-geometry check failed before the change, because a
+  missing map was accepted. After it, the full managed market-data suite (827
+  checks) passed, as did the managed gas ticket (239 checks), gas payment split
+  and curve mark editor API checks. After adversarial review, a physical
+  lifecycle check pins the refusal of a program that labels two delivery days
+  with one operating day; replacing that refusal with a skip makes the check
+  fail. The full market-data suite then passed again (827 checks).
+- **Direct futures-option event routes.** Exercise, assignment, instructions and
+  expiry are recorded only through Lifecycle. The four direct routes and their
+  request records are removed. Migration 0493 drops the two SQL producers, which
+  had no runtime grant, and the option status read now reports booking operations
+  only. The option Details no longer recovers requests sent to the removed routes,
+  and the trade window has no lifecycle mode. Before the change, the
+  lifecycle-actions check failed because the status read still reported Lifecycle
+  events. After it, that check passed (81 checks, including migration 0493's
+  refusal of a changed status helper). The preview check with the exchange
+  futures and options check, which now probes the removed routes, passed
+  (463 checks), as did the full web suite (2,840 tests). Migration 0493 then
+  took the schema epoch before the advisory lock, as request transactions do,
+  and the lifecycle-actions check passed again (81 checks).
+- **Direct swap settlement writes.** Determinations, payments and net settlements
+  are recorded only through Lifecycle. The three direct write routes, the store
+  methods behind them and the host-facing operations, which only refused, are
+  removed; no schema object goes with them. The trade page no longer restores,
+  checks or names a request kept for the removed routes. Before the change, the
+  scheduled-swap check failed because the removed routes still answered (405,
+  not 404). After it, the scheduled-swap check passed (156 checks, including
+  swap netting, dated-observation settlement and delegated agent settlement),
+  as did the factor swap (96 checks), close-out draft (157 checks) and
+  programmatic API (28 checks) checks and the full web suite (2,837 tests).
+- **Assistant ask history choice and the `turns_v22` runtime.** An ask that names
+  its own `searchHistory` choice is refused as malformed and writes nothing, and the
+  panel no longer restores such a kept ask. Migration 0494 drops the replay-only
+  `assistant.ask_turn` overload, narrows the five turn functions that accepted
+  `turns_v22` beside `turns_v23` to `turns_v23` alone, and refuses to apply while
+  a `turns_v22` turn is queued, running or cancelling.
+  Before the change, the assistant runtime check failed because a `turns_v22` ask
+  was still admitted, the workspace history check failed because an ask carrying
+  the choice was accepted, and the kept-ask unit test failed because the panel
+  restored one. After it, the assistant runtime check passed (362 checks,
+  including migration 0494's refusal of a changed helper and of each unfinished
+  `turns_v22` state), as did the assistant workspace check (112 integration
+  checks) and the full web suite (2,837 tests). After adversarial review, the
+  migration takes the schema epoch before the advisory lock, as request
+  transactions do, and its refusal names the remedy. Its check now also changes
+  each helper's body by one space, its owner and its security mode, covers
+  failed, cancelled and interrupted turns, and requires that afterwards one ask
+  entry point remains and no function names `turns_v22`. The assistant runtime
+  check then passed again (363 checks).
+- **Original agent-version save.** Every agent-version save names its operating
+  role. The `settings/ai/agents/save` route and its request record are removed,
+  the assistant catalog no longer offers that save as a proposal, and the Agents
+  tab no longer offers a request kept for it. Migration 0495 drops the original
+  `assistant.save_agent_version` signature, which recorded no operating role.
+  Before the change, the agent administration check failed because the removed
+  route still answered (405, not 404), the API workspace check failed because
+  the assistant catalog still offered an agent save, the agent settings unit
+  test failed because the page still treated the removed route as an entry form,
+  and the agent settings browser check failed because a request kept for the
+  removed route was still offered. After it, the agent settings unit tests (14
+  tests) and the API workspace check (26 checks) passed, as did the assistant
+  preview check (912 checks, including agent administration), the assistant
+  workspace check (233 checks), the assistant browser check (396 checks), the
+  agent operating-role settings check (67 checks) and the full web suite (2,837
+  tests). After adversarial review, the API workspace check also requires that
+  authorizing a proposal recorded for the removed save is refused as
+  unavailable; with the save restored to the catalog it failed. The agent
+  administration check also requires a first save to record no operating role,
+  and the database to refuse a save that names none or one the settings page
+  does not offer. The API workspace check then passed again (26 checks), as
+  did the assistant preview check (913 checks). Other preview checks that
+  create agents through the shared assistant fixture were not run.
+- **Futures commands without execution brokers.** A futures booking or
+  amendment, or a futures-option booking, that names no clearing broker is
+  refused by the API with `execution_brokers` before anything is written, a
+  retry included. Migration 0496 drops the three signatures that replayed
+  commands accepted before brokers were required, and their admission check.
+  Before the change, the execution broker submission check failed because a
+  booking naming no broker was still sent to a replay signature, and the
+  execution commissions preview check failed because those signatures
+  remained. After it, the execution broker submission check passed, as did the
+  execution commissions preview check (19 execution broker, 27 commission
+  schedule and 25 commission determination checks) and the exchange preview
+  check with its browser scenarios (13 exchange futures, 29 futures option, 37
+  option and 76 volatility surface browser checks). The check runner unit tests
+  passed except the migration chain test, which failed until migration 0490
+  was under this branch (it passed after the rebase). After adversarial review,
+  an amendment outside current working data is refused as such before its
+  brokers are read, as a booking is; the execution broker check failed on that
+  before the fix. The commission regression check now applies 0496 to a
+  database holding a booking, an amendment and an option booking accepted
+  before brokers were required: the old calls no longer exist, a retry naming
+  brokers conflicts without changing stored facts, each sender reads its first
+  outcome through the status reads, and a brokered command still replays. With
+  0496's drops removed, that check failed. After the fixes, the execution
+  broker submission check passed, as did the execution commissions preview
+  check (20 execution broker, 27 commission schedule and 25 commission
+  determination checks) and the commission regression check (all four cases).
+  The exchange preview was not run again after the amendment fix.
+- **Risk job list without a convention filter.** Migration 0497 drops the
+  one-argument `risk.list`; every job list names its convention filter, NULL
+  for all conventions. Before the change, the risk jobs preview check failed
+  because the one-argument list remained. After it, the risk jobs preview check
+  passed with its browser scenarios (457 checks, including 119 risk, 47 risk
+  results workspace, 11 risk at the closes of one date and 177 owned browser
+  checks).
+- **Worker claims that name no operations.** Migration 0498 drops the two
+  `automation.claim_next` signatures that named no operation list. Before the
+  change, the automation database check failed because they remained. After
+  it, the automation database check passed (10 checks), as did the close risk
+  preview check (121 checks) and the pilot close preview check with its browser
+  scenarios (129 checks, including 15 generated pilot close and 15 owned browser
+  checks). The PostgreSQL upgrade check, whose claim now names its list, was not
+  run: it needs a PostgreSQL 18.7 container image that is not present locally.
+- **Margin determination without a delivery continuation.** Migration 0499
+  drops the three-argument `settlement_data.determine_futures_margin`; every
+  determination names its delivery continuation, NULL for none. No released API
+  called it. Before the change, the futures margin journal check failed only
+  because it remained, after its other 38 checks passed through the
+  four-argument form. After it, the journal check passed (39 checks), as did the
+  margin projection-source check (40 checks) and the retained cash margin
+  receipt check (40 checks), which now installs the writer body that migration
+  0275 replaced under the current signature. The cash option value check passed
+  both plain and with its economic consumer and native exercised child (85
+  checks each), and the cash option application check passed with its browser
+  scenarios (91 checks, including 6 per-holding valuation browser checks).
+- **Tool steps recorded without the walkthrough check.** Migration 0500
+  revokes the application's right to call the nine-argument
+  `assistant.record_tool_step`; every tool step is recorded through the
+  ten-argument entry point, which checks a walkthrough's presentation plan
+  and runs the nine-argument recorder with its owner's rights. The agent turn
+  check now records its own tool steps through that entry point and requires
+  that only the recorder's owner may call it. Before the change, the
+  assistant runtime check failed on that requirement after 107 earlier checks
+  had passed. After it, the assistant preview check passed (914 checks,
+  including the runtime's permitted application operations and the check that
+  a stored walkthrough write still reaches the recorder through the entry
+  point).
+- **Permission rules the single-pass dispatch replaced.** Migration 0501
+  drops `security.has_permission_pre_vol_surface_sweeps`,
+  `security.has_permission_pre_lifecycle_jobs` and
+  `security.has_pre_pilot_permission`. Since migration 0475,
+  `security.has_permission` answers in one pass and calls none of them; they
+  called only one another, and only their owner could call them. Before the
+  change, the permission dispatch check failed because all three remained,
+  after its 11 upgrade guard checks passed. After it, the check passed (44
+  checks, including the generated pilot close, volatility surface sweep and
+  lifecycle contexts each dispatching through its own function), with no
+  function of those names left and no function body naming them. The preview
+  check passed with the migration applied (1,598 checks).
+- **Blotter reads that name no booking catalog.** The workspace read, its
+  stream, the asynchronous `trading.workspace.v1` read and the page assistant's
+  read refuse a request that names no booking catalog, or names it null, with
+  `blotter_view`. The asynchronous read refuses it when it is submitted, before
+  it captures anything, and the assistant's operation contract lists the catalog
+  as required with its two values. The preview checks that relied on the
+  omission name `priced_contracts`. Before the change, the preview check failed
+  after 442 checks had passed: a workspace read that named no catalog was
+  answered with the priced catalog. The assistant workspace check failed after
+  130 checks, on an operation contract that described the catalog as optional,
+  and the asynchronous workbench check after 122, on a submission that was
+  accepted. After it, the preview check passed (1,600 checks, including that
+  refusal, the unsupported catalog modes and the replayed trade reads), as did
+  the assistant workspace check (234 checks, including the operation contract),
+  the asynchronous workbench check (144 checks, including the refusal at
+  submission), the demo instruments check (140 checks, including the streamed
+  read's refusals), the desk fields check (208 checks) and the risk jobs check
+  (280 checks, including the connected curve scenarios). The web unit tests
+  passed (2,837).
+- **Process limits version 1.** The API accepts only version 2 process limits.
+  `bounded_process_limits_v1`, which named no recipe preview budget and applied
+  the recipe engine's maximum, is refused when the configuration is read, as
+  are version 2 limits that name no `previewRecipeSampleReferences`. Before the
+  change, the hosted configuration check failed before its first result:
+  version 1 process limits were accepted. After it, the hosted configuration
+  check passed (4 checks, including both refusals and the budget's range), as
+  did the custom-curve preview check (98 checks, with the runner's smaller
+  budget) and the hosted preview check (140 checks). The process limits digest
+  of the check's complete configuration was the same before and after the
+  change. Reading `ProcessLimits.cs` at each of the 340 local `deploy-*` tags
+  confirmed the release ranges the pilot guide names: 156 releases name no
+  process limits, the next 91 accept only version 1 and the 93 newest accept
+  version 2.
+- **Native gas performances without an original publication.** The gas
+  physical attachment store reads `original_publication_order` as a required
+  member of every native performance, which the database reader has supplied for
+  every performance since migration 0300. A performance that names none is
+  refused when the native result is materialized; before, it was read as
+  unpublished. The gas physical known check materializes the unchanged native
+  result, then requires that refusal once one performance's order is removed.
+  Before the change, the check failed after 99 checks had passed, on a
+  performance read that way. After it, the check passed (101 checks), as did the
+  quantity reconciliation check (109 checks), the physical projection check (37
+  checks, including the managed economic and native risk workers) and the market
+  data checks (827 managed core checks, including the physical lifecycle
+  projections, whose synthetic first-revision performances name their own
+  receipts as their original publications).
+- **Check-only fixing bridge.** `PricePublications.PrepareLegacyFixings`, which
+  prepared version 1 index fixings from a final publication release, is removed
+  with its two records. No application path called it: ingestion runs in the
+  database. The price publication checks now call `ValidateRelease`, which the
+  application uses, and passed, as did the market data checks (827 managed core
+  checks). The price publication harness now also requires the database's
+  refusals of a final from a source other than its fixing's and of one published
+  before that fixing, and passed. Every restored project built; the four
+  projects not restored locally name none of the removed types.
+- **After the rebase onto `805268d4`.** That master carries migrations 0490
+  (D542) and 0491 (D543) and the revised D541, so this branch's migrations moved
+  from 0491–0500 to 0493–0501 and its D541 citations no longer mark the revision
+  as pending. Master's trade ledger check read the Blotter without naming a
+  booking catalog; it now names `priced_contracts`, as the other checks that
+  relied on the omission do. Every restored project built; the four not restored
+  locally were not built. The check runner unit tests passed (346 tests,
+  including the migration chain test), as did the market data checks (839
+  managed core checks), the trade ledger check (29 checks), the commission
+  regression check (99 checks, including migration 0496's drops), the
+  lifecycle-actions check (81 checks, including migration 0493's helper guards),
+  the permission dispatch check (44 checks), the automation database check (10
+  checks), the price publication harness, the futures margin projection-source
+  check (40 checks), the gas physical known check (101 checks) and the full web
+  suite (2,837 tests). The preview check passed (1,600 checks), as did the
+  execution commissions preview check (186 checks) and the desk fields check
+  (208 checks). With their browser scenarios, the exchange preview check (618
+  checks), the assistant preview check (1,213 checks, including migration 0494's
+  turn upgrade cases), the assistant workspace check (287 checks), the
+  asynchronous workbench check (160 checks), the shared booking workflow check
+  (169 checks, including the trade ledger's Blotter read) and the scheduled-swap
+  check (258 checks) passed. An independent review of the rebase found no defect
+  in the code, the migrations or their renumbering; it found this section
+  presenting its results as obtained on the rebased branch, which the
+  introduction and the execution broker entry now correct. The other checks
+  named in this section were not run again after the rebase.
+
+## Proposal P48A — `Int128` exact fast path and opt-in `deterministic_binary64_v1` mode (`perf/p48a-int128-binary64`, local branch)
+
+Verified on 6 December 2026 on branch `perf/p48a-int128-binary64` (branched from
+`origin/master` `805268d`, pending review and merge; not deployed or qualified;
+architecture proposal [P48A](ftr-scale-architecture-design.md#2-proposal-p48a--versioned-numerical-modes-int128-exact-path--deterministic_binary64_v1)),
+in a Linux x86-64 virtual machine with 2 vCPUs and .NET 10.0.15 (host SDK
+`10.0.115` used via an external scratch `global.json`; repository `global.json`
+remains untouched at `10.0.402`). All checks below ran after resolving every
+finding from the independent adversarial code review (`0 Critical`, `4 High`,
+`3 Medium`, `4 Low`).
+
+| Check | Result |
+| --- | --- |
+| Release builds (`OpenEtrm.Shared.Checks`, `OpenEtrm.MarketData.Checks`, `OpenEtrm.Rates.Checks`, `OpenEtrm.Api.Checks`, including `OpenEtrm.Shared`, `OpenEtrm.Security`, `OpenEtrm.MarketData`, `OpenEtrm.Rates`, `OpenEtrm.Automation`, `OpenEtrm.Api`) | Passed, 0 warnings, 0 errors |
+| `OpenEtrm.Shared.Checks` (including expanded `IntegerRoundingChecks` `Int128` parity across `Int128.MinValue`/`Int128.MaxValue` and `SignedRatioChecks` `Int128` boundary promotion/demotion, canonical `Equals`/`GetHashCode`, `TryScaleToInt128`, and 0-byte allocation assertion) | 61/61 passed |
+| `OpenEtrm.MarketData.Checks --p48a-numerics` (`ExactDecimalInt128Checks` 5/5 + `DeterministicBinary64Checks` 9/9) | 14/14 passed: exhaustive 25×25 `BigInteger` oracle parity across `0`, `±1e-18`, `±Int128.MaxValue`, `Int128.MinValue`, promotion to `10^24 - 1e-18` and canonical demotion, `Parse`/`TryParse`/`ToString`/`TryFormat`, `ExactMoney`/`ExactUnitPrice`/`ExactQuantity` interop (`ExactMoney.FromRatio(default)` refusal), 0-byte heap allocation (`GC.GetAllocatedBytesForCurrentThread() == 0`); 0.5-ULP `FromExact`/`FromRatio` boundary conversions & overflow refusals, pure-IEEE-754 `Exp`/`Log`/`NormalPdf`/`NormalCdf` (`< 1e-15` abs error across 461 points in `[-11.5, +11.5]` vs 30-digit `LatticeDecimal` oracle, strict `BitDecrement`/`BitIncrement` monotonicity across all 13 branch boundaries), Bachelier spread options (negative, zero/ATM, positive, deep-ITM/OTM, intrinsic limit, put-call parity, overflow refusals), Black-76 and Kirk kernel & portfolio oracles (including extreme `LogRatio` fallback, `IntrinsicFallback`, `StickyMoneynessModel` + `WithLayer`), multilevel Hub→Zone→PNode basis swap portfolio oracle (`bin.GraphWork == exact.GraphWork`), bit-for-bit identical parallel (`1, 2, 4, 8` threads) and 5× position-permutation reductions, explicit `unsupported_numerical_policy` / `side_market_inputs` / `side_payment_factors` / `option_inputs` / `option_context` refusals, `CancellationToken` threading + multi-fault lowest-index exception determinism, and overflow-free finite-difference cancellation diagnostics including affected-book total cancellation |
+| `OpenEtrm.MarketData.Checks` full default suite + targeted regression suites (`--p48c-csr-dispatch`, `--phase0-performance`, `--unit-reuse`, `--vol-surface-shocks`, `--vol-surface-sticky-moneyness`, `--vol-surface-model-slice-vegas`, `--curve-vol-term-structures`) | **853/853** default managed core checks passed; all 7 targeted regression suites passed |
+| `OpenEtrm.Rates.Checks` | 94/94 passed |
+| `OpenEtrm.Api.Checks` (`--economic-risk-contract`, `--option-sensitivity-request`, `--currency-contracts`, `--instrument-side-presentation`, `--vol-surface-shocks`, `--vol-surface-sticky-moneyness`, `--vol-surface-model-slice-vegas`, `--curve-vol-term-structures`, `--option-position-analytics`) | All 9 suites passed |
+| `python3 tools/check_standalone.py` | Passed (13 managed projects; dependency boundary intact) |
+| Uncontended Release benchmarks (`--risk-benchmark` and external 250-node × 12m FTR / option harness on 2-vCPU X64 `.NET 10.0.15`) | All 8 `--risk-benchmark` workloads passed with 100% identical `optimizedWork` counters (e.g., `multi_strike_shared_floating_swaps` `20.39 MiB` vs `22.45 MiB`, `24m basis` `80.63 MiB` vs `84.38 MiB`); `ExactDecimal` inline `Int128` addition measured `16.79 ns/op, 0 B/op` (vs `178.24 ns/op, 40 B/op` on `master`, 10.6× faster); on 250 nodes × 12m (2,497 unique FTR swaps, 2,000 real connected bumps = 4,001 scenarios), `RiskEngine.CalculateBinary64` completed in `506.8 ms` (1 thread, `0.253 ms / 0.122 MiB` per bump) and `400.9 ms` (2 threads, `0.200 ms/bump`), bit-identical `1T == 2T`, max delta difference vs `CalculateExact` `1.182e-11`, exact `GraphWork` parity (`EvaluatedNodes = 12,848`); pure IEEE-754 `DeterministicBinary64.BachelierOptionPrice` `0.292 µs/eval` and `KirkSpreadCallPrice` `0.240 µs/eval` (`0 B` over 1M evals, ~520× faster than `LatticeDecimal` Kirk) |
+
+Independent adversarial review inspected all modified and new files and surfaced
+`0 Critical`, `4 High` (`H1`–`H4`), `3 Medium` (`M1`–`M3`) and `4 Low`
+(`L1`–`L4`) findings (verifying `ExactDecimal`, `SignedRatio`,
+`IntegerRounding`, `FromExact`/`FromRatio`, `CanonicalSum`, `Exp`, `Log` and
+`NormalPdf` solid), all resolved and regression-tested above:
+
+- `H1` (`DeterministicBinary64Risk.cs`): sampled `upScenario.Work` and
+  `downScenario.Work` after evaluating all portfolio groups on
+  `upMarket`/`downMarket` so `GraphWork` and per-factor `UpWork.Graph` /
+  `DownWork.Graph` match `CalculateExact` identically.
+- `H2` (`FinancialSwaps.cs`, `PaymentSchedules.cs`): refused `authority is null`
+  on floating swap terms with `side_market_inputs` (never bypassing
+  `PeriodPriceSelector.Admit`), shared full `SidePaymentSchedule.ResolveFactors`
+  validation (duplicate/missing keys, enum/payment-day checks, `Undiscounted`
+  unit factor, `CurrencyDefault` `RateDefinition`), and enforced
+  `contract.Dependencies.Contains` + `contract.Time.Require`.
+- `H3` (`FuturesOptions.cs`): reused `Binding(unitContext)` (`Series` and
+  `DiscountToExpiry` parity), enforced explicit `DayCount == ActualOver365FixedInstant`,
+  enforced `futures > 0 && discount > 0` across all calibration modes including
+  `IntrinsicFallback`, wrapped residual parsing in `RequireFinite`, enforced
+  runtime `DiscountToExpiry` parity, and switched exhaustively over
+  `binding.Calibration`.
+- `H4` (`DeterministicBinary64.cs`): guarded intermediates (`signedMoneyness`,
+  `stdDev`, `floor`, `shortShare`, `offset`, `variance`, `deviation`) with
+  `RequireFinite`, and added overflow/underflow-safe `LogRatio(a, b)` fallback
+  (`Log(a) - Log(b)`) in `Black76Price` and `KirkSpreadCallPrice`.
+- `M1` (`FinancialSwaps.cs`, `FuturesOptions.cs`, `HeatRateCallOption.cs`,
+  `DeterministicBinary64Risk.cs`): delegated `CompileBinary64` onto owning
+  instrument/side types, verified declaration length/ID/discount-key alignment,
+  and reconciled `.ToUnitPriceExact()` on option and HRCO underlyings.
+- `M2` (`DeterministicBinary64.cs`, `DeterministicBinary64Risk.cs`): threaded
+  `CancellationToken` through `CanonicalSumParallel`, `ReduceBooks` and
+  `CollectAffectedScopes`, and added `RunParallelDeterministic` so multi-fault
+  parallel runs deterministically rethrow the lowest-index exception matching
+  sequential execution.
+- `M3` (`DeterministicBinary64.cs`, `DeterministicBinary64Risk.cs`): computed
+  `DeltaDigitsLost`/`GammaDigitsLost` via overflow-free
+  `(Log(magnitude) - Log(absDiff)) * InvLn10` and passed per-book
+  `inputsChanged` to surface affected-book total cancellation (`>= 16` digits)
+  while keeping unaffected books warning-free.
+- `L1`–`L4` (`DeterministicBinary64.cs`, `ExactMoney.cs`,
+  `ExactDecimalInt128Checks.cs`, `DeterministicBinary64Checks.cs`): replaced
+  `NormalCdf` central/tail split with clean-room `[0,1]`/`[1,2]`/`[2,4]`/`[4,8]`
+  exact-affine Chebyshev intervals (strictly bit-adjacent monotone across all 13
+  boundaries), guarded `ExactMoney.FromRatio` against non-positive denominators,
+  cleaned minor test comments/dead variables, and added full regression tests.
+
+Remaining limits noted explicitly: uncontended `--risk-benchmark` runs were
+deferred to sequential coordinator measurement; database, live HTTP API, worker,
+browser, pinned SDK `10.0.402` CI, and cross-architecture arm64 hardware checks
+were not run locally for this managed-numerics branch; persisted job-receipt
+wiring for `deterministic_binary64_v1` and first-class FTR `Side` definitions
+remain planned work.
+
+## Curves, graph overlays and parallel multi-bump risk optimizations (`perf/curves-graph-opt`, PR branch)
+
+Verified on 6 December 2026 on PR branch `perf/curves-graph-opt` (branched from
+`origin/master` `805268d`, pending review and merge; not deployed or qualified;
+architecture proposal [P48](decisions.md#proposed-architecture-p-records) /
+[ftr-scale-architecture-design.md](ftr-scale-architecture-design.md)), in a
+Linux x86-64 virtual machine with 2 vCPUs and .NET 10.0.15 (host SDK `10.0.115`
+used via an external scratch `global.json`; repository `global.json` remains
+untouched at `10.0.402`). All checks below ran after resolving every finding
+from the independent adversarial code review (0 Critical, 0 High, 3 Medium,
+5 Low).
+
+| Check | Result |
+| --- | --- |
+| Release builds (`OpenEtrm.Shared.Checks`, `OpenEtrm.MarketData.Checks`, `OpenEtrm.Rates.Checks`, `OpenEtrm.Api`, `OpenEtrm.Api.Checks`) | Passed, 0 warnings, 0 errors |
+| `OpenEtrm.Shared.Checks` (including **24/24** `DependencyPlanChecks`: compact inline sparse overlay `<= 2,000 B` / single-node `WithOffset <= 600 B` on 1,000,000-node plan, 64-node multi-offset bit-0..63 `PopCount` indexing and 65-node multi-seed mid-BFS promotion, nested sparse-on-broad / broad-on-sparse layers and `O(k)` sparse-on-broad shift setup, concurrent cold reads and cancellation/validation rollback; plus 11 user time, 1 retained timezone, 1 connection budgets, 4 bitemporal, and 61 shared temporal checks) | Passed |
+| `OpenEtrm.MarketData.Checks` full default suite | Passed (**845/845** managed core checks, including 6/6 `CurvesAndGraphOptimizationChecks`, 6/6 `Phase0PerformanceChecks`, and 6/6 `InvertedCsrRiskDispatchChecks`) |
+| `OpenEtrm.MarketData.Checks` targeted suites (`--curves-graph-opt`, `--p48c-csr-dispatch`, `--phase0-performance`, `--connected-curves`, `--connected-scenarios`, `--connected-recipes`, `--connected-portfolios`, `--unit-reuse` 7/7, `--vol-surface-shocks` 8/8, `--vol-surface-sticky-moneyness` 8/8, `--vol-surface-model-slice-vegas` 8/8, `--curve-vol-term-structures` 6/6, `--joint-scenario-risk` 19/19, `--temporal-bindings` 10/10, `--curve-engine-cutover`, `--interval-parallel`) | All 16 suites passed (`--curves-graph-opt` verified byte-for-byte UTF-8 JSON and SHA-256 parity across all 8 `ManifestId` expression kinds including `ConnectedRecipeProjection` with `PointDate != null` and `ConnectedRecipeSchedulePin`, Unicode/apostrophe escaping, `ConnectedScenario.Id` across all shift/clock/vol modes, `CurveModel.Compile` `CurvePointKey`, `ConnectedIdentity.Digest`/`Id` independent serializer oracle, `StreamingSha256Json` re-entrancy/exception/buffer-discard cleanup, `ConnectedCurvePlan.TargetIndex` caching + `Prepare`/`EvaluateNode`/`ValidateNode` refusals, 100-node × 12-month multi-currency FTR spread oracle + `Books`/`Holdings` parity, single-shift multi-point `ParallelCurveTarget`, and 1-thread vs 4-thread `CalculateExactCore` bit-identity across FTRs, stressed depth-1 parent, sticky-moneyness options + curve/vol bumps, mid-run parallel cancellation, mismatched-token OCE propagation, and deterministic first-exception ordering across 8 trials) |
+| `OpenEtrm.Rates.Checks` | 94/94 passed |
+| `OpenEtrm.Api.Checks` (`--economic-risk-contract`, `--option-sensitivity-request`, `--currency-contracts`, `--instrument-side-presentation`, `--vol-surface-shocks`, `--vol-surface-sticky-moneyness`, `--vol-surface-model-slice-vegas`, `--curve-vol-term-structures`, `--option-position-analytics`) | All 9 suites passed |
+| Standalone boundary (`python3 tools/check_standalone.py`) | Passed (`13 managed projects; public database driver, pinned TypeScript/browser bundler and presentation components`) |
+| Uncontended Release benchmarks (`--risk-benchmark`, `--connected-graph-benchmark`, and external 250-node × 12m FTR scaling harness on 2-vCPU X64 `.NET 10.0.15`) | All 8 `--risk-benchmark` workloads passed with 100% identical `optimizedWork` counters (`distinct` 10,001-node graph `2,426.77 ms` / `551.84 MiB` vs `683.03 MiB` on `master`, −19.2% alloc; 24m basis `297.20 ms` / `75.28 MiB` vs `84.38 MiB`, −10.8% alloc); 1,000,001-node `--connected-graph-benchmark` reduced `sparse_overlay` `3,280 B -> 584 B` (5.6×), `sparse_evaluation` `2,160 B -> 32 B` (67.5×), and `nested_evaluation` `4,232 B -> 40 B` (105.8×); external 250-node × 12m (4,848-node, 2,497 unique FTR swaps, 2,000 real connected bumps = 4,001 scenarios) harness reduced `CurveModel.Compile` `161.8 ms / 16.6 MiB -> 92.2 ms / 5.6 MiB`, `ConnectedCurves.Compile` (SHA-256 manifest) `521.3 ms / 111.1 MiB -> 377.5 ms / 15.3 MiB` (7.26× less alloc), and 2,000-bump `CalculateExact` `2,433.4 ms (0.96 ms / 0.31 MiB/bump) -> 1,761.8 ms (0.59 ms / 0.15 MiB/bump)` |
+
+Independent adversarial code review findings resolved on this branch:
+
+- `M1` (`ConnectedCurves.cs`): added `Volatile.Read` acquire fences on lazy `TargetIndex` and `InputEvidence` publication in `ConnectedCurvePlan` for weak-memory-model (ARM64) safety.
+- `M2` (`ConnectedPortfolioRisk.cs`): replaced bare `throw;` with `cancellation.ThrowIfCancellationRequested();` in the `Parallel.For` `OperationCanceledException` handler so an inner OCE carrying `CancellationToken.None` or another token is never wrapped into `AggregateException`.
+- `M3` (`PaymentSchedules.cs`, `OpenEtrm.Api/PpaReads.cs`): documented the concurrent-read thread-safety contract on `ISideDiscounting` (`Resolve` / `ResolveForValuation` may be invoked concurrently across sibling risk bumps) and changed `PpaDiscounting.Inputs` to `ConcurrentDictionary` as defense-in-depth.
+- `L1` (`ConnectedScenarios.cs`): reused the `ResolveTarget` result when `shifts.Length == 1` resolves to multiple points (`ParallelCurveTarget` / `DeliveryBucketCurveTarget`) instead of resolving twice.
+- `L4` (`CurvesAndGraphOptimizationChecks.cs`): replaced placeholder `ConnectedIdentity.Digest` assertion with a full independent `JsonSerializer.SerializeToUtf8Bytes` oracle; upgraded parallel cancellation checks to trigger mid-run strictly inside `Parallel.For` (both normal cancellation and M2 mismatched-token OCE); added `StreamingSha256Json` re-entrancy, mid-write exception and `> 64 KiB` buffer-discard checks, Unicode/apostrophe escaping parity, and `ConnectedRecipeProjection` with `PointDate != null` and `ConnectedRecipeSchedulePin`.
+- `L5` (`docs/ftr-scale-architecture-design.md`, `docs/plan.md`, `docs/verification.md`): recorded PR branch scope, verification evidence, and uncontended Release benchmark numbers without overclaiming qualification.
+
+Remaining limits noted explicitly: database, live HTTP API, worker, browser, and pinned SDK `10.0.402` CI checks were not run on this branch; interval-backed portfolios (`prepared.IntervalBasis is not null`) remain sequential because `IntervalPriceResolver` shares mutable base caches.
+
+## Deterministic relation grants (0517, branch verification)
+
+Verified on 6 December 2026 on macOS with unmodified PostgreSQL 19.0. The new
+`tools/check_relation_grant_order.py` first failed on the existing unordered
+`market_data.fx_curves` grants. With migration 0517, two independently created
+clusters whose role identities differ produce identical complete schema
+fingerprints. Across the correction, every application relation retains its
+owner, privilege/grantor/grant-option set, row-security settings and exact column
+ACLs. Repeating the migration produces the same schema dump. Non-owner grant
+options, PUBLIC grants and column ACLs refuse atomically, including retention of
+a preceding relation's deliberately different grant order.
+
+`tools/check_trade_ledger.py` also passed: booked futures and their official
+views retain the same rows, owners and privileges; unofficial copies remain
+excluded, and a subsequent booking takes the next reference. Both checks used
+owned disposable clusters which the harness removed. All 348 repository Python
+unit tests, the pinned Ruff lint/format checks and the type check passed.
+CI, merge, attested release qualification and deployment remain separate evidence
+gates.
+
+## Native FX workspace, FX tables, reporting-currency translation and regional foundations (`fx-native-and-regional-foundations`, PR branch)
+
+Verified on 6 December 2026 on branch `fx-native-and-regional-foundations`
+(rebased cleanly onto `origin/master` `9ceaf52`, pending review and merge; not
+deployed; decisions
+[D552](decisions.md#d552--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace)
+and
+[D553](decisions.md#d553--positive-quote-multipliers-across-regional-commodity-modules-captured-iana-dst-gas-day-clocks-and-multi-currency-display-hygiene)),
+in a Linux x86-64 virtual machine with .NET SDK `10.0.402`, Node.js `v22.23.5`,
+Python `3.12.16`, PostgreSQL `19.0`, and headless Google Chrome `158.0.8127.36`.
+All database, live HTTP API, and browser checks ran against isolated disposable
+PostgreSQL 19 clusters and synthetic fixtures after resolving every finding from
+the independent adversarial review.
+
+| Check | Result |
+| --- | --- |
+| Locked restores & builds (`dotnet restore --locked-mode` across all 7 managed projects; `dotnet build` for `src/OpenEtrm.Api`, `src/OpenEtrm.Worker`, `tools/OpenEtrm.Seed`; `npm --prefix web run build` — re-verified after rebase onto `9ceaf52`) | Passed, 0 warnings, 0 errors |
+| Managed core & domain suites (`OpenEtrm.Shared.Checks`, `OpenEtrm.Rates.Checks`, `OpenEtrm.MarketData.Checks` default suite + `--fx-reporting` + `--regional` + `--spread-options` + `--unit-reuse`) | Passed: `OpenEtrm.Shared.Checks` (`61` checks); `OpenEtrm.Rates.Checks` (`98` checks including `FxTablePortfolioChecks` live `ConnectedScenario` `RepriceInScenario` and guard checks); `OpenEtrm.MarketData.Checks` full default suite + `7` FX table/scenario/recipe/SpotRate/overlap/canceling-leg checks + `3` FX reporting checks + `6` regional checks (including `GasChargeSides.LumpSumDay` parity with SQL `0519` across AECO/NAESB/NBP/TTF clocks) + `21` spread-option checks + `7` unit-reuse checks |
+| Managed API suites (`OpenEtrm.Api.Checks` `--schedules`, `--currency-contracts`, `--fx-reporting-selection`, `--pnl-time`, `--structured-power`, `--power-hedge`, `--instrument-side-presentation`, `--economic-risk-contract`, `--exchange-connectors`, `--lng-certified-commands`) | All 10 suites passed (including `239` gas ticket checks, `16` curve definition checks, `RetainedSideCompositionChecks` verifying LNG `multiplier = 0.01` `FixedPerCargo` cancellation, and explicit CIP/FX-table reporting selection checks) |
+| Live PostgreSQL 19 populated D541 upgrade check (`python3 tools/check_fx_and_regional_upgrade.py --pg-bin /usr/lib/postgresql/19/bin` — re-verified after renumbering over `0492` on `9ceaf52`) | Passed (exit 0): zero-drift `0492 -> 0493 -> 0494` populated upgrade; RLS storage refusal on all 6 new tables; FX table RBAC, immutability, D238 replay/conflict, and D375 cutoff visibility; currency discount defaults + sealed draft-revision refusals; captured IANA gas-day DST clocks (`gas_day_boundary`, `gas_lump_sum_end_day`, and 5 patched SQL functions including 16-arg `trading.require_gas_program_shape`); sub-unit `0.01` `uk_nbp_pence` refused pre-`0519` and accepted post-`0519`; disposable cluster removed |
+| Adjacent PostgreSQL 19 SQL regression suites (`check_heat_rate_call_storage.py`, `check_gas_storage_contract_storage.py`, `check_spread_mark_storage.py`, `check_curve_marks.py`, `check_gas_pricing.py`, `check_lng_certified_cash.py`, `check_indexed_crude.py`, `check_exchange_intake.py`, `check_reference_schema.py --market --security`) | All 9 suites passed (exit 0), including `173` combined reference/market/security schema checks |
+| Live HTTP API + PostgreSQL 19 FX workspace end-to-end check (`python3 tools/run_preview.py --pg-bin /usr/lib/postgresql/19/bin --dotnet /home/antigravity/.dotnet/dotnet --no-build --fx-workspace-check` — re-verified over `0001..0494` on `9ceaf52`) | Passed (exit 0): full `0001..0494` upgrade-guard matrix + all 7 live HTTP check groups (viewer 403 RBAC; JSON & CSV save, D238 replay/409 conflict/409 stale, 422 inverse guard, D375 cutoff isolation; exact money, forward `valueDate`, `/api/fx/tables/paths`, triangulation prompt + explicit legs, AECO `CAD/GJ -> USD/MMBtu`, UK NBP `p/therm -> EUR/MWh`; dated cash forward nominal `1220` vs spot `1250` + fail-closed missing path; currency discount defaults RBAC/D238/revert; Blotter pivot refusal + native `10 USD` execution P&L translated via FX table Rev 2 to `8 EUR`; Portfolio Risk `fx_risk_job_unsupported` refusal + `tableName='Synthetic desk FX table'` + exact central-diff EUR/USD Delta `-128008192524321557/20000000000000000` and Gamma `+1024065540194573/100000000000000`); disposable cluster removed |
+| Full frontend unit suite & targeted headless Google Chrome browser checks (`npm --prefix web test`; `CHROME_BIN=/usr/bin/google-chrome node --test ...`) | Passed: `1,916/1,916` full Node frontend unit tests (`0` failed); plus `252/252` real headless Chrome browser checks across all modified views (`156` across `fx-workspace-browser`, `pnl-view-browser`, `account-read-refresh`, `navigation-groups`, `readable-labels*`, `risk-report*`, `risk-results*`, `exchange-intake*`; `72` post-final-edit re-run across `gas-billing-browser`, `structured-power-browser`, `fx-workspace-browser`, `pnl-view-browser`; and `24` across `rec-forward-browser`, `gas-storage-view-browser`, `crude-indexed-browser`, `risk-results-view-browser` — `0` failed, `0` skipped) |
+| Full repository Python unit suite, decision-number uniqueness, settlement specs, deployment/standalone/browser-harness checks & pinned ruff/ty | Passed: `347/347` `tests/test_*.py` (`OK`), `specs/settlement`, `tools/check_standalone.py` (`13` managed projects), `tools/check_deployment.py`, `tests/browser/*.test.mjs` (`66` pass, `0` fail); post-rebase `test_decision_numbers`, `test_check_all`, `test_migration_identity`, `test_ci_impact`, `test_public_routes` (`OK`); and `0` `uv run --locked ruff check`, `ruff format --check`, and `ty check` findings on `tools/check_fx_and_regional_upgrade.py`, `tools/check_fx_workspace.py`, and modified blocks of `tools/check_all.py` and `tools/run_preview.py` |
+
+An independent adversarial review (`C1`–`C3`, `H1`–`H5`, `M1`–`M4`, `L1`) inspected
+all SQL migrations, managed domain/API/risk changes, TypeScript presentation, and
+documentation, and verified all 13 findings closed across two verification passes:
+
+- `C1` (`0519_regional_multipliers_dst_and_power_currencies.sql`): switched `0519`
+  from the 15-argument wrapper to the live 16-argument post-`0405`
+  `trading.require_gas_program_shape` overload and fixed the `gas_running_amendment_refusal`
+  clause so captured DST clocks govern schedule generation and amendments.
+- `C2` (`CustomCurves.Published.cs`, `CustomCurves.cs`): passed `publishedVersions`
+  on all four `Inputs(...)` call sites (`CollectObservations`, `ValidateRoot`,
+  `Topology`, `Definition`) and gated FX table loading on `collectObservations is null`.
+- `C3` (`FxWorkspaceStore.cs`, `TradeReads.cs`): hydrated `InputFrame` via
+  `MarketCloses.Hydrate` with `ContextId` bound before `MarketInputSelection.Root`,
+  replaced unsafe JSON/column lookups, and enforced `blotter_reporting_fx_pivot`
+  before `blotter.Read`.
+- `H1`–`H5`: guarded overlapping/canceling `FxShift` legs (`ConnectedScenarios.cs`,
+  `ConnectedCurves.cs`); reverted `ExchangeIntakeStore.cs` and SQL exchange-intake
+  multiplier policy to `q_multiplier IS DISTINCT FROM 1` with unambiguous `gj`/`gigajoule`
+  alias only; required explicit positive `quoteMultiplier` on `LngCertifiedCashContract.Ratio`
+  so `FixedPerCargo` cancels sub-unit multipliers without scaling `CertifiedEnergy`;
+  enforced sealed reference-revision guards (`0518`); and enforced direct D375 `cut`
+  visibility filters on FX table/fixing/discount-default reads (`0518`).
+- `M1`–`M4`, `L1`: permitted mixed T+1/T+2 spot dates under `fx_table_spot_only_v1`
+  while rejecting non-spot rows (`0518`, `FxObservedTable.cs`); separated `SpotRate`
+  and empty-`fxSource` same-currency unit-only `fx_convert` (`RecipeEngine.cs`);
+  aligned `GasChargeSides.LumpSumDay` with SQL `0519` `ref_data.gas_lump_sum_end_day`
+  at `coverage_to`; sent explicit `knowledgeMode: 'at'` on all `knownAt`-pinned UI
+  requests (`fx-workspace.ts`, `pnl-view.ts`) and rendered backend `displayCode` on
+  ambiguous-path errors; and hardened post-lock deadline and `source_event_id` checks
+  in `0518`.
+
+Not run locally / remaining scope: direct `tools/check_all.py` wrapper invocation
+across all 20 CI groups (local VM runs Node `v22.23.5` while `.node-version` pins
+`v24.22.0`; GitHub Actions CI executes the full 20-group matrix on PR), unrelated
+live preview/browser checks, hosted deployment, and deferred Phase 4 work
+(cross-currency `SidedInstrument` legs, cross-currency correlation marks and
+`CorrelationShift`, Black-76 quanto/compo/cross-currency HRCO, durable `risk.jobs`
+FX overlays, bookable FX hedges, and live Canadian/European market-data feed
+collectors).
+
+## Decision number uniqueness (local)
+
+Verified on 6 December 2026 over `master` `b832d871`, local and unpublished, with
+Python 3.13 on macOS. `tests/test_decision_numbers.py` failed on the unrepaired
+record, naming D363 at lines 283 and 4011 and D429 at lines 6990 and 7048 of
+`docs/decisions.md`, while its synthetic-record case passed. After the later
+decision of each pair became D546 and D547, both of its tests passed, as did all
+348 repository Python unit tests (`python -m unittest discover -s tests -p
+'test_*.py'`). `ruff check`, `ruff format --check` and `ty check`, at the
+versions `uv.lock` pins, passed on the new file. Each link the renumbering
+changed resolves to a heading of its target document. The check has not yet run
+on hosted runners.
+
+## P48B packed FTR curve-grid slabs, partitioned/BRIN interval storage, statement-level triggers and typed binary reads (`perf/p48b-curve-grid-slabs`, PR branch)
+
+Verified on 6 December 2026 on PR branch `perf/p48b-curve-grid-slabs` (pending
+review and merge; not deployed or qualified for production; architecture
+proposal [P48](decisions.md#proposed-architecture-p-records) /
+[ftr-scale-architecture-design.md](ftr-scale-architecture-design.md)), in a
+Linux x86-64 virtual machine with 2 vCPUs, stock PostgreSQL `19.0` (`--with-lz4`),
+Python `3.12`, and .NET 10 (host SDK `10.0.115` used via an external scratch
+`global.json`; repository `global.json` remains untouched at `10.0.402`). All
+checks below ran after resolving every Critical, High, Medium and Low finding
+from independent adversarial security/SQL/codec review against isolated
+disposable PostgreSQL 19 clusters with synthetic data.
+
+| Check | Result |
+| --- | --- |
+| Release builds (`OpenEtrm.MarketData`, `OpenEtrm.MarketData.Checks`, `OpenEtrm.Api`, `OpenEtrm.Api.Checks`) | Passed, 0 warnings, 0 errors |
+| `OpenEtrm.MarketData.Checks` default suite + `--p48b-slab-codec` | **844** managed core checks passed (including 5/5 `CurveGridSlabCodecChecks`: exact 64-byte `OETRMG01` header offsets, immutable `EncodedCurveGridSlab.Payload`, expected-dimension & transposed `2×3` into `3×2` refusals, LSB-first validity bitmask & row-major `int64 * 10^-6` layout, quoted-zero vs. explicit `missing_grid_mark` absence refusal, `ExactDecimal` parity / `precision_loss` / `numeric_range` guards, corruption guards, and 20,000 × 24 = 480,000-point `3,900,064 B` slab encode `19.39 ms` / decode+SHA-256 `18.18 ms`) |
+| `OpenEtrm.Api.Checks` (`--p48b-slab-store`, `--preview-data`, `--read-references`, `--curve-mark-editor`, `--async-reads`) | All 5 suites passed (including typed binary `PreviewDatabase.FormatObservationRowJson` exact wire parity against `ReferenceJson.PreserveNumericLexemes`, `CurveGridSlabStore` null guards, and 46/46 `--preview-data` checks) |
+| Native PostgreSQL 19 + live C# `CurveGridSlabStore` suite (`python3 tools/check_curve_grid_slabs.py --pg-bin /usr/lib/postgresql/19/bin --dotnet /usr/lib/dotnet/dotnet --api-checks-dll .../OpenEtrm.Api.Checks.dll`) | **34/34** checks passed (exit 0): D541 predecessor drift & missing-helper refusals on all 10 guarded helpers; clean `0491 -> 0492` upgrade on populated multi-month + Dec-9999 `power_data.prices` and `market_data.interval_series_values` with 100% row preservation, `*_p_default` routing & default-occupied refusals, monthly RANGE partitioning + `BRIN(pages_per_range=32)`, surviving incoming FK on `settlement_data.meter_finality_heads`, forced RLS across every table/partition, and single-partition pruning; `curve_grids` / `curve_grid_slabs` / `curve_grid_slab_publications` / `curve_grid_slab_knowledge_receipts` `READ COMMITTED` guard, concurrent cross-date catalog-global `publication_order` journal, `openetrm_risk_worker` service-revocation & attempt-lease fences (`risk_worker_service` + `risk.require_worker_attempt()`), D282 set-based RLS, D375 commit-certified cutoffs + hidden-revision + same-xact publish/read safety, installation-operator-only (`automation.operator('ManageInfrastructure')`) DDL + `vol_surface_close_sweep_v1` scope triggers, full SQL binary header/LE-dimension/trailing-mask validation (incl. `2×3` into `3×2`), preliminary-after-final refusal, `read_curve_grid_slab_headers` immediate certification & `openetrm_runtime` partition pruning, and 120k-pt LZ4 storage (`raw=975,064 B`, `stored=31,378 B`, `31.07x`); statement-level `guard_definition`, `guard_observation`, and `z_record_market_observation` (invalid rows rejected without blocking on `730849102`); D469 `postgresql_upgrade_data_digest()` (`relkind IN ('r','p')`) & `prepare_postgresql_upgrade` `xid8` inventory classification; and live C# `CurveGridSlabStore` + typed binary `PreviewDatabase.ReadObservationRows` end-to-end wire parity |
+| Native PostgreSQL 19 existing storage suites (`check_power_actual_storage`, `check_interval_curves_storage`, `check_ppa_storage`, `check_interval_series_storage`) | **203/203** checks passed on PG19 (`check_power_actual_storage` **19/19**, `check_interval_curves_storage` **84/84**, `check_ppa_storage` **80/80**, `check_interval_series_storage` **20/20**) |
+| Native PostgreSQL 19 schema & window regressions (`tools/check_reference_schema.py --pg-bin /usr/lib/postgresql/19/bin --market --security`, `tools/check_observation_window_reads.py --pg-bin /usr/lib/postgresql/19/bin`) | Passed (exit 0): **173/173** combined-schema checks and full `0481` observation-window + 34,768-row bulk-insert suite passed |
+| Python verification & lint/type checks (`python3 -m unittest tests/test_migration_identity.py tests/test_check_all.py`, `python3 tools/check_standalone.py`, `uv run --locked ruff check` / `ruff format --check` / `ty check`) | **73/73** unit tests passed; `check_standalone.py` passed; `tools/check_curve_grid_slabs.py` passed `ruff check`, `ruff format --check` and `ty check` in full with 0 diagnostics; 0 diagnostics on touched lines in modified existing Python files |
+
+Remaining limits noted explicitly: live HTTP preview (`run_preview.py`),
+worker/browser suites, Docker PG18→19 copy upgrade (`check_postgresql_upgrade.py`),
+and pinned SDK `10.0.402` CI checks were not executed in this worktree run;
+`PreviewDatabase.ReadFrameObservations` still uses `to_jsonb`; sealed
+`CurveModel` revision caching, `COPY TO STDOUT (FORMAT BINARY)` streaming,
+P48A, remaining P48C items and P48D remain proposed.
+
+## Slice 1 ISO market topology, versioned pricing nodes, multi-component LMPs and auction clearing prices (D548, local branch)
+
+Verified on 6 December 2026 on local branch `iso-slice-1-topology-lmp` (rebased
+onto `origin/master` `b832d87`, migration `0503_iso_topology_and_lmp_components.sql`,
+pending review, merge and deployment; see
+[docs/iso-topology-and-lmp.md](iso-topology-and-lmp.md)), in a Linux x86-64
+virtual machine with .NET SDK `10.0.402`, PostgreSQL `19.0`, Node `v24.22.0`,
+and Google Chrome `158`. All database and browser checks used isolated
+disposable PostgreSQL 19 clusters and synthetic data, and ran after resolving
+every finding from independent adversarial code review.
+
+| Check | Result |
+| --- | --- |
+| Managed builds (`OpenEtrm.Shared`, `OpenEtrm.MarketData`, `OpenEtrm.Api`, `OpenEtrm.MarketData.Checks`, `OpenEtrm.Api.Checks`) | Passed, 0 warnings, 0 errors |
+| `OpenEtrm.MarketData.Checks --iso-topology`, `--power-flat`, `--power-interval-quantities`, `--calendar-policy`, `--unit-reuse` and `OpenEtrm.Shared.Checks` | Passed: 7-ISO contract invariants, multi-year >400-holiday chunked TOU counting, DST 23h/25h + lone 2nd fall-back hour aggregation, 5m/15m cadence alignment, memoized $O(V + E)$ 32-layer diamond DAG & depth-33 remap checks, NYISO `-1` congestion sign, unit multiplier `1` gate, canonical wire enums, 61/61 shared checks, and related power/calendar/unit-reuse regressions |
+| `OpenEtrm.Api.Checks --iso-topology`, `--assistant-prompts`, `--read-references`, `--preview-data` | Passed: `PjmComponents` (`60m` DA, `5m`/`60m` RT), `ErcotSppComponents` (explicit `providerRevision`), 1 MB UTF-8 CSV/JSON parsers with closed column/key allowlists, duplicate-key/extra-root/offset-less/misaligned-cell/ambiguous-node refusals, `PageReports` classification, assistant prompts, read references, and 46/46 preview data checks |
+| PostgreSQL 19 `0502 -> 0503` upgrade (`tools/check_iso_topology.py --pg-bin /usr/lib/postgresql/19/bin`) | Passed: `security.reference_display_tables()` inclusion (`iso_markets` after `incoterms_rules`, display-editor fields `[]`), `ref_data.iso_markets` ownership + `openetrm_risk_worker` `SELECT` grant + mirrored `clock_rules` `SELECT` RLS policies (`risk_worker_service` included), 11 `private_storage` + `immutable_record` operational tables, 12 runtime-callable + 1 owner-only (`iso_topology_visible`) `SECURITY DEFINER` functions with `search_path=pg_catalog` & `TimeZone=UTC`, 7 sealed North American ISO contracts + published `ref_data.clock_captures`, and SI dimension trigger refusal |
+| Live PostgreSQL 19 + HTTP API (`tools/run_preview.py --no-build --iso-topology-check`) | Passed all 8 groups: sealed 7-ISO contracts & draft isolation, RBAC (`403` for viewer writes) & closed GET query allowlists (`422` on unknown params), TOU bindings & cross-clock refusal, paged nodes & parent-window check, GCD-reduced remap deduplication (`2/6 + 4/6` = `1/3 + 2/3`), cycle/weight refusals & node-existence resolution (`404` on missing/cross-ISO node), multi-component LMP imports (`PJM +1`, `NYISO -1`, `ERCOT 4x15m` hourly mean via `PublishedClocks.Read`), cross-role spread refusal, upfront D238 conflict (`409`) & duplicate-batch provenance validation, scheduled/duplicate-row/NYISO-option/ambiguous-node-code auction refusals + `networkModelId` disambiguation, exact rational PJM `per_mw_period` (`30000/11`) & ERCOT `per_mw_hour` MTA normalization, 11-table `private_storage` RLS & append-only immutability, and D375 commit-certified historical cutoff isolation (`12.5` pre-cutoff vs `10.5` post-cutoff, historical writes refused with `iso_historical`) |
+| Reference editing & browser regression (`tools/check_reference_editing.py`, `tools/run_preview.py --no-build --reference-check --browser-check`) | Passed: reference integrity across 10 editable types, 2,000-contract display rename, and 44/44 Chrome browser checks |
+| Web build & tests (`npm run build --prefix web && npm test --prefix web`) | Passed: 1,919 passed, 0 failed (including `web/tests/iso-markets.test.mjs`, console menu, reference sections, navigation groups, and account read refresh) |
+| Python repository, standalone & lint/type checks (`unittest` across 8 test modules including `test_check_all`, `test_ci_impact`, `test_migration_identity`, `test_public_routes`, `test_public_site`; `tools/check_standalone.py`; `uv run --locked ruff` & `ty`) | Passed: 140/140 unit tests, standalone boundary check, full `ruff check`/`ruff format --check`/`ty check` on `tools/check_iso_topology.py`, and zero findings on touched blocks in `tools/check_all.py`, `tools/run_preview.py`, and `tests/test_check_all.py` |
+
+Independent adversarial review inspected the SQL migration, managed domain,
+HTTP API, nginx template, web UI, test harness, and documentation. All findings
+were resolved and regression-tested above:
+
+- Replaced `ContextVersions.CatalogueSnapshot` on all three ISO `GET` routes
+  with `ContextVersions.SnapshotId` plus explicit per-route query-parameter
+  allowlists (fixing `422 catalogue_query` on filtered reads).
+- Added `openetrm_risk_worker` `SELECT` admission and mirrored `clock_rules`
+  `SELECT` RLS policies on `ref_data.iso_markets`; enforced `rv.state = 'sealed'`
+  and `security.reference_access` / `security.reference_version_visible` across
+  every reader; made `market_data.iso_topology_visible` owner-only.
+- Scoped `power_data.component_batches` `request_id` uniqueness per actor,
+  moved `iso_topology_requests` conflict detection ahead of target lookups,
+  validated provenance/SHA-256 upfront, reduced remap fractions by exact GCD,
+  and enforced combined DAG depth `<= 32` in SQL and memoized $O(V + E)$ C#.
+- Switched runtime clock loading in `IsoTopologyStore` to `PublishedClocks.Read`
+  (with `ref_data.clock_captures` published in fixtures), eliminated silent
+  5,000-row / 500-row truncation in spread and MTA endpoints, required explicit
+  `providerRevision` / `mwQuantity` / UTC offsets / closed CSV & JSON schemas,
+  added `networkModelId` disambiguation for shared node codes, synchronized
+  4 MB body limits across `Program.cs` (including `/examples/exchange/api/iso/`)
+  and `deploy/nginx.conf.template`, and hardened the web UI (pending `requestId`
+  retry recovery, 1 MB pre-read file guard, `clockLabel` / `publicText` domain
+  formatting, option hiding on obligation-only ISOs, and in-place timezone
+  refresh without wiping active forms).
+
+Remaining limits: full `tools/check_all.py` across all 20 CI partitions and
+hosted deployment were not run locally; Slices 2–7 (FTR/CRR/TCR/TCC booking,
+valuation, risk, options/ARRs, virtuals, ISO charge-code statements, capacity/
+ancillary products, DA/RT physical schedules/IBTs) and AI assistant tools for
+the two ISO pages remain future work.
+## Desk perspectives — Phase 1 (D545, PR branch `feat/desk-perspectives-phase1`)
+
+Verified locally on 6 December 2026 on Linux x86-64 with `.NET 10.0.402`,
+PostgreSQL 19.0 (disposable isolated instance), Node.js 22 and headless Chrome
+(`/usr/bin/google-chrome`), after resolving all findings from an independent
+adversarial security and correctness review (0 Critical, 7 High, 5 Medium,
+3 Low) and rebasing onto `origin/master` (`26bee07`). Pending PR CI, review,
+merge and hosted deployment.
+
+| Check | Result |
+| --- | --- |
+| Managed builds (`src/OpenEtrm.Api`, `tests/OpenEtrm.Api.Checks`) | Passed post-rebase, 0 warnings, 0 errors |
+| `OpenEtrm.Api.Checks` (`--perspectives`, `--assistant-workspace`, `--assistant-prompts`) | All 3 suites passed post-rebase (exit 0) |
+| Database login boundary profiles (`tools/check_database_login_boundaries.py --no-build`) | Passed post-rebase with `track_commit_timestamp` on and off (applying migrations through `0523_presentation_perspectives.sql`) |
+| Live PostgreSQL + HTTP API (`tools/check_perspectives.py` via `tools/run_preview.py --no-build --check`) | **19/19** desk perspectives checks passed pre-rebase on identical SQL/C#/Python logic (schema/reserved-name/financial-field refusals, D238 replay including post-deletion replay, conflict detection, active-delete reset to `preset: all`, cross-user RLS, forced RLS on all 3 tables, `immutable_perspective_requests` trigger, `security.perspective_identity()` zero-row refusal without context, role downgrade `permission_unavailable`, zero-role/disabled 403, restore retention, and 20-perspective limit) |
+| Assistant workspace preview suite (`tools/run_preview.py --no-build --assistant-workspace-check`) | **117/117** assistant workspace integration checks passed post-rebase (migrations through `0523_presentation_perspectives.sql`) |
+| Web build (`npm run build --prefix web` — `tsc && node build.mjs`) | Passed post-rebase (exit 0) |
+| Real-Chrome browser & targeted web suite (`CHROME_BIN=/usr/bin/google-chrome`, 11 test files covering `perspectives`, `perspectives-browser`, `assistant-authorization-browser`, `scheduling-layout-browser`, `scheduling-desks-browser`, `theme`, `navigation-groups`, `scheduling-desks`, `point-trader-mark-app`, `ppa-navigation`, `account-read-refresh`) | **83/83** passed post-rebase, 0 failed, 0 skipped |
+| Full sequential web unit suite (`node --test --test-concurrency=1 web/tests/*.test.mjs`) | **1,921** passed post-rebase, 0 failed (925 browser-gated tests skipped without `CHROME_BIN`) |
+| Standalone boundary & Python unit tests (`tools/check_standalone.py`, `tests/test_decision_numbers.py`, `tests/test_check_all.py`, `tests/test_migration_identity.py`, `tests/test_migration_spliced_conditions.py`, `tests/test_public_routes.py`, `tests/test_ci_impact.py`) | Passed post-rebase (`check_standalone.py` exit 0; **129/129** tests passed) |
+| Python lint & type checks (`uv run --locked ruff check`, `ruff format --check`, `ty check --output-format concise` on `tools/check_perspectives.py` and touched lines) | Passed post-rebase (0 findings on new file and touched lines) |
+
+Remaining limits: full `tools/run_preview.py --check` exceeded the 10-minute
+single-command wall-clock limit on later unrelated preview checks after
+completing `check_perspectives` (19/19), `check_table_views`,
+`check_dashboard_layout`, `check_swaps` and `check_schedule_booking`; full
+repository CI (`tools/check_all.py`) and hosted deployment checks have not run
+locally; Phases 2–3 (panel-scoped assistant prompt cutover, composite
+`page_report`, composed multi-pane docks, selection channels and
+workspace-shared templates) remain proposed and unimplemented.
+
+## Phase 0 managed hot-path optimizations and P48C Slice 1A inverted CSR risk dispatch (`perf/phase0-quick-wins`, PR branch)
+
+Verified on 5 December 2026 on PR branch `perf/phase0-quick-wins` (merged with
+`origin/master` `83d7fe0`, pending review and merge; not deployed; architecture
+proposal [P48](decisions.md#proposed-architecture-p-records) /
+[ftr-scale-architecture-design.md](ftr-scale-architecture-design.md)), in a
+Linux x86-64 virtual machine with 2 vCPUs and .NET 10.0.15 (host SDK `10.0.115`
+used via an external scratch `global.json`; repository `global.json` remains
+untouched at `10.0.402`). All checks below ran after resolving every finding from
+both independent adversarial code reviews (Phase 0 and P48C Slice 1A) and
+integrating `origin/master` (`83d7fe0`, including D528 model-parameter/slice
+volatility shifts and D537 curve volatility term structures).
+
+| Check | Result |
+| --- | --- |
+| Release builds (`OpenEtrm.Shared.Checks`, `OpenEtrm.MarketData.Checks`, `OpenEtrm.Rates.Checks`, `OpenEtrm.Api`, `OpenEtrm.Api.Checks`) | Passed, 0 warnings, 0 errors |
+| `OpenEtrm.Shared.Checks` (including expanded `SignedRatioChecks` and `DependencyPlanChecks`: `GraphSession.TryCollectAffectedNodesSince` sparse `<= 64` / `65` boundary, multi-page `>= 65,536` `chunkIndex == 1` bitmask scan, multi-layer mixed broad/sparse closures, null guards and broad-scenario memory invariant) | 61/61 passed |
+| `OpenEtrm.MarketData.Checks` default suite + `--p48c-csr-dispatch` + `--phase0-performance` + `--unit-reuse` + `--vol-surface-shocks` + `--vol-surface-sticky-moneyness` + `--vol-surface-model-slice-vegas` + `--curve-vol-term-structures` | Full managed core suite passed (**839** checks including 6/6 `Phase0PerformanceChecks` and 6/6 `InvertedCsrRiskDispatchChecks`: sparse FTR spread ladder `ReusedReads` + closed-form oracle parity, nested `WithShifts`/`WithLayer` + `PVSparseBooks` vs `Holdings` parity, joint scenarios / `ClockChange` (`TimeUse.Pinned` refusal + valid `TimeUse.Interval`/`Independent` parity) / `Unchanged` parity, sparse `CurveModel.Materialize` lineage + multi-curve shared-node aliasing, multi-currency non-zero `UnassessedDays` delta accounting, and adversarial hardening regressions for `H1`, `M1`, `ExecutionPnl` + `ComputedOutput`, undeclared direct/surface/slice/bucket vol shifts via `RequireChildInputs`, and `ScopeFilterScratch.NextEpoch()` wrap-around); 7/7 `--unit-reuse`, 8/8 `--vol-surface-shocks`, 8/8 `--vol-surface-sticky-moneyness`, 8/8 `--vol-surface-model-slice-vegas`, and 6/6 `--curve-vol-term-structures` passed |
+| `OpenEtrm.Rates.Checks` | 94/94 passed |
+| `OpenEtrm.Api.Checks` (`--economic-risk-contract`, `--option-sensitivity-request`, `--currency-contracts`, `--instrument-side-presentation`, `--vol-surface-shocks`, `--vol-surface-sticky-moneyness`, `--vol-surface-model-slice-vegas`, `--curve-vol-term-structures`, `--option-position-analytics`) | All 9 suites passed |
+| `OpenEtrm.MarketData.Checks --risk-benchmark` (clean uncontended Release, 5 samples after warm-up, post-hardening binaries) | Passed all 8 workloads with 100% identical `optimizedWork` counters and oracle validations: 24-month basis `284.17 ms` (`84.38 MiB`, 38.09× faster / 71.85× less allocation vs `2026-12-02` ref; 3.69× faster / 6.19× less allocation vs Phase 0), 1-month basis `20.20 ms` (`3.49 MiB`, 23.31× faster / 65.01× less allocation), multi-strike shared swaps `61.71 ms` (`22.45 MiB`, 23.33× faster / 37.84× less allocation), shared fan-out `1,993.10 ms` (`556.22 MiB`, 2.24× faster), repeated `1,099.13 ms` (`318.05 MiB`, 2.04× faster), distinct `2,561.05 ms` (`683.03 MiB`, 1.60× faster), heat-rate call strips `174.73 ms` (`62.23 MiB`, 1.65× faster), futures `573.05 ms` (`198.89 MiB`, 1.31× faster); local synthetic FTR scaling harness (50/100/250 nodes × 12m, 475/968/2,000 real bumps) measured flat `0.96 ms/bump` (`0.31 MiB/bump`) at 250 nodes / 2,497 unique spreads; see [risk-benchmark.md](risk-benchmark.md) |
+| Standalone boundary & Python unit suites (`tools/check_standalone.py`, 9 relevant unit test modules covering risk oracles, close risk work, portfolio risk comparison, risk pool spec, migrations, routes, site, CI impact and `check_all`) | Passed (`check_standalone.py` exit 0; 145/145 unit tests passed) |
+
+Two independent adversarial code reviews inspected all modified and new files:
+
+- **Phase 0 review:** Zero blocking defects; resolved every non-blocking finding
+  (removed non-dependency vendor reference and refined trigger/caching wording
+  in `docs/ftr-scale-architecture-design.md`, guarded `contractsByKey`
+  allocation in `PortfolioRiskPreview.PresentSensitivity` on `!prepared.Bumps.IsEmpty`,
+  and added regression tests for non-positive `ExactRepricing.Measure` sizes,
+  `MarketSnapshot` empty/null/shared-observation edge cases, schedule cache
+  invalidation, `CalendarDaysPrevious` multi-application reset aggregation, and
+  multi-currency non-zero `UnassessedDays` shared-scope parity).
+- **P48C Slice 1A review (`H1`, `M1`–`M3`, `L1`–`L5`):** Surfaced 1 High, 3 Medium
+  and 5 Low findings, all resolved and regression-tested above:
+  - `H1` (`ConnectedScenarios.cs`): enforced `ConnectedScenario.IsDescendantOrSelf`
+    in `TryCollectAffectedNodesSince` so clock-only / vol-only sibling or
+    reversed-ancestry layers return `false` instead of mistaking a shared
+    `GraphSession` for an ancestor.
+  - `M1` (`ConnectedValuation.cs`): added `ContractObservations` and
+    `SourceSnapshots` reference/value equality checks to `ConnectedMarket.Compatible`.
+  - `M2` (`docs/ftr-scale-architecture-design.md`, `docs/plan.md`,
+    `docs/risk-benchmark.md`, `docs/verification.md`): distinguished implemented
+    Slice 1A (2-level CSR `curveNode -> scopes -> bookHoldings`) from remaining
+    proposed P48 items and published full-context benchmark tables.
+  - `M3` (`DependencyPlanChecks.cs`, `VolSurfaceStickyMoneynessChecks.cs`,
+    `InvertedCsrRiskDispatchChecks.cs`): expanded coverage to the 64/65
+    `SparseAffectedLimit` boundary, `>= 65,536` (`chunkIndex == 1`) bitmasks,
+    sticky-moneyness `Books` parity + `RequireChildInputs` wing/non-positive
+    refusals, `ExecutionPnl` + `ComputedOutput` shocks, undeclared vol/surface
+    refusals on vol-free portfolios, valid `ClockChange` mixed-dependency
+    parity, and multi-curve shared-node sparse `Materialize` aliasing.
+  - `L1`–`L5` (`BookValuation.cs`, `Model.cs`, `CurveModel.cs`,
+    `PreparedValuationEnvironment.cs`, `ConnectedPortfolioRisk.cs`,
+    `GraphSession.cs`): guarded `PV` empty-candidates early return on `detail`
+    parity, removed redundant `SlotNodes` and hoisted `graph.Price(node)`
+    outside the alias loop in `CurveModel.Materialize`, deduplicated vol/surface
+    CSR scope lists, made `ScopeFilterScratch.NextEpoch()` overflow-safe at
+    `int.MaxValue`, pinned `ParentMarketIdentity` on `ValidatedInputClosure`
+    with O(1) `WithParent`, and documented append semantics on
+    `TryCollectAffectedNodesSince`.
+
+Remaining limits noted explicitly: database, live HTTP API, worker, browser and
+pinned SDK `10.0.402` CI checks were not run locally for this pure managed/docs
+branch; P48A (`Int128` / `deterministic_binary64_v1`), P48B (`curve_grid_slabs` /
+partitioned BRIN storage), remaining P48C extensions (Side-level CSR, FTR sides,
+qualified accelerators, low-rank MC) and P48D SoA kernel extraction remain
+proposed and are not yet implemented or qualified.
+
+## Curve volatility term structures, opt-in ATM surface bindings and joint volatility risk (D537)
+
+The original branch checks below used its then-unpublished 0488 migration. This
+integration renumbers it to 0489. Its earlier head-only duplicate behavior and
+retired spread-mark routes have been superseded by the corrections under review;
+the historical checks do not qualify the new migration sequence.
+
+On this integration branch, the isolated PostgreSQL 19 suite passed predecessor
+helper drift and missing-helper refusals, historical and same-time duplicate
+acknowledgements, publication and selected-head preservation, request replay,
+and worker-bound SQL checks for omitted, future and historical bindings. A
+populated 0488-to-0489 upgrade also retained synthetic heat-rate bookings,
+pair-specific marks, booking and mark receipts, and the original mark reader.
+A real worker refused a synthetic price-risk job whose retained binding was
+omitted; an ordinary legacy worker job reproduced the interactive factors.
+Managed policy checks passed legacy wire compatibility, explicit curve-source
+selection and malformed policy refusals. The standard synthetic HTTP/browser
+suite passed, including the joint-risk scenarios, as did the 39 affected web
+unit and browser tests after rebuilding assets. After integrating the merged
+practitioner UI, the combined build and 49 affected web tests passed, along with
+the managed curve-volatility API checks and the isolated structured-power HTTP
+and real worker rehearsal. After reconciling merged P&L assistant reads, the
+combined web build and 95 affected tests passed, as did the managed assistant
+and curve-volatility checks. Merge and deployment remain separate.
+
+Verified on 5 December 2026 on PR branch `vol-surface-curve-vol-term-structures`
+(originally verified over `928a899` as `0486` / `D534`, then rebased cleanly onto
+`master` `4314b4b` and renumbered to migration
+`0488_curve_volatility_term_structures.sql` and then-decision D536. The current
+integration uses [D537](decisions.md#d537--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a),
+with historical PG19 `0488` SQL checks, Release C# builds & `--curve-vol-term-structures`
+checks, web build & targeted unit tests, `test_migration_identity.py`
+(`0001..0488`), `test_check_all.py`, `check_standalone.py`, and `ruff`/`ty`
+re-verified after rebase; pending review, merge and deployment), in a Linux
+x86-64 virtual machine with 2 vCPUs, .NET SDK `10.0.402`, Node.js `22`, Python
+`3.12`, stock PostgreSQL `19.0`, and headless Google Chrome
+(`/usr/bin/google-chrome`). All database, API, worker, and browser checks ran
+against isolated disposable PostgreSQL clusters and synthetic fixtures.
+
+| Check | Result |
+| --- | --- |
+| Debug & Release builds (`dotnet build --no-restore` Debug and `-c Release` for `src/OpenEtrm.Api`, `src/OpenEtrm.Worker`, `tools/OpenEtrm.Seed`, `tests/OpenEtrm.MarketData.Checks`, `tests/OpenEtrm.Api.Checks`) | Passed, 0 warnings, 0 errors |
+| Release managed market-data checks (`OpenEtrm.MarketData.Checks -c Release --curve-vol-term-structures`, `--vol-surface-model-slice-vegas`, `--vol-surface-sticky-moneyness`, `--vol-surface-shocks`, `--vol-surface-valuation`, `--vol-surface-definitions`, `--gas-composition-pricing`, `--gas-charges`) | **All 8 suites passed (exit 0)**: `6/6` curve-vol term structure suites (monthly-bucket isolation, exact bucket-to-whole vega sum & Kirk oracle parity, ATM `k = 0` listed-surface net portfolio vega & zero `b`/`c` sensitivity, mixed-book `sticky_moneyness_model_v1` scoping & unbound listed-option refusal, gas exercise rights consuming curve-vol and ATM bindings through `PricingInputs.Volatility`, joint finite-difference Vanna/Volga convergence on curve-vol buckets & listed surfaces, `Scenario.Id` continuity, and `ModelParameterVolatilitySensitivityInput` double-step bound checks); plus all 7 regression suites (`8/8` model-slice vegas, `8/8` sticky-moneyness, `8/8` shocks, `7/7` valuation, definitions, gas composition & gas charges) |
+| Release managed API checks (`OpenEtrm.Api.Checks -c Release --curve-vol-term-structures`, `--vol-surface-model-slice-vegas`, `--vol-surface-sticky-moneyness`, `--vol-surface-shocks`, `--vol-surface-bindings`, `--vol-surface-definitions`) | **All 6 suites passed (exit 0)**: `5/5` curve-vol API suites (error mappings, pre-0488 wire byte identity & round-trip, `curve_vol` bucket-to-whole vega equality & `VolatilityShockResolver` refusals including `curve_vol_surface_bound_target` and mixed held-IV `vol_surface_shock_policy`, Joint Vanna/Volga/Cross-volga & `surfaceVolatility` scenarios with disjointness & positivity guards, `RiskJobs.RequireCurveVolSurfaceBindings` / `RequireVolSurfaceBindings` replay pinning, and required governance `Context` deserialization guards); plus all 5 vol-surface regression suites |
+| Native PostgreSQL 19 migration & SQL suite (`python3 tools/check_curve_vol_term_structures.py --pg-bin /usr/lib/postgresql/19/bin`) | **33/33 passed (exit 0)**: clean apply over `0001..0487` with exact SHA-256/owner/ACL/config upgrade guards on `risk.axis_commands_pre_economic_lifecycle(jsonb)`, `risk.retain_vol_surfaces()` and `risk.read_job_vol_surfaces(uuid, uuid)`; RLS/REVOKE isolation and `ReadMarketData`/`SealMarketDefinitions` authority without `ReadTrades` (non-sealer, agent & worker denied); D238 replay/conflict/status and D375 cutoff/effective-time/pagination for `curve_vol_shock_defaults` and `curve_vol_surface_bindings`; head-only idempotency refusing backdated/stale superseded revisions (`*_time` / `*_stale`); immutability against `UPDATE`/`DELETE`; direct `curve_vol` whole-curve & monthly-bucket admission and refusals; ATM-bound curve pinning in `risk.job_curve_vol_bindings` + `risk.job_vol_surfaces` with zero held listed options; `curve_vol_surface_bound_target` enforcement even when `curveVolSurfaceBindings` is omitted; case-insensitive UUID duplicate listed-surface shock refusal; mixed held-IV `vol_surface_shock_policy` guard; Joint Vanna/Volga & `surfaceVolatility` admission; post-submit unbinding worker-replay immutability & lease fencing |
+| Native PostgreSQL 19 SQL regressions (`check_vol_surface_model_slice_vegas.py`, `check_vol_surface_bindings.py`, `check_curve_marks.py`, `check_heat_rate_call_storage.py`, `check_reference_schema.py --market --security` on PG19) | **All 5 suites passed (exit 0)**, including **173/173** combined-schema checks |
+| Live HTTP + risk-worker structured power & HRCO suite (`python3 tools/run_preview.py --pg-bin /usr/lib/postgresql/19/bin --dotnet "$HOME/.dotnet/dotnet" --no-build --structured-power-check`) | **Passed (exit 0)**: full `0001..0488` migration & upgrade-guard matrix, unified HRCO curve marks (`volatility-marks/record`, `correlation-marks/record`, `curve-marks/read`), retired `/spread-marks/record` & `/spread-marks/read` (`400 request_token` POST / `404` GET), HRCO `curveVolTargets`, monthly-bucket vega equality, HRCO Joint Vanna, **queued unbound direct-mark HRCO async risk worker replay matching interactive results bit-for-bit**, cross-book unit reuse, REC, gas storage, and physical directory checks; disposable database removed |
+| Live Release HTTP + Release `--risk-worker once` Slice 8A suite (unmodified `tools/check_curve_vol_term_structures_api.py` over disposable PG19 `0001..0488` + synthetic `exchange` fixture using Release `OpenEtrm.Api.dll` and Release `--risk-worker once`) | **Passed (exit 0)**: single Release `vol_surface_fit_v1` of `nymex_on_default` v1; all 11/11 checks of `check_curve_vol_term_structures_api.py` covering `/api/curve-vol-shock-defaults/*` and `/api/curve-vol-surface-bindings/*` (`ReadMarketData` without `ReadTrades`, `SealMarketDefinitions` 403/200, D238 replay/409/status/history, human `productName` on `/setup` & `/read`, explicit unbinding back to `direct_curve_marks_v1`), Risk catalog `volatilityBumpConventions` / `volatilityStressConventions`, interactive Joint Vanna/Volga/Vega (`CalibrationTreePrices == 0`), interactive Joint Named Scenarios with `surfaceVolatility` (echoed wire fields + human `label`/`scopeLabel`/`unitLabel`), and queued Release worker Joint Vanna/Volga replay matching interactive results bit-for-bit; disposable database removed |
+| Frontend build, full Node unit tests & headless Google Chrome browser checks (`npm --prefix web run build`, `CHROME_BIN=/usr/bin/google-chrome node --test web/tests/risk-results-view-browser.test.mjs web/tests/vol-surface-definitions.test.mjs web/tests/curve-mark-workspace-browser.test.mjs`, `npm --prefix web test`) | Build passed (0 errors); **29/29** real headless Chrome browser tests passed (0 failed, 0 skipped); **1,916/1,916** full Node unit tests passed (0 failed) |
+| Python lint, type check, migration identity, gate wiring & standalone boundary (`uv run --locked ruff check`, `ruff format --check`, `ty check --output-format concise` on new/changed Python files; `python3 -m unittest tests/test_migration_identity.py tests/test_check_all.py`; `python3 tools/check_standalone.py`) | **0 ruff / 0 ty diagnostics** across `tools/check_curve_vol_term_structures.py`, `tools/check_curve_vol_term_structures_api.py`, and all modified lines in `tools/check_heat_rate_call_http.py`, `tools/check_structured_power.py`, `tools/check_vol_surface_valuation_api.py`, `tools/check_all.py`, `tools/run_preview.py`, and `tests/test_check_all.py`; **69/69** migration-identity (`0001..0488`) and gate-wiring tests passed; standalone boundary passed (13 managed projects, zero new dependencies) |
+
+Remaining limits noted explicitly:
+- Live HTTP + worker verification of `tools/check_curve_vol_term_structures_api.py`
+  ran against Release `OpenEtrm.Api.dll` and Release `--risk-worker once` with
+  a single `nymex_on_default` v1 fit because full 131-series American CRR
+  `vol_surface_fit_v1` in Debug mode exceeds `run_preview.py`'s 300 s timeout
+  on this 2-vCPU VM (same environment limit noted under D528).
+- Full `python3 -m unittest discover -s tests -p 'test_*.py'` (299/299) passed
+  before the later integration corrections; `test_migration_identity.py` and
+  `test_check_all.py` (69/69) plus `check_standalone.py` were re-verified after
+  the final edits.
+- Default booked-option valuation remains `option_implied_volatility_held_v1`,
+  and outright curves default explicitly to `direct_curve_marks_v1`. Increments
+  6–7 (SVI/arbitrage checks and OTC strike/time interpolation) and Increment 8
+  Slices 8B (extrinsic commercial gas storage) and 8C (extrinsic thermal power
+  tolling) remain planned work.
+
+## Persisted trade-capture STP intake, external account mappings and reviewed atomic native futures booking (D529, local)
+
+Verified on 4 December 2026 on branch `exchange-stp-intake` (originally
+verified over `9105563` as `0479`, then merged with `master` `144db4a` — PR #478
+/ D528 — renumbering STP to D529 and `db/migrations/0480_exchange_stp_intake.sql`
+and re-verified below). Adds
+`db/migrations/0480_exchange_stp_intake.sql`,
+`src/OpenEtrm.Api/ExchangeStpStore.cs`, parameterized date-aware synthetic STP
+proxy handlers, strict role-gated STP/account-mapping API routes, and the
+**Executions (STP)** and **Account mappings** shared-grid tabs in
+`web/src/exchange-intake.ts`. Runs used a Linux x86-64 container (Ubuntu 24.04)
+with stock PostgreSQL `19.0`, .NET SDK `10.0.402`, Node.js `22`, Python `3.12`,
+and headless Google Chrome on fresh owned disposable preview databases with
+synthetic offline fixtures.
+
+Checks run after the final code and test edits (all passed with 0 build warnings
+and 0 errors):
+
+| Check | Result |
+| --- | --- |
+| `npm run build --prefix web` (`tsc && node build.mjs`) | Passed |
+| `CHROME_BIN=/usr/bin/google-chrome node --test web/tests/account-read-refresh.test.mjs web/tests/navigation-groups.test.mjs web/tests/exchange-intake-browser.test.mjs` | Passed (39/39 tests, 0 skips; covers STP role separation, explicit blank contract/book selectors, profile-switch `reset()` tab hiding (M3) and strict non-negative integer `expectedRevision` refusal of blank input (L1)) |
+| `dotnet build src/OpenEtrm.Api` (Debug) and `dotnet build -c Release src/OpenEtrm.Api` (Release) | Passed (0 warnings, 0 errors) |
+| `dotnet run --project tests/OpenEtrm.MarketData.Checks -- --exchange-connectors` | Passed |
+| `dotnet run --project tests/OpenEtrm.Api.Checks -c Release -- --exchange-connectors` and `--margin-proxies` | Passed (existing `2040-11-15` synthetic STP fixtures remain byte-identical) |
+| `dotnet run --project tools/OpenEtrm.ExchangeDemo -- both both` | Passed (CME `160 → 168 XTS`, ICE `75 → 82.5 XTS`) |
+| `python3 -m unittest discover -s tests -p 'test_*.py'` | Passed (288 tests, including `test_migration_identity.py` across `0001`–`0480` and `test_check_all.py`) |
+| `python3 tools/check_standalone.py` and `python3 tools/check_deployment.py` | Passed (13 managed projects; zero new package references) |
+| `python3 tools/check_permission_dispatch.py --pg-bin /usr/lib/postgresql/19/bin` | Passed (45/45 on the 480-migration tree) |
+| `python3 tools/run_preview.py --no-build --pg-bin /usr/lib/postgresql/19/bin --dotnet "$HOME/.dotnet/dotnet" --browser /usr/bin/google-chrome --exchange-intake-check --browser-check` | Passed (all 480 migrations + schema-upgrade invariants, 14/14 PostgreSQL/API checks in `tools/check_exchange_intake.py` including H1 direct-SQL `publication_xid`/`trade_revision=1` guard, H2 `effective_at <= as_of` directory filtering in working and pinned historical modes, M2 superseded account-mapping `409` refusal, cross-endpoint `requestId` collision `409` and rotated-`snapshotId` whitespace-normalized memo replay, plus 13/13 owned Chrome E2E browser checks in `tests/browser/exchange-intake.mjs`; owned disposable database removed) |
+
+An independent adversarial code review across SQL RLS, D238 replay/conflict,
+D375 commit-certified and effective-time visibility, atomic `FuturesStore.Book`
+integration, wall-clock permission rechecks and presentation-only UI state
+reported 0 Critical, 2 High (H1–H2), 3 Medium (M1–M3) and 2 Low (L1–L2)
+findings. All 7 findings were resolved and re-verified with the full suite
+above.
+
+Remaining verification gaps (not run locally):
+- Hosted-mode (`--hosted-check`) end-to-end run against the new
+  `/api/exchange-intake/synthetic/executions` route was verified by code review
+  (`RequireSyntheticMode()` matching D527's hosted gate) rather than a separate
+  `--hosted-check` execution.
+- Live CME STP FIXML, ICE Trade Capture FIX 4.4 and FCM drop-copy feeds require
+  private operator credentials, entitlements and licensed sandbox access
+  outside this public repository.
+
+## Model-parameter and per-slice volatility surface vegas (D528)
+
+Verified on 4 December 2026 on PR branch `vol-surface-model-slice-vegas`
+(fast-forwarded cleanly onto `origin/master` `9105563`, migration
+`0479_vol_surface_slice_and_model_shocks.sql`, decision
+[D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas);
+not yet merged or deployed), in a Linux x86-64 virtual machine with 2 vCPUs,
+.NET SDK `10.0.402`, Node.js `22`, Python `3.12`, stock PostgreSQL `19.0`, and
+headless Google Chrome (`/usr/bin/google-chrome`). All database, API, worker
+and browser checks ran against isolated disposable PostgreSQL clusters and
+synthetic examples after all 10 adversarial-review fixes were applied.
+
+| Check | Result |
+| --- | --- |
+| Debug & Release builds (`dotnet build --no-restore -c Release src/OpenEtrm.Api`, `src/OpenEtrm.Worker`; Debug `src/OpenEtrm.Api`, `src/OpenEtrm.Worker`) | Passed, 0 warnings, 0 errors |
+| Release managed market-data checks (`OpenEtrm.MarketData.Checks -c Release --vol-surface-model-slice-vegas`, `--vol-surface-sticky-moneyness`, `--vol-surface-shocks`, `--vol-surface-valuation`) | **31/31 passed** (`8/8` model-slice vegas including `IVolModel.Parameters` metadata, per-slice parallel additivity, independent Black-76 & American CRR model-parameter `a`/`b`/`c` parity, ATM invariance for `b`/`c`, collinearity refusal, gap-expiry `vol_model_param_unfitted` & non-positive continuation refusal, `sticky_moneyness_model_v1` parameter-stress telescoping, `Scenario.Id` continuity, `DeclaredPriceSteps` refresh, half/nominal/double convergence, and UTC/additive-parent/layer-guard adversarial regressions; `8/8` sticky-moneyness; `8/8` shocks; `7/7` valuation) |
+| Release managed API checks (`OpenEtrm.Api.Checks -c Release --vol-surface-model-slice-vegas`, `--vol-surface-sticky-moneyness`, `--vol-surface-shocks`, `--vol-surface-bindings`) | **18/18 passed** (`3/3` model-slice vegas: error mappings, pre-0479 wire continuity & per-slice/parameter round-trip, `PortfolioValuation.Calculate` & `ValidateStressLayers` per-slice additivity, model-parameter vegas, collinearity & stress checks; `6/6` sticky-moneyness; `4/4` shocks; `5/5` bindings) |
+| Native PostgreSQL 19 migration & SQL suite (`python3 tools/check_vol_surface_model_slice_vegas.py --pg-bin /usr/lib/postgresql/19/bin`) | **18/18 passed (exit 0)**: clean apply over `0001..0478` with exact pre-0479 SHA-256/owner/ACL/config guards on `risk.axis_commands_pre_economic_lifecycle(jsonb)`, `risk.retain_vol_surfaces()` and `risk.read_job_vol_surfaces(uuid, uuid)`; pre-0479 parallel admission continuity; per-slice parallel coexistence & duplicate `Z` vs `+00:00` refusal (`risk_axis_input`); malformed `target.slice`, out-of-range TZ offsets (`+25:00`) and 7-digit fractional timestamps refused deterministically without leaking raw SQLSTATE `22009`/`22007`; unheld slice (`risk_job_input`); `[parallel abs, b, c]`, `[parallel rel, a, b, c]`, and distinct-scope `[slice1 abs, slice2 a]` coexistence; same-scope `[parallel abs, quadratic a]` collinearity refusal (`vol_surface_shock_collinear`); unknown parameter (`vol_model_param`); bounds (`a < 1`, `b/c < 10`); gap-expiry refusal (`vol_model_param_unfitted`) alongside gap-slice parallel + fitted-sibling parameter coexistence; non-surface policy refusal (`vol_surface_shock_policy`); clean worker replay of all 6 admitted job shapes; and 5 tampered-row worker-replay defense-in-depth refusals inside `risk.read_job_vol_surfaces` |
+| Native PostgreSQL 19 regressions (`check_vol_surface_sticky_moneyness.py`, `check_vol_surface_shocks.py`, `check_reference_schema.py --market --security` on PG19) | **19/19** sticky-moneyness passed; **17/17** shocks passed; **173/173** combined-schema checks passed |
+| Repository Python unit tests & standalone boundary (`python3 -m unittest discover -s tests -p 'test_*.py'`, `python3 tools/check_standalone.py`) | **288/288** Python unit tests passed (including `test_migration_identity.py` across `0001..0479` and `test_check_all.py` gate registration for `tools/check_vol_surface_model_slice_vegas.py` and `--vol-surface-model-slice-vegas`); standalone boundary passed (13 managed projects, zero new dependencies) |
+| Live Release HTTP API + Release `--risk-worker once` end-to-end verification (disposable PG19 with `0001..0479` & synthetic `exchange` fixture across two sequential Release phases) | **Passed**: Phase 1 passed all 21/21 Increment 2 + Increment 4 checks through `options/strategy/analyze` plus the first 2 Increment 5 checks; Phase 2 exited `0` passing all 5/5 checks of unmodified `tools/check_vol_surface_model_slice_vegas_api.py` (catalog `modelParameter` conventions, active `slices`, exact `ScenarioFactorUnit.Dimension` values on `a`/`b`/`c`, per-slice additivity, per-slice `a` == per-slice parallel absolute bit-for-bit, nonzero `b`/`c` sensitivities with `CalibrationTreePrices == 0`, `b` stress under `sticky_moneyness_model_v1` shifting sticky-moneyness Delta, all 7 HTTP `422` refusals, and queued `--risk-worker once` bit-for-bit replay), plus live 2-slice multi-expiry additivity (`slice0 + slice1 == whole` with both slices nonzero), distinct-scope `[slice0 abs, slice1 a]` worker replay, and observation-revision `vol_surface_stale` |
+| Frontend build, Node unit tests & headless Google Chrome browser checks (`npm run build --prefix web`, `npm test --prefix web`, `CHROME_BIN=/usr/bin/google-chrome node --test web/tests/risk-results-view-browser.test.mjs`) | Build passed (0 errors); **1,898/1,898** Node unit tests passed, 0 failed (including `amount-display.test.mjs`, `vol-term-structure.test.mjs`, `risk-scenarios.test.mjs`, `risk-results.test.mjs`); all volatility-risk browser tests (`1`, `4`, `5`, `6`, `7`, `8` — progressive-disclosure slices & model parameters, collinear staging block, `Scope`/`Shock kind` columns, and F5 carry-over slice drop / unfitted-slice purge) passed in real headless Chrome (see VM loopback note below) |
+
+Independent adversarial review inspected `0479_vol_surface_slice_and_model_shocks.sql`,
+C# domain/scenario/API/worker code, and TypeScript Risk/Vol-surface presentation
+code, identifying 10 findings (5 High, 2 Medium, 3 Low). Every finding was
+resolved and regression-tested above:
+
+- **SQL exception hardening & worker-replay parity (F1, F2, F10d):** Added
+  `invalid_datetime_format OR invalid_time_zone_displacement_value` to all five
+  `EXCEPTION` handlers and tightened ISO-8601 fractional seconds to `1..6`
+  digits; mirrored exact `(basis, convention)`, size, duplicate-bump
+  (`::timestamptz`), pre-loop `optionCalibrations` pin checks (even when
+  `job_vol_surfaces` is empty), and solved-series join predicates in
+  `risk.retain_vol_surfaces()` and `risk.read_job_vol_surfaces(uuid, uuid)`.
+- **API factor-unit dimension, exact rational formatting & UI carry-over (F3,
+  F4, F5, F10a–c):** Emitted `p.FactorUnit.Dimension` in the risk catalog instead
+  of record `.ToString()`; added `'sensitivity'` to backend-formatted display
+  fields in `web/src/amount-display.ts`; hardened Risk carry-over so dropped
+  per-slice selections clear cleanly instead of morphing to whole-surface and
+  staged `model_parameter` shocks on newly unfitted slices are dropped and
+  reported; wired `volWindow` paging into `reportPresentation`; generalized
+  `CollinearWithBasis` across API and UI; and aligned fallback-only
+  `allActiveSlicesFitted` with domain/SQL guards.
+- **Domain scenario canonicalization & layered additive tracking (F6, F7, F8,
+  F9):** Canonicalized `SurfaceSliceKey.ExpiryAt` to UTC for `Scenario.Id`
+  parity; tracked parallel `ParentAdditive` layers in `runningParams.A` so
+  subsequent model-parameter layers evaluate non-positivity against stressed
+  level; tightened `ConnectedScenario.WithLayer` whitespace/default guards; and
+  forwarded `ShiftedVolatilitySlices` on `PreparedLifecycleProjection`.
+
+Remaining limits noted explicitly:
+- Live Release HTTP verification ran in two sequential phases because each full
+  131-series American CRR `vol_surface_fit_v1` takes ~290–320 s on this 2-vCPU
+  VM (and skipped Step 6b's three redundant CRR refits already qualified under
+  D522, while verifying `sticky_moneyness_model_v1` + `b` stress and worker
+  replay on `nymex_on_default` directly in Step 6c).
+- Headless Chrome inside this container intermittently exhibits a ~20 s loopback
+  ES-module dynamic `import(...)` stall when running multi-test browser batches;
+  tests `4` and `7` of `risk-results-view-browser.test.mjs` were verified via
+  individual `--test-name-pattern` retries under `/usr/bin/google-chrome` (each
+  passing in ~2.1 s with zero assertion failures).
+- Default booked-option valuation remains `option_implied_volatility_held_v1`;
+  Increments 6–8 (SVI & arbitrage checks, ATM/unlisted-strike & same-underlying
+  time interpolation, first-class curve volatility term structures, and
+  structured extrinsic `Side` pricers for power tolling and gas storage) remain
+  planned work.
+
+## Persisted exchange intake, native observation promotion and workspace (D527, merged PR #471)
 
 Verified on 3 December 2026 on branch `exchange-intake-workspace` over
 PR #468 (`e796c04`, D519; initially numbered `0472_exchange_intake.sql` / D520,
@@ -174,8 +1216,10 @@ examples after all five adversarial-review findings were resolved.
 ## Sticky-moneyness volatility dynamics and P&L option volatility attribution (D522, local)
 
 Verified on 3 December 2026 on local branch `vol-surface-sticky-moneyness`
-(stacked on pending PR #462 `vol-surface-close-sweep` / `origin/master`
-`993b968`, migration `0473_vol_surface_sticky_moneyness.sql`, decision
+(subsequently merged onto `master` via PR #466 alongside PR #462
+`0472_vol_surface_close_sweeps.sql`; not yet deployed; originally stacked on
+PR #462 / `origin/master` `993b968`, migration
+`0473_vol_surface_sticky_moneyness.sql`, decision
 [D522](decisions.md#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution)),
 in a Linux x86-64 virtual machine with 2 vCPUs, .NET SDK 10.0.402, Node 22,
 stock PostgreSQL 19.0 and headless Playwright Chromium. All database, API,
@@ -229,7 +1273,8 @@ and stay in Residual; default booked-option valuation remains
 ## Scheduled close-triggered volatility surface sweeps (D521, local)
 
 Verified on 3 December 2026 on local branch `vol-surface-close-sweep`
-(merged with `origin/master` `993b968`, migration
+(subsequently merged onto `master` via PR #462 / PR #466; not yet deployed;
+originally merged with `origin/master` `993b968`, migration
 `0472_vol_surface_close_sweeps.sql`, decision
 [D521](decisions.md#d521--scheduled-close-triggered-volatility-surface-fitting-sweeps)),
 in a Linux x86-64 virtual machine with 2 vCPUs, .NET SDK 10.0.402, Node 22,
@@ -5078,18 +6123,26 @@ each behavior command once, and each preview queue bounded to twelve suites.
 Jobs keep their 90-minute limit; the existing aggregate check rejects failed,
 cancelled or skipped selection/jobs. Lightweight groups do not install PostgreSQL.
 
-Gas qualification is split into `gas-native` (24 native, populated-upgrade and
-retained-worker helpers), `gas-browser` (nine browser invocations, including the
-provider-only custody case) and `gas` (seven preview workflows). The previous
-single job reached its 90-minute limit while the amendment workflow was still
-passing, after the earlier native and browser consumers had completed. See the
+Gas qualification uses three independently prepared groups: `gas-native` owns
+native, populated-upgrade and retained-worker helpers; `gas-browser` owns the
+browser helpers and complete cash-out and swing previews; `gas` owns the
+remaining gas previews. Moving the entire swing preview preserves its native,
+HTTP, retained-worker and browser assertions. The command list and order for
+`--group all`, twenty required groups, ordinary locked preparation and 90-minute
+job limits are unchanged. Orchestration checks cover complete coverage,
+exactly-once execution and rejection of failed or cancelled groups. See
+[gas input batching and CI placement](#gas-portfolio-input-batching-and-ci-placement)
+for this revision's evidence; hosted qualification remains separate.
+
+Historical split checkpoint (2026-11-17): the original split assigned 24 helpers
+to `gas-native`, nine browser invocations to `gas-browser` and seven previews to
+`gas`. The previous single job reached its 90-minute limit while the amendment
+workflow was still passing, after the earlier native and browser consumers had
+completed; see the
 [timed-out job](https://github.com/zerodrift/leanetrm/actions/runs/44097805646/job/134089647005).
-The complete local command list and order are unchanged; each new job retains
-the ordinary locked preparation and existing timeout. Orchestration checks cover
-complete coverage, exactly-once execution and rejection of failed or cancelled
-groups. Local qualification on 2026-11-17 passes all 166 Python checks and
-compares all 258 complete-gate commands and their order with the prior plan.
-Hosted qualification of the split remains pending.
+That local checkpoint passed all 166 Python checks and compared all 258
+complete-gate commands and their order with the prior plan. Hosted qualification
+was pending at that checkpoint.
 
 The integrated runner requires shared, isolated application and partition-specific
 native/application checks. The D404 local checkpoint passed 1,866 frontend checks and 122 Python
@@ -9678,7 +10731,7 @@ CI partition now includes both manual gas and billing recovery workflows.
 Independent adversarial review has no outstanding material finding. These are
 local qualification results; hosted rollout remains separate.
 
-## Contract-date set visibility (D363, local)
+## Contract-date set visibility (D546, local)
 
 `tools/check_contract_dates.py` captures the API's real library statement for a
 viewer, editor and approver and counts function calls in its transaction: no
@@ -10396,7 +11449,7 @@ has API parity; its unavailable-input UI states are outside the covered history
 render case. These limits support retaining JSON, not a universal claim about
 binary encoding or a production service-level guarantee.
 
-## Curve hydration and read memory (D429)
+## Curve hydration and read memory (D547)
 
 Release checks on 2026-11-18 reproduce the old behavior before each memory fix:
 serializing an oversized lazy result walks all 8,192 rows before rejecting it;
@@ -11266,3 +12319,900 @@ PostgreSQL 19.0 and Chrome for Testing 158.0.8127.88 with disposable synthetic d
 Hosted activation, live exchange qualification and production financial sign-off
 were not performed. Existing implementation limits in the connector and margin
 contracts remain in force.
+
+### Scoped observation-window reads and bounded close visibility / header-only discovery (D530, 4 December 2026)
+
+Implemented and verified locally on branch
+`fix/hosted-scale-observation-and-close-reads` (rebased over `master` `3317e7f`,
+482 migrations through `0481_observation_window_reads.sql` and
+`0482_bounded_close_visibility.sql`) on Ubuntu 24.04 with stock PostgreSQL 19.0
+(`work_mem=4MB`) and `.NET` SDK 10.0.402 using disposable databases and
+synthetic data. No deployment was performed; full 20-group Linux CI remains
+pending PR submission and merge.
+
+- `.NET` builds (`OpenEtrm.Api`, `OpenEtrm.Worker`, `OpenEtrm.Api.Checks`):
+  passed with `0` warnings and `0` errors.
+- Managed unit checks (`OpenEtrm.Api.Checks --preview-data`): `46/46` preview
+  data checks passed, including header-only close frame alias parity, fail-closed
+  `RequiresPartsHydration` guards (`PreviewData.Snapshot`, `SelectRevision`,
+  `SelectSwapMarketRevision`) and `PreviewSession.HydrateFrame`.
+- Python lint, format and type checks (`uv run --locked ruff check`,
+  `ruff format --check`, `ty check --output-format concise`): passed in full on
+  `tools/check_observation_window_reads.py` and
+  `tools/check_close_visibility_scale.py`, and on all modified lines/blocks in
+  `tools/check_all.py`, `tests/test_check_all.py`, `tools/check_custom_curves.py`
+  and `tools/check_gas_cashout_upgrade.py`.
+- Repository Python unit tests (`test_check_all.py`, `test_migration_identity.py`,
+  `test_migration_spliced_conditions.py`): `68` tests passed;
+  `tools/check_standalone.py`: passed.
+- Scoped observation-window reads (`tools/check_observation_window_reads.py`):
+  `77/77` checks passed on the rebased 482-migration chain, including `0481`
+  upgrade guards, strict `22023`/`42501` refusals, prepublished later-grant
+  expiry refusal, and sparse-gap bounded tuple work (`2` rows, `8` tuples in
+  `0.141s` under `force_generic_plan` and `0.152s` under `force_custom_plan`
+  across `34,768` synthetic observations with `autovacuum=off`).
+- Bounded close visibility and header-only reads
+  (`tools/check_close_visibility_scale.py`): `65/65` checks passed on the
+  rebased 482-migration chain, including `0482` upgrade/RLS-policy tamper
+  guards, privilege isolation of owner-only helpers, native-RLS parity in
+  current and historical modes (`limit=0,1,10,128`), 9 replica-fault checks
+  across scalar/small-batch/large-batch/headers, scalar drift and
+  `NULL`/empty/duplicate rejection, hidden/future session
+  `close_session_is_listed` non-invocation across fast/empty/fallback paths,
+  prepublished later-grant expiry refusal, and synthetic scale checks
+  (`121+` closes / `121,000` pins at `work_mem=4MB` with `150,000` additional
+  unrelated historical observations/events/receipts and `0` sequential scans on
+  `observations`, `knowledge_events` and `market_knowledge_receipts`).
+- Custom-curves and predecessor-upgrade CI regressions verified on the rebased
+  482-migration tree: `tools/run_preview.py --custom-curves-check --no-build`
+  passed (`Rolling average preview: 12 contracts, 20 historical dates, median
+  546.1 ms, history queries [1, 1, 1]` matching
+  `security.read_observation_windows`), and `tools/check_gas_cashout_upgrade.py`
+  passed booking its predecessor `0444` trade via `--gas-manifest-native-book`
+  without requiring post-`0444` HTTP close-header discovery.
+- Earlier local verification on the pre-rebase 480-migration tree (`fab565e`)
+  also passed `tools/check_futures_margin_sources.py`,
+  `tools/check_observation_batch_reads.py`, `tools/check_close_sweeps.py`,
+  `tools/check_reference_schema.py --market --security` (`173` checks),
+  `tools/check_lifecycle_swaps.py`, `tools/check_point_trader_marks.py`,
+  `tools/run_preview.py --context-read-check`, `--market-dates-reads-check`,
+  `--pilot-close-check` (`22`), `--close-risk-check` (`28`), and
+  `--regional-closes-check` (`49`), plus independent adversarial review across
+  `0481`, `0482` and all C# lazy hydration call sites.
+
+## Hosted-safe retained-file exchange importer, live InternalBooks reconciliation and Risk → Margin analytics workbench (D532)
+
+On 4 December 2026, verified branch `exchange-hosted-importer-margin-ui` (rebased
+onto `origin/master` after PR #477 / D529, migration
+`0484_exchange_contract_mappings_read.sql`)
+after resolving all independent adversarial review findings (6 High, 3 Medium,
+5 Low: exact D375 `known_from` receipts and zero forward cutoff clamping, 4 MiB
+Kestrel/Nginx request body caps for 1 MiB UTF-8 retained imports,
+`Quote.Multiplier` notional scaling, SPAN standalone/initial parity and
+deduplicated components, unbounded latest contract mapping lookup, explicit
+`InitialToMaintenanceRatio` with zero silent defaults, BCBS–IOSCO rounding and
+null scenario PV fields, parser completeness/DB-bound alignment, and frontend
+async/page-leave lifecycle guards), plus user-timezone display, explicit `Use
+current time` cut-time controls and human-friendly GUI presentation.
+
+Checks ran on Linux Ubuntu 24.04 x86_64 with .NET SDK 10.0.402, Node v22.23.5,
+Python 3.12.16, stock PostgreSQL 19.0 (`19.0-2.pgdg24.04+1`) and Google Chrome
+158.0.8127.36 against isolated disposable databases and synthetic data:
+
+- Frontend build (`npm run build --prefix web`): passed cleanly.
+- Managed builds (`OpenEtrm.Api` Debug, `OpenEtrm.Worker` Debug,
+  `OpenEtrm.Api.Checks` Release, `OpenEtrm.MarketData.Checks` Release): all
+  passed with 0 warnings and 0 errors.
+- Managed verification checks (`OpenEtrm.Api.Checks --exchange-connectors`,
+  `--margin-proxies`; `OpenEtrm.MarketData.Checks --exchange-connectors`,
+  `--margin-adapters`): all 4 passed, including retained-file parser checks
+  (settlements JSON, clearing statements JSON, CME FIXML, ICE FIX 4.4, broker
+  drop-copy JSON) and adversarial refusals (path traversal, >1 MiB, XXE,
+  incomplete/paginated files, leading-zero FIXML revisions, numeric enum
+  coercion, lone UTF-16 surrogates).
+- Focused frontend and headless Chrome component suites (`navigation-groups`,
+  `account-read-refresh`, `theme`, `display-labels`, `user-time`,
+  `exchange-intake-browser`, `margin-workbench-browser`): 65/65 passed, 0 failed,
+  0 skipped, zero page errors.
+- Uncontested live PostgreSQL 19.0 + API + headless Chrome end-to-end suite
+  (`tools/run_preview.py --no-build --exchange-intake-check --browser-check`):
+  all 481 contiguous migrations, all 17 PostgreSQL/API checks (including >42 KiB
+  retained upload above the 32 KiB default body limit, SHA-256 provenance, D238
+  dedup/replay, live `InternalBooks` reconciliation with multi-mapping
+  disambiguation via `0481`, RBAC split between `trader` and `risk`, all 3
+  `Risk → Margin` methodologies verified by independent exact decimal math,
+  high-precision `parameterSetVersion` bounds, omitted-parameter refusals and
+  D375 cutoff isolation) and all 19 owned Chrome browser E2E checks passed;
+  cleanup removed the disposable preview database.
+- Repository hygiene and Python suites (`tools/check_standalone.py`,
+  `tools/check_deployment.py`, `python3 -m unittest discover -s tests -p
+  'test_*.py'`): standalone boundary passed, rendered Swarm/deployment checks
+  passed (including `deploy/nginx.conf.template`), and 288/288 Python unit tests
+  passed.
+
+Remaining gaps: live nginx gateway execution (`nginx` binary is not installed in
+this container; `tools/check_public_routes.py` runs in Linux CI), full 20-group
+CI matrix, hosted pilot activation, official clearing-house margin conformance
+and live exchange sandbox qualification were not executed here.
+
+## Crude and liquids parcels, scheduling and API MPMS 11.1 measurement (original branch D528; integrated D533)
+
+The following is the original verification record at PR #485 head `51f6045d`.
+The subsequent integrity corrections are recorded separately below.
+
+On 4 December 2026, qualified Slice 1 on local branch
+`crude-parcels-and-measurement` (migration `0485_crude_parcels_and_measurement.sql`,
+unmerged, not deployed) on Ubuntu 24.04 Linux with .NET SDK `10.0.402`, Node
+`v24.22.0`, Python `3.12.16`, stock PostgreSQL `19.0`, and Google Chrome
+`158.0.8127.36` using disposable databases and explicitly synthetic data:
+
+- `.NET` builds (`src/OpenEtrm.Api/OpenEtrm.Api.csproj` in Debug and Release):
+  passed with 0 warnings and 0 errors.
+- Managed checks (`-c Release`):
+  - `OpenEtrm.MarketData.Checks --petroleum-measurement` (`PM01–PM07`, plus
+    per-band bracketed §11.1.6.2 inversion across the Refined Products
+    transition zone and density breakpoints, nullable direct GSV / BSW
+    consistency, atmospheric-only `HYC`, and exact decimal temperature/density
+    bounds): passed.
+  - `OpenEtrm.MarketData.Checks --crude-parcels` (`PM08–PM14`, plus exact
+    `BigInteger` tolerance cross-multiplication, double-release refusal,
+    `observedAt <= effectiveAt`, cross-entity effective-time ordering,
+    `InTankGauge` stock measure separation, and exact rational sub-4dp /
+    sub-6dp breach residuals): passed.
+  - `OpenEtrm.MarketData.Checks --delivery-behaviors` and
+    `--crude-inventory-sales`: passed.
+  - `OpenEtrm.Api.Checks --crude-parcels` (closed-schema command normalization,
+    nullable direct GSV, 500-char evidence bound, `PageReports` `Unsupported`
+    status): passed.
+- Frontend build (`npm --prefix web run build`) and focused web/Chrome browser
+  suite (`crude-parcels`, `facilities-views`, `facilities-views-browser`,
+  `facilities-workspace-browser`, `assistant-pages`, `assistant-browser-catalog`,
+  `pending-command`, `scheduling-desks`, `scheduling-desks-browser`,
+  `scheduling-roadmap-browser`, `delivery-workbench-browser`): `110/110` tests
+  passed.
+- Disposable PostgreSQL 19.0 + live API + Google Chrome qualification:
+  - `tools/check_crude_parcels.py` (all 479 migrations, `0479` helper-drift
+    upgrade guard on `assistant.is_prompt_page(text)`, native crude booking, UI
+    create/API MPMS 11.1 live preview `0.98866 / 9898.46 / 9873.71`, lost-reply
+    status recovery, `relative_density_60f` preview, discrepancies, governing
+    staleness, splitting, many-to-many allocations, combined parcel + legacy
+    trade capacity, active-head-only semantic no-op, double-release refusal,
+    backdated legacy receipt guard, `observedAt <= effectiveAt`, D375
+    non-leaking historical `hasFutureHeads`, literal search, cross-actor
+    zero-oracle status lookup, desktop + 390px mobile fit, and direct PG19
+    checks on RLS, immutability, 2-arg `read_crude_parcel`, private snapshot
+    helper, closed JSON keys, precision overflow bounds before `power()`, and
+    revoked-grant refusal): passed (exit 0).
+  - `tools/check_delivery_workbench_http.py`: passed (exit 0).
+  - `tools/run_preview.py --crude-lifecycle-check` (legacy crude lifecycle,
+    half-cent corrections, inventory sales, multi-lot sales, allocation
+    concurrency, and mixed crude/futures/gas queued risk worker parity): passed
+    (exit 0).
+- Repository Python unit suite (`python3 -m unittest discover -s tests -q`):
+  `288/288` passed. `tools/check_standalone.py`: passed. `uv run --locked ruff
+  check`, `ruff format --check`, and `ty check --output-format concise` on
+  `tools/check_crude_parcels.py` (plus definition/block-scoped checks on edited
+  lines in `tools/check_all.py` and `tests/test_check_all.py`): 0 findings.
+- Independent adversarial security, temporal, concurrency, and numerical review
+  (four passes) identified 19 Pass-1 findings (3 Critical, 7 High, 5 Medium,
+  4 Low), 4 Pass-2 follow-up items, and 1 Pass-3 SQL `relative_density_60f`
+  omission; all were resolved and verified closed in Pass 4 with zero remaining
+  actionable findings.
+
+The full 20-group CI matrix, full frontend test matrix, hosted deployment, and
+production financial sign-off were not run locally and remain integration gates.
+Follow-on slices (marine charterparties/voyages/laytime/demurrage, pipeline
+cycle calendars/apportionment/linefill/tariffs, landed-cost/COGS accounting,
+and multi-grade blending) remain unimplemented.
+
+
+## PR #485 parcel integrity corrections (historical branch checks; merged via PR #490)
+
+On 4 December 2026, checked the follow-up to `51f6045d` using disposable stock
+PostgreSQL 19.0 databases and synthetic data on macOS arm64, .NET SDK 10.0.402,
+Node 24.22.0 and Python 3.13.18. No hosted deployment or production data was used.
+
+- Debug managed builds completed with zero warnings and errors. Managed checks
+  passed for petroleum measurement, crude parcels, crude inventory sales and
+  delivery behaviors; API checks passed for crude parcels and crude lifecycle
+  command validation.
+- The frontend build passed. The five focused web suites (`crude-operations`,
+  `crude-parcels`, `facilities-views`, `assistant-pages`, `pending-command`)
+  passed all 71 tests.
+- `tools/check_crude_parcels.py --no-build` passed (exit 0), including all 479
+  migrations and the live API/Chrome scenarios. New checks cover parcel-first
+  and receipt-first whole-event fulfillment; explicit title and native purchase
+  and sale invoices; 10,000 received, 4,000 dispatched and 6,000 still owned;
+  exact native retries; same-quantity cross-parcel reuse refusal; source-receipt
+  lineage refusal with atomic rollback; historical visibility; replacement-plan
+  link retention; correction refusal for adopted receipts; and immutable private
+  fulfillment storage. Migration drift checks cover the modified native writer.
+- The child-entitlement regressions refuse both a larger schedule and a larger
+  governing measurement while preserving an unselected overage as evidence.
+  HTTP refusal preserves the original child's capacity.
+- Direct-certified measurement regressions reject contradictory GSV/NSV/BS&W
+  in both managed validation and direct SQL admission, accept exact nonzero
+  BS&W including small decimal quantities, and refuse inferred rounding.
+- Historical-fact replay regressions retain the corrected ticket and replacement
+  allocation plan, return original identities without extra physical rows, and
+  preserve exact operation-retry outcomes. Native link-array order is normalized
+  for semantic fact identity.
+- `tools/run_preview.py --no-build --crude-lifecycle-check` passed (exit 0),
+  including receipts, title dispatch, invoice/payment corrections, half-cent
+  allocation, multi-lot sales, reservation concurrency, retained history and
+  current authority. The final queued worker checks passed the crude and mixed
+  crude/futures/gas PV, factor, shock, stress and replay parity assertions.
+- Independent adversarial review identified three follow-up gaps: future plans
+  suppressing retained native choices, preview bypassing deferred receipt-lineage
+  checks, and fulfilled-source replacement/release reusing parcel capacity.
+  Each was reproduced by a failing behavior check, fixed, and re-reviewed with
+  no remaining actionable findings. The final parcel PostgreSQL/API/Chrome run
+  passed (exit 0), including valid and invalid preview rollback, retained choices
+  after a later trade/plan, preserved native-source replacement, and refusal to
+  release, retarget or shrink below fulfilled quantities.
+- Locked Ruff lint/format and ty checks passed for the changed Python harness.
+
+This follow-up does not qualify partial native-event fulfillment, cross-parcel
+receipt reassignment, release or retargeting of fulfilled sources, adopted-receipt
+correction, landed costs, freight true-ups,
+COGS or accounting postings. The full CI and frontend matrices, deployment and
+production financial sign-off remain outside this local verification.
+
+
+## Combined release integration checks (4 December 2026)
+
+The integration revision reserves migrations 0481–0485 and decisions D530–D533
+for the six combined contributions. Earlier branch records above preserve
+what was checked at the time; their provisional numbers and branch status do
+not describe the final integration. Production activation is a separate gate.
+
+Checks performed on macOS with stock PostgreSQL 19 and synthetic disposable data:
+
+- API margin checks passed: exact currency revision/alias refusals and independent
+  maintenance amounts 8 and 9 for explicit ratios 0.8 and 0.9; both receipts change.
+- Full crude native/API/browser checks passed, including PM01–PM16 and explicit
+  native receipt/reservation fulfillment. New two-connection checks covered
+  issuer/table ACLs, payload/context/time binding, timezone parity, preview
+  rollback, repeated issuance while a consume is uncommitted, a new transaction
+  on the same backend, and completed-proof cleanup.
+- Market-date checks passed with 74 browser checks plus historical/current
+  authority, required-pin, policy and recipe-window checks. Factor history passed
+  its API checks and ten browser checks; lifecycle swaps passed 28 browser checks.
+  Facility/physical gas passed 43 and markets/delivery/lazy reads passed 66.
+- Exchange integration passed all 17 API groups and 20 browser checks, including
+  ambiguous-mapping refusal, explicit compatible statement/book selection,
+  missing VM coverage and all three margin methodologies. The hosted UI check
+  separately passed with null position VM and incomplete coverage.
+- The complete frontend suite passed 2,832 tests with no failures or skips.
+  Managed programmatic API token, bearer, scope, context, limiter and schema
+  checks passed. The Python suite passed 298 checks. Standalone dependency and
+  rendered deployment checks passed.
+
+These are correctness checks, not a general throughput benchmark.
+Official clearing-house conformance, live exchange qualification, native daily VM
+reconstruction and production activation are not established by these results.
+
+
+The first combined Linux recovery check exposed an unclassified transient
+transaction binding in the new crude measurement proof table. After adding that
+exact column in migration 0485, the stock PostgreSQL 18→19 qualification passed
+in an isolated Docker Desktop container using the pinned public images. It
+preserved an orphan proof referring to an aborted transaction without inventing
+a commit time, refused an added unknown XID column, and rejected mutated proof
+bytes during admission. Existing rows, source lineage, retained risk/occurrence
+owners and their post-upgrade continuation checks also passed. Native migration
+checks refused changed helper definitions, owners, privileges and settings.
+
+
+## Crude parcel assistant page regression (4 December 2026)
+
+The combined managed CI run exposed a stale closed-page-set expectation: it
+omitted the new `crude_parcels` page even though the page is deliberately
+unsupported for assistant reads. Adding it to the independent expected set also
+runs the existing assertion that unsupported pages dispatch no read. The focused
+`OpenEtrm.Api.Checks --assistant-prompts` suite passed locally with .NET SDK
+10.0.402. The complete `tools/check_all.py --group managed` group then passed
+locally on the corrected integration, including the page assertion. This corrects
+the test only; the assistant's access and documented parcel boundary are
+unchanged. Full Linux CI remains a merge gate.
+
+
+## Curve-mark absence message checks (4 December 2026)
+
+The combined standard CI run found a browser assertion that still expected the
+old capitalization of the absent-publication message. The assertion now checks
+the current sentence while retaining the disabled-review requirement. A related
+actor/context-change guard matches the phrase case-insensitively, so it continues
+to detect an incorrectly retained absence message. Neither change alters product
+behavior or the exact retry, proof and receipt assertions.
+
+The owned PostgreSQL 19.0 preview qualification passed its native and HTTP
+checks plus all 30 curve-mark browser checks; its disposable database was
+removed. All 15 focused curve-mark browser unit tests passed. Full Linux CI
+remains a merge gate.
+
+
+## Populated indexed-crude upgrade ordering (4 December 2026)
+
+The physical CI fixture defers the indexed-crude migration chain to populate
+predecessor receipts and payments, but initially applied parcel migration 0485
+before 0423 created its referenced trade-revision key. The fixture now defers
+0485 as well, applying it after that chain. Normal migration order is unchanged.
+
+The complete owned `--indexed-crude-check --browser-check` passed on stock
+PostgreSQL 19.0: predecessor facts and executable programs, historical cash,
+command retries, mixed-portfolio risk and all 25 browser checks passed. Its
+synthetic database was removed. Independent review found no remaining issue in
+the fixture ordering. Full Linux CI remains a merge gate.
+
+
+## Scoped calendar CI correction (4 December 2026)
+
+The market-date qualification still expected a custom recipe to enumerate an
+unrelated observation after migrations 0481–0482 made that read window-scoped.
+The corrected assertion compares the full custom-calendar response before and
+after an unrelated observation is denied. Required frame pins, current
+authority and unexpected-policy refusals retain their existing assertions.
+This aligns the check with the existing exact-observation-read contract; it
+does not change application behavior or expand its access.
+
+The focused `tools/run_preview.py --market-dates-check --browser-check` run
+passed on the PR branch with stock PostgreSQL 19.0, .NET SDK 10.0.402 and
+Node 24.22.0, including 74 browser checks, the managed demand check and the
+native visibility/context checks. The synthetic database and owned processes
+were removed. Full Linux CI remains a merge gate; nothing was deployed.
+
+
+## Signed read/API integration qualification (4 December 2026)
+
+The branch combines PRs #482–#484 with unique migrations 0481–0483; token
+custody is D531 after the D530 observation/close readers. On stock PostgreSQL
+19.0 and .NET SDK 10.0.402, `tools/check_programmatic_api.py` passed all 28
+native, preview and hosted HTTPS groups. This includes exact upgrade guards,
+role and token isolation, immutable audit records, D238 retries, concurrent
+pinned-context reads, D375 close replacements, restarts, revocation/expiry and
+cookie middleware isolation. Its build had zero warnings or errors, and its
+owned synthetic database and application processes were removed.
+
+All 66 check-routing and three migration-identity unit checks passed. The
+focused calendar result is recorded above. Full Linux CI remains a merge gate;
+these local checks do not establish production deployment or migration.
+
+
+## Trade ceiling and option ticket integration (5 December 2026)
+
+The workspace ceiling migration is 0486 (D534), the assistant option-ticket
+migration is 0487 (D535), and 0488 validates the published ceiling result. A native .NET run passed
+827 managed core checks, including the independently expected 100,000-position
+pivot boundary and rejection at 100,001. This is a correctness check, not a
+performance qualification. The published 0486 and 0487 files are retained byte-for-byte.
+An isolated PostgreSQL 19 upgrade check confirmed 0486’s seven reviewed functions
+change only the ceiling and retain identity and privileges. Validation-only 0488
+then refused definition, owner, ACL, security and configuration drift, missing or
+extra matching helpers, and an extra helper patched by 0486; successful validation
+preserved function identities and parsed dependencies. An audit failure does not
+undo a previously committed 0486.
+
+An isolated unmodified PostgreSQL 19 preview passed the 0487 helper definition,
+owner, grants, configuration and caller-search-path guard checks; 115 assistant
+workspace integration checks; and 48 owned browser checks. The option catalog
+read retained its exact historical frame and context and refused changed frame,
+context or knowledge mode. The browser regression first reproduced the missing
+leave-page warning, then passed after option edit notifications were connected.
+The option ticket and lifecycle browser checks also passed (5 tests). A populated synthetic
+exchange catalog with 261 series refused the full assistant result at its size
+limit; the separately enabled product-and-expiry reader returned the series in
+bounded results.
+
+These are branch checks. CI, merge and production deployment are separate gates.
+
+
+## Release envelope file bound (5 December 2026)
+
+D538 raises the release reader's file bound from 512 to 8,192. Against a
+512-file reader the three new file-bound checks failed: the release with
+migration `0508` (513 files) and the 8,192-file release were refused at the
+expansion limit, and the 8,193-file check found 512 files written. With the
+raised bound they pass, together with the deployer's quarantine of a release
+past the bound.
+
+The check on the present inventory packs every migration, 488 when these checks
+ran, under its own name and bytes. In a scratch copy it failed for a migration
+of 1 MiB + 1 byte and for three names outside the reader's pattern, and passed
+for a migration of exactly 1 MiB. Nineteen single-change variants of the
+reader's file and byte bounds were each run against the release checks in a
+scratch copy; every one failed at least one check. On 400 generated archives,
+valid and malformed, the 8,192-file reader and the reader at `d21031f9` gave
+the same result and left the same files, except where the earlier reader
+stopped at its 512th file.
+
+An isolated unmodified PostgreSQL 19.0 database on a private socket, with
+`db/bootstrap.sql` and migrations `0001` to `0488` applied in order, gave
+`pg_dump --schema-only` output of 11,056,845 bytes (8,868,060 after 388
+migrations) in a form the deployer's schema fingerprint accepts. The database
+was removed. This measures the output that the installed updater bounds at
+32 MiB; the updater itself was not run.
+
+The release and worker-release unit checks passed (49 tests), and so did the
+unit discovery that the `repository` group runs (305 tests). After `master` at
+`83d7fe02`, which adds migration `0489`, was merged into the branch, the unit
+discovery passed again (306 tests). The locked `ruff` and `ty` report nothing
+on the changed definitions.
+
+Not run: `tools/check_all.py`, the Docker release qualification
+(`tools/check_release_docker.py`), a published release, an installed host and
+Linux CI. These are branch checks. CI, merge and production deployment are
+separate gates.
+
+
+## Official trade ledger (D542, 5 December 2026, local)
+
+Migration 0490 moves the sixteen trade tables to `trading_ledger`, adds the
+`official` record class and leaves official-row views under the former
+`trading` names. It was checked locally on stock PostgreSQL 19.0, .NET SDK
+10.0.402 and Node 24.22.3 on macOS; nothing was committed, merged or deployed.
+
+`tools/check_trade_ledger.py` passed on its own (six checks) and inside the
+unified trading preview, with 18 browser checks. It confirms the upgrade
+guards, class foreign keys and the refusal trigger; that the runtime and risk
+worker roles cannot reach the ledger schema; that planted non-official copies
+of every ledger row leave Blotter rows and pivot totals unchanged; that
+reopening the views to every row changes or refuses the Blotter read; and that
+the next trade reference after planted copies is the previous official
+maximum plus one.
+
+On the final tree, every database-backed group driven through `run_checks`
+passed with each step reporting success: database 39, trading 22, lifecycle 47,
+recovery 10, physical 35, risk 15, standard 11, exchange 9, assistant 13, gas
+20, gas-native 33, gas-browser 18, ppa 14, portfolio 27, settlement 9,
+workspace 20 and reference 22. The Python unit tests (299) passed. Changed
+Python definitions pass the pinned ruff and ty checks.
+
+Not covered: the frontend and managed groups were not run (no frontend or
+managed source changed). The repository group's headful browser-fence test
+(`tests/browser/hosted-fence.test.mjs`) failed four cases with
+`unexpected-browser-target-browser_ui` on this machine; neither it nor its
+imports changed, and it was not compared against master. Under parallel load
+the gas park custody browser check failed once and passed when rerun alone and
+in the final run. Index-only scan behavior through the views and lock duration
+of a populated upgrade were not measured. Full Linux CI remains a merge gate.
+
+After merging master (which published D536–D538 and migrations 0488 and
+0489 first), this work took migration 0490; its decision is now D542. On the merged
+tree the database (41 steps, including the curve volatility upgrade check
+through 0490 and the trade ledger check), trading (22) and risk (15) groups
+passed, as did 310 Python unit tests. The other groups were not rerun after
+the merge.
+
+## Installed updater schema dump (5 December 2026)
+
+D539 makes the installed updater read the database's schema dump as a stream
+within 1 GiB and 60 seconds. Against the unchanged deployer, eleven of the
+fifteen new checks failed: a valid dump of 32 MiB + 1 byte stopped the
+end-to-end deployment check with `operator output limit exceeded`, 32 MiB of
+output was held in memory whether or not it was a dump (67,238,939 traced
+bytes for the valid dump, against the checks' 8,388,608), and the other eight
+failed on the names they use. The four that the earlier deployer also
+meets passed: a matching dump, a changed or unrecognized one, a failed dump
+command and long error output. With the change the release checks pass (62
+tests).
+
+Twenty-six single-change variants of the stream reader, the fingerprint and
+their bounds were each run against the release checks in a scratch copy, and
+each fails at least one check. In a first pass one variant, which stopped at
+the time bound only when nothing was waiting to be read, passed them; the check
+for a command whose output is always waiting was added for it. The unit checks
+do not run `pg_dump`, so its wait for table locks is checked only on the
+database below.
+
+The fingerprint was compared with the D463 deployer at `d369fc56`. Fifteen
+dumps of real databases, from 2,226,045 to 204,934,113 bytes, gave equal
+fingerprints whole and divided into parts of 1 MiB, 65,536 bytes, 4,093 bytes
+and random sizes. Of 200,000 generated dumps, each divided four ways, 86,889
+gave equal fingerprints and 113,111 were refused by both. The one difference
+is deliberate: a header of 4,097 bytes or more is refused, and headers of
+4,095 and 4,096 bytes give equal fingerprints.
+
+An isolated unmodified PostgreSQL 19.0 database in the image that
+`deploy/compose.yaml` pins, with no network and the Compose database settings,
+had `db/bootstrap.sql` and migrations `0001` to `0489` applied (2,446
+relations). Read through `docker exec` as on an installation, its dump was
+11,158,791 bytes. The streamed fingerprint, the D463 deployer's fingerprint of
+the whole dump and the documented recording command with either deployer
+installed gave the same value. The `baseline()` of both deployers admitted it;
+the traced peak was 1,094,244 bytes for this one and 22,367,958 for the D463
+deployer. With two further copies of the schema restored under renamed
+schemas, the dump was 33,890,291 bytes: the D463 deployer's baseline refused it
+with `operator output limit exceeded`, and this one admitted it against the
+fingerprint that the D463 recording command printed. The container and its
+volume were removed.
+
+A second such database checked the wait for table locks. The deployer's dump
+with `--lock-wait-timeout` gave the same fingerprint as the plain dump. While
+another session held a table in `ACCESS EXCLUSIVE` mode, the plain command
+under a 20-second bound was stopped after 20.0 seconds, and its `pg_dump` stayed
+in the database waiting for the lock. The deployer's dump under the same bound,
+which waits at most 10 seconds for locks, failed as an infrastructure failure
+after 10.1 seconds and left nothing behind. Once the lock was released, the
+waiting `pg_dump` ended and the deployer's dump was admitted. In a disposable
+container from the same image under Docker 29.9.3, processes whose
+`docker exec` client was killed were still running 12 seconds later: a writer,
+its output discarded, and a sleeping process.
+
+On a local PostgreSQL 19.0 server on a private socket (Apple M4 Pro, 14 cores,
+48 GiB), the dump after 100, 200, 300, 388, 400, 449, 488 and 489 migrations
+was 2,226,045, 4,090,757, 6,238,295, 8,868,060, 8,986,223, 9,920,808,
+11,056,845 and 11,158,763 bytes. At 489 migrations it took 0.43 to 0.48
+seconds. With the schema restored as further renamed copies, 2, 3, 5, 10 and
+18 copies dumped 22,524,513, 33,890,263, 56,621,763, 113,450,513 and
+204,934,113 bytes in a median of 0.95, 1.55, 2.93, 6.03 and 7.68 seconds (6.87
+to 8.80 for 18). Each database was removed.
+
+The `schema_lines` helper of the PostgreSQL upgrade check gave the same
+191,387 lines as the expression it replaces on the 489-migration dump. The
+unit discovery that the `repository` group runs passed (329 tests).
+The locked `ruff` and `ty` report nothing on the changed definitions.
+
+Not run: `tools/check_all.py`, the Docker release qualification
+(`tools/check_release_docker.py`), the PostgreSQL upgrade check
+(`tools/check_postgresql_upgrade.py`), a published release, an installed host
+and Linux CI. These are branch checks. CI, merge and production deployment are
+separate gates.
+
+## Amendments to booked exchange executions (D543, 5 December 2026, local)
+
+Migration 0491 adds reviewed application of later exchange revisions to a
+booked futures trade. It was checked locally on stock PostgreSQL 19.0, .NET SDK
+10.0.402 and Node 24.22.3 on macOS; nothing was committed, merged or deployed.
+
+`tools/check_exchange_amendments.py` passed inside the exchange intake preview
+with 21 browser checks, including applying an amendment on screen. It confirms
+that a later revision of a booked stream is reported for review; that refusals
+(no permission, superseded, not booked, already booked, blank reason) leave the
+trade and receipts unchanged; that an amended revision writes one trade
+revision and replays its first outcome; that a revision with no booked change
+is acknowledged without a trade revision; that trade-date and month changes, a
+different contract, an off-tick price and a cancellation are refused; that a
+trade changed by hand after booking is not overwritten; that a typed memo is
+applied and the reason is trimmed; that receipts are private, immutable and
+follow the knowledge cutoff; and that historical-mode writes are refused.
+
+On the final tree, rebased on the D542 branch after it merged master, the
+database group passed (41 steps, each reporting success), the API built with no
+warnings, the web bundle type-checked, and the Python unit tests (330) passed.
+Changed Python definitions pass the pinned ruff and ty checks.
+
+Not covered: the other `run_checks` groups were not run for this change.
+Cancellation and bust of a booked stream are not implemented (step 2). Full
+Linux CI remains a merge gate.
+
+## Packager read-back (5 December 2026)
+
+D540 makes the release packager read back the bundle it writes, as an installed
+updater would, before the bundle takes its output name. The checks in
+`tests/test_release_packaging.py` run the packager's entry point with a
+synthetic saved image in place of Docker's. The first version of the change had
+fourteen. Against the packager at `231999f9` three of them failed: a migration
+of 1 MiB + 1 byte and a manifest above 1 MiB as written were each packaged and
+reported as a release, and no line of measures was printed. Eight more ended in
+errors for want of the read-back, its bound or its line of measures. The three
+that passed cover what the change keeps: an admitted bundle handed over alone
+and reported, the present inventory, and bundle members that name no owner or
+time of the build. With the read-back all fourteen pass:
+
+- An admitted bundle is alone in the output directory and reported with its
+  hash. It is read back inside the output's directory while nothing is at the
+  output path, and the file read back is the file that takes the output's name.
+  Its members name no owner or time of the build. The present inventory, 489
+  migrations when these checks ran, is packaged and read back with every
+  migration under its own name and bytes.
+- A migration of exactly 1 MiB is admitted. A migration of 1 MiB + 1 byte, a
+  manifest above 1 MiB (5,800 synthetic migration names) and a bundle above the
+  download bound are refused, each with the output directory left empty and no
+  release reported. A bundle above the download bound is refused for its size
+  even when the reader would refuse it too, as an updater refuses it before the
+  download. The line of measures is in a buffered log before the refusal ends
+  the run.
+- A bundle read back for another run id or attempt is refused. So is one whose
+  manifest names another image configuration digest, which the reader alone
+  admits.
+- The download bound admits a bundle of exactly its size and refuses one byte
+  more. An updater polled for a published bundle of exactly the packager's
+  bound starts its download under that bound, and refuses one byte more as
+  `unexpected release asset`.
+
+The change was then revised for a clean cutover. The 768 MiB bound now has one
+definition, `MAXIMUM_BUNDLE_BYTES` in `tools/deploy_release.py`, which the
+packager imports, and the image is inspected only at the read-back. A fifteenth
+check packages an image labelled with another commit. Against the first version
+it failed: the packager refused the image before it wrote a bundle, without the
+read-back's reason. With the revision the bundle is written and measured,
+refused at the read-back as an installed updater would refuse it, and the
+output directory is left empty. The two updater polls now pin 768 MiB itself,
+and a sixteenth check gives the packager a sparse bundle one byte above
+768 MiB, which it refuses for its size. The checks that were already there pass
+with the revision.
+
+Single-change variants of the first version were run against its fourteen
+checks in scratch copies: 29 written with the change and 40 written for its
+independent review, which overlap. They moved or dropped the download bound or
+checked it after the read-back; left out or reordered the read-back; read the
+bundle back at the output path or in the system's temporary directory, or
+copied it to the output; stopped comparing the run; left out the image
+inspection; kept the build's owners and times on members; and changed the
+refusal's reason, the measures, their flush or the success line. Of the first
+set 28 failed at least one check, and of the second 38. The three that passed
+make one of two changes. One passes the reader a larger expansion bound, which
+only a bundle above 2 GiB reaches. The other writes the bundle under another
+name before the rename, which changes only the name in its gzip header.
+
+Seven single-change variants of the revision were run against the sixteen
+checks. An updater that allows one byte more or one byte less than 768 MiB, an
+updater whose bound is raised to 1 GiB, a packager with its own bound one byte
+larger, a packager that inspects the saved image again before packing and a
+read-back without the image inspection each failed at least one check. A
+packager that keeps its own literal of the same number passed them: the single
+definition is kept by the code, not by a check.
+
+With the first version, the expansion bound was run once through the entry
+point with a synthetic image on each side of 2 GiB: a bundle expanding to
+2,147,434,262 bytes was admitted, and one expanding to 2,147,495,702 bytes was
+refused as `release expansion limit exceeded` with the output directory left
+empty.
+
+With synthetic publish outputs and a fixed clock, the packager at `231999f9`
+and the first version of the change wrote byte-identical bundles under Python
+3.13 and under 3.9, and gave the output the same mode under umasks 077 and 000.
+An error raised during the read-back left the output directory empty. A
+packager killed by SIGTERM, SIGHUP or SIGKILL during the read-back, or by
+SIGTERM while it was writing the bundle, left that bundle in the directory
+beside the output, under another name, and exited with a failure. With a 320 MB
+synthetic image that version took 6.5 seconds against 6.2 before the change, at
+the same peak memory.
+
+In a throwaway copy of the tree, the API and worker were published and the
+browser built with the publisher job's commands, and the first version of the
+packager ran against a local Docker 29.9.3 under a synthetic repository name,
+commit and run. It
+admitted the bundle: 494 files, 130,006,758 bytes expanded with headers,
+120,178,203 bytes compressed (14.9% of the download bound), and a migration of
+156,681 bytes as the largest member besides the image. The packager took 13
+seconds, and reading that bundle back takes a quarter of a second. Read back
+for another run id or attempt, the same bundle was refused. The packager at
+`231999f9` on the same outputs wrote the same 494 members in the same order,
+with the same archive metadata and the same name in the gzip header. Only the
+image and its hash in the manifest differed, under the same configuration
+digest: the two builds share the image configuration and every layer, and
+differ in three blobs of under 1.4 kB, the build's manifest list among them,
+and the index. The image was removed from the local Docker afterwards.
+
+With the revision, the unit discovery that the `repository` group runs passed
+(330 tests) on `master` at `2f085db2`, which merges D538. After the change was
+rebased onto `master` at `7fe1c7ed`, which merges D539, it passed again (345
+tests), and so did the release and packaging checks (78 tests). The locked
+`ruff` and `ty` report nothing on the new test file or on the definitions added
+or changed in `tools/package_release.py`, whose earlier findings on unchanged
+lines remain. On `tools/deploy_release.py`, `ruff` reports nothing on the
+changed lines, and `ty` reports the same thirteen diagnostics as on `master` at
+`7fe1c7ed`, none on a changed line.
+
+Independent adversarial review of the first version found no bundle that the
+packager and an installation with its reader and updater decide differently on
+the bundle alone. Its findings on the documents, and on two claims that no
+check enforced, were corrected. A second independent review covered the
+revision. Its findings, on where the bound is defined, on pinning the number
+and on crediting the Docker build, were resolved, and a re-review confirmed
+them resolved.
+
+Not run: `tools/check_all.py`, the Docker release qualification
+(`tools/check_release_docker.py`), the publisher job, a publication, an
+installed host and Linux CI. These are branch checks. CI, merge and production
+deployment are separate gates.
+
+
+## Parcel cost F1–F2 (D544, 6 December 2026, local)
+
+PR #514 merged the F0 corrections. This implementation branch adds the pure cost
+oracle and explicit accounting-book/enrollment/native-participation boundary;
+these results do not qualify source adoption, cost statements, journals or close.
+
+Checks used an isolated disposable PostgreSQL 19.0 database, .NET SDK 10.0.402,
+Node 24.22.3 and the installed Chrome browser, with synthetic data only:
+
+- Managed `--crude-parcel-costs` passes independent 100,000-barrel allocations,
+  positive/negative/equal freight replacements, penny and half-cent rounding,
+  missing versus evidenced zero, exact references, malformed members and
+  accepted/one-over claim, dispatch and allocation-cell limits.
+- API `--crude-parcel-costs` and existing `--crude-parcels` pass. Existing managed
+  parcel, petroleum measurement, fixed receipt cash, inventory sales and indexed
+  cash checks also pass.
+- `tools/check_crude_parcels.py` passes clean migration, predecessor definition/
+  authority drift refusal, native title/quantity/invoice conservation, preview
+  rollback and retries, whole-receipt enrollment, partial-dispatch participation,
+  same-book/quantity/reservation guards and dispatch-before-enrollment refusal.
+  A native operator without finance access can dispatch after policy withdrawal.
+- The same suite passes independent human/agent approval, shared-human and reused-
+  actor refusal, opt-in role boundaries, service refusal, revoked delegation,
+  post-acceptance proposer-revocation no-op replay, original-plan recovery,
+  timezone-independent request identity and expired/current-authority checks.
+  Structural visibility distinguishes known future constraints from financial
+  enrollment active at the selected business date. Browser assertions and a
+  manually inspected capture show the source pins in the existing parcel detail.
+- `tools/check_crude_parcel_cost_upgrade.py` passes a populated 0491-to-0492
+  upgrade: retained parcel/stage/governing/measurement/command/knowledge-receipt
+  rows remain exact, and no accounting book or cost enrollment is inferred.
+- The frontend build and all 2,845 frontend tests pass.
+- All 346 repository Python regressions pass, including CI routing. Pinned Ruff
+  formatting/lint and ty checks pass for new files and the changed Python scope;
+  unrelated pre-existing diagnostics in the large orchestration modules are outside
+  this change. `git diff --check` passes.
+
+Independent adversarial review covered numerical allocation, authorization,
+temporal source selection, approval independence, native structural guards,
+recovery and upgrade boundaries. All reported findings were resolved before
+publication. The full CP/AC financial qualification, populated fixed/indexed
+cost-source upgrades, financial limits beyond the calculator/read boundary,
+cost-correction races and consolidated finance/assistant workflows remain F3–F11.
+
+The full multi-partition `tools/check_all.py` run was not run locally;
+integration, deployment and live-book qualification remain separate gates.
+
+PR #518 CI follow-up found the installed role catalog missing the four new role
+templates and the human finance roles missing D444/D460 mixed-asset read
+prerequisites. The corrected migration grants the three human roles only the
+shared physical, REC inventory and owned-gas reads. Exact role assertions retain
+the narrower agent permissions and prove no automatic principal assignment;
+public administration refuses assigning the agent-only role to a human.
+
+The permission regression first failed against the uncorrected migration. After
+the fix, the full parcel HTTP/browser suite, populated 0491-to-0492 upgrade,
+50 operating-facility checks, native REC inventory suite, and both installed-role
+inventory/operating HTTP matrices pass. Each new human role can read mixed-asset
+positions while setup and mutation remain denied. The 759 preview HTTP checks,
+including the administration catalog and agent-only assignment refusals, pass;
+the complete standard preview check and all 346 repository Python regressions
+also pass. Pinned Ruff/ty checks pass for the changed Python scope.
+Independent adversarial review found no remaining authorization or regression
+findings; two stale migration references in the owning guides were corrected.
+The standard CI browser then exposed the same stale human-role list in its
+administration expectation. Updating only the three explicit human role values
+preserves exact role and permission-column assertions; all 36 administration
+and operating-settings browser checks pass locally. Independent review found
+no other stale installed-role catalogs. Hosted CI on the updated commit remains
+a separate integration gate.
+
+
+### PR #518 market close-list regression
+
+The standard CI browser exposed an existing timing-dependent curve transition:
+a populated close list disappeared before replacement prices arrived. Waiting
+for the advisory close list made the failure deterministic locally. The fix
+retains and disables that list while prices are pending, removes it when the
+new prices arrive, and guards deferred advisory reads by their original
+navigation and date-selection generation.
+
+Independent review identified a related direct-repricing path: changing the
+close of the same curve could clear its cached close choices without restoring
+them. A new browser check reproduced that failure before the shared post-pricing
+refresh was added. Successful pricing, refusal and recovery now each restore
+the matching available-close choices. No pricing or financial calculation changed.
+
+The frontend build passes. All 71 focused market/delivery/lazy-read browser
+checks and all 16 async-workbench browser checks pass on isolated synthetic
+previews, including retained populated closes, disabled old choices, delayed
+replacement choices, cached direct repricing, refusal and recovery. Independent
+review reports no remaining actionable findings. Hosted CI on the final pushed
+commit remains the integration gate.
+
+
+Follow-up browser qualification exposed two fixture assumptions: market-date
+close tests were clicking hidden Markets controls while still on the Power
+page, and the board assertion assumed lazy card prices arrived by navigation
+idle. The checks now navigate to the visible Markets workspace and wait for the
+selected advisory close and priced board cards before their unchanged assertions.
+All 74 market-date browser checks and the 71 focused market/delivery/lazy-read
+checks pass, together with their HTTP suites. Independent review found no
+remaining fixture issues; application behavior was not changed by this follow-up.
+
+## Assistant settings and the surface and option pages (D549, D550, 6 December 2026, local)
+
+On branch `claude/peaceful-keller-9wnid5` from `master` at `b6a1565`, then merged with `master` at `805268d`, which took migration 0491 and D543: this work's migrations are 0504 and 0505 and its decisions D549 and D550. Passed: the .NET
+checks (`tests/OpenEtrm.Api.Checks`, all suites, and `--assistant-workspace`, which
+adds settings precedence and validation and a walkthrough refused on a closed page);
+the assistant workspace integration check (132 checks: settings saved, retried,
+refused when stale or malformed, a page, an operation and a tool denied on a real turn
+and pinned at their versions, cleared settings inherited again, Vol surfaces and
+Surface definitions read, Options' booking proposal offered and its retired event
+routes not, navigation to Options, option positions read at a retained context
+exactly as the page reads them, and a page's proposals closed while its reads stay);
+the provider administration check, whose inventory of assistant tables and definer
+functions covers the new ones; the assistant runtime check (359 checks over real turn
+starts); the browser check; the Python unit tests (346); and the assistant web tests.
+The full web suite has ten deal-ticket browser tests that fail identically on
+`master` at `b6a1565` without this change.
+
+Independent adversarial review found no blocking defect. Its five should-fix findings
+and two of its nits were corrected and the corrected change passed the .NET checks,
+the integration check, the runtime check and the web tests again; the browser check
+ran on the first version. After the merge with `master` at `805268d`, every migration applied in order to a fresh database, and the .NET checks, the Python unit tests, the assistant web tests and the 132-check integration run passed again.
+
+Not run: `tools/check_all.py`, the Docker release qualification, Linux CI and a hosted
+deployment. The volatility film has not been recorded.
+
+### F3 parcel cost sources and statements — 2026-12-06
+
+Implemented on this branch, pending integration. Checks use isolated disposable
+stock PostgreSQL 19.0, .NET SDK 10.0.402 and Chrome with synthetic sources only.
+The API and frontend builds pass; the API build reports no warnings or errors.
+
+- Managed and API `--crude-parcel-costs` checks pass exact allocation, completeness,
+  explicit source schemas, culture-independent instants and whole-response limits.
+- `tools/check_crude_parcel_costs.py --no-build` passes real session/API adoption,
+  movement and immutable statements. The S1 100,000-barrel receipt costs 7,100,000:
+  40,000/35,000 barrels dispatched cost 2,840,000/2,485,000, with 1,775,000 on the
+  remaining 25,000 barrels. Separate checks preserve known zero versus missing,
+  including a rounded-zero acquisition invoice, void and explicit evidence repair.
+- The same suite passes native invoice confirmation, paid-void refusal, payment
+  reversal, successive equal reissue/void/receipt repairs, pre-enrollment invoice
+  participation and six independent-session invoice/adoption races. Both legal
+  serialization orders were observed across qualification runs. Earlier statements
+  and original retry outcomes remain unchanged.
+- Direct native admission refuses conserving but incorrect cells, omitted freight,
+  duplicate component/revision identities, stale sources/plans/heads and unauthorized
+  recovery. Refusals leave no financial facts or receipts. Current grants, exact
+  delegation, forced RLS, typed native source membership, same-transaction historical
+  cutoff isolation and policy-withdrawal preview admission pass.
+- Rollback-only relational history fixtures qualify the last public preview/record
+  at 20,000 determinations, 10,000 acquisition revisions and 10,000 statements, then
+  refuse the next preview and record. These exercise admission over generated valid
+  histories, not thousands of separate client requests. Pure native calculation
+  separately passes 100,000 allocation cells, 10,000 dispatches and 101 components,
+  with one-over refusals; this is not maximum-size persistence qualification.
+- `tools/check_crude_parcel_costs.py --upgrade --no-build` passes populated
+  0519-to-0520 preservation and predecessor definition/authority drift refusal.
+  Existing native rows, receipts, generations and dispatch ordinals stay exact;
+  no cost determination or principal writing grant is inferred.
+- Existing `tools/check_crude_parcels.py`, 54 native operating-facility checks,
+  native REC inventory and installed-role administration HTTP checks pass.
+  All 348 repository Python tests pass. Pinned Ruff/ty pass for new files and the
+  changed scope of existing Python helpers. `git diff --check` passes.
+- All 18 focused gateway envelope checks pass, including trusted forwarding and
+  256 KiB maximum/one-over behavior on both F3 write routes. The full gateway suite
+  encounters its existing case-sensitive `/Upper` assertion on this Mac's
+  case-insensitive filesystem; the full suite remains a hosted Linux CI gate.
+
+Independent adversarial review covered numerical/native parity, source identity,
+authorization, retained cutoffs, atomicity, replay, upgrade and race boundaries.
+Reported findings were fixed and regression checks pass. Hosted CI and the full
+multi-partition suite remain integration gates. F4 freight replacements, F5 human
+workflows, F7–F10 accounting/close and F11 assistant equivalence remain future work;
+these checks do not qualify production accounting or financial close.
+
+## Outstanding PR integration checks (2026-12-06)
+
+On the integration of PR #531 with PR #532, the API check project and browser
+assets built successfully. All 353 Python unit checks passed. The Perspectives
+managed check covers the integrated FX/ISO market-page permission boundary.
+Failing-first browser checks reproduced lost save recovery and the absent
+pending-state notification, and a deferred catalog response reproduced stale
+selection replacement. The corrected focused browser suite passed all five
+checks with no skips. A managed discovery regression reproduced and then passed
+the non-page Perspectives discovery case under installation page restrictions.
+The PostgreSQL 19/LZ4 assistant-workspace integration suite passed all 129
+checks after applying the complete migration chain. Independent review re-ran
+the managed discovery and focused browser regressions and found the four
+reported integration issues resolved. The full PR CI and hosted migration/release
+qualification remain separate gates.
+
+### Integration upgrade locale regression (2026-12-06)
+
+An isolated physical-clone rehearsal stopped at migration 0504 before production
+activation: the database used `en_US.utf8`, whose name ordering differs from the
+byte-sorted predecessor trigger inventory. The migration now compares its exact
+ACL and trigger identities under explicit `C` collation. The disposable P48B
+PostgreSQL suite uses `en_US.UTF-8` so Linux CI exercises this ordering. The
+corrected migration and subsequent migrations through 0523 passed on the isolated
+clone with original-row and sequence preservation. All 34 disposable PostgreSQL
+19/LZ4 storage and typed C# hydration checks passed locally; the full default
+preview check also passed. A fresh complete rehearsal and exact-release
+qualification remain required before activation.

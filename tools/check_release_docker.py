@@ -70,9 +70,15 @@ def main():
         for name in ('manifest.json', 'credential.key', 'credential-retry.key'):
             shutil.copyfile(root / 'bootstrap' / name, application / name)
         runtime_password, auth_password = secrets.token_hex(32), secrets.token_hex(32)
-        for filename, login, password in [('runtime.connection', 'synthetic_runtime', runtime_password),
-                                           ('authenticator.connection', 'synthetic_authenticator', auth_password)]:
-            (application / filename).write_text('Host=' + values['DATABASE_CONTAINER'] + ';Database=openetrm;Username=' + login + ';Password=' + password + ';SSL Mode=Disable;Timeout=5;Command Timeout=5;Maximum Pool Size=8')
+        for filename, login, password in [
+            ("runtime.connection", "synthetic_runtime", runtime_password),
+            ("authenticator.connection", "synthetic_authenticator", auth_password),
+        ]:
+            (application / filename).write_text(
+                f"Host={values['DATABASE_CONTAINER']};Database=openetrm;"
+                f"Username={login};Password={password};SSL Mode=Disable;"
+                "GSS Encryption Mode=Disable;Timeout=5;Command Timeout=5;Maximum Pool Size=8"
+            )
         host = {'installationId': installation, 'publicOrigin': origin, 'stateDirectory': '/var/lib/openetrm',
                 'webDirectory': '/opt/openetrm/web', 'manifestDirectory': '/run/private', 'runtimeConnectionFile': '/run/private/runtime.connection',
                 'authenticatorConnectionFile': '/run/private/authenticator.connection', 'listenPort': 8080,
@@ -152,8 +158,28 @@ def main():
             baseline = {'phase': 'completed', 'database': {'systemIdentifier': psql('SELECT system_identifier FROM pg_control_system();')},
                         'migrations': [{'name': path.name, 'sha256': sha256(path)} for path in migrations]}
             baseline_path = root / 'initialization.json'; deploy.atomic_json(baseline_path, baseline)
-            dump = deploy.command(['docker', 'exec', values['DATABASE_CONTAINER'], 'sh', '-c',
-                'IFS= read -r PGPASSWORD < /run/secrets/database-owner; export PGPASSWORD; exec pg_dump -h 127.0.0.1 -U openetrm_owner -d openetrm --schema-only'])
+            # Recorded as the operator records it, from the whole dump without the
+            # deployer's bounds; the deployer checks it from the dump read as a
+            # stream (D539).
+            dump_script = (
+                "IFS= read -r PGPASSWORD < /run/secrets/database-owner; "
+                "export PGPASSWORD; exec pg_dump -h 127.0.0.1 -U openetrm_owner "
+                "-d openetrm --schema-only"
+            )
+            dump = subprocess.run(
+                [
+                    "docker",
+                    "exec",
+                    values["DATABASE_CONTAINER"],
+                    "sh",
+                    "-c",
+                    dump_script,
+                ],
+                env=deploy.PROCESS_ENV,
+                stdout=subprocess.PIPE,
+                check=True,
+                timeout=120,
+            ).stdout
             settings = {'repository': args.repository, 'branch': 'master', 'workflow': 'ci.yml', 'stateDirectory': str(operator),
                         'gh': args.gh, 'environmentFile': str(env), 'composeFile': str(compose_file), 'composeSha256': sha256(compose_file),
                         'initializationFile': str(baseline_path), 'schemaSha256': deploy.schema_fingerprint(dump),
@@ -166,6 +192,17 @@ def main():
             deploy.Deployment(settings).run()
             receipt = json.loads((operator / 'state.json').read_text())
             require(receipt.get('activeCommit') == args.commit and receipt['phase'] == 'idle', 'qualification did not complete promotion')
+            startup = subprocess.run(
+                ["docker", "logs", values["API_CONTAINER"]],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                check=True,
+                timeout=30,
+            ).stdout
+            require(
+                b"libgssapi_krb5.so.2" not in startup,
+                "explicit non-GSS transport still probed for a native GSSAPI library",
+            )
             database = deploy.inspect_container(values['DATABASE_CONTAINER'])
             require(database['Id'] == original_db['Id'] and database['State']['StartedAt'] == original_db['State']['StartedAt'],
                     'qualification replaced or restarted its database')

@@ -35,55 +35,7 @@ internal static class ExchangeSettlementFeedClient
             "connector_authentication", "connector_entitlement", "connector_rate_limit",
             "connector_unavailable", "connector_limit", "connector_proxy_not_permitted", ct);
 
-        using var json = ConnectorHttpGuard.ParseStrictJson(bytes, "connector_response");
-        var root = json.RootElement;
-        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("settlements", out var arr) || arr.ValueKind != JsonValueKind.Array)
-            throw new MarketDataException("connector_response", "Settlement payload must be a JSON object with a 'settlements' array.");
-
-        var allowedProducts = query.ProductCodes.ToHashSet(StringComparer.Ordinal);
-        var prices = ImmutableArray.CreateBuilder<CapturedSettlementPrice>();
-        foreach (var row in arr.EnumerateArray())
-        {
-            if (prices.Count >= query.MaximumRecords)
-                throw new MarketDataException("connector_limit", "Settlement payload exceeded the requested record limit.");
-            if (row.ValueKind != JsonValueKind.Object)
-                throw new MarketDataException("connector_response", "Settlement entry must be a JSON object.");
-
-            var exchange = ConnectorHttpGuard.RequiredString(row, "exchangeCode", "connector_response");
-            var product = ConnectorHttpGuard.RequiredString(row, "productCode", "connector_response");
-            if (exchange != query.ExchangeCode || !allowedProducts.Contains(product))
-                throw new MarketDataException("connector_response", $"Settlement row {exchange}/{product} is outside the requested scope.");
-
-            var contract = ConnectorHttpGuard.RequiredString(row, "contractCode", "connector_response");
-            var maturity = ConnectorHttpGuard.RequiredString(row, "maturityPeriod", "connector_response");
-            var kind = ParseEnum<ExecutionInstrumentKind>(ConnectorHttpGuard.RequiredString(row, "instrumentKind", "connector_response"));
-            ExecutionOptionRight? right = ConnectorHttpGuard.OptionalString(row, "optionRight", "connector_response") is { } rText
-                ? ParseEnum<ExecutionOptionRight>(rText) : null;
-            var strike = ConnectorHttpGuard.OptionalDecimal(row, "strikePrice", "connector_response");
-
-            if (!DateOnly.TryParseExact(ConnectorHttpGuard.RequiredString(row, "businessDate", "connector_response"), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var bizDate) ||
-                bizDate != query.BusinessDate)
-                throw new MarketDataException("connector_response", "Settlement businessDate does not match the requested date.");
-
-            DateTimeOffset? observedAtUtc = ConnectorHttpGuard.OptionalString(row, "observedAtUtc", "connector_response") is { } obsText
-                ? ConnectorValidation.ParseStrictUtc(obsText, "connector_response")
-                : null;
-
-            var role = ParseEnum<ObservationRole>(ConnectorHttpGuard.RequiredString(row, "role", "connector_response"));
-            if (role != query.Role)
-                throw new MarketDataException("connector_response", "Settlement observation role does not match the requested role.");
-
-            var state = ParseEnum<PublicationState>(ConnectorHttpGuard.RequiredString(row, "publicationState", "connector_response"));
-            var rev = ConnectorHttpGuard.RequiredPositiveInt(row, "revisionNumber", "connector_response");
-            var price = ConnectorHttpGuard.RequiredDecimal(row, "price", "connector_response");
-            var currency = ConnectorHttpGuard.RequiredString(row, "currencyCode", "connector_response");
-            var unit = ConnectorHttpGuard.RequiredString(row, "quoteUnitCode", "connector_response");
-            var volume = ConnectorHttpGuard.OptionalDecimal(row, "volume", "connector_response");
-            var openInterest = ConnectorHttpGuard.OptionalDecimal(row, "openInterest", "connector_response");
-
-            prices.Add(new(descriptor.ProviderCode, exchange, product, contract, maturity, kind, right, strike,
-                bizDate, observedAtUtc, role, state, rev, price, currency, unit, volume, openInterest, sha256));
-        }
+        var prices = ParseSettlements(bytes, sha256, descriptor.ProviderCode, query.MaximumRecords, query);
 
         var completed = ConnectorValidation.UtcNowMicros();
         var doc = new ConnectorEvidenceDocument(queryUri.AbsoluteUri, receivedAt, sha256, "application/json",
@@ -94,7 +46,106 @@ internal static class ExchangeSettlementFeedClient
             businessDate = query.BusinessDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             role = query.Role.ToString(), query.ProductCodes, query.MaximumRecords
         });
-        var outputSha = ConnectorValidation.CanonicalJsonSha256(prices.Select(p => new
+        var outputSha = ComputeSettlementsOutputSha(prices);
+        var receipt = new ConnectorBatchReceipt(
+            ConnectorBatchReceipt.IntakeSchema, descriptor.ConnectorId, descriptor.ProviderCode,
+            descriptor.ProvenanceKind, query.RequestId, started, completed, inputSha, outputSha, [doc], tradingEnabled: false);
+
+        return new(receipt, prices);
+    }
+
+    public static SettlementPriceBatch ParseRetainedDocument(
+        Guid requestId,
+        string providerCode,
+        string connectorId,
+        string fileName,
+        string rawPayload,
+        int maximumRecords = 500)
+    {
+        if (requestId == Guid.Empty)
+            throw new MarketDataException("exchange_intake_input", "Supply a non-empty requestId.");
+        if (!ConnectorValidation.IsCode(providerCode) || !ConnectorValidation.IsCode(connectorId))
+            throw new MarketDataException("exchange_intake_input", "Supply valid providerCode and connectorId codes.");
+        var started = ConnectorValidation.UtcNowMicros();
+        var (safeFile, sourceUri, bytes, sha256) = ConnectorHttpGuard.ValidateRetainedDocument(fileName, rawPayload);
+        var receivedAt = ConnectorValidation.UtcNowMicros();
+        var prices = ParseSettlements(bytes, sha256, providerCode, maximumRecords, scopeQuery: null);
+        if (prices.IsEmpty)
+            throw new MarketDataException("connector_response", "Settlement file must contain at least one settlement record.");
+        var completed = ConnectorValidation.UtcNowMicros();
+        var doc = new ConnectorEvidenceDocument(sourceUri, receivedAt, sha256, "application/json", "operator_retained_file", bytes.Length);
+        var inputSha = ConnectorValidation.CanonicalJsonSha256(new
+        {
+            requestId, providerCode, connectorId, fileName = safeFile, documentSha256 = sha256, maximumRecords
+        });
+        var outputSha = ComputeSettlementsOutputSha(prices);
+        var receipt = new ConnectorBatchReceipt(
+            ConnectorBatchReceipt.IntakeSchema, connectorId, providerCode,
+            ConnectorProvenanceKind.OperatorRetainedFile, requestId, started, completed, inputSha, outputSha, [doc], tradingEnabled: false);
+        return new(receipt, prices);
+    }
+
+    private static ImmutableArray<CapturedSettlementPrice> ParseSettlements(
+        byte[] bytes,
+        string sha256,
+        string providerCode,
+        int maximumRecords,
+        SettlementPriceQuery? scopeQuery)
+    {
+        using var json = ConnectorHttpGuard.ParseStrictJson(bytes, "connector_response");
+        var root = json.RootElement;
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("settlements", out var arr) || arr.ValueKind != JsonValueKind.Array)
+            throw new MarketDataException("connector_response", "Settlement payload must be a JSON object with a 'settlements' array.");
+
+        var allowedProducts = scopeQuery?.ProductCodes.ToHashSet(StringComparer.Ordinal);
+        var prices = ImmutableArray.CreateBuilder<CapturedSettlementPrice>();
+        foreach (var row in arr.EnumerateArray())
+        {
+            if (prices.Count >= maximumRecords)
+                throw new MarketDataException("connector_limit", "Settlement payload exceeded the requested record limit.");
+            if (row.ValueKind != JsonValueKind.Object)
+                throw new MarketDataException("connector_response", "Settlement entry must be a JSON object.");
+
+            var exchange = ConnectorHttpGuard.RequiredString(row, "exchangeCode", "connector_response");
+            var product = ConnectorHttpGuard.RequiredString(row, "productCode", "connector_response");
+            if (scopeQuery is not null && (exchange != scopeQuery.ExchangeCode || !allowedProducts!.Contains(product)))
+                throw new MarketDataException("connector_response", $"Settlement row {exchange}/{product} is outside the requested scope.");
+
+            var contract = ConnectorHttpGuard.RequiredString(row, "contractCode", "connector_response");
+            var maturity = ConnectorHttpGuard.RequiredString(row, "maturityPeriod", "connector_response");
+            var kind = ParseEnum<ExecutionInstrumentKind>(ConnectorHttpGuard.RequiredString(row, "instrumentKind", "connector_response"));
+            ExecutionOptionRight? right = ConnectorHttpGuard.OptionalString(row, "optionRight", "connector_response") is { } rText
+                ? ParseEnum<ExecutionOptionRight>(rText) : null;
+            var strike = ConnectorHttpGuard.OptionalDecimal(row, "strikePrice", "connector_response");
+
+            if (!DateOnly.TryParseExact(ConnectorHttpGuard.RequiredString(row, "businessDate", "connector_response"), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var bizDate) ||
+                (scopeQuery is not null && bizDate != scopeQuery.BusinessDate))
+                throw new MarketDataException("connector_response", "Settlement businessDate is invalid or does not match the requested date.");
+
+            DateTimeOffset? observedAtUtc = ConnectorHttpGuard.OptionalString(row, "observedAtUtc", "connector_response") is { } obsText
+                ? ConnectorValidation.ParseStrictUtc(obsText, "connector_response")
+                : null;
+
+            var role = ParseEnum<ObservationRole>(ConnectorHttpGuard.RequiredString(row, "role", "connector_response"));
+            if (scopeQuery is not null && role != scopeQuery.Role)
+                throw new MarketDataException("connector_response", "Settlement observation role does not match the requested role.");
+
+            var state = ParseEnum<PublicationState>(ConnectorHttpGuard.RequiredString(row, "publicationState", "connector_response"));
+            var rev = ConnectorHttpGuard.RequiredPositiveInt(row, "revisionNumber", "connector_response");
+            var price = ConnectorHttpGuard.RequiredDecimal(row, "price", "connector_response");
+            var currency = ConnectorHttpGuard.RequiredString(row, "currencyCode", "connector_response");
+            var unit = ConnectorHttpGuard.RequiredString(row, "quoteUnitCode", "connector_response");
+            var volume = ConnectorHttpGuard.OptionalDecimal(row, "volume", "connector_response");
+            var openInterest = ConnectorHttpGuard.OptionalDecimal(row, "openInterest", "connector_response");
+
+            prices.Add(new(providerCode, exchange, product, contract, maturity, kind, right, strike,
+                bizDate, observedAtUtc, role, state, rev, price, currency, unit, volume, openInterest, sha256));
+        }
+        return prices.ToImmutable();
+    }
+
+    private static string ComputeSettlementsOutputSha(ImmutableArray<CapturedSettlementPrice> prices) =>
+        ConnectorValidation.CanonicalJsonSha256(prices.Select(p => new
         {
             p.IdentityKey,
             p.MaturityPeriod,
@@ -109,17 +160,11 @@ internal static class ExchangeSettlementFeedClient
             volume = p.Volume?.ToString(),
             openInterest = p.OpenInterest?.ToString()
         }));
-        var receipt = new ConnectorBatchReceipt(
-            ConnectorBatchReceipt.IntakeSchema, descriptor.ConnectorId, descriptor.ProviderCode,
-            descriptor.ProvenanceKind, query.RequestId, started, completed, inputSha, outputSha, [doc], tradingEnabled: false);
-
-        return new(receipt, prices.ToImmutable());
-    }
 
     private static TEnum ParseEnum<TEnum>(string text) where TEnum : struct, Enum =>
-        Enum.TryParse<TEnum>(text, ignoreCase: false, out var parsed) && Enum.IsDefined(parsed)
+        text.Length > 0 && char.IsAsciiLetter(text[0]) && Enum.TryParse<TEnum>(text, ignoreCase: false, out var parsed) && Enum.IsDefined(parsed)
             ? parsed
-            : throw new MarketDataException("connector_response", $"Unsupported value '{text}' for {typeof(TEnum).Name}.");
+            : throw new MarketDataException("connector_response", $"Unsupported value for {typeof(TEnum).Name}.");
 }
 
 public sealed class CmeSettlementPriceAdapter : IMarketSettlementConnector
@@ -258,6 +303,12 @@ internal static class SyntheticProxyQueryHelper
         query.TryGetValue("date", out var text) &&
         DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)
             ? parsed
+            : fallback;
+
+    public static DateOnly ResolveFromDate(Dictionary<string, string> query, DateOnly fallback) =>
+        query.TryGetValue("from", out var text) &&
+        DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsed)
+            ? DateOnly.FromDateTime(parsed.UtcDateTime)
             : fallback;
 
     public static bool TryNextMonth(DateOnly bizDate, out DateOnly next)

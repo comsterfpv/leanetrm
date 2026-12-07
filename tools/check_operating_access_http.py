@@ -7,8 +7,20 @@ FACILITIES, TRADES = 'physical/power-facilities/', 'physical/power-trades/'
 # The preview's built-in people hold one role each; every other role gets a person created for it.
 BUILT_IN = dict(viewer='viewer', market_data_editor='editor', market_data_approver='approver', trader='trader',
                 risk_analyst='risk')
-TRADE_READERS = ('facility_operator', 'facility_limits_admin', 'gas_operator', 'gas_service_admin',
-                 'contracts_officer', 'credit_officer', 'trade_confirmations', 'trade_supervisor')
+TRADE_READERS = (
+    "facility_operator",
+    "facility_limits_admin",
+    "gas_operator",
+    "gas_service_admin",
+    "contracts_officer",
+    "credit_officer",
+    "trade_confirmations",
+    "trade_supervisor",
+    "parcel_cost_operator",
+    "parcel_cost_recorder",
+    "accounting_policy_editor",
+    "accounting_policy_approver",
+)
 # What a person holding exactly one installed role may do:
 #   facilities  read the facility directory and exact versions
 #   setup       save a facility version and recover that save

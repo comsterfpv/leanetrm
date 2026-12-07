@@ -17,8 +17,11 @@ using OpenEtrm.Rates;
 // - VolSurfaceStore.Encode/DecodeContent echo transportWingRule and preserve pre-0473 deserialization,
 // - VolSurfaceBindingStore.RefusalCode / Refusal cover all vol_dynamics_* codes,
 // - PortfolioRiskRequest wire round-trip omits null volatilityDynamics for pre-0473 compatibility and preserves explicit values,
+// - a risk request states the volatility dynamics exactly where the choice applies, and is refused elsewhere, and statistical
+//   results name sticky strike there,
 // - PortfolioJointRisk.Resolve validates curve-only and multi-partition sticky-moneyness samples against the stressed parent before queueing,
 // - TradingPnlReport.Admit enforces explicit volatilityDynamics + vol_surface_bound_v1 + opening_central_greeks_with_volatility_v1 pairing,
+//   and a price-only report names sticky strike where a risk request would take the choice,
 // - PnlEndpointReceipt retains VolSurfaceBindings when present and omits when null.
 internal static class VolSurfaceStickyMoneynessApiChecks
 {
@@ -34,8 +37,10 @@ internal static class VolSurfaceStickyMoneynessApiChecks
         StoredSurfaceDefinitionRefParity();
         RefusalMappings();
         PortfolioRiskWireContract();
+        VolatilityDynamicsScope();
         JointCurveOnlyAndMixedPartitionAdmission();
         TradingPnlAdmissionAndReceipts();
+        StickyMoneynessPnlDisplay();
         Console.WriteLine("Vol surface sticky moneyness API checks passed.");
     }
 
@@ -137,6 +142,76 @@ internal static class VolSurfaceStickyMoneynessApiChecks
         Console.WriteLine("PASS PortfolioRiskRequest preserves pre-0473 omission and explicit volatilityDynamics round-trip");
     }
 
+    private static readonly PortfolioValuationPolicy HeldPolicy = PortfolioRiskPreview.AccountingPricingPolicy;
+    private static readonly PortfolioValuationPolicy SurfacePolicy = HeldPolicy with { FuturesOptions = FuturesOptionValuationPolicy.SurfaceBound };
+
+    // What prepared books hold, and whether the volatility dynamics choice applies to them: where a book values something from a
+    // bound volatility surface, and its listed options, if it holds any, are priced from bound surfaces too.
+    private static (string Name, PortfolioValuation.Prepared Book, bool Applies)[] Compositions()
+    {
+        var surface = new RetainedVolSurfaceBinding(Guid.NewGuid(), new VolSurfaceProductRef(RefCatalog, RefRevision, "nymex_on"),
+            Guid.NewGuid(), 1, Guid.NewGuid(), 1, Guid.NewGuid(), VolModels.QuadraticLogMoneyness, OptionNumericalPolicies.CoxRossRubinstein);
+        var atmCurve = new RetainedCurveVolSurfaceBinding(Guid.NewGuid(), "nymex_ng", Guid.NewGuid(), 1,
+            CurveVolatilityTermStructures.ListedSurfaceAtmMode, surface.Product,
+            CurveVolatilityTermStructures.AtmForwardCoordinateRule, CurveVolatilityTermStructures.ExactDeliveryMonthSliceRule);
+        PortfolioValuation.Prepared Book(PortfolioValuationPolicy policy, bool surfaces, bool atmCurves, bool listedOptions) =>
+            new(Guid.NewGuid(), new("2040-01-10", null, OpenAt.ToString("O"), Guid.NewGuid()), policy, [], [], [], [])
+            {
+                VolSurfaceBindings = surfaces ? [surface] : [],
+                CurveVolSurfaceBindings = atmCurves ? [atmCurve] : [],
+                Options = listedOptions ? new FuturesOptionMarkets([]) : null,
+            };
+        return
+        [
+            ("listed options priced from a bound surface", Book(SurfacePolicy, true, false, true), true),
+            ("surface-bound pricing and no bound surface", Book(SurfacePolicy, false, false, false), false),
+            ("surface-bound pricing and listed options but no bound surface", Book(SurfacePolicy, false, false, true), false),
+            ("an ATM-bound volatility curve and no listed options", Book(HeldPolicy, true, true, false), true),
+            ("an ATM-bound volatility curve beside listed options at held volatilities", Book(HeldPolicy, true, true, true), false),
+            ("listed options at held volatilities and no bound surface", Book(HeldPolicy, false, false, true), false),
+        ];
+    }
+
+    // The choice applies where the risk catalog offers it. A request must state it there and may not elsewhere.
+    private static void VolatilityDynamicsScope()
+    {
+        // The parametric, historical and Monte Carlo methods take no choice: sticky strike is a fixed term of theirs (D522).
+        var context = new FuturesReadRequest(Guid.NewGuid(), TradingBlotter.Convention, "retained", Guid.NewGuid());
+        var history = new PortfolioHistoryRequest(new(context, [Guid.NewGuid()], [], []), SurfacePolicy, null!, default,
+            "2026-01-01", "2026-02-01", "end_of_day", "reject", "reject", new('a', 64));
+        var statistical = new (string Method, PortfolioRiskRequest Request)[]
+        {
+            ("parametric", PortfolioRiskPreview.StatisticalRequest(new PortfolioParametricRequest(history, null!, null!))),
+            ("historical", PortfolioRiskPreview.HistoricalRequest(new PortfolioHistoricalRequest(history, null!))),
+            ("Monte Carlo", PortfolioRiskPreview.MonteCarloRequest(new PortfolioMonteCarloRequest(history, null!))),
+        };
+        var sensitivity = statistical[0].Request with { Parametric = null, Bumps = [], Detail = "holdings" };
+        foreach (var (name, book, applies) in Compositions())
+        {
+            if (PortfolioRiskPreview.VolatilityDynamicsApply(book) != applies)
+                throw new Exception($"The volatility dynamics choice must {(applies ? "" : "not ")}apply to a book with {name}.");
+            if (applies)
+            {
+                Reject("vol_dynamics", () => PortfolioRiskPreview.RequireVolatilityDynamics(null, book));
+                PortfolioRiskPreview.RequireVolatilityDynamics(VolSurfaceDynamics.StickyStrike, book);
+                PortfolioRiskPreview.RequireVolatilityDynamics(VolSurfaceDynamics.StickyMoneynessModel, book);
+            }
+            else
+            {
+                PortfolioRiskPreview.RequireVolatilityDynamics(null, book);
+                Reject("vol_dynamics_policy", () => PortfolioRiskPreview.RequireVolatilityDynamics(VolSurfaceDynamics.StickyStrike, book));
+            }
+            var stated = applies ? VolSurfaceDynamics.StickyMoneynessModel : null;
+            if (PortfolioRiskPreview.ResultVolatilityDynamics(sensitivity with { VolatilityDynamics = stated }, book) != stated)
+                throw new Exception($"A sensitivity result must name the stated dynamics, and only those, for a book with {name}.");
+            foreach (var (method, request) in statistical)
+                if (PortfolioRiskPreview.ResultVolatilityDynamics(request, book) != (applies ? VolSurfaceDynamics.StickyStrike : null))
+                    throw new Exception($"A {method} result must name sticky strike exactly where the choice applies, here a book with {name}.");
+        }
+
+        Console.WriteLine("PASS a risk request states the volatility dynamics exactly where the choice applies and is refused elsewhere, and statistical results name sticky strike there");
+    }
+
     private static void TradingPnlAdmissionAndReceipts()
     {
         var openFrame = new InputFrame(Guid.NewGuid(), "Open", OpenAt, new(2026, 10, 15), [], ImmutableDictionary<string, ImmutableArray<Guid>>.Empty, Guid.NewGuid());
@@ -195,13 +270,36 @@ internal static class VolSurfaceStickyMoneynessApiChecks
             VolatilityDynamics = VolSurfaceDynamics.StickyMoneynessModel
         }, openFrame, closeFrame));
 
-        // OpeningGreeksWithVolatility without explicit VolatilityDynamics refused pnl_context.
-        Reject("pnl_context", () => TradingPnlReport.Admit(legacy with
+        // Under surface-bound pricing the option volatility attribution states the dynamics: omitting them is refused vol_dynamics.
+        Reject("vol_dynamics", () => TradingPnlReport.Admit(legacy with
         {
             AttributionPolicy = TradingPnlAttribution.OpeningGreeksWithVolatility,
             PricingPolicy = surfacePolicy,
             VolatilityDynamics = null
         }, openFrame, closeFrame));
+
+        // The price-only attribution takes none, under surface-bound pricing too: it runs, and its report names sticky strike, a
+        // fixed term of that attribution (D522), exactly where a risk request would take the choice, with price Greeks only. Opening
+        // books that hold nothing name none. The option volatility attribution names its stated dynamics.
+        var priceOnly = legacy with { PricingPolicy = surfacePolicy };
+        var (priceOnlySelection, _) = TradingPnlReport.Admit(priceOnly, openFrame, closeFrame);
+        foreach (var (name, book, applies) in Compositions())
+            if (TradingPnlReport.NamedDynamics(priceOnly, book) != (applies ? VolSurfaceDynamics.StickyStrike : null))
+                throw new Exception($"A price-only report must name sticky strike exactly where the choice applies, here opening books with {name}.");
+        if (TradingPnlReport.NamedDynamics(priceOnly, null) is not null)
+            throw new Exception("A price-only report of opening books that hold nothing names no volatility dynamics.");
+        var priceOnlyCoverage = TradingPnlReport.Coverage(priceOnlySelection, VolSurfaceDynamics.StickyStrike, volatility: false);
+        if (!priceOnlyCoverage.StartsWith("Opening sticky-strike price delta and gamma", StringComparison.Ordinal) ||
+            priceOnlyCoverage.Contains("vega", StringComparison.Ordinal))
+            throw new Exception($"A price-only report that names sticky strike explains sticky-strike price Greeks and no vega: {priceOnlyCoverage}");
+        foreach (var dynamics in new[] { VolSurfaceDynamics.StickyStrike, VolSurfaceDynamics.StickyMoneynessModel })
+            if (TradingPnlReport.NamedDynamics(legacy with
+                {
+                    AttributionPolicy = TradingPnlAttribution.OpeningGreeksWithVolatility,
+                    PricingPolicy = surfacePolicy,
+                    VolatilityDynamics = dynamics
+                }, Compositions()[0].Book) != dynamics)
+                throw new Exception($"An option volatility attribution report names its stated dynamics: {dynamics}");
 
         // Policies expose attributions and volatilityDynamicsChoices.
         var policiesJson = JsonSerializer.SerializeToNode(TradingPnlReport.Policies, RiskJobs.Json)!.AsObject();
@@ -226,6 +324,89 @@ internal static class VolSurfaceStickyMoneynessApiChecks
             throw new Exception("PnlEndpointReceipt VolSurfaceBindings round-trip mismatch.");
 
         Console.WriteLine("PASS TradingPnlReport admission, policies, and bound-surface receipt serialization verified");
+    }
+
+    private static void StickyMoneynessPnlDisplay()
+    {
+        var rev = new ReferenceRevision(RefCatalog, RefRevision);
+        var usd = new ReferenceKey(rev, "usd");
+        var smile = new SmileParameters(LatticeDecimal.Parse("0.55"), LatticeDecimal.Parse("-0.20"), LatticeDecimal.Parse("2.00"));
+        var defRev = new DefinitionRevision(Catalog, Guid.NewGuid());
+        var underlying = new CurveRequest(new(defRev, "nymex_ng"), new ContractKey(defRev, Guid.NewGuid()));
+        var openFutures = LatticeDecimal.Parse("3.25");
+        var closeFutures = LatticeDecimal.Parse("3.28");
+
+        // Five distinct Henry Hub option strikes with 30-fractional-digit anchor volatilities under sticky_moneyness_model_v1:
+        // reproduces both 30-digit VolatilityMovement decimals (opening/closing/smileSlide/effectiveChange) and >256-char
+        // summed ExactMoney rationals from relative-volatility vega attribution (estimate / openVol * deltaSigma).
+        var strikes = new[] { "3.05", "3.15", "3.25", "3.35", "3.45" };
+        var openVols = new[]
+        {
+            "0.563129487123456789012345678901",
+            "0.556718293456789012345678901233",
+            "0.550000123456789012345678901237",
+            "0.544182736451234567890123456789",
+            "0.539847162534567890123456789011",
+        };
+        var closeVols = new[]
+        {
+            "0.571234567890123456789012345679",
+            "0.564912345678901234567890123457",
+            "0.558123456789012345678901234561",
+            "0.552987654321098765432109876543",
+            "0.548765432109876543210987654327",
+        };
+
+        var requests = ImmutableArray.CreateBuilder<DisplayNumberRequest>();
+        var totalVega = ExactMoney.Parse("0", usd);
+        if (!OpenEtrm.Shared.Numerics.SignedRatio.TryParse("12500.125", out var nominalRatio))
+            throw new Exception("Nominal ratio must parse.");
+        for (var i = 0; i < strikes.Length; i++)
+        {
+            var volInput = new VolatilityInput(Guid.NewGuid(), openVols[i], VolatilityInput.Annualized)
+            {
+                SurfaceId = Guid.NewGuid(),
+                Transport = new SurfaceSliceTransport(underlying, openFutures, ExactDecimal.Parse(strikes[i]),
+                    VolModels.QuadraticLogMoneyness, "fitted", smile, LatticeDecimal.Parse("-0.5"), LatticeDecimal.Parse("0.5"),
+                    VolTransportWingRules.ModelContinuation),
+            };
+            var movement = VolSurfaceTransport.VolatilityMovement($"vol_{i}", volInput, LatticeDecimal.Parse(closeVols[i]), closeFutures, VolSurfaceDynamics.StickyMoneynessModel);
+            if (movement.SmileSlide is null || movement.EffectiveChange is null || movement.ClosingVolatility is null)
+                throw new Exception($"Expected complete sticky-moneyness volatility movement for strike {strikes[i]}.");
+            // Confirm realistic 30-digit output from VolSurfaceTransport.
+            if (movement.SmileSlide.Length <= 20 || movement.EffectiveChange.Length <= 20)
+                throw new Exception($"Expected high-precision LatticeDecimal volatility movement strings; got slide='{movement.SmileSlide}', change='{movement.EffectiveChange}'.");
+
+            requests.Add(new(movement.OpeningVolatility, 6, null, true));
+            requests.Add(new(movement.ClosingVolatility, 6, null, true));
+            requests.Add(new(movement.SmileSlide, 6, null, true));
+            requests.Add(new(movement.EffectiveChange, 6, null, true));
+
+            if (!OpenEtrm.Shared.Numerics.SignedRatio.TryParse(volInput.Value, out var openVolRatio) ||
+                !OpenEtrm.Shared.Numerics.SignedRatio.TryParse(movement.EffectiveChange, out var ds))
+                throw new Exception("Volatility values must parse as SignedRatio.");
+            var vegaRatio = nominalRatio * new OpenEtrm.Shared.Numerics.SignedRatio(openVolRatio.Denominator, openVolRatio.Numerator) * ds;
+            var vega = ExactMoney.Parse($"{vegaRatio.Numerator.ToString(CultureInfo.InvariantCulture)}/{vegaRatio.Denominator.ToString(CultureInfo.InvariantCulture)}", usd);
+            requests.Add(new(vega.ToExactString(), 3, null, false));
+            totalVega = totalVega.Add(vega);
+        }
+
+        var totalVegaExact = totalVega.ToExactString();
+        if (totalVegaExact.Length <= 256)
+            throw new Exception($"Expected summed 5-option sticky-moneyness relative vega rational to exceed 256 chars; got {totalVegaExact.Length}.");
+        requests.Add(new(totalVegaExact, 3, null, false));
+
+        var batch = requests.ToImmutable();
+        var rendered = UnitOperations.Display(batch);
+        if (rendered.Length != batch.Length || rendered.Any(s => s.Contains('/')))
+            throw new Exception("UnitOperations.Display must format every sticky-moneyness volatility decimal and exact rational without raw fractions.");
+
+        // Independent check: formatted total vega must equal AmountFormat(3, ToEven, true, false) on totalVega.
+        var expectedTotal = totalVega.ToString(new AmountFormat(3, CashTieRule.ToEven, true, false), new AmountLabel(usd, "USD"));
+        if (rendered[^1] + " USD" != expectedTotal)
+            throw new Exception($"Summed vega display mismatch: expected '{expectedTotal}', got '{rendered[^1]} USD'.");
+
+        Console.WriteLine("PASS UnitOperations.Display formats full sticky-moneyness VolatilityMovement 30-digit decimals and >256-char summed vega rationals");
     }
 
     private static void JointCurveOnlyAndMixedPartitionAdmission()

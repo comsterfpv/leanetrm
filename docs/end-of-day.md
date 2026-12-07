@@ -1,6 +1,6 @@
 # End of day
 
-Implemented on `codex/lifecycle-eod`, pending review and merge. This is an
+Merged on master in PR #469. This is an
 operational status view, not financial sign-off or deployment qualification.
 
 ## Inspect a day
@@ -51,8 +51,9 @@ by its sweep. Users must explicitly choose books, actions, product profiles,
 policies and physical-delivery participation in Jobs and Lifecycle.
 
 This view covers lifecycle close-sweep enrollments and their children. The
-separate D521 volatility surface sweeps and their fitting jobs remain in Jobs
-and their sweep reports; they do not contribute to these EOD totals.
+separate D521 volatility surface sweeps and their fitting jobs remain managed in
+Jobs and their sweep reports (and can also be inspected on demand from
+**Markets → Vol surfaces**, implemented in this revision); they do not contribute to these EOD totals.
 
 ## Stalled tasks
 
@@ -80,12 +81,12 @@ Hosted scheduler activation remains a separate deployment qualification.
 The interactive seed supplies disposable service identities and synthetic action
 policies: option expiry automatic; margin, swap determination and daily gas
 billing on review. These are demonstration choices, not installation defaults.
-The local D526 seed now configures supported seeded futures and swap periods,
+The D526 seed configures supported seeded futures and swap periods,
 two listed gas options and a daily fixed-entry gas billing example, and enrolls
 their work. The ordinary public product contains this seed code; its instances
 remain private, disposable synthetic previews. It changes no hosted installation.
 
-### Seeded end-of-day walkthrough (D526, pending merge)
+### Seeded end-of-day walkthrough (D526)
 
 Start a standard preview with `--with-exchange`. In Administration → End of day,
 inspect **1 February 2021** in the baseline example and **1 December 2026** in
@@ -126,6 +127,14 @@ sessions are separate from the explicitly enrolled synthetic EOD session.
 Both catalogs' service registrations, grants and product setup finish before
 either worker starts, so startup does not change authorization while a first
 sweep is running.
+
+Preview setup selects the unique, unreplaced built-in frame at the manifest's
+explicit source instant. If that frame is absent, it requires the user's explicit
+close-session choice and exactly one in-force close for that UTC business day.
+Missing or ambiguous selection refuses; setup does not choose the latest frame
+or manufacture a later setup frame. Synthetic one-tick shock setup uses that
+same recorded source close before lifecycle setup. Daily gas projection selects
+the exact synthetic EOD session and instant separately.
 
 Seed operations use ordinary authenticated product operations and preserve
 their exact request IDs and timed bodies in private preview files. Accepted

@@ -80,6 +80,20 @@ server {
         add_header Cache-Control "public, max-age=300" always;
         limit_except GET HEAD { deny all; }
     }
+    # Optional installation-owned static scripts live as regular files under scripts/<slug>.js (D555).
+    # The repository's default site/headers.inc stays script-free; an installation opts in via LANDING_HEADERS.
+    location ^~ /_landing/scripts/ {
+        if ($uri !~ "^/_landing/scripts/[a-z0-9][a-z0-9-]*\.js\z") { return 404; }
+        if (-d $request_filename) { return 404; }
+        alias ${LANDING_ROOT}/scripts/;
+        disable_symlinks on from=$document_root;
+        log_not_found off;
+        types { }
+        default_type "application/javascript; charset=utf-8";
+        include ${LANDING_HEADERS};
+        add_header Cache-Control "public, max-age=300" always;
+        limit_except GET HEAD { deny all; }
+    }
     location ^~ /_landing/ { return 404; }
     # Optional installation-owned public pages live as regular files under pages/<slug>.html (D520).
     # Exact application routes (/app, /auth, /api) take precedence; absent slugs return 404 without reaching upstream.
@@ -158,6 +172,41 @@ server {
         client_max_body_size ${REVISION_BYTES};
         error_page 413 = @revision_too_large;
         proxy_pass http://$openetrm_backend;
+    }
+    location ~ ^/api/crude/parcels/cost-scope/(?:preview|record)$ {
+        client_max_body_size 256k;
+        error_page 413 = @parcel_cost_too_large;
+        proxy_pass http://$openetrm_backend;
+    }
+    location @parcel_cost_too_large {
+        types { }
+        default_type "application/json; charset=utf-8";
+        return 413 '{"code":"request_too_large","message":"The request body exceeds its 256 KiB limit."}';
+    }
+    location ~ ^/(?:examples/exchange/)?api/portfolio/risk/(?:jobs/)?batch$ {
+        client_max_body_size 4m;
+        error_page 413 = @portfolio_risk_batch_too_large;
+        proxy_pass http://$openetrm_backend;
+    }
+    location @portfolio_risk_batch_too_large {
+        types { }
+        default_type "application/json; charset=utf-8";
+        return 413 '{"code":"request_too_large","message":"The request body exceeds its 4096 KiB limit."}';
+    }
+    location ~ ^/(?:examples/exchange/)?api/exchange-intake/import/(?:settlements|clearing-statements|executions)$ {
+        client_max_body_size 4m;
+        error_page 413 = @exchange_import_too_large;
+        proxy_pass http://$openetrm_backend;
+    }
+    location ~ ^/(?:examples/exchange/)?api/iso/(?:lmp/import|auctions/clearing-prices/import|nodes/save)$ {
+        client_max_body_size 4m;
+        error_page 413 = @exchange_import_too_large;
+        proxy_pass http://$openetrm_backend;
+    }
+    location @exchange_import_too_large {
+        types { }
+        default_type "application/json; charset=utf-8";
+        return 413 '{"code":"request_too_large","message":"The request body exceeds its 4096 KiB limit."}';
     }
     location @request_too_large {
         types { }

@@ -7,6 +7,7 @@ function installAsyncReadProbe(){
   'trading.directory.v1':'trading/directory','trading.freshness.v1':'trading/freshness','trading.positions.v1':'trading/positions',
   'trading.workspace.v1':'trading/workspace','trading.blotter.v1':'trading/blotter',
   'futures.editor.v1':'futures/editor','swaps.editor.v1':'swaps/editor','options.strategy.analyze.v1':'options/strategy/analyze',
+  'options.risk.settings.v1':'vol-surfaces/risk-settings',
   'portfolio.risk.catalog.v1':'portfolio/risk/catalog','portfolio.risk.calculate.v1':'portfolio/risk',
   'portfolio.risk.scope.v1':'portfolio/risk/scope','portfolio.risk.history.v1':'portfolio/risk/history'
  };

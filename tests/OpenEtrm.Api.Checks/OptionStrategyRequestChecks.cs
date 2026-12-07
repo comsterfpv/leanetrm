@@ -111,14 +111,14 @@ internal static class OptionStrategyRequestChecks
         if(!instants.SequenceEqual(Enumerable.Range(0,5).Select(n=>At.AddDays(n)))||!offered["instantsComplete"]!.GetValue<bool>()||offered["selectedInstants"]!.AsArray().Count!=1||
             DateTimeOffset.Parse(offered["selectedInstants"]![0]!.GetValue<string>(),CultureInfo.InvariantCulture)!=At)throw new Exception($"Offered instants: {offered["instants"]}.");
         if(offer["clock"]!.ToJsonString()!="""{"source":"surface","zone":"UTC"}"""||offered["sensitivities"]!["clock"]!["code"]!.GetValue<string>()!="UTC"||
-            offered["sensitivities"]!["policy"]!.GetValue<string>()!=FuturesOptionSensitivities.Policy||offered["expiryRule"]!.GetValue<string>()!=OptionStrategies.ExerciseRule||
+            offered["sensitivities"]!["policy"]!.GetValue<string>()!=OptionSurfaceAnalytics.ConfiguredPolicy||offered["expiryRule"]!.GetValue<string>()!=OptionStrategies.ExerciseRule||
             offered["volatilityShiftPoints"]!.GetValue<string>()!="0")throw new Exception($"Offered policies: {offered}.");
         // What is offered is what an analysis accepts when it is sent back.
         var sent=new OptionStrategyAnalyzeRequest(Context,"synthetic_on",Expiry,[Leg("c3")],offered["prices"].Deserialize<OptionStrategyPriceRange>(AsyncReadContract.Json)!,
             [..offered["selectedInstants"]!.AsArray().Select(i=>DateTimeOffset.Parse(i!.GetValue<string>(),CultureInfo.InvariantCulture))],D(offered["volatilityShiftPoints"]!.GetValue<string>()),
             offered["valuation"].Deserialize<FuturesOptionValuationPolicy>(AsyncReadContract.Json)!,offered["sensitivities"].Deserialize<OptionSensitivityRequest>(AsyncReadContract.Json)!,offered["expiryRule"]!.GetValue<string>());
         OptionStrategyRead.Validate(sent);
-        OptionSurfaceAnalytics.Pin(sent.Sensitivities,null);
+        OptionSurfaceAnalytics.Pin(sent.Sensitivities,null,priceSettings:[]);
         var surface02=Surface() with{Sensitivities=new(FuturesOptionSensitivities.Policy,1,2,"0.000001","0.15","0.1",D("0.02"),"request","UTC",At.AddDays(1))};
         var offer02=OptionStrategyRead.Offer(surface02,Expiry,At,Expiry,Utc,Utc,OptionStrategyRead.SurfaceClock);
         if(offer02["offered"]!["sensitivities"]!["volatilityBump"]!.GetValue<string>()!="0.02")

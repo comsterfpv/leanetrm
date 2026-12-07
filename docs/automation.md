@@ -664,7 +664,7 @@ margin policies/adoption, swap payment profiles, automatic listed-gas expiry,
 explicit settlement evidence and enrolled close sweeps, plus a recurring daily
 gas billing review. The two exchange closes let the later scan see the future
 created by the earlier option expiry. The physical crude continuation remains an
-explicit setup gap. See the [seed walkthrough](end-of-day.md#seeded-end-of-day-walkthrough-d526-pending-merge).
+explicit setup gap. See the [seed walkthrough](end-of-day.md#seeded-end-of-day-walkthrough-d526).
 
 `--scheduler-check` exercises the same agreement coverage as interactive startup.
 It checks the stated modes, actual worker outcomes and EOD scan completion,
@@ -686,7 +686,7 @@ and immediate inner exception types without their messages.
 
 Remaining work:
 
-- D524 (implemented locally, pending merge) fixes the stalled lifecycle queue:
+- D524 (merged on master in PR #469) fixes the stalled lifecycle queue:
   worker-specific bounded traversal, non-waiting run locks, expiry independent
   of financial permissions and scoped, security-epoch-fenced waiting reasons.
   See [stalled tasks](end-of-day.md#stalled-tasks).
@@ -742,7 +742,7 @@ holdings permissions when it dispatches physical delivery; a child inherits that
 capability set. The job's lifecycle outcome states the session, window, actions
 and close swept through, and lists every assessed occurrence in a table.
 
-D525 (implemented locally, pending merge) adds a calendar-aware end-of-day
+D525 (merged on master in PR #469) adds a calendar-aware end-of-day
 status view with missing closes, enrollment coverage and visible processing
 exceptions. Remaining: book/desk setup coverage, broader recurring adapters,
 live worker health and retained sign-off. See [end of day](end-of-day.md).
@@ -807,3 +807,22 @@ Remaining work: hosted Compose/Swarm scheduler provisioning (shared with D492),
 preview service-role provisioning for `PublishMarketData` where operators opt
 into running surface sweeps in local previews, and unclaimed-task starvation
 shared with D492/D493.
+
+
+## Curve risk settings integration (D551)
+
+See [curve risk settings](curve-risk-settings.md) for the versioned configured
+price contract, model-step sizing, existing curve-edit authority, retained worker
+receipts and compatibility rules. Publication and deployment are separate steps.
+The [delivery status](plan.md#curve-owned-shock-defaults-d502) distinguishes this
+local increment from merged capabilities and remaining consumer work.
+
+New existing-close profiles retain configured settings beside their numeric
+factor pins. Generated closes capture settings once before market publication;
+recovery reuses that receipt. Multipart portfolio runs capture the complete
+factor universe before splitting and commit queued parts together. The same
+leased workers execute these contracts on a local process or the managed Swarm
+grid: they replay admitted scenarios, call ordinary instrument/Side PV, and
+publish only under current authority and the original lease. Editing a curve
+after admission never changes an already queued calculation. Legacy profiles
+without receipts retain their explicit numeric policies.

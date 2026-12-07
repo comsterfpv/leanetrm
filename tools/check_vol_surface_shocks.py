@@ -150,31 +150,31 @@ try:
 
     # Reject relative boundaries: 0, -0.05, 0.5, 0.6, odd 18th place, unknown basis.
     owner = {'catalogId': catalog, 'definitionId': rel_def_id, 'version': rel_def_ver}
-    ctx1 = capture('approver')
+    ctx1 = capture('editor')
     for bad in [{'basis': 'relative', 'amount': '0'}, {'basis': 'relative', 'amount': '-0.05'},
                 {'basis': 'relative', 'amount': '0.5'}, {'basis': 'relative', 'amount': '0.6'},
                 {'basis': 'relative', 'amount': '0.000000000000000001'}, {'basis': 'trading_ticks', 'amount': '0.01'}]:
         cmd = {'requestId': str(uuid4()), 'owner': owner, 'expectedRevision': 1, 'default': bad,
                'effectiveAt': frame_at, 'reason': 'Bad shock'}
-        as_user('approver', rejection(
+        as_user('editor', rejection(
             f"PERFORM security.record_vol_surface_shock_default('{catalog}','{ctx1}','{frame_at}'::timestamptz,{jlit(cmd)})",
             'vol_surface_shock_default_input'), end='ROLLBACK')
     check('record_vol_surface_shock_default refuses relative boundaries and unknown basis', True)
 
     # Record valid max relative (0.499999999999999998), restore 0.05 relative, then switch to absolute 0.02 at later date.
     later_at = (at_dt + timedelta(days=1)).isoformat().replace('+00:00', 'Z')
-    rec2 = json.loads(as_user('approver',
+    rec2 = json.loads(as_user('editor',
         f"SELECT security.record_vol_surface_shock_default('{catalog}','{ctx1}','{frame_at}'::timestamptz,"
         f"{jlit({'requestId': str(uuid4()), 'owner': owner, 'expectedRevision': 1, 'default': {'basis': 'relative', 'amount': '0.499999999999999998'}, 'effectiveAt': frame_at, 'reason': 'Max valid relative'})})::text;"))
     check('record_vol_surface_shock_default accepts 0.499999999999999998 relative',
           rec2['revision'] == 2 and rec2['default'] == {'basis': 'relative', 'amount': '0.499999999999999998'}, rec2)
 
-    ctx2 = capture('approver')
-    rec3 = json.loads(as_user('approver',
+    ctx2 = capture('editor')
+    rec3 = json.loads(as_user('editor',
         f"SELECT security.record_vol_surface_shock_default('{catalog}','{ctx2}','{frame_at}'::timestamptz,"
         f"{jlit({'requestId': str(uuid4()), 'owner': owner, 'expectedRevision': 2, 'default': {'basis': 'relative', 'amount': '0.05'}, 'effectiveAt': frame_at, 'reason': 'Restore 5% relative'})})::text;"))
-    ctx3 = capture('approver')
-    rec4 = json.loads(as_user('approver',
+    ctx3 = capture('editor')
+    rec4 = json.loads(as_user('editor',
         f"SELECT security.record_vol_surface_shock_default('{catalog}','{ctx3}','{frame_at}'::timestamptz,"
         f"{jlit({'requestId': str(uuid4()), 'owner': owner, 'expectedRevision': 3, 'default': {'basis': 'absolute', 'amount': '0.02'}, 'effectiveAt': later_at, 'reason': 'Switch to absolute later'})})::text;"))
     check('dated revisions switch cleanly between relative and absolute',

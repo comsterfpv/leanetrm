@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {aiTabs} from '../dist/agent-settings.js';
 import {grantPhrase} from '../dist/agent-grants.js';
 import {promptRequest} from '../dist/page-prompts.js';
+import {settingsRequest,operationLabel} from '../dist/page-settings.js';
 import {newPreferences,parsePreferences} from '../dist/preferences.js';
 
 test('prompt administration is separately delegable',()=>{
@@ -22,11 +23,24 @@ test('minimizing the assistant keeps it available and remembers its compact layo
   assert.throws(()=>parsePreferences(JSON.stringify({...initial,assistantMinimized:'yes'})));
 });
 
-test('history search requires a saved boolean opt-in and older profiles start unchecked',()=>{
+test('history search requires a saved boolean opt-in, new profiles start unchecked and a profile without the choice is not read',()=>{
   const initial=newPreferences('UTC');
   assert.equal(initial.assistantSearchHistory,false);
   const {assistantSearchHistory,...older}=initial;
-  assert.equal(parsePreferences(JSON.stringify(older)).assistantSearchHistory,false);
+  assert.throws(()=>parsePreferences(JSON.stringify(older)));
   assert.equal(parsePreferences(JSON.stringify({...initial,assistantSearchHistory:true})).assistantSearchHistory,true);
   for(const value of [null,'true',1,{},[]])assert.throws(()=>parsePreferences(JSON.stringify({...initial,assistantSearchHistory:value})));
+});
+
+test('a settings save keeps only the choices made',()=>{
+  assert.deepEqual(settingsRequest('options',2,{page:'allow',reads:undefined,tools:{navigate:'deny',read_trades:''},operations:{}}),
+    {scope:'options',expectedVersion:2,settings:{page:'allow',tools:{navigate:'deny'}}});
+  assert.throws(()=>settingsRequest('',0,{}));
+  assert.throws(()=>settingsRequest('application',-1,{}));
+});
+
+test('settings rows name operations in words, keeping the identity as the saved value',()=>{
+  assert.equal(operationLabel('vol-surfaces.read_v1'),'Vol surfaces read');
+  assert.equal(operationLabel('portfolio.risk.jobs.id.cancel_v1'),'Portfolio risk jobs by id cancel');
+  assert.equal(operationLabel('swaps.book_command_v1'),'Swaps book');
 });

@@ -177,8 +177,8 @@ def checks(query, manifest, case):
         assert len(helpers) == 15 and {h['name'] for h in helpers} == set(HELPERS), helpers
         sequences = lambda: query("SELECT jsonb_agg(to_jsonb(s) ORDER BY schemaname,sequencename)::text FROM pg_sequences s;")
         authority_sql = """SELECT jsonb_build_object('tables',(SELECT jsonb_agg(jsonb_build_array(c.oid,c.relname,c.relowner,c.relacl,c.relrowsecurity,c.relforcerowsecurity) ORDER BY c.oid)
-            FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN('trading','settlement_data') AND c.relkind='r'),
-            'policies',(SELECT jsonb_agg(to_jsonb(p) ORDER BY schemaname,tablename,policyname) FROM pg_policies p WHERE schemaname IN('trading','settlement_data')))::text;"""
+            FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN('trading','trading_ledger','settlement_data') AND c.relkind='r'),
+            'policies',(SELECT jsonb_agg(to_jsonb(p) ORDER BY schemaname,tablename,policyname) FROM pg_policies p WHERE schemaname IN('trading','trading_ledger','settlement_data')))::text;"""
         before, seq, authority = facts(), sequences(), query(authority_sql)
         upgrade_guards(query, repair, helpers, valid['id'])
         assert facts() == before and sequences() == seq and helper_state(query) == helpers and query(authority_sql) == authority, 'A rejected upgrade left changes'
@@ -276,6 +276,58 @@ def checks(query, manifest, case):
             json.loads(call(native, scope=scope))
             rejected(legacy, conflict, scope=scope)
         print('PASS populated upgrade preserves all three legacy receipts, current authority and exact payloads; fresh/brokered legacy writes and private helper access are denied without changing facts', flush=True)
+
+        # Migration 0496 drops the pre-broker signatures and their admission check. A retried
+        # pre-broker command now names its brokers and conflicts with its receipt; its sender
+        # reads the first outcome.
+        settled = facts()
+        query((migrations / "0496_execution_broker_commands.sql").read_text())
+        for sql, scope in [
+            (old_book, manifest),
+            (old_amend, manifest),
+            (old_option, other),
+        ]:
+            rejected(sql, code="42883", scope=scope)
+        for sql, scope, selected in [
+            (old_book, manifest, brokers),
+            (old_amend, manifest, brokers),
+            (old_option, other, futures_brokers(option_parties)),
+        ]:
+            brokered = (
+                sql.replace("_with_parties(", "_with_brokers(")
+                .replace(
+                    "security.book_futures_option(",
+                    "security.book_futures_option_with_brokers(",
+                )
+                .replace(")::text;", f",{literal(selected)})::text;")
+            )
+            # Broker facts name their conflict futures_conflict for options too (0441).
+            rejected(brokered, "futures_conflict", scope=scope)
+        amend_operation = old_amend.split("','")[1]
+        for status, expected, scope in [
+            (f"futures_operation_status('{catalog}','{operation}')", booked, manifest),
+            (
+                f"futures_operation_status('{catalog}','{amend_operation}')",
+                amended,
+                manifest,
+            ),
+            (
+                f"futures_option_operation_status('{other['catalogId']}','{option_operation}')",
+                option,
+                other,
+            ),
+        ]:
+            replay(f"SELECT security.{status}::text;", expected, scope)
+        assert json.loads(call(fresh)) == prefix_booked
+        assert facts() == settled, (
+            "Migration 0496 or a refused retry changed retained facts"
+        )
+        print(
+            "PASS migration 0496 drops the pre-broker signatures: a retried pre-broker command naming "
+            "its brokers conflicts without changing facts, its sender reads the first outcome, and a "
+            "brokered command still replays",
+            flush=True,
+        )
         return
 
     if case == 'due-parameters':

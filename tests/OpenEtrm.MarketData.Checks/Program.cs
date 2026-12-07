@@ -7,14 +7,28 @@ if(args is ["--ordered-calculation"]){OrderedCalculationChecks.Run();return;}
 if(args is ["--exchange-connectors"]){ExchangeConnectorContractChecks.Run();return;}
 if(args is ["--margin-adapters"]){MarginMethodologyAdapterChecks.Run();return;}
 if(args is ["--curve-shock-defaults"]){CurveShockDefaultChecks.Run();return;}
+if(args is ["--parallel-rate-risk"]){ParallelRateRiskChecks.Run();return;}
 if(args is ["--vol-surface-definitions"]){VolSurfaceDefinitionChecks.Run();return;}
 if(args is ["--vol-surface-valuation"]){VolSurfaceValuationChecks.Run();return;}
 if(args is ["--vol-surface-shocks"]){VolSurfaceShockChecks.Run();return;}
 if(args is ["--vol-surface-sticky-moneyness"]){VolSurfaceStickyMoneynessChecks.Run();return;}
+if(args is ["--vol-surface-model-slice-vegas"]){VolSurfaceModelSliceChecks.Run();return;}
+if(args is ["--curve-vol-term-structures"]){VolSurfaceCurveTermStructureChecks.Run();return;}
 if(args is ["--interval-parallel"]){IntervalParallelChecks.Run();return;}
+if(args is ["--phase0-performance"]){Phase0PerformanceChecks.Run();return;}
+if(args is ["--p48c-csr-dispatch"]){InvertedCsrRiskDispatchChecks.Run();return;}
+if(args is ["--curves-graph-opt"]){CurvesAndGraphOptimizationChecks.Run();return;}
+if(args is ["--p48a-numerics"]){ExactDecimalInt128Checks.Run();DeterministicBinary64Checks.Run();return;}
+if(args is ["--p48b-slab-codec"]){CurveGridSlabCodecChecks.Run();return;}
+if(args is ["--p48d-soa"]){FtrSoaKernelChecks.Run();return;}
+if(args is ["--p48d-bench"]){FtrSoaKernelChecks.RunBenchmark();return;}
 
 if(args is ["--crude-indexed-cash"]){CrudeIndexedCashChecks.Run();return;}
 if(args is ["--crude-assessment-side"]){CrudeAssessmentSideChecks.Run();return;}
+if(args is ["--petroleum-measurement"]){PetroleumMeasurementChecks.Run();return;}
+if(args is ["--crude-parcel-costs"]){CrudeParcelCostChecks.Run();return;}
+if(args is ["--crude-parcels"]){CrudeParcelChecks.Run();return;}
+if(args is ["--iso-topology"]){IsoTopologyChecks.Run();return;}
 if(args is ["--instrument-schedule"]){InstrumentScheduleChecks.Run();return;}
 if(args is ["--gas-composition-pricing"]){GasCompositionPricingChecks.Run();return;}
 if(args is ["--gas-instrument-schedule"]){GasInstrumentScheduleChecks.Run();return;}
@@ -80,7 +94,9 @@ if(args is ["--option-strategy-workload",var strategyPoints,var strategyCurves])
 if(args is ["--valuation-environment"]){ValuationEnvironmentChecks.Run();return;}
 if(args is ["--pnl-attribution"]){TradingPnlAttributionChecks.Run();return;}
 if(args is ["--unpaid-cash"]){UnpaidCashChecks.Run();return;}
-if(args is ["--fx-reporting"]){FxReportingChecks.Run();FxFixingScheduleChecks.Run();FxSeriesChecks.Run();return;}
+if(args is ["--fx-reporting"]){FxReportingChecks.Run();FxFixingScheduleChecks.Run();FxSeriesChecks.Run();FxObservedTableAndScenarioChecks.Run();return;}
+if(args is ["--fx-tables"]){FxObservedTableAndScenarioChecks.Run();return;}
+if(args is ["--regional"]){RegionalFoundationsChecks.Run();return;}
 if(args is ["--option-lifecycle-currencies"]){foreach(var currency in new[]{"usd","eur","gbp","cad"}){OptionLifecycleProjectionChecks.Run(currency);Console.WriteLine("PASS option lifecycle currency: "+currency);}return;}
 if(args is ["--trading-pnl"]){TradingPnlChecks.Run();return;}
 if(args is ["--delivery-index"]){DeliveryIndexChecks.Run();return;}
@@ -247,6 +263,9 @@ DeliveryBehaviorChecks.Run();
 FacilityQuantityChecks.Run();
 StorageFacilityChecks.Run();
 CrudeInventorySalesChecks.Run();
+PetroleumMeasurementChecks.Run();
+CrudeParcelChecks.Run();
+CrudeParcelCostChecks.Run();
 PhysicalCrudeSideChecks.Run();
 LngCargoChecks.Run();
 LngCertifiedCashChecks.Run();
@@ -769,6 +788,14 @@ BindingDiscountingChecks.Run();passed++;
 InstantRateGraphChecks.Run();passed++;
 passed += TemporalBindingChecks.Run();
 passed += BasisRiskChecks.Run();
+passed += Phase0PerformanceChecks.Run();
+passed += InvertedCsrRiskDispatchChecks.Run();
+passed += CurvesAndGraphOptimizationChecks.Run();
+passed += ExactDecimalInt128Checks.Run();
+passed += DeterministicBinary64Checks.Run();
+passed += CurveGridSlabCodecChecks.Run();
+passed += FtrSoaKernelChecks.Run();
+RegionalFoundationsChecks.Run();passed++;
 Console.WriteLine($"{passed} managed core checks passed.");
 
 sealed class Fixture

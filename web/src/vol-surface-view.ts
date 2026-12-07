@@ -10,6 +10,10 @@ import {drawSurface3d,levelRange} from './vol-surface-3d.js';
 import {richCheapColour,richCheapTone,volTheme} from './vol-surface-theme.js';
 import {termPoints,type TermPoint} from './vol-term-structure.js';
 import {parseSurfaceDefinitionValue,surfaceDefinitionKey,volShockDefaultText,volSurfaceDefinitionChoiceLabel,type VolSurfaceDefinitionSelection,type VolSurfaceDefinitionVersion} from './vol-surface-definitions-model.js';
+import {setupVolSurfaceSweepBoard} from './vol-surface-sweep-board.js';
+import {prepareOptionRiskSettings,inspectOptionRiskSettings,type OptionPriceOffer} from './option-risk-settings.js';
+import {renderRegularTable} from './regular-table.js';
+import {riskSettingsReceipts,type PriceRiskReceipt} from './risk-settings-receipts.js';
 
 // Vol surfaces (Markets): a library of the option products and the closes each is calibrated at, and the chosen product's stored
 // volatility surface at the selected close, fitted by a job on the risk queue, shown as a rich/cheap heat map, a rotatable 3D
@@ -37,7 +41,7 @@ export type SurfaceProjection={numericalPolicy:string;normalImplementation:strin
 export type SurfaceExpiry={expiryAt:string;underlyingCode:string;futures:string|null;status:string;parameters:{a:string;b:string;c:string}|null;points:number;
  rmsResidual:string|null;maxAbsResidual:string|null;grid:{strike:string;logMoneyness:string;fitted:string}[];atTheMoneyStrike:string|null;daysToExpiry:string|null;yearFraction:string|null;timeLabel:string|null;nodes:AxisNode[]};
 /** The sensitivity selection a surface's analytics were computed under, with the clock and instant of its one day. */
-export type SurfaceSensitivities={policy:string;ticks:number;priceSteps:number|null;volatilityBump:string;volatilityBumpBasis?:'absolute'|'relative'|null;clockSource:string|null;clockZone:string|null;dayTo:string|null};
+export type SurfaceSensitivities={policy:string;ticks:number|null;priceSteps:number|null;priceSettings?:PriceRiskReceipt[]|null;volatilityBump:string;volatilityBumpBasis?:'absolute'|'relative'|null;clockSource:string|null;clockZone:string|null;dayTo:string|null};
 export type VolSurfaceResult={modelId:string;strikeAxis:string[];expiries:SurfaceExpiry[];series:SurfaceSeries[];sensitivities:SurfaceSensitivities|null;projection:SurfaceProjection;
  surfaceDefinition?:SurfaceDefinitionRef|null;shockDefault?:SurfaceShockDefaultRef|null};
 type Job={id:string;state:string;errorCode:string|null};
@@ -69,6 +73,22 @@ export function decimalText(value:string,{shift=0,places,signed=false}:{shift?:n
  const text=scaled.toString().padStart(places+1,'0');
  return (scaled===0n?'':minus?'-':signed?'+':'')+(places?text.slice(0,-places)+'.'+text.slice(-places):text);
 }
+/**
+ * Exact decimal text kept to `digits` significant figures, rounding half to even. Display only: sensitivities span several
+ * orders of magnitude across products, so a fixed number of decimals would hide the small ones.
+ */
+export function significantText(value:string,digits:number):string{
+ const match=/^-?(\d+)(?:\.(\d+))?$/.exec(value);
+ if(!match)throw Error('The surface returned a value that is not exact decimal text.');
+ const whole=match[1].replace(/^0+/,''),fraction=match[2]??'';
+ if(!whole&&!/[1-9]/.test(fraction))return '0';
+ const places=whole?Math.max(0,digits-whole.length):fraction.search(/[1-9]/)+digits;
+ const text=decimalText(value,{places});
+ // Rounding can carry into a new leading digit (0.99995 to 1.0000): one decimal fewer keeps the figure count.
+ return places>0&&text.replace(/^-/,'').replace('.','').replace(/^0+/,'').length>digits?decimalText(text,{places:places-1}):text;
+}
+/** A sensitivity as a selected series' readout shows it: six significant figures, without trailing zeros. The chain's grid keeps four. */
+export const readoutFigure=(value:string)=>{const text=significantText(value,6);return text.includes('.')?text.replace(/0+$/,'').replace(/\.$/,''):text;};
 const points=(value:string,signed=false)=>decimalText(value,{shift:2,places:2,signed});
 /** A rich/cheap value as the views name it: rich or cheap by its signed volatility points, or exactly on the smile. Display only. */
 export function richCheapText(value:string):string{
@@ -241,7 +261,7 @@ export function hereHeading(here:Here|undefined,sessionName:(code:string)=>strin
 function termLine(host:HTMLElement,term:TermPoint[],label:(expiryAt:string)=>string,expiryOf:(code:string)=>string|undefined,choose:(expiryAt:string)=>void):View{
  const colors=volTheme(host),axis={axisLine:{lineStyle:{color:colors.border}},axisTick:{show:false},splitLine:{lineStyle:{color:colors.border,type:'dashed'}}};
  const tip=(p:{dataIndex:number})=>{const point=term[p.dataIndex];if(!point||point.level===null)return '';
-  return `<b>${escape(label(point.expiryAt))}</b><br>Level ${points(point.level)} vol pts · slope ${points(point.slope!,true)}`;};
+  return `<b>${escape(label(point.expiryAt))}</b><br>Level (a) ${points(point.level)} vol pts · Slope (b) ${points(point.slope!,true)}${point.curvature===null?'':` · Curvature (c) ${points(point.curvature,true)}`}`;};
  const {chart,dispose}=mount(host,chart=>chart.setOption({
   textStyle:{fontFamily:colors.font},animation:false,
   tooltip:{trigger:'item',className:'vol-tooltip',confine:true,backgroundColor:colors.surface,borderColor:colors.border,textStyle:{color:colors.text,fontSize:12},formatter:tip},
@@ -281,7 +301,7 @@ export type VolSurfaceFrames={
  * to calibrate it there or to open a close that has one, and never shows another close's surface in its place.
  */
 export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;historical:()=>boolean;zone:()=>string;frames:VolSurfaceFrames;
- chain:(product:string,expiryAt:string,series:string,definitionRevisionId:string)=>void;openDefinitions?:()=>void}){
+ chain:(product:string,expiryAt:string,series:string,definitionRevisionId:string)=>void;openDefinitions?:()=>void;openJobs?:()=>void;identity?:()=>string}){
  const root=document.getElementById('vol-surfaces-page')!;root.dataset.ownControls='';
  const link=surfaceLink(),pending=new PendingCommand(definite);
  const button=(className:string,text:string,id?:string)=>{const b=el('button',className,text);b.type='button';if(id)b.id=id;return b;};
@@ -329,6 +349,14 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
  clockLabel.append('One day counted on ',clock);clock.onchange=()=>{fitMessage='';if(shown)render();else renderRecovery();};
  actions.append(note,failure,defLabel,clockLabel,retry,fit);productHead.append(naming,actions);
  const status=el('p','vol-status');status.id='vol-fit-status';status.setAttribute('role','status');
+ const riskSettings=el('div','vol-risk-settings');
+ const overridePanel=el('details'),overrideSummary=el('summary',undefined,'Advanced price shock overrides');overridePanel.id='vol-price-overrides';
+ const inspectSettings=button('secondary','Review price risk settings','vol-price-settings-review'),overrideTable=el('div'),overrideStatus=el('p');
+ const overrideEditor=el('div'),overrideLabel=el('label'),overrideAmount=el('input');overrideAmount.id='vol-price-override';overrideAmount.inputMode='decimal';
+ overrideLabel.append('Absolute amount in the selected factor’s exact price unit ',overrideAmount);
+ const applyOverride=button('secondary','Use override','vol-price-override-apply'),resetOverride=button('secondary','Reset to configured','vol-price-override-reset');
+ overrideEditor.append(overrideLabel,applyOverride,resetOverride);overrideEditor.hidden=true;
+ overridePanel.append(overrideSummary,inspectSettings,overrideStatus,overrideTable,overrideEditor);
  const closes=el('nav','vol-closes');closes.id='vol-closes';closes.setAttribute('aria-label','Closes this product is calibrated at');
  const missing=el('div','vol-missing');missing.id='vol-missing';
  const heat=el('section','vol-card vol-heat');heat.id='vol-heatmap';
@@ -366,7 +394,9 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
  term.append(termHead,termChart,strip);
  const smiles=el('section','vol-smiles');smiles.id='vol-smiles';
  const views=el('div','vol-views');views.append(heat,readout,surface3d,term,smiles);
- detail.append(placeholder,productHead,status,closes,missing,axesForm,views);
+ const expiryLabel=(e:{expiryAt:string})=>new Intl.DateTimeFormat('en',{month:'short',day:'numeric',year:'numeric',timeZone:o.zone()}).format(new Date(e.expiryAt));
+ const sweepBoard=setupVolSurfaceSweepBoard({api:o.api,zone:o.zone,identity:o.identity,openJobs:o.openJobs,expiryLabel,formatRms:points});
+ detail.append(placeholder,productHead,status,riskSettings,overridePanel,closes,missing,axesForm,views,sweepBoard.element);
  root.replaceChildren(hero,error,shelf,detail);
 
  // The generations of the reads under way: only a read of the current product and context stands for the next one.
@@ -376,9 +406,34 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
   drawnFor:VolSurfaceResult|undefined,drawnRevision='',here:Here|undefined;
  let axisOffer:AxisOffer|undefined,selectedSurfaceDef:VolSurfaceDefinitionSelection|null=null;
  let generation=0,lifecycle=0,timer:ReturnType<typeof setTimeout>|undefined,submitting=false,completionPending=false,fitMessage='',moveMessage='';
+ let priceOffers:OptionPriceOffer[]=[],selectedPrice:OptionPriceOffer|undefined;
+ const priceOverrides=new Map<string,{factor:unknown;size:string;convention:string}>();
+ function clearOverrides(){priceOffers=[];selectedPrice=undefined;priceOverrides.clear();overrideTable.replaceChildren();overrideStatus.textContent='';overrideEditor.hidden=true;inspectSettings.disabled=false;}
+ function priceSelection(base:unknown){return {...base as Record<string,unknown>,overrides:[...priceOverrides.values()]};}
+ function drawOverrides(){
+  renderRegularTable(overrideTable,'option-price-risk',scopeOf(),['Factor','Configured state','Configured bump','Effective selection','Exact unit','Model price step'],
+   priceOffers.map(row=>[row.axisId,row.shockDefault.status,row.shockDefault.size??row.shockDefault.reason??'Missing',
+    priceOverrides.has(row.axisId)?`Override · ${priceOverrides.get(row.axisId)!.size}`:'Configured',
+    `${row.unit.currency.code} / ${row.unit.quantity.code} · ${row.unit.multiplier}`,row.shockDefault.modelPriceStep??'None']),[],()=>false,
+   {onRowActivate:index=>{selectedPrice=priceOffers[index];overrideAmount.value=priceOverrides.get(selectedPrice.axisId)?.size??'';overrideEditor.hidden=false;}});
+ }
+ inspectSettings.onclick=()=>void(async()=>{
+  const offer=shown?.sensitivities??axisOffer?.sensitivities;
+  if(!offer?.offered?.priceSettings||o.historical()||submitting||pending.command)return;
+  const started=lifecycle,scope=scopeOf();inspectSettings.disabled=true;overrideStatus.textContent='Reading configured settings and model resolution…';
+  try{
+   const prepared=await inspectOptionRiskSettings(o.api,o.context(),product,requireDefinition(),offer.offered.priceSettings);
+   if(started!==lifecycle||scope!==scopeOf())return;
+   priceOffers=prepared.offers;overrideStatus.textContent='Select a factor to enter an override. Calibration resolves and checks the complete selection.';drawOverrides();
+  }catch(cause){if(started===lifecycle)overrideStatus.textContent=messageOf(cause);}
+  finally{if(started===lifecycle)inspectSettings.disabled=false;}
+ })();
+ applyOverride.onclick=()=>{if(!selectedPrice||o.historical()||submitting||pending.command)return;
+  const size=overrideAmount.value.trim();if(!size){overrideStatus.textContent='Enter an explicit amount, or reset to configured.';return;}
+  priceOverrides.set(selectedPrice.axisId,{factor:selectedPrice.factor,size,convention:'absolute_curve_coordinate_symmetric_v1'});drawOverrides();};
+ resetOverride.onclick=()=>{if(!selectedPrice||o.historical()||submitting||pending.command)return;priceOverrides.delete(selectedPrice.axisId);overrideAmount.value='';drawOverrides();};
  const day=longDay;
  const shortDay=(date:string)=>new Intl.DateTimeFormat('en',{month:'short',day:'numeric',timeZone:'UTC'}).format(new Date(date+'T00:00:00Z'));
- const expiryLabel=(e:SurfaceExpiry)=>new Intl.DateTimeFormat('en',{month:'short',day:'numeric',year:'numeric',timeZone:o.zone()}).format(new Date(e.expiryAt));
  const instant=(at:string)=>longInstant(at,o.zone());
  const shortInstant=(at:string)=>new Intl.DateTimeFormat('en',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZone:o.zone()}).format(new Date(at));
  // A close is named by its session and business day; a working snapshot by its instant, since it has no session.
@@ -393,12 +448,14 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
  }
  function failed(cause:unknown){
   root.dataset.state='error';error.hidden=false;
-  error.textContent=publicText(`${messageOf(cause)}${codeOf(cause)&&!messageOf(cause).includes(codeOf(cause)!)?` (${codeOf(cause)})`:''}`);
+  error.textContent=publicText(messageOf(cause));
   views.hidden=true;clearViews();
  }
  function clearViews(){
+  riskSettings.replaceChildren();
   for(const view of drawn)view.dispose();view3d?.dispose();drawn=[];view3d=undefined;cells=[];drawnFor=undefined;drawnRevision='';link.set(null);
   smiles.replaceChildren();strip.replaceChildren();scale.replaceChildren();canvasHost.replaceChildren();levelScale.replaceChildren();renderReadout(null);
+  sweepBoard.clearCoverage();
  }
  function stop(){clearTimeout(timer);timer=undefined;}
  const selectedDefinition=()=>definitionRevisionId??publishedDefinition;
@@ -489,7 +546,7 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
   timeline=page.surfaces;renderTimeline();renderMissing();
  }
  // A newly chosen product or context: what was shown and any read or check-back under way are given up.
- function restart(keepSurfaceDef=false){stop();generation++;lifecycle++;completionPending=false;axisOffer=undefined;axesForm.hidden=true;moreProducts.disabled=false;pending.clear();fitMessage='';moveMessage='';shown=undefined;timeline=undefined;if(!keepSurfaceDef){selectedSurfaceDef=null;defLabel.hidden=true;}return generation;}
+ function restart(keepSurfaceDef=false){stop();generation++;lifecycle++;clearOverrides();completionPending=false;axisOffer=undefined;axesForm.hidden=true;moreProducts.disabled=false;pending.clear();fitMessage='';moveMessage='';shown=undefined;timeline=undefined;if(!keepSurfaceDef){selectedSurfaceDef=null;defLabel.hidden=true;}return generation;}
  async function readProduct(keepSurfaceDef=false){
   const number=restart(keepSurfaceDef);
   root.dataset.state=product?'loading':'idle';error.hidden=true;
@@ -512,6 +569,7 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
  }
  function renderRecovery(){
   const offer=axisOffer;if(!offer?.requiresRefit)return;
+  overridePanel.hidden=o.historical()||!offer.sensitivities.offered?.priceSettings||submitting||!!pending.command||active(offer.job);
   root.dataset.state='requiresRefit';views.hidden=true;actions.hidden=false;missing.hidden=true;
   error.hidden=false;error.textContent='This revision lacks retained axis inputs. Recalibrate explicitly to record them.';
   status.textContent=active(offer.job)?'Calibrating retained axis inputs…':'Retained axis inputs unavailable';
@@ -532,7 +590,7 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
   void read(number).catch(cause=>{if(number===generation)failed(cause);});
  }
  defSelect.onchange=()=>{
-  selectedSurfaceDef=parseSurfaceDefinitionValue(defSelect.value);pending.clear();fitMessage='';
+  selectedSurfaceDef=parseSurfaceDefinitionValue(defSelect.value);pending.clear();clearOverrides();fitMessage='';
   if(axisOffer?.requiresRefit){void readProduct(true);return;}
   const number=++generation;stop();drawnRevision='';
   void Promise.all([read(number),readTimeline(number)]).catch(cause=>{if(number===generation)failed(cause);});
@@ -567,7 +625,7 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
   moreProducts.hidden=nextProductOffset===null;moreProducts.disabled=false;renderShelf();
  }
  async function refresh(){
-  const number=restart();publishedDefinition=undefined;publishedProducts.hidden=definitionRevisionId===undefined;root.dataset.state='loading';error.hidden=true;nextProductOffset=null;moreProducts.hidden=true;showHere();
+  const number=restart();publishedDefinition=undefined;publishedProducts.hidden=definitionRevisionId===undefined;root.dataset.state='loading';error.hidden=true;nextProductOffset=null;moreProducts.hidden=true;showHere();sweepBoard.refresh();
   cards.replaceChildren(el('p','vol-empty-shelf','Reading the library…'));renderDetail();
   try{
    o.context(); // an unapplied context reads nothing
@@ -678,6 +736,7 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
  function render(){
   const read=shown!;
   const job=read.job,running=active(job),revision=read.revision;
+  overridePanel.hidden=o.historical()||!read.sensitivities.offered?.priceSettings||submitting||!!pending.command||running;
   status.replaceChildren();
   if(running)status.append(el('span','vol-spinner'),`Calibrating at ${hereName(true)} · ${job!.state==='cancellation_requested'?'cancelling':friendly(job!.state)} · checking again every few seconds`);
   else if(read.state==='definitionRequired'){
@@ -714,6 +773,8 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
   root.dataset.state=read.state;error.hidden=true;views.hidden=read.state!=='fitted';
   renderTimeline();renderMissing();
   if(read.state==='fitted')drawSurface(read.surface!,revision!.id);else clearViews();
+  const receipts=read.surface?.sensitivities?.priceSettings;
+  riskSettings.replaceChildren(...(receipts?.length?[riskSettingsReceipts(receipts,[],revision!.id)]:[]));
  }
 
  async function submit(){
@@ -722,8 +783,20 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
   const offer=shown?.sensitivities??axisOffer?.sensitivities,named=offer?.clocks.find(rule=>rule.code===clock.value)??null;
   if(!offer?.offered){fitMessage='The selected surface definition has no active default volatility shock at this close.';if(shown)render();else failure.textContent=fitMessage;return;}
   if(offer.clockRequired&&!named){fitMessage='Choose the clock one day is counted on, then calibrate.';if(shown)render();else failure.textContent=fitMessage;return;}
-  let command;try{const c=o.context();command=pending.begin('vol-surfaces/fit',{snapshotId:c.snapshotId,product,model,surfaceDefinition:selectedSurfaceDef,
-   sensitivities:{...offer.offered,clock:offer.clockRequired?named:null},definitionRevisionId:requireDefinition()});}catch(cause){fitMessage=messageOf(cause);if(shown)render();else renderRecovery();return;}
+  let command=pending.command;
+  if(!command){
+   const preparingScope=scopeOf(),preparingLifecycle=lifecycle;
+   submitting=true;fitMessage='';if(shown)render();else renderRecovery();
+   try{
+    const c=o.context(),definitionRevisionId=requireDefinition();
+    const sensitivities={...offer.offered,...(offer.offered.priceSettings?{priceSettings:priceSelection(offer.offered.priceSettings)}:{})};
+    const prepared=sensitivities.priceSettings?await prepareOptionRiskSettings(o.api,c,product,definitionRevisionId,sensitivities.priceSettings):{};
+    if(preparingLifecycle!==lifecycle||preparingScope!==scopeOf())return;
+    command=pending.begin('vol-surfaces/fit',{snapshotId:c.snapshotId,product,model,surfaceDefinition:selectedSurfaceDef,
+     sensitivities:{...sensitivities,clock:offer.clockRequired?named:null},definitionRevisionId,...prepared});
+   }catch(cause){fitMessage=messageOf(cause);return;}
+   finally{submitting=false;if(shown)render();else renderRecovery();}
+  }
   const submittedScope=scopeOf(),submittedLifecycle=lifecycle;submitting=true;fitMessage='';if(shown)render();else renderRecovery();
   const previouslyUncertain=pending.sending();
   let queued=false;
@@ -749,6 +822,8 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
   const projectionKey=revision+JSON.stringify(listed.projection);
   if(drawnRevision===projectionKey)return;
   const keep=link.current();clearViews();const {surface,expired}=liveSurface(listed);drawnFor=surface;drawnRevision=projectionKey;
+  const totalFitPoints=surface.expiries.filter(e=>e.status==='fitted').reduce((sum,e)=>sum+(e.points??0),0);
+  sweepBoard.updateCoverage(surface.expiries,expired.length,totalFitPoints);
   cells=heatCells(surface);
   const rich=surface.series.filter(s=>s.richCheap!==null);
   const largest=rich.reduce<SurfaceSeries|undefined>((top,s)=>!top||Math.abs(plotNumber(s.richCheap!))>Math.abs(plotNumber(top.richCheap!))?s:top,undefined);
@@ -778,7 +853,7 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
    card.append(el('span','vol-expiry-name',labelAt(point.expiryAt)));
    if(point.level===null)card.append(el('span','vol-expiry-gap',`Not fitted: ${expiryReason(point.status)}`));
    else card.append(el('span','vol-expiry-level',`${points(point.level)} vol pts`),
-    el('span','vol-expiry-facts',`Slope ${points(point.slope!,true)} · ${point.points} fit points${point.rmsResidual===null?'':` · RMS ${points(point.rmsResidual)}`}`));
+    el('span','vol-expiry-facts',`Slope ${points(point.slope!,true)}${point.curvature===null?'':` · Curvature ${points(point.curvature,true)}`} · ${point.points} fit points${point.rmsResidual===null?'':` · RMS ${points(point.rmsResidual)}`}`));
    card.onclick=()=>chooseExpiry(point.expiryAt);
    return card;
   }));
@@ -808,8 +883,8 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
   row('Fitted',s.fitted===null?'—':`${points(s.fitted)} vol pts`);
   row('Rich / cheap',s.richCheap===null?'—':`${points(s.richCheap,true)} vol pts`);
   if(s.analytics){
-   row('Vega (per vol pt)',s.analytics.vega.value??'—');
-   if(s.analytics.relativeVega)row('Relative vega (per 1% vol)',s.analytics.relativeVega.value??'—');
+   row('Vega (per vol pt)',s.analytics.vega.value==null?'—':readoutFigure(s.analytics.vega.value));
+   if(s.analytics.relativeVega)row('Relative vega (per 1% vol)',s.analytics.relativeVega.value==null?'—':readoutFigure(s.analytics.relativeVega.value));
   }
   // The series' row in its expiry's chain, on Options.
   const chain=button('secondary','Open chain','vol-open-chain');chain.onclick=()=>o.chain(product,s.series.expiryAt,s.series.code,requireDefinition());
@@ -847,10 +922,10 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
    if(series&&drawnFor?.series.some(s=>s.series.code===series))link.set(series);
   },
   // Left for another page: what was drawn is released, and no read or check-back under way draws it again while away.
-  leave(){restart();clearViews();},
+  leave(){restart();clearViews();sweepBoard.reset();},
   reset(resetDefinition=false){
    if(resetDefinition&&definitionRevisionId!==undefined){definitionRevisionId=undefined;product='';}
-   publishedProducts.hidden=true;publishedDefinition=undefined;restart();products=[];library=[];libraryComplete=false;nextProductOffset=null;moreProducts.hidden=true;clearViews();views.hidden=true;missing.hidden=true;closes.hidden=true;
+   publishedProducts.hidden=true;publishedDefinition=undefined;restart();products=[];library=[];libraryComplete=false;nextProductOffset=null;moreProducts.hidden=true;clearViews();sweepBoard.reset();views.hidden=true;missing.hidden=true;closes.hidden=true;
    root.dataset.state='idle';error.hidden=true;hereKind.textContent='';hereTitle.textContent='Apply the selected context to see its surfaces';
    shelfCount.textContent='';cards.replaceChildren(el('p','vol-empty-shelf','Apply the selected context to see its surfaces.'));productHead.hidden=status.hidden=true;placeholder.hidden=!product;
   },

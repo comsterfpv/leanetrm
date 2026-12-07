@@ -16,11 +16,13 @@ internal sealed record AssistantOperation(string Id,string Page,string Method,st
 {
     internal bool ReviewedOperatingCash=>!Path.EndsWith("/status",StringComparison.Ordinal)&&(Path.StartsWith("crude/indexed/",StringComparison.Ordinal)||Path.StartsWith("lng/cash/",StringComparison.Ordinal));
     // Current-only is an execution restriction, not a declaration that financial inputs are unnecessary.
-    public bool NeedsFinancialContext=>!CurrentOnly||Page is "lifecycle" or "facility_quantities" or "gas_setup" or "crude_setup" or "blotter" or "blotter_new_future" or "blotter_new_swap"||
+    public bool NeedsFinancialContext=>!CurrentOnly||Page is "lifecycle" or "facility_quantities" or "gas_setup" or "crude_setup" or "blotter" or "blotter_new_future" or "blotter_new_swap" or "blotter_new_option"||
         Page=="interval_curves"||Path=="portfolio/risk/jobs"&&RequiresApproval||
         Path is "market/closes/register" or "power/catalog" or "power/preview" or "power/settlement"||
         Page=="ppa"&&Path is not ("ppa/frames" or "ppa/status")||
-        Path is "custom-curves/save" or "custom-curves/publish" or "custom-curves/activation"||ReviewedOperatingCash;
+        Path is "custom-curves/save" or "custom-curves/publish" or "custom-curves/activation"||ReviewedOperatingCash||
+        // A fit and every option booking or event hydrate the frame they name (D550).
+        Path=="vol-surfaces/fit"||Page=="options"&&RequiresApproval;
 }
 
 internal static class AssistantOperations
@@ -108,6 +110,8 @@ internal static class AssistantOperations
         Add("blotter","ReadTrades|ReadMarketData",false,"trading/directory trading/workspace trading/blotter trading/positions trading/position futures/catalog futures/editor futures/blotter futures/holdings swaps/catalog swaps/editor swaps/quantity-schedule swaps/scheduled-periods swaps/contract-observation-preview swaps/observation-options trade-formats/read");
         Add("blotter_new_future","ReadTrades|ReadMarketData",false,"futures/price");
         Add("blotter_new_swap","ReadTrades|ReadMarketData",false,"swaps/price ");
+        // The option ticket reads its listed series. A booking the assistant prepares is a proposal of the Options page, approved by the person (D550).
+        Add("blotter_new_option","ReadTrades|ReadMarketData",false,"options/catalog");
         Add("blotter_new_future","RunDealRisk|ReadTrades|ReadMarketData",false,"futures/draft-risk");
         Add("blotter_new_swap","RunDealRisk|ReadTrades|ReadMarketData",false,"swaps/draft-risk");
         // Legacy amendment/scheduled-write previews do not forward an exact context id. They stay closed until
@@ -119,6 +123,22 @@ internal static class AssistantOperations
         Add("risk_jobs","RunScenario|ReadTrades|ReadMarketData",true,"!portfolio/risk/jobs !portfolio/risk/jobs/{id:guid}","portfolio/risk/jobs portfolio/risk/jobs/{id:guid}/cancel");
         // The page's full VaR catalog, history and report exceed a tool result; these bounded reads run the same calculation.
         Add("risk_jobs","RunScenario|ReadTrades|ReadMarketData",false,"portfolio/risk/statistical/setup portfolio/risk/parametric/summary portfolio/risk/historical/summary portfolio/risk/historical/sample");
+        // A saved P&L report is its owner's sealed result between two dates of its own: the directory, the page's full read
+        // (read in parts where it exceeds a tool result) and the bounded summary remain distinct reads (D536).
+        // A run and a save stay the person's.
+        Add("risk_jobs","RunScenario|ReadTrades|ReadMarketData",true,"!portfolio/pnl/saved !portfolio/pnl/saved/{id:guid} !portfolio/pnl/saved/{id:guid}/summary");
+        // Volatility surfaces, their definitions and listed options are read through their pages' own handlers at the turn's
+        // context. A fit, a draft definition and an option booking are proposals the person approves, and an
+        // installation may close any of them in its assistant settings (D549, D550). Close sweep enrollment and publishing a definition stay the person's.
+        Add("vol_surfaces","ReadTrades|ReadMarketData",false,"vol-surfaces/read vol-surfaces/axes vol-surfaces/library");
+        Add("vol_surfaces","ReadTrades",true,"!vol-surfaces/sweeps/choices");
+        Add("vol_surfaces","PublishMarketData|ReadTrades|ReadMarketData",true,"","vol-surfaces/fit");
+        Add("vol_surface_definitions","ReadMarketData",false,"!vol-surface-definitions");
+        Add("vol_surface_definitions","WriteMarketDefinitions",true,"","vol-surface-definitions/save");
+        // Publishing names a draft, which the read at the turn's context does not show; it stays the person's (D550).
+        Add("options","ReadTrades|ReadMarketData",false,"options/listings options/positions options/holding options/strategy/setup options/strategy/analyze");
+        // Exercise, assignment, instructions and expiry are Lifecycle actions (lifecycle/execute), not these retired routes.
+        Add("options","BookTrade|ReadTrades|ReadMarketData",true,"options/status","options/book");
         Add("ppa","ReadTrades|ReadMarketData",true,"!ppa/frames ppa/catalog ppa/directory ppa/editor ppa/legs ppa/validate ppa/preview ppa/inspect ppa/break-even ppa/status");
         Add("ppa","ProposeSettlementDeterminations|ReadTrades|ReadMarketData",true,"settlement/payment-lineages/read settlement/ppa/preview","settlement/payment-lineages/plan");
         Add("ppa","BookTrade|ReadTrades|ReadMarketData",true,"","ppa/book");
@@ -130,12 +150,16 @@ internal static class AssistantOperations
         Add("jobs","ReadJobs",true,"","jobs/control jobs/update jobs/collection/update infrastructure/availability infrastructure/resolve");
         Add("users_access","ManageAccess|ManageIdentities",true,"!admin","admin/create admin/update");
         Add("settings_ai","ManageModelProviders",true,"!settings/ai/providers !settings/ai/models","settings/ai/providers/terms settings/ai/providers/attest settings/ai/providers/enable settings/ai/providers/disable settings/ai/providers/test settings/ai/models/add settings/ai/models/rename settings/ai/models/price settings/ai/models/withdraw settings/ai/models/edit settings/ai/models/enable settings/ai/models/disable");
-        Add("settings_ai","ManageAgents",true,"!settings/ai/agents","settings/ai/agents/create settings/ai/agents/save settings/ai/agents/publish settings/ai/agents/retire");
+        Add("settings_ai","ManageAgents",true,"!settings/ai/agents","settings/ai/agents/create settings/ai/agents/publish settings/ai/agents/retire");
         Add("settings_ai","ReadModelUsage",true,"!settings/ai/usage settings/ai/usage/report","settings/ai/usage/export");
-        Add("settings_ai","ManageAssistantPrompts",true,"!settings/ai/page-prompts","settings/ai/page-prompts/save");
+        // The assistant reads its own settings but does not propose changing them: they are the installation's alone (D549).
+        Add("settings_ai","ManageAssistantPrompts",true,"!settings/ai/page-prompts !settings/ai/page-settings","settings/ai/page-prompts/save");
         // A person reports an issue from whatever page they are on, so these belong to no page of their own.
         // Looking a report up, resending it, giving it up and the workspace policy stay the person's own controls.
         Add(IssueReports.Page,IssueReports.Submit,true,"!issue-reports","issue-reports");
+        // A person curates their own desk perspectives from any page, so these belong to no single page.
+        // Deletion stays the person's own control in the perspective editor.
+        Add(Perspectives.Page,Permission,true,"!perspectives/catalog","perspectives/save perspectives/select");
         return result.AsReadOnly();
     }
     public static AssistantOperation? Find(string id)=>Catalog.SingleOrDefault(o=>o.Id==id);
@@ -244,6 +268,11 @@ internal static class AssistantOperations
                     description["requiredWhen"]=type==typeof(PhysicalGasTerms)?"usageFee or usageTariffCode is present":"handlingFee is present";
                 if(type==typeof(SideCalendarPolicyInput)&&property.Name==nameof(SideCalendarPolicyInput.Implementation))
                     description["const"]=OpenEtrm.MarketData.Trading.SideCalendarPolicy.Implementation;
+                // A workspace read that names no booking catalog is refused, so the contract requires one of its catalogs.
+                if(type==typeof(TradingWorkspaceRequest)&&property.Name==nameof(TradingWorkspaceRequest.BookingCatalog))
+                {
+                    required.Add(name);description["values"]=JsonSerializer.SerializeToNode(TradingBlotter.BookingCatalogs);
+                }
                 if(!property.PropertyType.IsValueType&&new NullabilityInfoContext().Create(property).ReadState==NullabilityState.Nullable)
                     description["nullable"]=true;
                 properties[name]=description;

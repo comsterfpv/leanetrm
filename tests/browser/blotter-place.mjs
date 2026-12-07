@@ -120,9 +120,9 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
     await kept(`widening it to ${width} px again`,()=>command('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false}));
     // A risk run's results turn the lens to Risk; Values and Risk then switch in place, the same grid showing the other lens's columns.
     await click('#blotter-risk');await wait("document.querySelector('#position-details').dataset.mode==='risk'&&!document.querySelector('#risk-fields').disabled&&"+idle);
-    await click('input[name=risk-choice][value=held]');
-    const sizes=await evaluate("document.querySelectorAll('#risk-sizes input').length");
-    for(let index=0;index<sizes;index++)await set(`#risk-size-${index}`,'0.05');
+    await click('input[name=risk-choice][value=custom]');
+    await set('#risk-factor',await evaluate("[...document.querySelector('#risk-factor').options].find(o=>o.value).value"));
+    await set('#risk-bump','0.05');
     const lens=name=>`(()=>{const bar=document.querySelector('#desk-run');return !bar.hidden&&document.querySelector('#desk-lens [data-lens=${name}]')?.getAttribute('aria-pressed')==='true';})()`;
     await kept('a risk run turning the lens to Risk',async()=>{await submit('#risk-form',60000);await wait(lens('risk')+'&&'+idle,60000);});
     const columnShown=title=>`[...document.querySelectorAll('#desk-positions .tabulator-col')].some(c=>c.style.display!=='none'&&c.textContent.trim()===${JSON.stringify(title)})`;

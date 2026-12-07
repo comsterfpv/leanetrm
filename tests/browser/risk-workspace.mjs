@@ -5,17 +5,17 @@ const off=id=>`document.querySelector('${id}').classList.contains('risk-view-off
 export async function run({command,evaluate,wait,click,set,persona,check,shot,idle,fitsWidth,url}){
  await command('Page.enable');await command('Runtime.enable');await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1150,deviceScaleFactor:1,mobile:false});
  const hook=`(()=>{const send=window.fetch;window.__workspaceRiskReads=[];window.__workspaceRiskPosts=[];window.__hideWorkspaceHistory=sessionStorage.getItem('synthetic.risk.hide-history')==='true';sessionStorage.removeItem('synthetic.risk.hide-history');window.fetch=async(input,init)=>{
-  const path=String(input),post=path==='/api/portfolio/risk/jobs'&&init?.method==='POST';
+  const path=String(input),post=(path==='/api/portfolio/risk/jobs'||path==='/api/portfolio/risk/jobs/batch')&&init?.method==='POST';
   if(post)window.__workspaceRiskPosts.push(JSON.parse(init.body));
   let response=await send(input,init);
   if(path==='/api/portfolio/risk/jobs'&&(init?.method??'GET')==='GET'&&response.ok&&(window.__hideWorkspaceHistory||window.__omitWorkspaceJob)){
    const jobs=await response.json();response=new Response(JSON.stringify(window.__hideWorkspaceHistory?[]:jobs.filter(j=>j.id!==window.__omitWorkspaceJob)),{status:200,headers:response.headers});
   }
   if(path.includes('/portfolio/risk')&&response.ok){let data=await response.clone().json();
-   if(post&&data.run?.part===1&&window.__completeWorkspaceFirst){
-    for(let n=0;n<100;n++){const r=await window.workspaceFetch('/api/portfolio/risk/jobs/'+data.id,undefined,send);const j=await r.json();if(j.state==='completed'){data=j;response=new Response(JSON.stringify(j),{status:200,headers:r.headers});window.__workspaceFirstCompleted=true;break;}await new Promise(r=>setTimeout(r,100));}
+   if(post&&path==='/api/portfolio/risk/jobs/batch'&&Array.isArray(data.jobs)&&data.jobs.length>0&&window.__completeWorkspaceFirst){
+    for(let n=0;n<100;n++){const r=await window.workspaceFetch('/api/portfolio/risk/jobs/'+data.jobs[0].id,undefined,send);const j=await r.json();if(j.state==='completed'){window.__workspaceFirstCompleted=true;break;}await new Promise(r=>setTimeout(r,100));}
    }
-   window.__workspaceRiskReads.push({path,data});if(post&&window.__holdWorkspaceReply&&(!window.__holdWorkspacePart||data.run?.part===window.__holdWorkspacePart)){window.__heldWorkspaceJob=data;await new Promise(()=>{});}}
+   window.__workspaceRiskReads.push({path,data});if(post&&window.__holdWorkspaceReply){window.__heldWorkspaceJob=path==='/api/portfolio/risk/jobs/batch'?data.jobs?.[0]:data;await new Promise(()=>{});}}
   return response;
  };})();`;
  await command('Page.addScriptToEvaluateOnNewDocument',{source:hook});
@@ -47,7 +47,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,shot,id
  // The price bump is an advanced setting: closed, and filled with what the backend's policies offer.
  const bump="document.querySelector('#risk-pnl-view .pnl-advanced')";
  await check('P&L explain keeps its price bump in closed Advanced settings, filled with what the backend offers',
-  `!!${bump}&&!${bump}.open&&${bump}.querySelector('summary').textContent==='Advanced settings · price bump of 2 price steps where a model declares one, otherwise 1 tick · agreement within 0.000001 + 0.15 of a delta, 0.1 of a gamma'`,
+  `!!${bump}&&!${bump}.open&&${bump}.querySelector('summary').textContent==='Configured curve settings · agreement within 0.000001 + 0.15 of a delta, 0.1 of a gamma'`,
   `${bump}?.querySelector('summary').textContent`);
  if(otherClose){const here=await evaluate("document.querySelector('#snapshot').value");await set('#snapshot',otherClose);await wait(idle);
   await check('P&L explain follows a header date changed while it is open',offersHeader,pnlCloses);
@@ -153,8 +153,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,shot,id
  let parts;
  for(const lostFirst of [false,true]){
  await click('#risk-jobs-new');await wait("!document.querySelector('#workspace-risk-fields').disabled&&"+idle);await click('#workspace-risk-form input[value=held]');
- await evaluate("for(const input of document.querySelectorAll('#workspace-risk-sizes input')){input.value='0.05';input.dispatchEvent(new Event('input',{bubbles:true}));}");
- await evaluate(`window.__completeWorkspaceFirst=${!lostFirst};window.__workspaceFirstCompleted=false;window.__holdWorkspaceReply=true;window.__holdWorkspacePart=${lostFirst?1:2};${lostFirst?"sessionStorage.setItem('synthetic.risk.hide-history','true');":""}document.querySelector('#workspace-risk-queue').click();true`);await wait(`window.__heldWorkspaceJob?.run?.part===${lostFirst?1:2}`,60000);
+ await evaluate(`window.__completeWorkspaceFirst=${!lostFirst};window.__workspaceFirstCompleted=false;window.__holdWorkspaceReply=true;${lostFirst?"sessionStorage.setItem('synthetic.risk.hide-history','true');":""}document.querySelector('#workspace-risk-queue').click();true`);await wait(`window.__heldWorkspaceJob?.run?.part===1`,60000);
  const intended=await evaluate("(()=>{const key=Object.keys(sessionStorage).find(k=>k.startsWith('openetrm.risk.workspace.submission.')),r=JSON.parse(sessionStorage.getItem(key));return {id:r.id,context:r.context,parts:r.parts.map((p,i)=>({part:i+1,requestId:p.command?.operationId??p.job?.requestId})),firstCompleted:window.__workspaceFirstCompleted,keptFirstResult:r.parts[0].job?.result!==undefined};})()");
  await check('every multipart identity is retained before dispatch, including completed and unsent ordinals',`(()=>{const r=${JSON.stringify(intended)};return r.parts.length>2&&r.parts.every(p=>!!p.requestId)&&r.firstCompleted===${!lostFirst}&&!r.keptFirstResult;})()`);
  const prior=await evaluate('performance.timeOrigin');await evaluate('setTimeout(()=>location.reload(),0);true');
@@ -164,8 +163,8 @@ export async function run({command,evaluate,wait,click,set,persona,check,shot,id
  await wait("document.querySelector('#risk-workspace-results canvas')&&document.querySelector('#workspace-risk-job-parts').textContent.includes('Completed')&&"+idle,60000);
  await evaluate('window.__hideWorkspaceHistory=false');
  parts=await evaluate(`(async()=>{const jobs=await(await window.workspaceFetch('/api/portfolio/risk/jobs')).json();return jobs.filter(j=>j.run?.id===${JSON.stringify(intended.id)}).sort((a,b)=>a.run.part-b.run.part);})()`);
- await check(lostFirst?'an original replay absent from history renews only the remaining original ordinals':'reload hydrates earlier completed reports and resumes each remaining original ordinal once',
-  `(()=>{const intended=${JSON.stringify(intended)},jobs=${JSON.stringify(parts)};return jobs.length===intended.parts.length&&jobs.every(j=>j.state==='completed'&&j.requestId===intended.parts.find(p=>p.part===j.run.part).requestId&&j.run.parts===intended.parts.length&&['contextId','effectiveOn','knownAt','knownThrough'].every(k=>j.context[k]===intended.context[k]))&&window.__workspaceRiskPosts.length===intended.parts.length-${lostFirst?0:2}&&window.__workspaceRiskPosts.every(p=>p.run.part>${lostFirst?0:2}&&p.requestId===intended.parts.find(i=>i.part===p.run.part).requestId)&&!document.querySelector('#risk-workspace-results').textContent.includes('not yet queued')&&!document.querySelector('#risk-workspace-export').disabled;})()`);
+ await check(lostFirst?'an original replay absent from history renews the original batch identity once':'reload hydrates earlier completed reports without re-submitting',
+  `(()=>{const intended=${JSON.stringify(intended)},jobs=${JSON.stringify(parts)};return jobs.length===intended.parts.length&&jobs.every(j=>j.state==='completed'&&j.run.parts===intended.parts.length&&['contextId','effectiveOn','knownAt','knownThrough'].every(k=>j.context[k]===intended.context[k]))&&window.__workspaceRiskPosts.length===${lostFirst?1:0}&&(!${lostFirst}||window.__workspaceRiskPosts[0].requestId===intended.id)&&!document.querySelector('#risk-workspace-results').textContent.includes('not yet queued')&&!document.querySelector('#risk-workspace-export').disabled;})()`);
  }
  await evaluate(`location.hash=${JSON.stringify('#risk/job/'+parts[0].id)}`);await wait(idle);
  await evaluate(`window.__omitWorkspaceJob=${JSON.stringify(parts[1].id)};document.querySelector('.risk-report-library').open=true`);

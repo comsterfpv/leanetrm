@@ -47,7 +47,13 @@ def run_checks(query, manifest, psql=None, environment=None):
         return set(query("SELECT r.code FROM security.role_permissions p JOIN security.roles r ON r.id=p.role_id "
                          f"WHERE p.permission='{permission}';").split())
 
-    agent_only = {'agent_reader', 'swap_settlement_operator', 'gas_lifecycle_operator'}
+    agent_only = {
+        "agent_reader",
+        "swap_settlement_operator",
+        "gas_lifecycle_operator",
+        "parcel_cost_agent",
+        "parcel_cost_recorder_agent",
+    }
     trade_readers = holders('ReadTrades') - agent_only
     check('every human role that reads trades reads REC inventory, and no other role does',
           holders('ReadRecInventory') == trade_readers)

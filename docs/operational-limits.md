@@ -28,8 +28,14 @@ listed limit is configurable or that a release has been qualified.
   for an active human/workspace/example. An opaque server owner binding fences
   account changes. Ordered writes retain uncertain requests; conflicts require
   reload. Financial context, permissions and values cannot be preference fields.
-  An unsupported browser time zone is explained and requires explicit selection
-  before saving a replacement. Old local-storage preferences are not imported.
+  A save states every member of the current form, and its collapsed menus name
+  only the sidebar's current groups. Recorded versions keep the form they were
+  saved in, and a save recorded in an earlier form replays its first outcome. The
+  page reads only the current form: a profile saved in an earlier form is not
+  translated, and the visit starts from new preferences. That profile, or a saved
+  time zone this browser does not support, is explained and requires explicit
+  selection of a time zone before saving a replacement. Old local-storage
+  preferences are not imported.
 - The example host selects `bounded_process_limits_v2` in `host.json` under `limits`.
   [The example](../deploy/process-limits.example.json) states the synthetic
   baseline explicitly. API request/body/session/sign-in/hash/agent/provider
@@ -37,13 +43,16 @@ listed limit is configurable or that a release has been qualified.
   SHA-256 configuration identity. A fixed startup guard precedes bootstrap only.
   Page admission is atomic; logout releases capacity and a full hosted registry
   reclaims only sign-ins verified ended by the database.
-- Version 2 requires an integer `previewRecipeSampleReferences` for custom-curve
-  preparation. An operator can lower it in the host limits or in the standalone
-  preview's process-limits file. Startup checks it against the positive range in
-  the [versioned engine policy](../src/OpenEtrm.MarketData/CustomCurves/recipe-preparation-v1.json).
-  Existing version 1 settings keep their original configuration digest and
-  preparation allowance. Retained valuation and risk replay use the versioned
-  engine allowance independently of the current host setting.
+- Version 2 is the only accepted implementation. It requires an integer
+  `previewRecipeSampleReferences` for custom-curve preparation. An operator can
+  lower it in the host limits or in the standalone preview's process-limits file.
+  Startup checks it against the positive range in the
+  [versioned engine policy](../src/OpenEtrm.MarketData/CustomCurves/recipe-preparation-v1.json)
+  and refuses version 1 limits, which named no budget; naming the policy's
+  maximum keeps the allowance version 1 applied, under a new configuration
+  digest ([pilot operations guide](hosted-pilot.md#removed-compatibility-entry-points)).
+  Retained valuation and risk replay use the versioned engine allowance
+  independently of the current host setting.
 - This budget counts references while preparing a recipe's panels. Two branches
   that consume the same samples still count both uses. The check can follow
   database reads for selecting the inputs. It applies to draft, saved and
@@ -195,7 +204,7 @@ memory or work on untrusted input), *storage* (a stored field's length) or
 | Calculation change poll | `CalculationChanges.cs:42` | 1 s | **Move:** hosted |
 | Container resources | `deploy/compose.yaml:21-68`; `deploy/swarm-workers.yaml:31`, `:83`; `deploy/risk-workers.swarm.yaml:26-28`; `SwarmWorkloads.cs:145`, `:183` | memory, CPU, process and `/tmp` limits; restart delay | Already deploy configuration, with no check that they agree with the pools and workers. Add one to the release gate |
 | Gateway, timers and services | `deploy/nginx.conf.template:38`, `:44`, `:57`, `:68`; `openetrm-collection.service:9-10`; `openetrm-collection.timer:5`; `openetrm-deployment.service:18`; `openetrm-deployment.timer:7`; `openetrm-worker-database-proxy.service:10`, `:24` | static cache 300 s; 2 h and 10 min start timeouts; 08:00 UTC collection; 600 s waits | Already deploy configuration. Keep there |
-| Release tooling | `tools/deploy_release.py:75`, `:103`, `:222`, `:403`, `:420` | 15–180 s step timeouts | Fixed: operator tooling, outside the application |
+| Release tooling | `tools/deploy_release.py:25-29`, `:62-67`, `:154-158`, `:231`, `:266`, `:422`, `:618-621`, `:628`, `:658`, `:662`, `:675` | 15–180 s step timeouts; 32 MiB of command output; schema dump within 1 GiB, 60 s and a 4,096-byte header, 30 s for its locks (D539); 768 MiB release download, which the packager also applies (D540) | Fixed: operator tooling, outside the application, installed by hand |
 | Swarm gateway | `SwarmGateway.cs:30`, `:95`, `:99`, `:115`; `SwarmConnection.cs:19`; `Worker/Program.cs:75` | 1,024 nodes, 4 MiB, 80-character names; 1–15 s timeout | Fixed: guard; the timeout is already configuration |
 | Infrastructure freshness | `automation.infrastructure_directory`, `request_node_command`, `resolve_node_command` | 30 s | **Move:** hosted, with the worker poll it must exceed |
 | Node observations | `automation.observe_nodes` | 1,024 | Fixed: guard |
@@ -216,6 +225,7 @@ memory or work on untrusted input), *storage* (a stored field's length) or
 
 | Limit | Where | Value | Decision |
 | --- | --- | --- | --- |
+| Trades per workspace | futures, futures-option, swap and PPA booking paths in `security` (`0486_workspace_trade_ceiling.sql`) | 100,000 trades of any product, counted before each booking (256 before D534) | Fixed: contract |
 | Revisions per trade | `SwapStore.cs:437`; `SwapScheduled.cs:195`; `security.save_*`, `amend_futures*`, `book_futures*`; `trade_revisions` checks | 256 | Fixed: contract |
 | Reasons, memos, names | `SwapStore.cs:439` and similar; `TradeAnnotations.cs:28`; `security.require_trade_annotation`, `save_ppa_booking`; many name checks | reason 500, memo 4,000 (PPA 2,000), names 80, codes 48 or 64 | Fixed: storage |
 | PPA booking request | `security.save_ppa_booking` | 262,144 bytes | Fixed: guard |
@@ -226,7 +236,7 @@ memory or work on untrusted input), *storage* (a stored field's length) or
 | Exact numbers | `ExactDecimal.cs:18-71`; `ExactQuantity.cs:23`; `ExactRatio.cs:16`; `AmountFormat.cs:19-53`; `SignedRatio.cs:61`; `RecipeModel.cs:66`; numerator and denominator checks | 18 places, 4,096 bits, 10⁴², 1,234 digits | Fixed: domain (P15) |
 | Curve recipes | `RecipeEngine.cs:31-264`; `RecipeFormula.cs:12-57`; `RecipePanels.cs:27`; `ConnectedRecipe.cs:65-296`; `CustomCurves.cs:113-334`; `CustomCurves.Connected.cs:104`; `CustomCurves.Published.cs:31`, `:58`; `CurveLookup.cs:12-29`; `security.publish_custom_curve_activation`; `custom_curve_*` checks | up to 50,000 cumulative sample references, 64 nodes, 16,384-character formulas, depth 32, 120 positions, 366 dates, 16,384 contracts | Configurable preview reference budget within the versioned engine envelope. Other entries are contract bounds. |
 | Risk scenarios | `CurveScenarios.cs:26-56`; `DealRisk.cs:37`; `RiskEngine.cs:132`; `PortfolioRiskPreview.cs:89-91`; `GraphSession.cs:30`; `SwapDraft.cs:82`; `FuturesDraft.cs:39` | 16 bumps, 4,096 shifts, depth 64, 128 factors, 16 portfolios | Fixed: contract |
-| Futures and books | `Futures.cs:191-249`; `BookValuation.cs:219`; `FuturesBlotter.cs:44`; `ClosePortfolioValuation.cs:60`; `PortfolioValuation.cs:160`; `security.prepare_futures_binding` | 100,000 lots, trades and positions; 128 books; 256 rows | Fixed: contract |
+| Futures and books | `Futures.cs:191-249`; `BookValuation.cs:219`; `FuturesBlotter.cs:44`; `ClosePortfolioValuation.cs:60`; `PortfolioValuation.cs:160`; `security.prepare_futures_binding` | 100,000 lots, trades and positions (`FuturesHoldings.MaximumTrades`, which the Blotter pivot also admits since D534); 128 books | Fixed: contract |
 | Units and formats | `UnitConversion.cs:27`; `UnitOperations.cs:45-50`; `security.save_trade_amount_format`; `presentation.trade_amount_formats` check | 256 definitions, 1,024 conversions, 18 places | Fixed: contract |
 | Saved layouts | `TableViews.cs:27-128`; `presentation.table_views` check | 512-character keys, 128 columns, 20 views, 24,000 bytes | Fixed: storage |
 | Preview personas | `SchedulePreview.cs:98`; `DateWorkspace.cs:111`, `:153`; `ScheduleStore.cs:79-97`; `CustomCurvesStore.cs:108-264`; `ContractDateStore.cs:138-153`; `TouProductStore.cs:68-85` | 16 to 64 drafts or versions | Fixed: guard on the disposable preview's memory |
@@ -241,7 +251,7 @@ of server limits that the page should read from the API instead of restating:
 | --- | --- | --- | --- |
 | Request timeout | `app.ts:120` | 20 s | **Move:** served by the API (above) |
 | Copies of server limits | `blotter-layout.ts:32-51` (`TableViews.cs`); `risk-view.ts:78` (`RiskJobs.MaxParts`); `risk-presets.ts:38`, `risk-view.ts:327` (16 stresses and bumps); `date-editor.ts:214` (120 contracts); `curve-blend.ts:31` (30 inputs); `analytics-model.ts:30` (128 columns); `app.ts:616` (200 rows); `trade-annotations.ts:36` (4,000); `ppa-editor.ts:37` (1,000); `ai-settings.ts:44`, `agent-settings.ts:110-113` (range messages) | as listed | **Move:** the API serves each operation's limits, as PPA and settlement previews already do; the page reads them and keeps no copy |
-| Saved preferences | `preferences.ts:17-19` | 128 and 64 entries | Fixed: storage of a browser preference |
+| Saved preferences | `preferences.ts:18-20` | 128 and 64 entries | Fixed: storage of a browser preference |
 | Pacing and display | `app.ts:673` (250 ms); `risk-view.ts:448` (750 ms); `interval-refresh.ts:10` (Off, 5 s, 30 s); `assistant-text.ts:55` (2,000); `assistant-panel.ts:430-445`; `power-view.ts:67` (60 rows); `ppa-editor.ts:141-175` (48 rows); `amount-display.ts:35` (128 per batch); `time-chart.ts:210` (6 places); `chart-view.ts`; `desk-model.ts:83` | as listed | Fixed: presentation |
 
 ## Recording the value used
@@ -267,10 +277,11 @@ for their pinned financial contracts or historical authority.
 ## Migrations and remaining work
 
 0181 installs the reviewed carried-forward policy baseline and current consumers;
-0182 adds personal presentation; 0183 binds access consumers. Each replacement of
-an existing privileged function checks its exact body, owner and ACL first. Owned
-upgrade checks retain completed turns, versions, grants and session identity/
-expiry, and refuse altered bodies or extra execution privileges. See
+0182 adds personal presentation; 0183 binds access consumers; 0502 requires the
+current preference form on save. Each replacement of an existing privileged
+function checks its exact body, owner and ACL first. Owned upgrade checks retain
+completed turns, versions, grants and session identity/expiry, and refuse altered
+bodies or extra execution privileges. See
 [the operator transition](hosted-pilot.md#operating-configuration-transition-d302).
 
 The remaining P42 targets include collection/reference-command transport settings,

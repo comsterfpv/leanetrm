@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
-from preview_client import PreviewClient
+from preview_client import PreviewClient, initial_frame
 from preview_fixture import futures_brokers_sql, futures_brokers
 
 CONVENTION = 'futures_option_premium_v1'
@@ -191,7 +191,7 @@ def check_agent_catalog(url, query, manifest, fake):
     fixture.qualify()
     model_name = f'model-option-catalog-{stamp}'
     agent = fixture.publish(fixture.save(fixture.create('option catalog'), fixture.model(model_name),
-                                         tools=('futures_option_catalog', 'read_reference_data'), toolSteps=16))
+                                         tools=('futures_option_catalog', 'read_reference_data', 'read_page_operation'), toolSteps=16))
     c.call('profile', {'profile': 'trader'})
     c.call('assistant/grants/grant', {'operationId': str(uuid4()), 'agentId': agent['id'], 'version': 1})
     # Each product's expiry dates with a series unexpired at the frame, selected here in SQL independently of the tool.
@@ -262,6 +262,43 @@ def check_agent_catalog(url, query, manifest, fake):
     refused = {call: json.loads(contents[call])['code'] for call in refusals}
     assert refused == {'toolu_missing': 'tool_arguments_invalid', 'toolu_unknown': 'option_definition', 'toolu_unlisted': 'option_definition'}, refused
     print('PASS the catalog refuses a missing input, an unknown product and an expiry date the product does not list, with no default', flush=True)
+    # The complete native page catalog exceeds one tool result, so under D536 read_page_operation
+    # returns no inline data and instead returns its outline of kinds, counts and byte sizes;
+    # the product-and-expiry tool above remains the direct bounded read for this populated catalog.
+    c.call(f"assistant/turns/{turn['id']}/view",{'selection':'latest_correction'})
+    try:
+        pin=current['context']['contextId']
+        historical=initial_frame(c.call('workspace/navigation'),frame['at'][:10])
+        body={'snapshotId':historical['id'],'convention':CONVENTION,'knowledgeMode':'retained','contextId':pin}
+        operation={'operation':'options.catalog_v1','inputJson':json.dumps({'body':body,'parameters':{}})}
+        fake.respond(stream(tool_use(model_name,[('toolu_full_options','read_page_operation',operation)])),
+                     stream(recording(model_name,text='The full catalog is outlined because it exceeds the inline bound.')))
+        since=len(fake.received)
+        full=c.call('assistant/turns/ask',{'operationId':str(uuid4()),'conversationId':None,'agentId':agent['id'],'version':1,
+            'question':'Read the option page catalog.', 'pageReport':{'page':'blotter_new_option','selection':{}},
+            'knowledge':{'mode':'retained','contextId':pin,'frameId':historical['id']}})['turn']
+        deadline=time.monotonic()+60
+        while (finished:=next(t for t in c.call(f"assistant/conversations/{full['conversationId']}?after=0")['turns'] if t['id']==full['id']))['state'] not in ('completed','failed','cancelled','interrupted'):
+            assert time.monotonic()<deadline,finished
+            time.sleep(.05)
+        returned={b['tool_use_id']:json.loads(b['content']) for r in fake.received[since:] for m in json.loads(r['body'])['messages'] if m['role']=='user'
+                  for b in m['content'] if b['type']=='tool_result'}
+        full_result=returned['toolu_full_options']
+        outline=full_result.get('outline') or {}
+        options_outline=(outline.get('members') or {}).get('options') or {}
+        assert (
+            finished['state']=='completed'
+            and full_result.get('data',0) is None
+            and outline.get('kind')=='object'
+            and outline.get('bytes',0)>full_result.get('limits',{}).get('bytes',0)
+            and options_outline.get('kind')=='list'
+            and options_outline.get('count',0)>0
+            and 'series' in ((options_outline.get('rows') or {}).get('members') or {})
+        ), returned
+        print('PASS the complete populated workspace option catalog returns an outline instead of inline data over its output bound (D536); the separately enabled product-and-expiry reader succeeds',flush=True)
+    finally:
+        c.call('market/current',{})
+
 
 
 def run_lifecycle_checks(url, query, manifest):
@@ -296,8 +333,12 @@ def run_lifecycle_checks(url, query, manifest):
         return c.call('options/book', {'operationId': str(uuid4()), **context, 'bookId': book, 'series': option['series'], 'definitionRevisionId': option['definitionRevisionId'], **side_lots(lots),
                                        'premium': '0.125', 'premiumPaymentDate': '2026-10-19', 'premiumStyle': 'premium_paid_up_front', **parties, **futures_brokers(parties)})['tradeId']
 
-    def event(path, trade, expected=200, **fields):
-        return c.call('options/' + path, {'operationId': str(uuid4()), **context, 'tradeId': trade, **fields}, expected=expected)
+    def event(path: str, trade: str, expected: int = 200, **fields: str) -> dict:
+        return c.act(
+            path,
+            {"operationId": str(uuid4()), **context, "tradeId": trade, **fields},
+            expected=expected,
+        )
 
     def future(trade):
         """The linked futures trade as booked: lots, execution price, book, parties, series, booker and execution time."""
@@ -322,18 +363,24 @@ def run_lifecycle_checks(url, query, manifest):
     long_call = booked(call, '5')
     before_event = c.call('options/catalog', context)['context']['contextId']
     exercise = {'operationId': str(uuid4()), **context, 'tradeId': long_call, 'lots': '3'}
-    exercised = c.call('options/exercise', exercise)
+    exercised = c.act("exercise", exercise)
     check('a partial early exercise of 3 of 5 lots books 3 long NG futures at the strike in the option\'s book and parties and leaves 2 open',
           future(exercised['futuresTradeId']) == expected_future('3', call) and exercised['remainingLots'] == '2' and
           holding(long_call, {})['openLots'] == '2', (future(exercised['futuresTradeId']), exercised))
     before = counts()
-    check('retrying an exercise request returns its first outcome and the same futures trade, recording nothing',
-          c.call('options/exercise', exercise) == exercised and counts() == before)
+    check(
+        "retrying an exercise request returns its first outcome and the same futures trade, recording nothing",
+        c.act("exercise", exercise) == exercised and counts() == before,
+    )
     acknowledgement=str(uuid4());ack=c.acknowledge(exercise['operationId'],acknowledgement)
     check('a new command acknowledging the same exercise returns its own operation identity and the existing native event',
           ack=={**exercised,'operationId':acknowledgement,'acknowledgedOperationId':exercise['operationId'],'semanticAcknowledgement':True} and counts()==before,ack)
-    check('an exercise request retried with different lots is refused',
-          c.call('options/exercise', {**exercise, 'lots': '2'}, expected=409)['code'] == 'lifecycle_command_conflict' and counts() == before)
+    check(
+        "an exercise request retried with different lots is refused",
+        c.act("exercise", {**exercise, "lots": "2"}, expected=409)["code"]
+        == "lifecycle_command_conflict"
+        and counts() == before,
+    )
     check('exercising more than the open lots is refused', event('exercise', long_call, 422, lots='3')['code'] == 'option_lots_exceeded' and counts() == before)
     for lots in ['0', '-1', '1.5']:
         assert event('exercise', long_call, 422, lots=lots)['code'] == 'option_lots', lots
@@ -361,7 +408,11 @@ def run_lifecycle_checks(url, query, manifest):
 
     # Authority mirrors booking.
     c.call('profile', {'profile': 'risk'})
-    c.call('options/exercise', {'operationId': str(uuid4()), **context, 'tradeId': long_call, 'lots': '1'}, expected=403)
+    c.act(
+        "exercise",
+        {"operationId": str(uuid4()), **context, "tradeId": long_call, "lots": "1"},
+        expected=403,
+    )
     c.call('profile', {'profile': 'trader'})
     check('a user without booking permission cannot exercise and nothing is recorded', counts() == before)
 
@@ -375,7 +426,12 @@ def run_lifecycle_checks(url, query, manifest):
     unseen = withdrawn('reference_catalog_scopes', 'catalog_id', reference[0], lambda: event('exercise', long_call, 403, lots='1'))
     check('a trader whose reference scope is withdrawn cannot exercise through the shared action',
           unseen['code']=='gas_owned_denied' and counts() == before, unseen)
-    retried = withdrawn('reference_catalog_scopes', 'catalog_id', reference[0], lambda: c.call('options/exercise', exercise, expected=403))
+    retried = withdrawn(
+        "reference_catalog_scopes",
+        "catalog_id",
+        reference[0],
+        lambda: c.act("exercise", exercise, expected=403),
+    )
     check('a retried exercise does not return its recorded outcome once the trader\'s reference scope is withdrawn', retried['code']=='lifecycle_denied', retried)
     check('a holding read without its context is an input error',
           c.call('options/holding', {'context': None, 'tradeId': long_call}, expected=422)['code'] == 'option_context')
@@ -410,5 +466,17 @@ def run_lifecycle_checks(url, query, manifest):
           len(accepted)==len(refused)==1 and refused[0]['code']=='lifecycle_event_revision' and
           holding(raced,{})['openLots']=='0' and query(f"SELECT count(*) FROM trading.futures_option_events e JOIN settlement_data.futures_margin_adoptions a ON(a.catalog_id,a.trade_id,a.publication_order)=(e.catalog_id,e.futures_trade_id,e.publication_order) WHERE(e.catalog_id,e.trade_id)=('{catalog_id}','{raced}');")=='1',raced_results)
 
-    assert query("SELECT NOT has_function_privilege('preview_runtime','security.record_futures_option_event(uuid,uuid,uuid,text,numeric,timestamptz)','EXECUTE') AND NOT has_function_privilege('preview_runtime','security.process_futures_option_expiry(uuid,uuid,uuid,uuid,uuid[])','EXECUTE');")=='t'
-    print('PASS shared option lifecycle: explicit v2 delivery enrolment, qualified events, first outcomes and current authority; retired direct producers unavailable',flush=True)
+    assert (
+        query(
+            "SELECT to_regprocedure('security.record_futures_option_event(uuid,uuid,uuid,text,numeric,timestamptz)') IS NULL AND to_regprocedure('security.process_futures_option_expiry(uuid,uuid,uuid,uuid,uuid[])') IS NULL;"
+        )
+        == "t"
+    )
+    # A route mapped for POST answers a GET with 405; a removed one is not found.
+    c.call("options/book", expected=405)
+    for action in ("exercise", "assignment", "instruction", "expiry"):
+        c.call("options/" + action, expected=404)
+    print(
+        "PASS shared option lifecycle: explicit v2 delivery enrolment, qualified events, first outcomes and current authority; no direct event routes or producers",
+        flush=True,
+    )

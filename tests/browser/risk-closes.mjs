@@ -11,7 +11,7 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
   await setupWorkspaceProbe(evaluate);
  await evaluate(`(()=>{const send=window.fetch;window.__riskReads=[];window.__riskJobs=[];window.fetch=window.__workspaceProbe(send,async(input,init,send)=>{const path=String(input);if(path==='/api/portfolio/risk/jobs'&&init?.method==='POST')window.__riskJobs.push(JSON.parse(init.body));
     let response=await send(input,init);if(path==='/api/portfolio/risk/jobs'&&(init?.method??'GET')==='GET'&&window.__dropFromHistory&&response.ok){const jobs=await response.json();response=new Response(JSON.stringify(jobs.filter(j=>j.id!==window.__dropFromHistory)),{status:200,headers:{'Content-Type':'application/json'}});}
-    try{window.__riskReads.push({path,data:await response.clone().json()});}catch{}return response;});})()`);
+    try{const data=await response.clone().json();window.__riskReads.push({path,data});if(path==='/api/portfolio/risk/jobs/batch'&&init?.method==='POST'&&response.ok&&Array.isArray(data.jobs))window.__riskJobs.push(...data.jobs);}catch{}return response;});})()`);
   // One session offers one close per business day (D334): the run's close and another close are two days of the session.
   const closes=await evaluate("(async()=>{const w=await(await window.workspaceFetch('/api/workspace')).json();return ['2020-12-18','2020-12-17'].map(day=>w.frames.find(f=>f.at.startsWith(day)&&w.initialFrameIds.includes(f.id)).id);})()");
   await check('the session offers one close for each of the two business days',`${JSON.stringify(closes)}.every(id=>[...document.querySelectorAll('#snapshot option')].some(o=>o.value===id))`,JSON.stringify(closes));
@@ -50,7 +50,6 @@ export async function run({command,evaluate,wait,click,set,persona,check,idle,ur
   // part moves is not known, never not moved.
   await click('#risk-job-return');await wait(panelRisk+"&&!document.querySelector('#risk-fields').disabled&&"+idle);
   await click('input[name=risk-choice][value=held]');
-  for(const index of [...Array(await evaluate("document.querySelectorAll('#risk-sizes input').length")).keys()])await set(`#risk-size-${index}`,'0.05');
   const before=await evaluate('window.__riskJobs.length');
   await click('#risk-queue',60000);await wait(`/completed/.test(document.querySelector('#desk-run-detail').textContent)&&${inline}&&${idle}`,60000);
   const parts=await evaluate(`(()=>{const sent=window.__riskJobs.slice(${before}),done=sent.map(s=>window.__riskReads.findLast(r=>r.path.startsWith('/api/portfolio/risk/jobs/')&&r.data?.requestId===s.requestId&&r.data.state==='completed').data);

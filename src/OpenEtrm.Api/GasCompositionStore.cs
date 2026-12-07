@@ -158,8 +158,8 @@ internal sealed record GasCompositionExecution
     quantityTerms?sources[m.Slot]:null,m.QuantityPolicy,m.Part,m.Owned,m.Balance);
   })];
   var assignments=members.SelectMany(m=>m.Assignments).Distinct().ToImmutableArray();
-  return swingRights is [var right] ? new(id,retained,assignments,right,swingPricingBindings.Single(),lookups,rights,physicalSources:sources)
-   : new(id,retained,assignments,lookups,rights,physicalSources:sources);
+  return swingRights is [var right] ? new(id,retained,assignments,right,swingPricingBindings.Single(),sources,lookups,rights)
+   : new(id,retained,assignments,sources,lookups,rights);
  }
 
 }
@@ -474,7 +474,7 @@ public sealed class GasCompositionStore(PreviewDatabase database)
    activePrices:[..PhysicalLifecycle.ActivePrices(programs.Select(p=>p.Program),dated).Concat(peers.SelectMany(p=>p.ActivePrices)).Distinct()],
    preparationScope:preparationScope,savedVersions:savedVersions);
   var instrument=GasCompositionExecution.BuildInstrument(held?.InstrumentId??draft!.Id,members,programs,dated,rights,swings,pricing);
-  if(!rights.IsEmpty||!swings.IsEmpty)instrument=await new CurveMarkStore(database.Manifest.CatalogId).Bind(c,instrument,snapshot,state,ct);
+  if(!rights.IsEmpty||!swings.IsEmpty)instrument=await new CurveMarkStore(database.Manifest.CatalogId).Bind(c,data,frame,PublishedSchedules.ContextDate(knowledge),instrument,snapshot,state,ct);
   return new(unit,programs,rights,state,instrument,prepared);
  }
  internal sealed record BlotterValue(string PresentValue,int UnassessedDays,ImmutableArray<ExerciseGroupReport> Groups,

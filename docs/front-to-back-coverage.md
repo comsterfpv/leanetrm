@@ -11,6 +11,13 @@ defines qualification and deployment limits. **Partial** means some stages work.
 **Planned** means no qualified consumer yet. A proposed adapter, reference row or
 market-data feed is not a completed product or operating workflow.
 
+For a visual front-to-back overview across **Built Today**, **In Flight**,
+**Upcoming Roadmap**, **Known Unknowns** and **Unknown Unknowns**, see the
+[graphical capability and roadmap map](roadmap.md) (generated from
+[roadmap-data.json](roadmap-data.json)):
+
+[![LeanETRM front-to-back capability and roadmap heatmap](images/capability-roadmap.svg)](roadmap.md)
+
 ## Front office through financial close
 
 | Desk responsibility | Current coverage | Remaining front-to-back work |
@@ -33,15 +40,17 @@ A final quantity does not make a price final; a bill does not prove payment.
 | Commodity | Implemented foundations | Practitioner workflows still to deliver |
 | --- | --- | --- |
 | Gas | Fixed/indexed purchases and sales; nominations, confirmations, scheduled/allocated quantities; imbalance statements/cash-out; transport capacity/routes, park-and-loan, custody, storage and owned gas | Operator statement matching, WACOG, inventory/imbalance cost reconciliation, complete shadow P&L, pipeline connectivity and broader storage/transport financial close |
-| Power | Physical/virtual PPAs, capacity agreements, shaped energy, captured DA/RT prices, thermal/battery/solar rights, heat-rate calls and REC quantities | ISO schedules and dispatch, DA/RT deviations, ancillary-service and uplift settlements, transmission/admin charges, resettlements/disputes, FTR/ARR and other congestion products, INC/DEC and virtual bids |
-| Crude | Certified standard-volume receipts, title, owned receipt lots, reservations/dispatch to sales, fixed cash and assessment-indexed provisional/final purchase cash | Parcel/lifting allocation, tank and in-transit positions, pipeline batches/linefill, commingling/blending, quality adjustments, landed cost, voyage expenses, laytime/demurrage and cost-based realised margins |
+| Power | Physical/virtual PPAs, capacity agreements, shaped energy, captured DA/RT prices, thermal/battery/solar rights, heat-rate calls and REC quantities; plus Slice 1 7-ISO market contracts, versioned pricing nodes, exact-rational node remaps, multi-component LMP validation/spreads and unit-basis-aware auction clearing normalization in this revision (D548; deployment qualification remains separate; see [ISO topology and LMPs](iso-topology-and-lmp.md)) | ISO schedules and dispatch, DA/RT deviations, ancillary-service and uplift settlements, transmission/admin charges, resettlements/disputes, FTR/ARR and other congestion product booking/valuation/risk (Slices 2–3), INC/DEC and virtual bids (Slice 4), capacity/ancillary products (Slice 6) |
+| Crude | Certified standard-volume receipts, title, owned receipt lots, reservations/dispatch to sales, fixed cash and assessment-indexed provisional/final purchase cash (`master`); plus Slice 1 independent marine/landborne parcels, monotonic scheduling stages, parent-to-child splits, API MPMS Ch. 11.1-2004 Ad2 observed-to-60°F custody measurement, discrepancy tracking, governing quantity bases and many-to-many trade/owned-inventory allocations in this revision (D533; see [crude parcels and measurement](crude-parcels-and-measurement.md)) | Parcel combinations, full tank and in-transit inventory accounting, pipeline carrier cycles/apportionment/linefill/tolls, commingling/blending, quality differentials, landed cost/COGS, voyages/charters, laytime/demurrage and cost-based realised margins |
 | LNG | Forecast cargo terms, separate load/discharge certificates, explicit energy conversion, fixed certified cash, freight/handling, documents and allocated payments | Cargo/parcel splits, heel and boil-off accounting, gas-up/cool-down, ship/shore and energy reconciliation, terminal inventory, send-out/regasification, diversion/reload, voyage costs and cargo cost/P&L |
 | NGLs | Non-executable publication placeholder and proposed physical-lifecycle extension points | Qualified Y-grade/purity-product booking, component measurement, processing/fractionation yields, residue gas/fuel/shrinkage allocation, storage/movements, settlement and inventory accounting |
 
 These remaining terms describe the coverage to specify, not executable contract
-defaults. Crude receipt allocation is not parcel accounting. LNG certificates
+defaults. Crude receipt allocation and Slice 1 physical parcel scheduling are
+not landed-cost or COGS accounting. LNG certificates
 do not create terminal stock or infer voyage loss. NGL product names in a catalog
 do not supply composition, conversion or processing economics. See
+[crude parcels and measurement](crude-parcels-and-measurement.md),
 [parcel, cargo and NGL accounting](parcel-cargo-accounting.md) and
 [Scheduling contributions](scheduling-roadmap.md).
 
@@ -79,9 +88,14 @@ determinants, formulas, versions and source rights differ by market and method.
   (`0478_exchange_intake.sql`), explicit contract mappings, reviewed atomic
   promotion into native `market_data.observations`, clearing-statement
   reconciliation endpoints and the `Markets → Exchange intake` shared-table
-  workspace are implemented on branch `exchange-intake-workspace` (D527,
-  pending PR #471). Persisted trade-capture STP booking, live internal-book
-  clearing reconciliation and live exchange qualification remain planned.
+  workspace are merged in PR #471 (D527). Persisted trade-capture STP staging
+  (`0480_exchange_stp_intake.sql`), explicit external account-to-book mappings,
+  strict role separation and reviewed atomic native futures booking via
+  `FuturesStore.Book` are merged in PR #477 (D529). Hosted-safe retained-file
+  import (`OperatorRetainedFile`) and live `InternalBooks` clearing-statement
+  reconciliation (`0484_exchange_contract_mappings_read.sql`) are implemented
+  in this revision (D532). STP booking for
+  options/swaps and live exchange qualification remain planned.
 - [ISO settlement modules](iso-settlement-charges.md): statements, charge codes,
   billing determinants, supported estimates, resettlement, disputes and cash
   reconciliation. Imported amounts and independently calculated amounts retain
@@ -93,10 +107,12 @@ determinants, formulas, versions and source rights differ by market and method.
   and offline `tools/OpenEtrm.ExchangeDemo`), clean-room local SPAN risk-array /
   BCBS–IOSCO schedule / SIMM evaluators and CME SPAN 2, ICE IRM 1/2 and external
   SIMM HTTP proxy clients with synthetic loopback proxies are merged in PR #468
-  (D519), and D527 (pending PR #471) exposes local synthetic CME SPAN 2 / ICE
+  (D519); D527 (merged in PR #471) exposes local synthetic CME SPAN 2 / ICE
   IRM 2 clearing-statement reconciliation inside `Markets → Exchange intake`
-  (disabled in hosted mode). Persisted margin calls, collateral and official
-  clearing conformance remain planned.
+  (disabled in hosted mode); D532 (in this revision) adds the hosted-safe `Risk → Margin`
+  analytics workbench across `NativeScenarioScan`, `LocalSpanRiskArray` and
+  `BcbsIoscoSchedule`. Persisted margin calls, collateral and official clearing
+  conformance remain planned.
 - [Parcel and cost consumers](parcel-cargo-accounting.md): reuse ownership,
   quantities and documented cash where their contracts fit, then qualify the
   selected movement, costing and accounting policies independently.
@@ -125,6 +141,14 @@ policies; their applicability is not inferred from a physical product or an
 economic hedge report.
 See [currency boundaries](currency-and-price-units.md) and
 [accounting-policy design](accounting-policy-boundary.md).
+
+The 2026-12-05 [delivery plan](crude-parcel-plan.md) now includes a first bounded
+crude book through [shared back office and financial close](accounting-close.md).
+Accruals, matching, AP/AR, recognition, journals, inventory measurement and close
+remain unimplemented acceptance gates. Common workspace/components and typed
+book/journal/close contracts apply across asset classes/markets. No commodity
+one-off or duplicate commercial ledger qualifies another product by association.
+A successful limited subledger close is not complete entity financial reporting.
 
 ## What counts as delivering a module
 

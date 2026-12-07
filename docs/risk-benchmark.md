@@ -138,6 +138,108 @@ All workloads hold **50,000 bindings** across 4 books.
   (`1,048.25 MiB`), 1-month basis `470.81 ms` (`226.99 MiB`), 24-month basis
   `10,824.64 ms` (`6,062.57 MiB`), futures `747.91 ms` (`239.33 MiB`).
 
+## Phase 0 and P48C Slice 1A managed optimizations (merged via PR #531; historical 2026-12-05 measurement)
+
+Observation on 2026-12-05 on PR branch `perf/phase0-quick-wins` (subsequently
+merged on `master` via PR #531; not deployed): .NET 10.0.15 (host SDK `10.0.115`
+vs. pinned `10.0.402`), Ubuntu 24.04.5 LTS, X64, 2 logical processors, Release,
+sequential single-threaded uncontended runs. Protocol, workload counts,
+`optimizedWork` counters and independent oracle validations are identical to the
+`2026-12-02` reference above.
+P48C Slice 1A adds sparse affected-node capture in `GraphSession`, 2-level
+inverted CSR `curveNode -> scopes -> bookHoldings` dispatch (`PortfolioRiskIndex`,
+`PVSparseBooks`, sparse-indexed `Holdings` `PV`), incremental `RequireChildInputs`
+and sparse `CurveModel.Materialize`, preserving 100% generic black-box repricing
+and exact rational outputs.
+
+| Workload | Baseline (`2026-12-02` ref) | After Phase 0 | After P48C Slice 1A | Speedup vs. ref | Allocations (Ref -> P48C) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Repeated, holding detail (1 / 3) | 2,241.85 ms | 1,252.71 ms | 1,099.13 ms | 2.04× | 609.31 -> 318.05 MiB (1.92×) |
+| Shared fan-out, holding detail (3 / 7) | 4,468.55 ms | 2,015.76 ms | 1,993.10 ms | 2.24× | 1,191.06 -> 556.22 MiB (2.14×) |
+| Distinct, holding detail (1 / 3) | 4,091.45 ms | 2,852.39 ms | 2,561.05 ms | 1.60× | 1,048.25 -> 683.03 MiB (1.53×) |
+| 1-month basis, book totals (9 / 19) | 470.81 ms | 20.80 ms | 20.20 ms | 23.31× | 226.99 -> 3.49 MiB (65.01×) |
+| 24-month basis, book totals (216 / 433) | 10,824.64 ms | 1,049.73 ms | 284.17 ms | 38.09× | 6,062.57 -> 84.38 MiB (71.85×) |
+| Futures, book totals (1 / 3) | 747.91 ms | 636.81 ms | 573.05 ms | 1.31× | 239.33 -> 198.89 MiB (1.20×) |
+| Multi-strike shared-floating swaps (24 / 49) | 1,439.58 ms | 98.95 ms | 61.71 ms | 23.33× | 849.60 -> 22.45 MiB (37.84×) |
+| Repeated heat-rate call strips (2 / 5) | 288.76 ms | 199.92 ms | 174.73 ms | 1.65× | 122.45 -> 62.23 MiB (1.97×) |
+
+All eight workloads report identical `optimizedWork` counters (unit valuations,
+reused values, unique Side calls, curve evaluations and quantity applications)
+and pass their independent oracle validations. Plan preparation medians on the
+same host after P48C Slice 1A: 1-month basis `158.8 ms` (`59.7 MiB`), 24-month
+basis `160.6 ms` (`59.8 MiB`), multi-strike shared swaps `195.3 ms` (`60.9 MiB`),
+heat-rate call strips `156.7 ms` (`59.4 MiB`).
+
+### Local synthetic nodal FTR spread scaling measurement (external harness)
+
+On the same 2-processor X64 Linux host (.NET 10.0.15, Release, sequential
+single-threaded uncontended), an external local scratch harness exercises
+`RiskEngine.CalculateExact` (`RiskDetail.Books`, exact rational policy) over
+synthetic Hub + Nodal Basis → LMP DAGs with monthly Sink − Source
+`FinancialSwapInstrument` FTR spreads held across 4 books (each bump runs an
+explicit symmetric up/down pair = 2 scenarios plus 1 base scenario):
+
+| Nodal grid & portfolio | Graph nodes / edges | Unique spreads / holdings | Real nodal bumps (scenarios) | Total risk run (incl. base) | Incremental per bump | Evaluated work (`unitCalls` / `sideCalls`) | Compile + Prepare (`ConnectedCurves` + `Prepare`) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 50 nodes × 12m (600 LMP pts) | 962 / 950 | 492 / 500 | 475 (951) | 1,192.1 ms | 1.88 ms / 0.31 MiB | 2,416 / 3,343 | 116.2 ms + 95.4 ms |
+| 100 nodes × 12m (1,200 LMP pts) | 1,948 / 1,936 | 997 / 1,000 | 968 (1,937) | 1,251.2 ms | 1.06 ms / 0.31 MiB | 4,933 / 6,838 | 191.9 ms + 166.9 ms |
+| 250 nodes × 12m (3,000 LMP pts) | 4,848 / 4,836 | 2,497 / 2,500 | 2,000 (4,001) | 2,433.4 ms | 0.96 ms / 0.31 MiB | 10,779 / 14,707 | 521.3 ms + 388.2 ms |
+
+Incremental cost per nodal bump remains flat (~`0.96 ms` and `0.31 MiB` per
+up/down bump pair, ~`4.1` unit valuations per bump pair on average) as unique
+spread contracts scale 5× from 492 to 2,497, because P48C Slice 1A dispatches
+only affected scopes rather than scanning the portfolio. Base PV (`301.1 ms` /
+`223.5 ms` / `505.1 ms`), graph compilation and exact-rational arithmetic
+dominate the remaining time; this local harness is not a checked-in CI benchmark
+or a 20,000-curve production qualification.
+
+## P48D `.NET 10` SoA curve DAG & FTR compute kernel (`perf/p48d-soa-ftr-kernel`, PR branch)
+
+Observation on 2026-12-06 on PR branch `perf/p48d-soa-ftr-kernel` (pending
+review and merge; not deployed or qualified for production; see
+[ftr-scale-architecture-design.md](ftr-scale-architecture-design.md)): `.NET
+10.0.15` (host SDK `10.0.115` vs. pinned `10.0.402`), Ubuntu 24.04.5 LTS, X64, 2
+logical processors, Release, uncontended run. Reproduce with:
+
+```sh
+dotnet run --project tests/OpenEtrm.MarketData.Checks -c Release -- --p48d-bench
+```
+
+- **Curve grid:** **20,000 nodal curves** (`100` DirectQuote Hubs → `400`
+  AddSpread Zones → `19,500` AddSpread PNodes) × **24 monthly tenors** =
+  **480,000 curve points** packed in `ftr_topology_v1` (`578,616 B`) and
+  `ftr_slab_i64e6_v1` (`3,900,064 B`).
+- **Portfolio:** **50,000 unique FTR spread legs** (**40,000 linear
+  obligations** + **10,000 Bachelier normal spread calls**) across **10 books**,
+  40% intra-hub / 60% cross-hub, mixed `+1` / `-1` sign convention, under
+  explicit `deterministic_binary64_v1` (`canonical_pairwise_tree_v1`,
+  `ieee754_pure_chebyshev_laplace_v1`, bump size `0.05`).
+- **Warm-up and sampling:** Full warm-up of Base PV, 64-factor Black-Box Ladder
+  and Full 480k-factor Accelerated Ladder precedes timed samples (`Base PV`:
+  median of 5; `Full 480k-factor Accelerated Ladder` and `1,000-factor Black-Box
+  Ladder`: median of 3). Oracle verification runs outside timing.
+
+| Stage / Kernel Operation | Factors / Scenarios | 1T Median | 2T Median | Evaluated Work & Output Counters |
+| --- | --- | ---: | ---: | --- |
+| Topology `ftr_topology_v1` (`578,616 B`) | 20,000 nodes × 24m | 37.96 ms encode / 25.92 ms decode+SHA-256 | — | Kahn topo sort + SHA-256 verification |
+| Slab `ftr_slab_i64e6_v1` (`3,900,064 B`) | 480,000 points | 24.99 ms encode / 16.17 ms decode+SHA-256 | — | 64 B header + 60 KiB mask + `i64e6` values |
+| Compile & forward DAG eval (`CurveDagSoa` + `MarketSlabView` + `PortfolioSoa`) | 480,000 pts, 50,000 legs | 27.23 ms + 47.63 ms + 158.08 ms | — | Forward DAG eval + canonical `(BookId, LegId)` CSR |
+| **Base PV** (`FtrSoaEngine.EvaluateBase`) | 1 base scenario | **9.96 ms** | **6.93 ms** | `UnitEvals = 50,000`, `SideEvals = 90,000` (target `< 50 ms`) |
+| **Full 480k-factor Accelerated Ladder** (`CalculateFullLinearAcceleratedLadder`) | **480,000 factors** (linear $J^T w$ adjoint + exact black-box option CSR) | **180.31 ms** | **151.29 ms** | `NNZ = 146,701`, `CurveEvals = 1,037,653`, `UnitEvals = 149,756`, `SkippedCancellations = 5,061` (target `< 500 ms`) |
+| **1,000-factor Generic Black-Box Ladder** (`100` Hubs + `200` Zones + `700` PNodes) | 1,000 factors / 2,001 scenarios | — | **8.83 ms** (`skip=true`) vs **11.86 ms** (`skip=false`) | `UnitEvals = 59,054` (`SkippedCancellations = 954`) vs `60,962`; bit-for-bit identical |
+
+- **Independent verification outside timing:** `VerifyAcceleratorAgainstBlackBox`
+  on 10 sampled Hub/Zone/PNode factors × 10 books (**100 `(factor, book)`
+  pairs**) passed with `maxBaseDiff = 0.00E+000` (bit-identical),
+  `maxRelDelta = 1.20E-010`, and `maxRelGamma = 2.57E-008`. The 1,000-factor
+  `skip=true` and `skip=false` black-box ladders matched bit-for-bit across all
+  entries.
+- **Memory (across the entire 20k×24m benchmark process):** `heapDelta = 56.34
+  MiB`, `totalAllocAcrossAllRuns = 291.49 MiB` (cumulative across all 10 Base PV
+  runs, 6 full 480k-factor accelerated ladder runs and 6 1,000-factor black-box
+  runs), `processWorkingSet = 190.80 MiB`.
+
 These managed benchmarks do not measure database throughput, authorization,
 retained-context resolution, serialization, rate/volatility shock grids,
-futures variation margin, settlement PV or production capacity.
+futures variation margin, settlement PV, low-rank Monte Carlo or production
+capacity.

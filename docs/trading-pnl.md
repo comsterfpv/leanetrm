@@ -1,5 +1,11 @@
 # Trading P&L and attribution
 
+The local D551 increment adds configured opening price settings and optional
+parallel yield-curve rho, with full rate-movement evidence and explicit residual
+diagnostics. See [the request and numerical contracts](curve-risk-settings.md#pl-explain)
+and [IR delta/FX delivery plan](curve-risk-settings.md#interest-rate-and-fx-delivery-plan).
+Existing attribution requests retain their original meaning.
+
 ## Lifecycle and currency qualification scope
 
 The [qualification plan](pnl-lifecycle-qualification.md) covers dated lifecycle
@@ -10,10 +16,13 @@ ownership and several other products still lack complete general-report
 integration; component valuation checks do not establish that coverage.
 The [FX design](fx-reporting-design.md) selects curves and reporting P&L first,
 with explicit synthetic zero basis; hedges and basis calibration follow later.
-The local branch implements endpoint knowledge selection and managed FX
-calculation consumers. Native lifecycle integration into the public report,
-FX persistence/ingress, fee balance bridges and population replay remain open.
-These changes have not been merged or deployed.
+Implemented in this revision (D552–D553; deployment qualification remains separate), Trading P&L supports endpoint knowledge selection,
+persisted user-supplied FX spot/forward tables (`0520`, `fx.table`) alongside
+managed CIP FX curves, and North American/European reporting clocks (`UTC`,
+`America/New_York`, `America/Chicago`, `America/Edmonton`, `Europe/London`,
+`Europe/Amsterdam`, `Europe/Berlin`). Native lifecycle integration into the
+public report, fee balance bridges and population replay remain open.
+Deployment qualification remains separate.
 
 ## Original and restated endpoint contexts (D510)
 
@@ -62,11 +71,31 @@ model-parameter changes, cross-close correlation, rate, fixing, model and state
 contributions are not a completed attribution decomposition. Stored option
 vega/theta on the Options page does not establish those P&L components.
 
+D551 adds explicit parallel yield rho through
+`opening_central_greeks_with_parallel_rates_v1` or
+`opening_central_greeks_with_volatility_and_parallel_rates_v1`. The request states
+the numerical bump in basis points and rho tolerances. The report shows signed
+currency per +1 bp and attributes only a common evidenced move across the exact
+yield-curve tenors. Nonparallel changes, rate convexity and unavailable movements
+stay residual. Without the rate selection, all rate effects remain residual as
+in the earlier contracts.
+
 Under default `option_implied_volatility_held_v1` (`opening_central_greeks_v1`),
 each listed option series is calibrated from the pinned unshocked base and
 ordinary curve up/down PV holds that volatility; a new base close can have a new
 calibration so volatility movement affects actual close-to-close P&L without
-being separately explained. Under explicit opt-in `vol_surface_bound_v1` with
+being separately explained. The option volatility attribution takes
+`vol_surface_bound_v1` and states its `volatilityDynamics`: under that pricing a
+request that names none is refused with `vol_dynamics` (D522, amended
+2026-12-06). The price-only attribution takes none and refuses a stated one, with
+`vol_dynamics_policy` under held implied volatility pricing and `pnl_context`
+under `vol_surface_bound_v1`. It values options from bound surfaces under sticky
+strike, a fixed term of it, and wherever the choice would apply to its opening
+holdings, by the rule a risk request follows, its report names `sticky_strike_v1`
+with sticky-strike delta, gamma and cross-gamma, on the report and on each
+contribution, and no vega. The page sends surface-bound pricing only with the
+chosen option volatility attribution. Under explicit opt-in
+`vol_surface_bound_v1` with
 `opening_central_greeks_with_volatility_v1` and explicit `volatilityDynamics`
 (D522, merged on `master` via PR #466):
 
@@ -116,7 +145,7 @@ Phase B scheduled close-triggered fitting is merged on `master` via PR #466 unde
 and Increment 3 sticky-moneyness dynamics and opt-in fixed-strike /
 fixed-moneyness option volatility attribution are merged on `master` via PR #466 under
 [D522](decisions.md#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution),
-while model-parameter/per-slice vegas and broader skew/rate/correlation explain
+while model-parameter/per-slice P&L attribution and broader skew/nonparallel-rate/correlation explain
 remain planned). See
 [listed options](futures-options.md), [surfaces](vol-surfaces.md) and
 [heat-rate marks](heat-rate-call-option.md#marks).
@@ -328,10 +357,18 @@ explicit `volatilityDynamics` choice additionally attributes first-order
 continuing listed-option volatility moves (fixed-strike or fixed-moneyness).
 Higher-order volatility (vomma), skew-slope/model-parameter changes, closed
 options without closing surface bindings (`closing_volatility_unavailable`),
-rate, fixing, correlation, model, state and other effects remain in the visible
-residual.
+fixing, correlation, model, state and other effects remain in the visible
+residual. Rate effects remain there unless the explicit D551 parallel-rate
+contract above attributes an evidenced common move.
 
 ## Run and save
+
+The page assistant reads saved reports only (D536): the saved-report directory,
+one saved report by the page's own request in parts where it exceeds a tool
+result, and the bounded saved-report summary retained as an independently
+cataloged projection. Every read is under the asking person's ownership. It
+neither runs a comparison nor reads an unsaved result. See
+[workspace operations](assistant-workspace.md).
 
 The page has Run. After the result is presented it offers Save report. Save
 preserves the exact backend-produced artifact, both endpoint contexts, scope,
@@ -378,6 +415,12 @@ The report states every figure the page shows. An amount is its exact text, a
 decimal or a fraction where no decimal is exact, with its currency reference.
 The page sends the amounts it shows to the shared amount display and keeps the
 exact value beside each; the evidence a report carries is not sent for display.
+The managed display boundary accepts canonical plain decimals and exact
+fractions, including long sticky-moneyness results, within the shared formatter's
+4,096-bit numerator and denominator bounds. It preserves the exact value until
+the caller's explicit display precision or tick is applied. Scientific notation,
+leading-plus or leading-zero spellings, nonpositive denominators and values
+outside those bounds refuse; the browser performs no numerical rounding.
 `factors` lists every opening price factor with its name, exact opening and
 closing prices and their change, its bump and the largest price step its
 holdings declare, if any. A factor with no exact closing price has
@@ -521,5 +564,5 @@ required across the selected scope; unsupported futures variation margin,
 exercise transfers and other lifecycle gaps refuse a full report. General
 source composition, non-price worker requests, broader surface models/bindings
 and complete non-price attribution (vomma, skew-slope, closed-option closing
-volatility, rate, fixing and correlation effects) remain later scope. This is
+volatility, nonparallel rates/rate convexity, fixing and correlation effects) remain later scope. This is
 not a production qualification.

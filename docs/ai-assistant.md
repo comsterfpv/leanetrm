@@ -277,7 +277,7 @@ foreign keys, audited operations with operation identities and expected versions
 | Confirmed mappings | Vendor, usage-mapping version, confirmation date and sources, and the reasoning efforts its adapter sends, installed by a reviewed migration (§6.3); and, per vendor, the confirmed mapping its adapter applies in the release, which states its efforts | Confirmations and efforts immutable; a release repoints its adapters' mappings |
 | Models | Provider, vendor identifier (immutable), display name (audited presentation field). Versions: output limit, reasoning control, identifier-stability source, accepted served identifiers, tool and streaming confirmation, each sourced and dated, and the usage mapping version they were validated under; temperature support and range join with the first mapping that sends temperature (the Messages mapping sends none). State: enabled | Identity plus immutable versions |
 | Price revisions | Model identity, kind (rate set or withdrawal); for a rate set, exact currency reference, rates and optional tier; `effective_from`/`effective_to`, append sequence, `recorded_at` | Immutable; corrections and withdrawals append |
-| Agents, agent versions | Agent: name, principal, published version, active or retired. Version: description, instructions, exact model version, temperature, reasoning, caching switch, tools, allowed roles, limits (§7.5), grant duration | Head moves forward; versions immutable |
+| Agents, agent versions | Agent: name, principal, published version, active or retired. Version: description, instructions, exact model version, temperature, reasoning, caching switch, tools, allowed roles, limits (§7.5), grant duration, operating role | Head moves forward; versions immutable |
 | Model administration audit | Operation identity, actor, target, redacted request, before and after; usage exports | Append-only |
 | Grant audit | Operation identity, delegation, delegator, agent principal and version, provider and model identity, permissions, expiry, actor, outcome, time | Append-only |
 | Conversations | Owner, agent, scope, read-through sequence | Immutable except read-through |
@@ -406,10 +406,11 @@ audit as history.
   additional principal grant under exclusive control-table admission and ends
   existing delegations when that role changes. Switching back requires a fresh
   explicit grant; an older delegation cannot gain rights from the new role.
-  The base reader grant remains. The legacy save API retains its reader-only
-  request and first-outcome contract; explicit role saves have their own closed
-  endpoint and native signature. Other agent-only roles are not offered by this
-  qualified settings consumer.
+  The base reader grant remains. Every save names its operating role, None or
+  the gas lifecycle operator. The API no longer offers the original reader-only
+  save, migration 0495 drops its signature, and the assistant catalog offers no
+  agent-version save. Other agent-only roles are not offered by this qualified
+  settings consumer.
 - Creating an agent is one `ManageAgents` security-definer operation: the principal,
   an `agent_credential` binding at the manifest issuer with the principal id as
   subject, its workspace membership (counted in the 256-member limit) and the agent
@@ -725,7 +726,8 @@ The tool set is fixed; each tool is switched on per agent version.
   names every member its schema states, those its view does not take as null, so a
   schema requires each member and needs no top-level composition, which a provider's
   tool schema need not accept; a member left out is `tool_arguments_invalid`. A result
-  over a bound fails with `result_too_large`, never truncated. The model may retry
+  over a bound fails with `result_too_large`, never truncated (since D536 a page
+  operation's read answers one by its outline and is read in named parts). The model may retry
   with narrower inputs the schema accepts; where it cannot narrow (a long party list)
   the agent cannot read it and the page still shows everything.
 - A tool step ends with a result; a **refusal** returned to the model as the step
@@ -929,6 +931,21 @@ The tool set is fixed; each tool is switched on per agent version.
 - Text from reads, providers and tool results is untrusted and cannot change the
   agent's tools, authority, provider, context or targets.
 
+- **Assistant settings (D549).** Administration → AI → Prompts also holds the
+  installation's assistant settings, for all pages and for each page: whether the
+  assistant opens the page, whether it reads and previews there, whether it prepares
+  proposals there, and a choice for each agent tool and each operation the page owns.
+  Each choice is allow, deny or absent. An absent choice inherits: a page's own choice
+  first, then All pages, and with neither the assistant may. Settings only narrow: the
+  agent version's switched-on tools, the person's permissions, the operation catalog and
+  the person's approval of every proposal still apply. An operation follows the page that
+  owns it wherever it is shown; a tool choice applies on the page the question was asked
+  from. Every scope's version current at ask is pinned to the turn; a later save reaches
+  only later questions. A denied page, operation or tool is refused with
+  `page_setting_denied`, or is not offered. Saving settings needs
+  `ManageAssistantPrompts`; the assistant reads them but never proposes a change to
+  them. Nothing is seeded: an installation with no settings behaves as before.
+
 ### 7.6 Prompt and conversation memory
 
 - Administration → AI → Prompts configures application, page and tool guidance for the
@@ -987,7 +1004,7 @@ The tool set is fixed; each tool is switched on per agent version.
   the Risk lens, D222), `blotter_new_trade`, `blotter_new_future`,
   `blotter_new_swap` (a new trade being entered in the Blotter's panel, of its product,
   or of none while none is chosen), `delivery_prices`, `interval_series`,
-  `interval_curves`, `users_access` and `settings_ai`, which it does not.
+  `interval_curves`, `users_access` and `settings_ai`, which it does not. (As first decided. The entry pages for a new trade, a future and a swap have since become workspace pages the assistant reads (D284, D319), and the futures option entry page with them (D535, merged through PR #491).)
   A read page's selection is its read tool's input for a view the page shows; any other
   page's is empty, except Risk (`risk_jobs`), which names the view it shows as exactly
   `{"view"}` and on Reports may also name the retained report open there (D392).
@@ -1143,7 +1160,8 @@ credential entries read only "key replaced".
   when a later worker closed it (§7.4) or the handler failed before the stream's final
   event.
 - **Agents** (`ManageAgents`): name, description, instructions, model, temperature and
-  reasoning where applicable, §7.5 limits, grant duration, tools and allowed roles.
+  reasoning where applicable, §7.5 limits, grant duration, tools, allowed roles and
+  operating role.
   Only enabled, qualified, priced models on enabled, qualified providers are offered;
   a save names the exact model version shown and fails with the §7.1 model and
   provider codes. Each save is a draft; Publish, with the expected version, publishes
@@ -1517,7 +1535,7 @@ totals with it, the trade open in the side panel at its revision, which is the o
 shows while it is open (D221: the panel is not modal, so the assistant is asked while it is
 open; a target for a trade is refused in a pivot), a new trade being entered there by its
 product (`blotter_new_future`, `blotter_new_swap`, or `blotter_new_trade` before one is
-chosen), which it does not read, the panel's open Risk report as `blotter_risk`, and, with no position
+chosen), which it did not read when this was decided (they are workspace pages since D284 and D319, as `blotter_new_option` is since D535, merged through PR #491), the panel's open Risk report as `blotter_risk`, and, with no position
 open in the panel, the trade rows under the Risk lens as `blotter_risk_lens` (D222), which it does not read;
 only a navigation event arriving live on the stream the tab's own ask opened moves the
 page, while the panel is open on an idle page without a dialog, keeping the page's

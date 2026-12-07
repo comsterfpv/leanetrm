@@ -1,10 +1,10 @@
 # Architecture and domain contracts
 
-D524 and D525 (implemented locally, pending merge) add worker-specific lifecycle
+D524 and D525 (merged on master in PR #469) add worker-specific lifecycle
 polling and an authorized [end-of-day status view](end-of-day.md). Calendar-aware
 close status and visible enrolled processing remain separate from financial sign-off.
 
-D526 (local implementation, pending merge) connects the two synthetic example
+D526 (merged on master in PR #469) connects the two synthetic example
 markets to those operations with explicit product configuration, settlement
 evidence and enrollment. Seed preparation does not supply production defaults
 or qualify unsupported physical adapters. See the [walkthrough](end-of-day.md).
@@ -42,17 +42,40 @@ The Lifecycle workspace uses shared filterable tables with row details for
 agreements, obligations, settlements and their allocation history. Bilateral
 and cleared cross-margining remain separate proposed phases.
 
-## FX reporting consumer under implementation
+D548, implemented in this revision (migration
+`0505_iso_topology_and_lmp_components.sql`; deployment qualification remains
+separate), implements Slice 1 of the seven-slice
+[FTR and ISO products design](superpowers/specs/2026-12-05-ftr-and-iso-products-design.md):
+sealed 7-ISO market reference contracts (`ref_data.iso_markets`), bitemporal
+versioned network models and pricing nodes, exact-rational acyclic node remaps,
+multi-component LMP storage alongside untouched `power_data.prices` (with
+atomic 4-component identity validation including NYISO `-1` congestion sign and
+ERCOT single SPP), unit-basis-aware auction clearing normalization, and two
+presentation-only screens (**ISO markets & nodes** and **ISO LMPs & auctions**).
+FTR/CRR/TCR/TCC booking, valuation, risk, virtuals, charge-code settlements,
+capacity/ancillary services and DA/RT physical schedules remain Slices 2–7; see
+[ISO market topology and LMPs](iso-topology-and-lmp.md).
+
+## FX tables, reporting translation and regional foundations (D552–D553)
 
 The [FX design](fx-reporting-design.md) extends the currency boundary with typed
 spot/forward inputs and a shared reporting valuation projection, preserving
-native Instrument/Side PV and scenario-based repricing. Its first consumer is
-[lifecycle P&L qualification](pnl-lifecycle-qualification.md), with explicitly
-synthetic zero basis, both knowledge views and separate commission balances.
-The local branch implements managed calculation consumers; authorized FX
-persistence and public reporting integration remain open. FX hedges, basis calibration and cross-currency
-commodity settlement are later consumers. Existing currency contracts remain
-unchanged until implementation and independent qualification.
+native Instrument/Side PV and scenario-based repricing. In this revision
+(deployment qualification remains separate), D552 adds persisted immutable user-supplied FX spot/forward tables and
+currency discount-default / fixing governance RPCs
+(`0520_fx_tables_and_discount_defaults.sql`), connected `fx_convert` recipes and
+`GraphSession<T>.WithOverlay(...)` / `FxShift` scenario layers, exact
+base/up/down reporting FX Delta and Gamma (`FxPortfolioRisk`), Blotter / P&L /
+Portfolio Risk `reportingFx` integration, and the presentation-only
+**Markets → FX markets** workspace. D553 (`0521_regional_multipliers_dst_and_power_currencies.sql`)
+lifts `multiplier = 1` restrictions to strictly positive quote multipliers across
+regional commodity modules (HRCO, certified LNG, crude, gas storage, curve/vol
+marks, power previews and exchange intake), admits captured IANA DST gas-day
+clocks (`ref_data.clock_captures`) for physical gas and gas storage, and
+standardizes backend-owned currency labels and regional reporting clocks.
+Cross-currency `SidedInstrument` legs, quanto/compo payoffs, cross-currency
+correlation marks / `CorrelationShift`, durable background `risk.jobs` FX
+overlays and FX hedges remain future consumers.
 
 ## Front-to-back product scope and proposed extensions
 
@@ -73,21 +96,215 @@ consumers. These proposals select no plugin framework, table catalog, live
 financial policy or external deployment. Instrument/Side pricing, independently
 owned booked schedules and the existing accounting-policy boundary remain in force.
 
+## Next crude parcel increment: landed costs through financial close
+
+Agreed direction, 2026-12-05: extend merged D533 through landed costs, late freight
+allocation, back office and accounting close. The [cost contract](crude-parcel-cost.md),
+[shared accounting/close contract](accounting-close.md) and
+[delivery plan](crude-parcel-plan.md) specify staged delivery. PR #514 merged the
+F0 review corrections. PR #518 merged F1–F2: exact
+cost allocation, accepted accounting-book coverage, enrollment and native dispatch
+participation. F3 source adoption and retained cost statements are implemented in
+this revision; deployment qualification remains separate. Freight corrections, shared financial UI,
+journals and close remain F4–F11 work. The named synthetic book, account map, authority and exception
+boundaries are approved design selections; production-book applicability and
+activation remain separate gates. PR #511 merged #499's F0 design, and PR #492
+integrated the earlier #493 design.
+
+Reuse parcel IDs, exact plans/fulfillments and native receipt/title/reservation/
+dispatch/invoice/cash facts. One unsplit full fixed-price receipt is the
+first costing consumer selected by F0. Its goods acquisition component can be
+evidenced by accepted receipt/native terms before invoice, then confirmed by the same native
+invoice. Separately borne incurred inbound freight is estimated then actualized,
+with explicit coverage/non-overlap. No duplicate stock, commercial obligation,
+invoice or cash movement is created by cost or accounting admission.
+
+D533 pins legal entity, not trading-book membership. F2 adds explicit accounting-
+book coverage and exact native trade/book guards (first profile one trading book),
+plus dispatch-ID participation. Native operators retain their existing rights;
+pending finance recognition and source-population fences preserve close completeness
+without requiring scheduler cost approval. SQL invoice magnitude/direction is
+normalized once to signed cash before positive cost admission.
+
+The selected native structural view exposes enrollment and source-authorized
+receipt/quantity/trading-book constraints, with a revision that changes only for
+those disclosed rules. Native invoice voids remain permitted under existing
+commercial authority and restrictions, atomically leaving affected finance
+participation pending. Explicit same-occurrence, equal-total evidence repair and
+AP/accrual reconciliation preserve cost, liability and historical identities.
+Conflicting evidence cannot be bypassed by receipt fallback; monetary acquisition
+correction remains excluded. Financial state cannot determine a hidden native
+refusal or appear in native status/replay. These are shared source/operation
+contracts with typed native consumers, not commodity-specific authorization forks.
+
+Per-component exact standard-volume allocation and cumulative currency rounding
+assign operational costs to dispatches and remaining stock; reservations retain
+stock cost. Freight replaces the same claim total, comparing old/new amounts on
+one current dispatch manifest. Original assignments and linked deltas survive.
+Accounting additionally requires its selected control/recognition population,
+capitalization policy, fiscal period and estimate/error/subsequent-event treatment.
+A prior-period adjustment must not use later dispatch ratios. Gross costs,
+write-down layers, accounting carrying value and operational quantity remain
+separate reconcilable measures. Annual and interim measurement/recovery policies
+must be qualified independently. The selected accounting withdrawal contract
+couples gross component cents, net COGS and individual reduction layers, preserving
+nonnegative withdrawal COGS/carrying and exact recovery caps. Fiscal reporting
+partitions prior-year accumulated profit from current-year YTD without new
+closing journals; periods use exact published clock captures.
+
+Shared accounting books, mappings, periods, immutable journals, occurrence/purpose
+uniqueness, reconciliation and close form one cross-asset backend contract. Crude
+is the first qualified posting consumer, not a separate journal engine. Reuse
+the required P46/P47 shared adapter contracts delivered in F7/F8; merged
+0467/0474 are gas-only, not crude/freight matching APIs. Native products retain
+typed references,
+signs, correction semantics and source authority. No generic obligation registry,
+commodity switch, second event store or speculative financial framework. The
+accounting engine neither changes Instrument/Side PV nor creates external cash.
+
+Close discovers and fences the complete admitted book/period population,
+including openings, unposted sources, invoices, cash, basis assessments and
+exceptions. A parcel, balanced subset or permission-filtered empty queue cannot
+establish complete financial close. Late evidence, adjustments and reopen/reclose
+retain both original and successor statements with exact knowledge cutoffs.
+D375, D238, current full-scope authorization, native arithmetic admission and
+shared physical/accounting publication fences apply through every entry path.
+Policy publication and close/reopen require distinct actors and distinct enabled
+accountable humans, resolving authenticated delegations so an agent cannot
+self-approve for its preparer. Invoice repair covers AP from either recognition
+path and requires posted cash/reversal reconciliation before AP reclassification.
+Internal subledger close, external GL acknowledgement and entity financial
+statements are separately evidenced outcomes.
+
+Human interfaces and assistant operations share the same business capabilities.
+Consolidate matching, documents, adjustments, open items, posting and close into
+task views and focused review panels in the existing Settlements workspace across
+asset classes and markets. Preserve one source identity and one common detail
+component; physical workspaces embed/link it rather than spawning commodity
+back-office applications. Keep entity/book/period scope explicit, shared paged
+tables and backend totals, concise factual labels, accessible polished interaction
+and audit details on demand. No marketing copy in operational UI. Assistant
+contracts expose typed schemas, exact amounts, policy eligibility, structured
+refusals, expected heads and idempotent recovery with identical authorization.
+These are shared product requirements, not crude-only interface conventions.
+
 ## Decision and contract record
 
-D527 (**implemented on branch `exchange-intake-workspace`**,
-pending PR #471; migration `0478_exchange_intake.sql`) adds
-immutable private PostgreSQL staging for exchange settlement revisions,
+D533 corrections developed in PR #485 and merged through PR #490 add exact
+native receipt/reservation fulfillment,
+so parcel allocations and native physical events share capacity without duplicate
+stock or cash records. Split children cannot exceed their carved entitlement;
+direct certified BS&W/GSV/NSV must reconcile exactly; repeated historical facts
+return their original identity without reactivation. Whole-event fulfillment is
+supported; fulfilled sources must remain in replacement plans and cannot be
+released. Partial links and correction of adopted receipts remain unsupported.
+Deployment qualification is separate. See
+[the owning contract](crude-parcels-and-measurement.md#native-receipt-and-sales-fulfillment).
+
+D533 (**merged on master through PR #490**,
+migration `0485_crude_parcels_and_measurement.sql`) adds
+Slice 1 of physical crude and liquids scheduling and custody measurement:
+independent physical parcel identity across six marine and landborne transport
+modes (`marine_vessel`, `inland_barge`, `pipeline`, `rail`, `truck`,
+`tank_transfer`), monotonic stage revisions, parent-to-child splitting with
+conservation, multi-role custody measurement tickets (`load_shore`,
+`load_vessel`, `discharge_vessel`, `discharge_shore`, `in_tank_gauge`) using
+`direct_certified_nsv_v1` or clean-room API MPMS Ch. 11.1-2004 (Addendum 2,
+2019) / ASTM D1250 observed-to-60°F volume conversion (`PetroleumMeasurement`),
+exact-rational ship/shore and load/discharge discrepancy assessment,
+independent supply/disposition governing quantity basis selections with explicit
+stale detection, complete-replacement many-to-many trade (`supply`/`sale`) and
+`owned_inventory` allocations conserving combined trade capacity across parcels
+and legacy `trading.crude_receipts` / `trading.crude_inventory_allocations`,
+reusable `CrudeParcelDeliveryBehavior` (`crude_parcel_movement_v1`), and the
+presentation-only shared-table **Scheduling → Crude → Receipts & dispatches →
+Parcels & movements** workspace. Native receipt, title, stock and cash ledgers
+remain authoritative through the explicit fulfillment boundary above. Marine
+voyages/charters/laytime/demurrage, pipeline carrier
+apportionment/linefill/tariffs, landed-cost/COGS accounting, and multi-grade
+blending remain follow-on slices. See
+[D533](decisions.md#d533--physical-crude-and-liquids-parcels-api-mpms-111-custody-measurement-splits-and-many-to-many-trade-allocations)
+and [crude parcels and measurement](crude-parcels-and-measurement.md).
+
+D544 (**merged in PR #518**; migration 0492)
+adds the pure `CrudeParcelCosts` oracle and an opt-in cost scope over D533's exact
+parcel/fulfillment/receipt relationships. Common accounting-book coverage has
+independent human-accountable approval; native dispatch adds only immutable
+pending participation. Exact trade/book FKs include the official trade class,
+while reads continue through the official views. Native structural constraints
+are visible in existing parcel details and never depend on hidden finance state.
+This phase supplies no financial recognition, journals or close.
+D554 (**implemented in this revision; deployment qualification remains separate**; migration 0522) adds
+reviewed acquisition/freight adoption, independent native cost validation,
+immutable determinations/statements and invoice/void participation with explicit
+equal-total evidence repair. Native facts remain governed by native authority.
+See the [F3 boundary](crude-parcel-cost.md#f3-source-adoption-and-statements-d554)
+and [remaining phases](crude-parcel-plan.md).
+
+D531 (**merged on master in PR #484**, deployment qualification is separate;
+migration `0483_programmatic_api_tokens.sql`) adds admin-issued,
+SHA-256-hashed, expiring, revocable programmatic API bearer tokens for `human`
+and `service` principals (`security.api_tokens`, immutable
+`security.api_token_audit`, automatic disable revocation triggers, live
+scope-and-role intersection inside single-pass `security.has_permission(text)`),
+browser-only `/api/admin/tokens*` administration routes (plus hosted `kind:
+"service"` creation on `/api/admin/create` while keeping `kind: "human"` refused
+with `403`), and a stateless cookie-free `/api/v1/*` read/risk surface covering
+deterministic context resolution, closes, curve evaluation/shapes/history,
+trading directory/positions/blotter/trade reads, portfolio risk catalog/calculate,
+idempotent durable risk jobs and an OpenAPI 3.1.0 contract at `GET /api/v1/schema`.
+Write/booking/amendment endpoints, token-management UI, `security.access_audit`
+unioning and external OIDC/OAuth federation remain future work. See
+[D531](decisions.md#d531--scoped-programmatic-api-tokens-stateless-temporal-readrisk-surface-and-openapi-31-contract)
+and [programmatic API (v1)](programmatic-api.md).
+
+D532 (**implemented in this revision**;
+migration `0484_exchange_contract_mappings_read.sql`) makes exchange file
+intake, clearing reconciliation and live futures margin analytics operational
+in both hosted (`hosted-pilot`) and local preview modes without exposing
+synthetic loopback proxies: adds hosted-safe `POST /api/exchange-intake/import/{settlements,
+clearing-statements,executions}` routes (`OperatorRetainedFile`, 4 MiB
+Kestrel/Nginx body limits covering 1 MiB UTF-8 documents, strict parser
+completeness and DB-aligned bounds) with a drag-and-drop / raw-payload importer
+panel in `Markets → Exchange intake`; adds `Mode = "InternalBooks"` clearing
+reconciliation backed by `FuturesStore.ReadValuedPositions`, unbounded latest
+contract mappings (`market_data.read_latest_exchange_contract_mappings`) and
+dual ECharts comparison charts; and adds the dedicated `Risk → Margin`
+workbench (`POST /api/margin/catalog`, `POST /api/margin/evaluate`,
+`web/src/margin-workbench.ts`) evaluating real booked native futures across
+`NativeScenarioScan`, `LocalSpanRiskArray` and `BcbsIoscoSchedule` under
+`ReadMarketData + ReadTrades + RunScenario`, exact certified D375 `known_from`
+receipts, exact `Quote.Multiplier` notionals, zero silent parameter defaults and
+deterministic SHA-256 receipts (`MarginResultKind.InternalEstimate`). See
+[D532](decisions.md#d532--hosted-safe-retained-file-exchange-importer-live-internal-book-clearing-reconciliation-and-risk--margin-analytics-workbench),
+[exchange connectors](exchange-connectors.md) and
+[margin adapters](margin-adapters.md).
+
+D529 (**merged on master in PR #477**; migration
+`0480_exchange_stp_intake.sql`) extends `Markets → Exchange intake` with
+immutable private PostgreSQL staging for trade-capture (STP) execution
+revisions (CME FIXML, ICE FIX 4.4 and Broker drop-copy JSON), explicit
+external account-to-book mappings referencing exact party and broker
+revisions, strict role separation (`ReadMarketData` vs `ImportObservations` vs
+`ReadTrades` vs `BookTrade`), effective-time and D375 commit-certified
+directory filtering, and reviewed atomic native futures booking through
+`FuturesStore.Book` (`security.book_futures_with_brokers` +
+`CommissionDeterminations.Determine`) with `publication_xid` freshness
+enforcement and D238 replay across rotated snapshots. Reviewed STP booking for
+options/swaps, post-booking STP amendment workflows, margin calls, collateral
+operations and live venue qualification remain planned work. See
+[D529](decisions.md#d529--persisted-trade-capture-stp-intake-external-account-to-book-mappings-and-reviewed-atomic-native-futures-booking)
+and [exchange connectors](exchange-connectors.md).
+
+D527 (**merged on master in PR #471**; migration `0478_exchange_intake.sql`)
+adds immutable private PostgreSQL staging for exchange settlement revisions,
 explicit exchange-contract-to-native-series mappings, atomic reviewed promotion
 into native `market_data.observations` (with linked `corrects_id` chains,
 currency/unit/date-proximity checks and native `guard_observation()` clearing
 increment enforcement), persisted clearing-statement intake and reconciliation
 (`ExplicitInputs` and local-only `SyntheticMarginProxy` gated out of hosted
 mode), D375 commit-certified visibility, D238 no-phantom-batch idempotency, and
-the presentation-only shared-table `Markets → Exchange intake` workspace.
-Persisted trade-capture STP staging/booking, live internal book-position
-clearing reconciliation, margin calls, collateral operations and live venue
-qualification remain planned work. See
+the presentation-only shared-table `Markets → Exchange intake` workspace. See
 [D527](decisions.md#d527--persisted-exchange-settlement-and-clearing-statement-intake-reviewed-native-observation-promotion-and-shared-table-workspace)
 and [exchange connectors](exchange-connectors.md).
 
@@ -223,8 +440,41 @@ with PR #448 integrated; not yet deployed):
   fixed-strike versus fixed-moneyness option volatility P&L attribution
   (`opening_central_greeks_with_volatility_v1`) with saved-report bound-surface
   reauthorization.
+- Increment 5 — model-parameter and per-slice volatility surface vegas
+  (**merged on `master`**,
+  [D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas),
+  migration `0479_vol_surface_slice_and_model_shocks.sql`; not yet deployed):
+  UTC-canonicalized `SurfaceSliceKey` (`target.slice`) per-slice parallel shocks
+  with slice-isolated unit repricing and exact additivity, `IVolModel.Parameters`-declared
+  smile-parameter shocks and stress layers (`a` level `vegaLevel`, `b` slope/skew
+  `vegaSlope`, `c` curvature `vegaCurvature`) with residual-preserving
+  `Δσ̂(k_eval)` transport telescoping under `sticky_moneyness_model_v1`,
+  `ParentAdditive` `runningParams.A` tracking, model-parameter
+  `DeclaredPriceSteps` refresh, model-aware collinearity
+  (`vol_surface_shock_collinear`) and gap-expiry (`vol_model_param_unfitted`)
+  enforcement across domain, API, SQL admission, worker replay and Workbench UI.
+- Increment 8, Slice 8A — curve volatility term structures, opt-in ATM surface
+  bindings, HRCO unified curve marks and joint volatility risk
+  (**implemented on the local integration under review**,
+  [D537](decisions.md#d537--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a),
+  migration `0489_curve_volatility_term_structures.sql`; pending review, merge
+  and deployment): promotes `trading.volatility_marks` into first-class curve
+  volatility term-structure objects with dated default shocks
+  (`market_data.curve_vol_shock_defaults`), whole-curve and `YYYY-MM`
+  monthly-bucket vegas and stresses, and explicit opt-in ATM (`k = 0`) bindings
+  to certified listed option surfaces (`market_data.curve_vol_surface_bindings`,
+  `listed_surface_atm_v1` with `SurfaceCoordinateKind.AtmForward`, single-owner
+  `curve_vol_surface_bound_target` enforcement, and zero silent fallback);
+  allows explicit HRCO curve-mark selection while retaining the published
+  pair-specific mark contract and `/spread-marks/*` routes; lifts
+  surface and curve-vol binding resolution and worker replay pinning
+  (`risk.job_curve_vol_bindings` / `risk.job_vol_surfaces`) into
+  `PortfolioVolatilityMarket`; and exposes Joint Risk volatility derivative
+  axes (`Vega`, `Volga`, `Vanna`, `Cross-volga`) and named `surfaceVolatility`
+  scenarios alongside presentation-only Workbench controls.
 Default booked-option valuation remains `option_implied_volatility_held_v1`;
-Increments 5–8 remain planned work. See
+Increments 6–7 and Increment 8 Slices 8B (extrinsic commercial gas storage) and
+8C (extrinsic thermal power tolling) remain planned work. See
 [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects),
 [volatility surfaces](vol-surfaces.md) and
 [automation](automation.md#close-triggered-volatility-surface-sweeps-d521).
@@ -438,10 +688,10 @@ D430 lets the curve page load only the exact definition dependencies of the
 selected curve. Pricing, frame validation and publication authorization use
 the original inputs and policies. See [the decision](decisions.md#d430--read-exact-curve-definition-dependencies).
 
-D429 separates first-use curve catalog hydration from its bounded price result
+D547 separates first-use curve catalog hydration from its bounded price result
 and streams owned read bytes and calendar batch input. Existing projections and
-authorization remain authoritative; see [the decision](decisions.md#d429--separate-curve-catalog-hydration-and-bound-read-serialization)
-and [qualified workloads](verification.md#curve-hydration-and-read-memory-d429).
+authorization remain authoritative; see [the decision](decisions.md#d547--separate-curve-catalog-hydration-and-bound-read-serialization)
+and [qualified workloads](verification.md#curve-hydration-and-read-memory-d547).
 
 D427 adds opt-in personal [assistant history search](assistant-workspace.md#personal-chat-history-search-d427)
 and retains walkthrough guidance in conversation history. Search uses current
@@ -1091,7 +1341,7 @@ consumers. Unknown/shared changes and unavailable comparison history require the
 full gate. Master publication retains the exact-head release contract and the
 complete same-commit gate, except that a documentation push is published on the
 gate of the last verified push whose runtime inputs it shares. Integration jobs retain independent builds and disposable state.
-D528 (local branch) runs a job's checks in concurrent lanes; each lane builds
+D558 (PR #474 branch) runs a job's checks in concurrent lanes; each lane builds
 and runs in its own copy of the checkout, so that independence holds per lane.
 
 A neutral default public page and `robots.txt` live in `site/` (D385, D520),
@@ -1332,6 +1582,23 @@ profile fields and cross-window live synchronization remain outside that contrac
 D427 additionally saves the human's personal chat-history search opt-in here.
 Turn admission reads and pins that choice on the server; it cannot grant another
 person's data or replace current user/agent authority.
+
+D545 (Phase 1, implemented in this revision; deployment qualification remains separate) adds account-owned
+**Desk perspectives** (`0523_presentation_perspectives.sql`) strictly inside one
+`security.workspace` — never as a replacement for tenant/workspace isolation.
+A perspective selects built-in permission-filtered desk presets (`All`,
+`Power & ISO`, `Gas`, `Crude`, `LNG`, `Risk & Settlements`) or personal
+sidebar groupings, pinned saved Blotter views, `schedulingDesk` and landing
+view, enforced with forced row-level security (`security.perspective_identity()`),
+D79 layout purity and D238 request-id replay. Inside `All`, `Scheduling` retains
+D461's desk switcher (`Gas | Power | Crude | LNG`). The workspace AI assistant
+can inspect permitted pages (`perspectives.catalog_v1`) and propose
+human-approved saves or switches (`perspectives.save_v1`,
+`perspectives.select_v1`) with a backend-validated plain-language preview.
+Phases 2–3 (panel-scoped assistant prompt cutover, composite `page_report`,
+composed multi-pane docks, selection channels and shared templates) remain
+proposed in
+[desk perspectives and skins](superpowers/specs/2026-12-06-desk-perspectives-and-skins-design.md).
 
 Modules have explicit contracts. The domain and numerical core do not depend on
 web frameworks, persistence libraries, model-provider SDKs or browser state.
@@ -2947,9 +3214,14 @@ recovery and coverage qualification remains bounded by the
 [context contract](context.md) and [upgrade contract](postgresql-upgrade.md).
 
 Saved calculations retain immutable input manifests, result schemas and operator
-versions. Historical replay either uses the retained implementation or reports
-that exact replay is unavailable. Revaluation under a newer model is a separately
-identified result, never a rewrite of the old receipt.
+versions, and retained results stay unchanged. Historical replay either uses the
+required retained implementation or reports that exact replay is unavailable. An
+earlier implementation stays in the repository only as a
+[supported earlier version](decisions.md#supported-earlier-versions) (D541);
+otherwise its release tag preserves it, and if exact replay is ever needed it
+runs on that tag against the backup taken before the upgrade, where that backup
+was kept. Revaluation under a newer model is a separately identified result,
+never a rewrite of the old receipt.
 
 Historical data selection does not restore old permissions. Access is checked
 under current policy. Retention/deletion rules, including retained execution
@@ -2967,6 +3239,32 @@ The proposed command, event, transition and scheduling contracts are detailed in
 committed facts, preserve amendments as retained transitions and serialize
 automated lifecycle processing with manual commands. Lifecycle inputs and state
 versions are part of schedules, valuation manifests and result identities.
+
+### 7.2 The trade ledger and official trades (D542)
+
+The sixteen tables that carry trades are stored in the `trading_ledger`
+schema. Each row carries an `official` record class, fixed for the life of its
+trade by a composite reference to the trade's own class. A booked trade is
+official, including one that a later revision ends.
+
+Every name a reader or writer uses, `trading.trades`,
+`trading.trade_revisions` and the other fourteen, is a view of the official
+rows with the table's original columns. Positions, valuation, risk, P&L,
+margin, settlement and every booking path therefore work on official trades
+by construction, under the calling role's row-level security. The runtime and
+risk worker roles are not granted the ledger schema. Migration 0519 orders the
+existing plain grants on the sixteen official views by role name, preserving
+owners and permissions so independent installations produce the same dumped
+ACL order. The release schema fingerprint still covers the complete schema.
+
+A record that is not an official trade, such as a saved draft, is refused
+until its operation is built. When it is, a read that must show such records
+names the ledger deliberately and is listed in the ledger check
+(`tools/check_trade_ledger.py`); leaving a status out of a read never means
+"everything". Migrations that alter a trade table, attach a trigger or add a
+foreign key name `trading_ledger.<name>`. See
+[D542](decisions.md#d542--existing-trade-table-names-mean-official-trades) for
+the conditions that must hold before the refusal is lifted.
 
 ## 8. Performance and result reuse
 
@@ -3026,7 +3324,9 @@ same RLS and historical cutoff; calculations still consume the exact frame pins,
 in every market bundle the frame reads (D172).
 The browser replaces source rows with that response and formats only displayed
 results through the managed formatter. There is no cross-request authority cache.
-The full workspace read remains available for existing inspection clients.
+The full workspace read (`GET /api/workspace`, and `GET /api/workspace/catalog`
+without `frameDetail=summary`) is an operator inspection read with its own
+checks; the browser reads navigation and frame summaries (D144).
 
 Optimize duplicate work and data movement before distributing services:
 
@@ -3697,3 +3997,15 @@ foreign-key references instead of repeated source matrices. See
 [assistant context and prompts](ai-assistant.md#72-pinned-context).
 
 The [managed risk worker pool](managed-risk-pool.md) uses a registered Docker Swarm service for placement. Each replica runs the existing risk worker and obtains its own PostgreSQL job lease. Jobs exposes workspace-scoped pool status, capacity requests and bounded diagnostics under D429.
+
+
+### Curve risk settings and rate scenario boundary (D551)
+
+[Curve risk settings](curve-risk-settings.md) are immutable dated policy revisions
+under existing curve-edit authority. Configured consumers resolve exact owner
+policies in the backend, retain native bumps and policy references before queued
+execution, and replay under current authority. Price-coordinate overlays remain
+distinct from primitive inputs. Yield scenarios add the same decimal annual rate
+to every tenor of an exact declared curve before ordinary Instrument/Side PV.
+Rate conventions and original observation evidence remain intact; dependency
+declarations select affected work rather than assigning exposure.

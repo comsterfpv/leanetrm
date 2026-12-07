@@ -108,31 +108,45 @@ Increment 3 of [D512](decisions.md#d512--volatility-surfaces-as-priced-market-ob
 including PR #462 /
 [D521](decisions.md#d521--scheduled-close-triggered-volatility-surface-fitting-sweeps);
 not yet deployed), `vol_surface_bound_v1` portfolio Risk (both
-sensitivity and joint scenarios/derivatives, interactive and queued) also admits
-explicit `volatilityDynamics` (`sticky_strike_v1` or
-`sticky_moneyness_model_v1`), transporting each solved anchor volatility along
+sensitivity and joint scenarios/derivatives, interactive and queued) also takes
+an explicit `volatilityDynamics` (`sticky_strike_v1` or
+`sticky_moneyness_model_v1`), which every request states where the choice
+applies and no request states elsewhere (D522, amended 2026-12-06; see
+[volatility surfaces](vol-surfaces.md)), transporting each solved anchor volatility along
 the bound slice's smooth fitted model `σ̂` (`σ′ = σ_base + σ̂(k′) − σ̂(k)`,
 scaled by `(1 + h)` under combined relative volatility shifts), enforcing each
 surface definition's explicit `transport_wing_rule` (`model_continuation_v1` or
 `refuse`) with zero fallback on gap expiries (`vol_dynamics_unfitted`),
 refreshing declared `PriceSteps` under curve stress layers as well as volatility
 stress layers, and reporting dynamics-named `deltaMeasure`, `gammaMeasure` and
-`mixedGammaMeasure` (`sticky_strike_*` versus `sticky_moneyness_*`) whenever
-options are valued under `vol_surface_bound_v1`. Correlation shocks and
-model-parameter/per-slice vegas remain planned increments in
-[D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects)
-([design](superpowers/specs/2026-12-01-vol-surface-market-objects-design.md);
-Increment 1 surface definitions and dated default shocks are merged on `master`
-under
-[D513](decisions.md#d513--volatility-surface-definitions-and-dated-absolute-default-shocks),
-Increment 2 bindings and opt-in `vol_surface_bound_v1` valuation are merged on
-`master` under
-[D514](decisions.md#d514--certified-per-product-volatility-surface-bindings-and-opt-in-surface-backed-option-valuation),
-Increment 4 is merged on `master` under D518, Phase B scheduled close-triggered
-fitting is merged on `master` via PR #466 under
-[D521](decisions.md#d521--scheduled-close-triggered-volatility-surface-fitting-sweeps),
-Increment 3 is merged on `master` via PR #466 under D522, and
-Increments 5–8 remain planned).
+`mixedGammaMeasure` (`sticky_strike_*` versus `sticky_moneyness_*`) wherever
+the choice applies. The parametric, historical and Monte Carlo methods take no
+choice: sticky strike is a fixed term of theirs, and their results name it
+wherever the choice would apply to the books. Under
+[D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas)
+(merged on `master`, Increment 5 of
+[D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects),
+migration `0479_vol_surface_slice_and_model_shocks.sql`; not yet deployed),
+`vol_surface_bound_v1` portfolio Risk additionally admits optional
+per-expiry-slice targets (`target.slice`) and model-declared smile-parameter
+bumps and stress layers (`a` level `vegaLevel`, `b` slope/skew `vegaSlope`, `c`
+curvature `vegaCurvature`), enforcing model-aware collinearity
+(`vol_surface_shock_collinear`), parameter validation (`vol_model_param`) and
+fitted-slice requirements (`vol_model_param_unfitted`) at both admission and
+worker replay while isolating unit repricing per slice. On the local integration under review
+([D537](decisions.md#d537--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a),
+Increment 8 Slice 8A, migration `0489_curve_volatility_term_structures.sql`;
+pending review, merge and deployment), portfolio Risk additionally exposes
+first-class `curveVolTargets` (whole-curve parallel and `YYYY-MM` monthly-bucket
+vegas and stresses with dated shock defaults), opt-in ATM (`k = 0`) listed-surface
+bindings (`listed_surface_atm_v1`) pinned across worker replay via
+`PortfolioVolatilityMarket` and `risk.job_curve_vol_bindings`, unified curve
+marks for HRCOs, and Joint Risk volatility derivative axes (`Vega`, `Volga`,
+`Vanna`, `Cross-volga`) plus named `surfaceVolatility` scenarios. Correlation
+shocks, SVI / arbitrage checks (Increment 6), OTC off-anchor interpolation
+(Increment 7), and extrinsic gas storage / thermal tolling `Side` pricers
+(Increment 8 Slices 8B–8C) remain planned work in D512
+([design](superpowers/specs/2026-12-01-vol-surface-market-objects-design.md)).
 A future valuation regime needs a typed, versioned contract and a
 consuming model. Date rolls need explicit lifecycle semantics; they cannot be
 implemented as an arbitrary date property override.
@@ -189,10 +203,18 @@ report `gas_lifecycle_value_v1`, unrealized plus realized unsettled, in their ow
 measure group. Gas-only scopes and mixed portfolios can
 run immediate and retained risk without a gas product exclusion. Migration 0165
 adds the read-only worker policies needed to load those programs under the same
-history, current-authority and lease checks. Started delivery and missing inputs
-still fail explicitly. Operational gas valuation and automated-close source
-admission remain separate capabilities. Older retained reports keep their
+history, current-authority and lease checks. Unsupported started-delivery profiles
+and missing inputs still fail explicitly. Operational gas valuation and automated-close
+source admission remain separate capabilities. Older retained reports keep their
 original exclusion evidence and are never reinterpreted.
+
+Within each resolved gas definition, portfolio preparation reads composition
+headers and member terms in batches of at most 32 held positions, using the same
+exact-revision reader as the Blotter. Reuse stays inside the admitted connection,
+source context and valuation instant; it never crosses jobs or replaces native
+row-level authorization. Retained programs, their authority and recorded cash
+remain binding-specific. Immediate and retained risk use this preparation path;
+worker input-loading deadlines and final publication checks are unchanged.
 
 ## User and job operations
 
@@ -268,6 +290,9 @@ explicitly; these govern their up/down evaluations and are not rescaled by
 
 ### Curve shock defaults (D502)
 
+D551 adds [model-step policies and versioned configured requests](curve-risk-settings.md).
+The explicit-size contract described below remains the legacy request contract.
+
 A curve owns the default size of the price shock applied to it: an exact
 positive amount in its price unit, or 1 to 1000 trading ticks of the shocked
 quote. The owner is an exact curve-definition version, an exact custom-curve
@@ -280,11 +305,12 @@ curve definitions and custom curves are published with their first default
 receives one by revision. Interest-rate curves take none.
 
 Revisions are dated facts on the certified trading publication chain, recorded
-with `SealMarketDefinitions`, a reason and an effective instant, or from the
+with `WriteMarketDefinitions`, a reason and an effective instant, or from the
 owner's start for a first revision and those that follow only such revisions. A
-revision cannot take effect before the one it follows. Stating the default of the
-latest revision at an instant again returns that revision; restating a default it
-superseded records a new one. A read at a business instant and
+revision cannot take effect before the one it follows. An identical owner, policy
+and effective instant returns its original revision, including after a later
+correction; restoring a superseded policy requires a new effective instant (D551).
+A read at a business instant and
 knowledge cutoff selects the latest known revision whose instant has arrived.
 
 | Operation | Purpose |
@@ -305,21 +331,22 @@ or built curve that computes it. Only `configured` carries a size: the sources
 must all state a default and give one size for the target's trading tick, however
 each states it. `missing` (a source has none), `conflict` (sizes differ) and
 `invalid` (ticks for a computed output, or for a target whose contracts have
-different ticks) carry a reason and no size. The Risk view's presets use
-`configured` sizes only when the person keeps that choice, and ask for a size
-for the price units of the other targets. A request still states every size, so
-a retained run carries what it ran with.
+different ticks) carry a reason and no size. The Risk view shows factors and their
+configured states with explicit per-factor overrides and reset. Configured
+requests leave sizes for backend resolution and retain settings receipts; legacy
+requests continue to state every size explicitly.
 
 An existing-close valuation policy with `bumpBasis: curve_default` and
 `bumpTicks: null` (D506) sizes each factor by the same resolution at the close's
 context. A factor without a single default refuses the job with
 `close_risk_shock_defaults`, naming every such factor; nothing is sized by ticks
-instead. The job pins each resolved size when it is created, and its worker
-resolves them again at the same retained context and refuses sizes that differ.
-Generated pilot closes, interactive risk and risk jobs refuse the basis: a pilot
-close pins no sizes between its preflight and its report.
+instead. New jobs pin each resolved size and its settings receipt when created;
+workers validate those original facts. Generated pilot closes now capture the
+same provenance before publishing marks. Interactive and queued portfolio
+requests select the separate `configured_curve_risk_v1` contract. Earlier
+numeric-only jobs remain executable under their original contract.
 
-`POST /api/curve-shock-defaults/record-first` (D506, `SealMarketDefinitions`)
+`POST /api/curve-shock-defaults/record-first` (D506, `WriteMarketDefinitions`)
 records in one transaction a first default of the stated trading ticks, from
 each curve's start and with the stated reason, for every stated curve with no
 revision; a curve with revisions keeps them and a custom curve is only named.
@@ -357,10 +384,29 @@ parallel `absolute` (`vega`, `CCY / vol pt`) and `relative` (`relativeVega`,
 `option_implied_volatility_held_v1` with `vol_surface_shock_policy`). On `master` (PR #466)
 ([D522](decisions.md#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution),
 Increment 3, not yet deployed), `portfolio/risk` and queued `risk.jobs`
-also admit explicit `volatilityDynamics` (`sticky_strike_v1` or
+also take an explicit `volatilityDynamics` (`sticky_strike_v1` or
 `sticky_moneyness_model_v1`) with curve-stress `PriceSteps` refresh and
-dynamics-named Delta/Gamma/Cross-gamma measures. Moving the remaining curve
-consumers is later work
+dynamics-named Delta/Gamma/Cross-gamma measures. A sensitivity or joint request
+that omits it where the catalog offers `volatilityDynamicsChoices` is refused
+with `vol_dynamics`, and one that states it elsewhere with `vol_dynamics_policy`;
+parametric, historical and Monte Carlo requests state none and their results
+name sticky strike, a fixed term of those methods, wherever the choice would
+apply (D522, amended 2026-12-06). Under
+[D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas)
+(merged on `master`, Increment 5; not yet deployed), the Risk catalog also
+exposes active surface `slices`, model-declared `modelParameters` (`a`, `b`,
+`c`) and `modelParameter` conventions, and `portfolio/risk` plus queued
+`risk.jobs` admit per-slice parallel shocks and whole-surface/per-slice
+model-parameter bumps and stress layers while refusing same-scope collinear
+parallel-absolute + level `a` (`vol_surface_shock_collinear`) and unfitted
+expiries (`vol_model_param_unfitted`). On the local integration under review
+([D537](decisions.md#d537--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a),
+Increment 8 Slice 8A; pending review and merge), the Risk catalog additionally
+exposes `curveVolTargets` (whole-curve and `YYYY-MM` monthly buckets with dated
+shock defaults) and joint volatility conventions, while `risk.jobs` pins active
+curve-to-surface ATM bindings in `risk.job_curve_vol_bindings` alongside
+`risk.job_vol_surfaces` for worker replay fencing.
+Moving the remaining curve consumers is later work
 ([plan](plan.md#curve-owned-shock-defaults-d502)).
 
 Both holding detail and book summaries retain rational base/up/down values,
@@ -419,6 +465,30 @@ cancelled attempt after its lease expires, but cannot publish a result then. A
 crashed worker with an unconfirmed cancellation remains cancellation-requested;
 this first version has no cluster process-death confirmation workflow. Results
 and terminal state publish atomically.
+
+### Worker claim recovery
+
+Both standalone and managed workers receive and validate a claim inside an
+explicit transaction, then commit and release that connection before executing
+the job. A transient connection or command failure before COMMIT rolls that
+transaction back. A serving worker retries after its configured polling interval;
+a one-shot worker still reports failure. Permission and input errors are not
+retried. Cancellation before COMMIT stops the poll without starting calculation.
+
+Once COMMIT is attempted, a lost acknowledgement, cancellation or connection
+cleanup failure terminates the worker with a nonzero status and
+`RISK_CLAIM_COMMIT_UNCERTAIN`. It does not claim again or publish a result.
+This distinction matters for managed tasks: the server may already have attached
+the job to that exact task. Existing task replacement and finite-lease recovery
+handle it; another poll must not strand that task behind its own unseen claim.
+A stop observed after a confirmed commit also starts no calculation or new poll.
+Calculation, heartbeat, authority and result-publication fences are unchanged.
+
+`tools/check_risk_worker_recovery.py` exercises real PostgreSQL lock timeouts,
+managed and standalone recovery, shutdown, one-shot and permission failures, and
+a single-connection handoff to an explicit engine-version refusal. A proxy
+withholds a committed claim's reply, including cancellation during
+COMMIT. It uses an isolated synthetic queue and no production resources.
 
 Heartbeat and cancellation remain available while an input-loading transaction
 holds its attempt-context foreign key to the job. Migration 0137 uses

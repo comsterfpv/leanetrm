@@ -32,6 +32,12 @@ internal static class VolSurfaceStickyMoneynessChecks
     private static readonly ReferenceKey Quote = new(References, "usd_mmbtu");
     private static readonly PriceUnit PriceUnit = new(Usd, Mmbtu, D("1"));
 
+    internal static (PreparedConnectedPortfolioRisk Prepared, ConnectedRiskBump FuturesBump, Guid SurfaceId) CreateEuropeanStickyMoneynessScenario()
+    {
+        var eu = SyntheticChain.Create(FuturesOptionTerms.European, Black76, VolTransportWingRules.ModelContinuation);
+        return (eu.Prepare(VolSurfaceDynamics.StickyMoneynessModel), eu.FuturesBump(D("0.1")), eu.Bindings.Values.First().Surface!.SurfaceRevisionId);
+    }
+
     internal static void Run()
     {
         Check("definition draft validates optional transport wing rule without silent defaults", WingRuleAndDynamicsValidation);
@@ -41,7 +47,7 @@ internal static class VolSurfaceStickyMoneynessChecks
         Check("transport wing rule model_continuation_v1 continues smoothly and refuses non-positive continuation while refuse rejects out-of-range moves", WingRulesBehavior);
         Check("gap expiry refuses sticky_moneyness_model_v1 with vol_dynamics_unfitted even at base PV without falling back to sticky strike", GapExpiryAndMissingWingRuleRefusals);
         Check("RiskEngine.WithLayer re-resolves DeclaredPriceSteps under curve stress when sticky_moneyness_model_v1 is active", PriceStepsRefreshUnderCurveStress);
-        Check("P&L explain fixed-moneyness vega attributes pure smile-slide move cleanly without double-counting skew P&L", PnlExplainFixedMoneynessVsFixedStrike);
+        Check("P&L explain fixed-moneyness vega attributes pure smile-slide move cleanly without double-counting skew P&L, and names the opening scenario's volatility dynamics", PnlExplainFixedMoneynessVsFixedStrike);
         Console.WriteLine("Vol surface sticky moneyness checks passed.");
     }
 
@@ -258,18 +264,27 @@ internal static class VolSurfaceStickyMoneynessChecks
         Refused("vol_dynamics_wing_refused", () => RiskEngine.WithShifts(prepRefuse,
             [new CurveShift(CurveShockCoordinate.MarketQuote, futureTarget, PriceUnit, D("0.05"), CurveShift.ParentAdditive)]));
 
-        // Symmetric bump around outermost strike also refuses because up leg leaves [k_min, k_max].
+        // Symmetric bump around outermost strike also refuses because up leg leaves [k_min, k_max] (both Holdings and Books via RequireChildInputs).
         Refused("vol_dynamics_wing_refused", () => RiskEngine.CalculateExact(prepRefuse, [refuseLowestOnly.FuturesBump(D("0.05"))],
             RiskEngine.ExactNumericalPolicy, CancellationToken.None, RiskDetail.Holdings));
+        Refused("vol_dynamics_wing_refused", () => RiskEngine.CalculateExact(prepRefuse, [refuseLowestOnly.FuturesBump(D("0.05"))],
+            RiskEngine.ExactNumericalPolicy, CancellationToken.None, RiskDetail.Books));
 
         // Under model_continuation_v1:
-        //   - Same upward move beyond k_min succeeds smoothly when continuation stays positive.
+        //   - Same upward move beyond k_min succeeds smoothly when continuation stays positive; Books matches Holdings bit-for-bit
+        //     including parallel surface vol bumps and nested WithLayer vol + curve bump.
         var contLowestOnly = SyntheticChain.Create(FuturesOptionTerms.European, Black76, VolTransportWingRules.ModelContinuation, heldIndices: [0]);
         var prepCont = contLowestOnly.Prepare(VolSurfaceDynamics.StickyMoneynessModel);
         var contUp = RiskEngine.WithShifts(prepCont, [new CurveShift(CurveShockCoordinate.MarketQuote, futureTarget, PriceUnit, D("0.05"), CurveShift.ParentAdditive)]);
-        _ = RiskEngine.CalculateExact(contUp, [], RiskEngine.ExactNumericalPolicy, CancellationToken.None, RiskDetail.Holdings);
+        var contVolBump = new ConnectedVolatilityBump(contLowestOnly.Surface.Source.SurfaceRevisionId, VolSurfaceShockDefault.Relative, D("0.05"), ConnectedVolatilityBump.RelativeConvention);
+        var contBooks = RiskEngine.CalculateExact(contUp, [contLowestOnly.FuturesBump(D("0.05"))], [contVolBump], RiskEngine.ExactNumericalPolicy, CancellationToken.None, RiskDetail.Books);
+        var contHoldings = RiskEngine.CalculateExact(contUp, [contLowestOnly.FuturesBump(D("0.05"))], [contVolBump], RiskEngine.ExactNumericalPolicy, CancellationToken.None, RiskDetail.Holdings);
+        if (!contBooks.Groups[0].BaseValues.SequenceEqual(contHoldings.Groups[0].BaseValues) ||
+            !contBooks.Groups[0].Factors[0].Totals.SequenceEqual(contHoldings.Groups[0].Factors[0].Totals) ||
+            !contBooks.Groups[0].VolatilityFactors[0].Totals.SequenceEqual(contHoldings.Groups[0].VolatilityFactors[0].Totals))
+            throw new Exception("Sticky-moneyness Books vs Holdings parity mismatch under curve and parallel-vol bumps.");
 
-        //   - Large move on a concave smile (c < 0) where sigma_hat(k') <= 0 refuses vol_dynamics_nonpositive!
+        //   - Large move on a concave smile (c < 0) where sigma_hat(k') <= 0 refuses vol_dynamics_nonpositive (via WithShifts AND CalculateScenarios/RequireChildInputs)!
         var concave = SyntheticChain.Create(FuturesOptionTerms.European, Black76, VolTransportWingRules.ModelContinuation,
             smileA: "0.40", smileB: "0", smileC: "-2.0", heldIndices: [0]);
         var concaveParams = concave.Surface.Result.Expiries.Single().Parameters!;
@@ -277,8 +292,11 @@ internal static class VolSurfaceStickyMoneynessChecks
             throw new Exception($"Expected concave fitted smile (C < 0), got C = {concaveParams.C}.");
         var prepConcave = concave.Prepare(VolSurfaceDynamics.StickyMoneynessModel);
         // Move futures up so k' = ln(2.50 / 12.00) ≈ -1.568 -> a + b*k' + c*k'^2 < 0 -> vol_dynamics_nonpositive!
-        Refused("vol_dynamics_nonpositive", () => RiskEngine.WithShifts(prepConcave,
-            [new CurveShift(CurveShockCoordinate.MarketQuote, futureTarget, PriceUnit, D("8.8"), CurveShift.ParentAdditive)]));
+        var concaveShift = new CurveShift(CurveShockCoordinate.MarketQuote, futureTarget, PriceUnit, D("8.8"), CurveShift.ParentAdditive);
+        Refused("vol_dynamics_nonpositive", () => RiskEngine.WithShifts(prepConcave, [concaveShift]));
+        Refused("vol_dynamics_nonpositive", () => RiskEngine.CalculateScenarios(prepConcave,
+            new ConnectedRiskScenarioSet("concave_nonpos", "v1", ConnectedRiskScenarioSet.Independent, [new("big_up", "Big Up", [concaveShift])]),
+            RiskEngine.ExactNumericalPolicy, CancellationToken.None, RiskDetail.Books));
     }
 
     private static void GapExpiryAndMissingWingRuleRefusals()
@@ -409,16 +427,16 @@ internal static class VolSurfaceStickyMoneynessChecks
         var acctSS = TradingPnlAccounting.Compare(openPointSS, closePoint, TradingPnlAccounting.Version1);
 
         var priceMove = new PnlFactorMovement("price_0", PriceUnit, D("0.1"));
-        var reportSM = TradingPnlAttribution.Explain(acctSM, [runSM], [priceMove], [mvSMShifted], TradingPnlAttribution.OpeningGreeksWithVolatility);
-        var reportSMRel = TradingPnlAttribution.Explain(acctSMRel, [runSMRel], [priceMove], [mvSMShifted], TradingPnlAttribution.OpeningGreeksWithVolatility);
-        var reportSS = TradingPnlAttribution.Explain(acctSS, [runSS], [priceMove], [mvSSShifted], TradingPnlAttribution.OpeningGreeksWithVolatility);
+        var reportSM = TradingPnlAttribution.Explain(acctSM, [runSM], [priceMove], [mvSMShifted], TradingPnlAttribution.OpeningGreeksWithVolatility, VolSurfaceDynamics.StickyMoneynessModel);
+        var reportSMRel = TradingPnlAttribution.Explain(acctSMRel, [runSMRel], [priceMove], [mvSMShifted], TradingPnlAttribution.OpeningGreeksWithVolatility, VolSurfaceDynamics.StickyMoneynessModel);
+        var reportSS = TradingPnlAttribution.Explain(acctSS, [runSS], [priceMove], [mvSSShifted], TradingPnlAttribution.OpeningGreeksWithVolatility, VolSurfaceDynamics.StickyStrike);
 
         // Verify pure-smile-slide case produces exact 0 fixed-moneyness vega P&L and tiny residual!
         var pureSlideCloseChain = SyntheticChain.Create(FuturesOptionTerms.European, Black76, VolTransportWingRules.ModelContinuation,
             futuresPrice: "3.3", at: At, heldIndices: [4], overrideVol: (opt.Series.Key.Code, pureSlideSigmaClose));
         var pureSlideClosePoint = RiskEngine.CaptureAccounting(pureSlideCloseChain.Prepare(VolSurfaceDynamics.StickyMoneynessModel), CancellationToken.None) with { At = CloseAt };
         var pureSlideAcct = TradingPnlAccounting.Compare(openPointSM, pureSlideClosePoint, TradingPnlAccounting.Version1);
-        var pureSlideReport = TradingPnlAttribution.Explain(pureSlideAcct, [runSM], [priceMove], [mvSM], TradingPnlAttribution.OpeningGreeksWithVolatility);
+        var pureSlideReport = TradingPnlAttribution.Explain(pureSlideAcct, [runSM], [priceMove], [mvSM], TradingPnlAttribution.OpeningGreeksWithVolatility, VolSurfaceDynamics.StickyMoneynessModel);
         var pureSlideVega = TradingPnlAttribution.Effect(pureSlideReport.Positions, RiskEngine.CentralVega);
         Equal("0", pureSlideVega.Amount!.ToExactString(), "pure smile slide fixed-moneyness vega P&L is exactly zero");
         // Residual on pure smile slide should be tiny (< 1% of total value movement) because sticky-moneyness delta+gamma capture the skew slide!
@@ -443,6 +461,22 @@ internal static class VolSurfaceStickyMoneynessChecks
         Equal("fixed_moneyness_vega", reportSM.Positions.Single().Contributions.Single(c => c.Formula == RiskEngine.CentralVega).Measure!, "SM vega contribution measure");
         Equal("sticky_strike_delta", reportSS.Positions.Single().Contributions.Single(c => c.Formula == RiskEngine.CentralDelta).Measure!, "SS delta contribution measure");
         Equal("fixed_strike_vega", reportSS.Positions.Single().Contributions.Single(c => c.Formula == RiskEngine.CentralVega).Measure!, "SS vega contribution measure");
+
+        // A scenario that states no dynamics values as sticky strike: its price-only attribution names sticky strike or nothing,
+        // never sticky moneyness. Volatility attribution names its dynamics, and only the opening scenario's.
+        var openPrepNone = openingChain.Prepare(null);
+        var runNone = PnlGreekRun.Capture(openPrepNone, RiskEngine.CalculateFiniteDifferences(openPrepNone,
+            new ConnectedFiniteDifferenceRequest(ConnectedFiniteDifferenceRequest.HalfNominalDouble, [priceAxis], []),
+            RiskEngine.ExactNumericalPolicy, CancellationToken.None, RiskDetail.Holdings));
+        var acctNone = TradingPnlAccounting.Compare(runNone.OpeningPoint([], PnlAccountingCoverage.Complete), closePoint, TradingPnlAccounting.Version1);
+        var namedNone = TradingPnlAttribution.Explain(acctNone, [runNone], [priceMove], [], TradingPnlAttribution.OpeningGreeks, VolSurfaceDynamics.StickyStrike);
+        Equal("sticky_strike_delta", namedNone.Positions.Single().Contributions.Single(c => c.Formula == RiskEngine.CentralDelta).Measure!, "price-only sticky-strike delta contribution measure");
+        Equal("sticky_strike_gamma", namedNone.Positions.Single().Contributions.Single(c => c.Formula == RiskEngine.CentralGamma).Measure!, "price-only sticky-strike gamma contribution measure");
+        if (TradingPnlAttribution.Explain(acctNone, [runNone], [priceMove], [], TradingPnlAttribution.OpeningGreeks, null).Positions.Single().Contributions.Any(c => c.Measure is not null))
+            throw new Exception("A report that names no volatility dynamics names no Greek measure.");
+        Refused("pnl_greek_context", () => TradingPnlAttribution.Explain(acctNone, [runNone], [priceMove], [], TradingPnlAttribution.OpeningGreeks, VolSurfaceDynamics.StickyMoneynessModel));
+        Refused("pnl_greek_context", () => TradingPnlAttribution.Explain(acctSM, [runSM], [priceMove], [mvSMShifted], TradingPnlAttribution.OpeningGreeksWithVolatility, VolSurfaceDynamics.StickyStrike));
+        Refused("pnl_attribution_policy", () => TradingPnlAttribution.Explain(acctSS, [runSS], [priceMove], [mvSSShifted], TradingPnlAttribution.OpeningGreeksWithVolatility, null));
 
         // Relative-bump vega P&L agrees closely with absolute-bump vega P&L.
         WithinMoney(smRelVega, smVega, D("0.5"), "relative vs absolute bump vega P&L agreement");

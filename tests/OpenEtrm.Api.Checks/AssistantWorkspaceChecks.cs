@@ -27,12 +27,16 @@ static class AssistantWorkspaceChecks
         _=AgentTools.Requested(historyTurn with{SearchHistory=true},historyRequest);
 
         DiscoveryWork();
+        SettingsPrecedence();
         RoutingTableWork().GetAwaiter().GetResult();
         foreach(var page in new[]{"physical_operations","dashboard","crude_setup","vol_surfaces","options","facility_quantities","facility_outlook","facility_trades","curve_definitions","vol_surface_definitions"})
         {
             PageReports.Require(JsonSerializer.SerializeToElement(new{page,selection=new{}}));
-            if((page is "dashboard" or "vol_surfaces" or "options" or "facility_outlook" or "facility_trades" or "curve_definitions" or "vol_surface_definitions")&&(PageReports.Dispatch(JsonSerializer.SerializeToElement(new{page,selection=new{}})) is not null||PageReports.Opens(page)))
+            if((page is "dashboard" or "facility_outlook" or "facility_trades" or "curve_definitions")&&(PageReports.Dispatch(JsonSerializer.SerializeToElement(new{page,selection=new{}})) is not null||PageReports.Opens(page)))
                 throw new Exception("An identity-only page gained a reader or navigation target.");
+            // D550: the surface and option pages are read; Surface definitions issues no target of its own.
+            if(page is "vol_surfaces" or "options" or "vol_surface_definitions"&&(PageReports.Dispatch(JsonSerializer.SerializeToElement(new{page,selection=new{}})) is null||PageReports.Opens(page)!=(page!="vol_surface_definitions")))
+                throw new Exception("A surface or option page lost its reader or changed its navigation.");
             foreach(var invalid in new[]{"{\"value\":\"918273\"}","{}"})
             foreach(var extra in invalid=="{}"?new[]{",\"layout\":{}",",\"view\":{}",",\"focus\":{}"}:new[]{""})
             {
@@ -53,13 +57,22 @@ static class AssistantWorkspaceChecks
             if(PageReports.Dispatch(report)?.Call is null)
                 throw new Exception($"The assistant cannot inspect {page}.");
         }
-        foreach(var operation in new[]{"swaps.book_v1","futures.amend_v1","admin.update_v1","jobs.control_v1","settings.ai.agents.save_v1"})
+        foreach(var operation in new[]{"swaps.book_v1","futures.amend_v1","admin.update_v1","jobs.control_v1","settings.ai.agents.publish_v1"})
         {
             var command=AssistantOperations.Find(operation);
             if(command is null||!command.RequiresApproval)throw new Exception($"{operation} must require human approval.");
             try{AssistantOperations.RequireRead(operation);throw new Exception("A command entered the read path.");}
             catch(ToolRefusal e) when(e.Code=="approval_required"){}
         }
+        // Every agent save names its operating role, and the assistant proposes no agent save.
+        if(AssistantOperations.Catalog.Any(o=>o.Path.StartsWith("settings/ai/agents/save",StringComparison.Ordinal)))
+            throw new Exception("The assistant must not propose an agent save.");
+        // A proposal recorded for the removed save before the upgrade is refused at approval as unavailable.
+        var removedSave=JsonSerializer.SerializeToElement(new{input=new{operation="settings.ai.agents.save_v1",
+            inputJson=JsonSerializer.Serialize(new{body=new{},parameters=new{}})},context=new{mode="current"}});
+        try{new AssistantWorkspace(null!,"api","/api",null!,()=>[],new HttpContextAccessor()).Review(removedSave,Guid.NewGuid(),1);
+            throw new Exception("A recorded proposal for the removed agent save was reviewed.");}
+        catch(ToolRefusal e) when(e.Code=="operation_unavailable"){}
         foreach(var id in new[]{"gas-setup.catalog_v1","crude-setup.catalog_v1","facilities.quantities.directory_v1","facilities.quantities.read_v1","gas.quantities.read_v1","gas.billing.read_v1","gas.billing.preview_v1"})
             if(AssistantOperations.RequireRead(id).CurrentOnly)throw new Exception("Physical reads must retain the question's exact context.");
         foreach(var id in new[]{"gas-setup.save_v1","gas-setup.publish_v1","crude-setup.save_v1","crude-setup.publish_v1","facilities.quantities.record_v1","gas.quantities.record_v1","gas.billing.determine_v1"})
@@ -101,6 +114,18 @@ static class AssistantWorkspaceChecks
                 throw new Exception($"{read} must be a pinned Risk-page read under the scenario, trade and market permissions.");
             AssistantOperations.RequireRead(read);
         }
+        foreach(var read in new[]{"portfolio.pnl.saved_v1","portfolio.pnl.saved.id_v1","portfolio.pnl.saved.id.summary_v1"})
+        {
+            var operation=AssistantOperations.Find(read);
+            if(operation is not {Page:"risk_jobs",Method:"GET",RequiresApproval:false,CurrentOnly:true,NeedsFinancialContext:false}||
+                !operation.Permissions.Order().SequenceEqual(new[]{"ReadMarketData","ReadTrades","RunScenario"}))
+                throw new Exception($"{read} must be a current-only Risk-page read of saved results under the scenario, trade and market permissions.");
+            AssistantOperations.RequireRead(read);
+        }
+        foreach(var closed in new[]{"portfolio.pnl.run_v1","portfolio.pnl.save_v1","portfolio.pnl.save_command_v1"})
+            if(AssistantOperations.Find(closed) is not null)throw new Exception($"{closed} must stay outside the model catalog: a run captures knowledge and a save is the person's.");
+        ResultPartChecks.Run();
+        PnlSummaryChecks.Run();
         if(AssistantOperations.Find("settings.ai.providers.key_v1") is not null||AssistantOperations.Find("arbitrary.sql_v1") is not null)
             throw new Exception("Credentials and arbitrary operations must stay outside the model catalog.");
         if(AssistantOperations.Catalog.Any(o=>o.Id.Length>64)||AssistantOperations.Catalog.Select(o=>o.Id).Distinct().Count()!=AssistantOperations.Catalog.Count)
@@ -195,6 +220,24 @@ static class AssistantWorkspaceChecks
             throw new Exception("Full discovery lost or changed an authorized operation.");
         if(enumerations!=1||built!=AssistantOperations.Catalog.Count)
             throw new Exception($"Full operation discovery rebuilt route metadata: {enumerations} source reads and {built} route builds for {AssistantOperations.Catalog.Count} operations.");
+        // Perspective operations have no page of their own. Closing every page except
+        // Options must not make targeted discovery disagree with all-operation discovery.
+        using var perspectiveSettingsDocument=JsonDocument.Parse("""{"pageSettings":{"application":{"page":"deny"},"options":{"page":"allow"}}}""");
+        var perspectiveSettings=PageSettings.From(perspectiveSettingsDocument.RootElement);
+        string[] expectedPerspectiveOperations=["perspectives.catalog_v1","perspectives.save_v1","perspectives.select_v1"];
+        var allPerspectiveOperations=workspace.DiscoverOperations("all",null,permissions,CancellationToken.None,settings:perspectiveSettings)
+            .Where(o=>o!["page"]!.GetValue<string>()==Perspectives.Page).Select(o=>o!["id"]!.GetValue<string>()).ToArray();
+        var targetedPerspectiveOperations=workspace.DiscoverOperations(Perspectives.Page,null,permissions,CancellationToken.None,settings:perspectiveSettings)
+            .Select(o=>o!["id"]!.GetValue<string>()).ToArray();
+        if(!allPerspectiveOperations.SequenceEqual(expectedPerspectiveOperations)||!targetedPerspectiveOperations.SequenceEqual(expectedPerspectiveOperations))
+            throw new Exception("Allowed perspective operations disappeared from targeted discovery when application pages were closed.");
+        using var deniedPerspectiveSettingsDocument=JsonDocument.Parse("""{"pageSettings":{"application":{"page":"deny","proposals":"deny"},"options":{"page":"allow"}}}""");
+        var deniedPerspectiveSettings=PageSettings.From(deniedPerspectiveSettingsDocument.RootElement);
+        var readablePerspectiveOperations=workspace.DiscoverOperations(Perspectives.Page,null,permissions,CancellationToken.None,settings:deniedPerspectiveSettings)
+            .Select(o=>o!["id"]!.GetValue<string>()).ToArray();
+        if(!readablePerspectiveOperations.SequenceEqual(["perspectives.catalog_v1"]))
+            throw new Exception("Perspective discovery failed to preserve the application's proposal restriction.");
+
         var denied=workspace.DiscoverOperations("all",null,[],CancellationToken.None);
         if(denied.Count!=0)throw new Exception("A prior permission set survived a later discovery.");
         ((IEndpointRouteBuilder)app).DataSources.Clear();
@@ -205,6 +248,30 @@ static class AssistantWorkspaceChecks
         catch(OperationCanceledException){}
         if(enumerations!=before)throw new Exception("Cancelled discovery read route metadata.");
         Console.WriteLine("PASS assistant discovery: one route snapshot, fresh permissions/endpoints and cancellation before metadata work");
+    }
+
+    // A page's own setting comes first, then the application's, then allow; an operation follows the page that owns it (D549).
+    static void SettingsPrecedence()
+    {
+        static PageSettings Of(string json){using var started=JsonDocument.Parse("{\"pageSettings\":"+json+"}");return PageSettings.From(started.RootElement);}
+        var book=AssistantOperations.Find("swaps.book_v1")!;var catalog=AssistantOperations.Find("swaps.catalog_v1")!;
+        void Expect(bool actual,bool expected,string what){if(actual!=expected)throw new Exception("Assistant settings: "+what);}
+        Expect(PageSettings.None.Opens("options")&&PageSettings.None.Allows(book)&&PageSettings.None.Offers("options","navigate"),true,"no settings narrowed the assistant");
+        var global=Of("""{"application":{"proposals":"deny","tools":{"navigate":"deny"}},"blotter":{"operations":{"swaps.book_v1":"allow"}}}""");
+        Expect(global.Allows(book),true,"a page's operation choice did not override the application's proposals");
+        Expect(global.Allows(AssistantOperations.Find("futures.amend_v1")!),false,"the application's proposals choice was not inherited");
+        Expect(global.Allows(catalog),true,"a proposals choice narrowed reads");
+        Expect(global.Offers("curves","navigate"),false,"the application's tool choice was not inherited");
+        var page=Of("""{"application":{"operations":{"swaps.catalog_v1":"allow"}},"blotter":{"reads":"deny"},"options":{"page":"deny","tools":{"navigate":"allow"}}}""");
+        Expect(page.Allows(catalog),false,"the application's operation choice overrode the page's reads choice");
+        Expect(page.Opens("options")||page.Opens("blotter")==false,false,"a page choice was not applied to its page alone");
+        Expect(Of("""{"blotter":{"page":"deny"}}""").Allows(book),false,"an operation of a closed page stayed open");
+        Expect(Of("""{"application":{"page":"deny"},"options":{"page":"allow"}}""").Opens("options"),true,"a page's own choice did not override the application's");
+        Expect(AssistantPageSettings.Valid("blotter",JsonDocument.Parse("""{"operations":{"swaps.book_v1":"deny"}}""").RootElement),true,"a page's own operation was refused");
+        Expect(AssistantPageSettings.Valid("blotter_new_swap",JsonDocument.Parse("""{"operations":{"swaps.book_v1":"deny"}}""").RootElement),false,"a page named another page's operation");
+        Expect(AssistantPageSettings.Valid("application",JsonDocument.Parse("""{"tools":{"no_such_tool":"deny"}}""").RootElement),false,"an unknown tool was accepted");
+        Expect(AssistantPageSettings.Valid("application",JsonDocument.Parse("""{"reads":"inherit"}""").RootElement),false,"a choice other than allow or deny was accepted");
+        Console.WriteLine("PASS assistant settings: page before application before allow, operations follow their page, only offered ids");
     }
 
     // Discovery in a started application builds its routes at most once, however many discoveries follow.

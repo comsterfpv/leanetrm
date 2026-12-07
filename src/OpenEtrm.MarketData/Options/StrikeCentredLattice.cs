@@ -27,7 +27,7 @@ namespace OpenEtrm.MarketData.Options;
 // The tree needs its highest node, F * u^n, and its widest spread, (u/d)^(n/2), below 10^24; wider trees raise
 // numeric_range. The highest node mirrors the futures price about the strike, about K^2 / F for a strike far above
 // it, so the range depends on both prices.
-internal sealed class StrikeCentredLattice : ILattice
+internal sealed class StrikeCentredLattice : IBinomialLattice
 {
     private static readonly LatticeDecimal Zero = LatticeDecimal.Parse("0");
     private static readonly LatticeDecimal One = LatticeDecimal.Parse("1");
@@ -38,18 +38,16 @@ internal sealed class StrikeCentredLattice : ILattice
     private static readonly LatticeDecimal SeriesBelow = LatticeDecimal.Parse("0.00001");
     private readonly LatticeDecimal[] centres;
     private readonly LatticeDecimal[] spreads;
-    private readonly (int Node, LatticeDecimal Probability)[][] successors;
-    private readonly LatticeDecimal discount;
+    private (int Node, LatticeDecimal Probability)[][]? successors;
+    private readonly LatticeDecimal up, down, discount;
 
     public StrikeCentredLattice(LatticeDecimal futures, LatticeDecimal strike, LatticeDecimal volatility, LatticeDecimal years,
         LatticeDecimal discountToExpiry, int steps)
     {
         Steps = steps;
-        var (up, logUp, logDown) = Moves(futures, strike, volatility, years, steps);
-        var down = One - up;
-        // A recombining node has the same successors at every step where it occurs.
-        successors = new (int Node, LatticeDecimal Probability)[steps][];
-        for (var node = 0; node < steps; node++) successors[node] = [(node, up), (node + 1, down)];
+        var (upProbability, logUp, logDown) = Moves(futures, strike, volatility, years, steps);
+        up = upProbability;
+        down = One - up;
         discount = (discountToExpiry.Ln() / AmericanFuturesOptionModel.Integer(steps)).Exp();
         var (drift, gap) = (logUp + logDown, logUp - logDown);
         centres = new LatticeDecimal[steps + 1];
@@ -61,9 +59,22 @@ internal sealed class StrikeCentredLattice : ILattice
     }
 
     public int Steps { get; }
+    public LatticeDecimal Up => up;
+    public LatticeDecimal Down => down;
+    public LatticeDecimal StepDiscount => discount;
     public int Nodes(int step) => step + 1;
     public LatticeDecimal Underlying(int step, int node) => centres[step] * spreads[step - 2 * node + Steps];
-    public (int Node, LatticeDecimal Probability)[] Next(int step, int node) => successors[node];
+    public (int Node, LatticeDecimal Probability)[] Next(int step, int node)
+    {
+        var existing = Volatile.Read(ref successors);
+        if (existing is null)
+        {
+            var built = new (int Node, LatticeDecimal Probability)[Steps][];
+            for (var i = 0; i < Steps; i++) built[i] = [(i, up), (i + 1, down)];
+            existing = Interlocked.CompareExchange(ref successors, built, null) ?? built;
+        }
+        return existing[node];
+    }
     public LatticeDecimal Discount(int step) => discount;
 
     // The logarithm of the largest number the tree forms: its highest node, Steps up moves above the futures price, the

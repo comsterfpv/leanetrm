@@ -29,17 +29,17 @@ class Source extends EventTarget{
 test('permission refresh retires pending reads before temporarily clearing account context',async()=>{
  const nodes=new Map(),node=id=>{if(!nodes.has(id))nodes.set(id,{dataset:{},replaceChildren(){},closest(){return this;}});return nodes.get(id);};
  const noop=()=>{},curveController=new AbortController(),pageController=new AbortController();
- let locationResets=0,parkLoanResets=0,transportResets=0,pointResets=0,markResets=0,roadmapShown='gas';const productResets=[];
+ let locationResets=0,parkLoanResets=0,transportResets=0,pointResets=0,markResets=0,perspectiveResets=0,roadmapShown='gas';const productResets=[];
  const context={currentProfile:'synthetic-reader',viewHistory:[{}],inspectedContexts:new Map([['old',{}]]),navigation:{context:{contextId:'synthetic-retained-context',knownThrough:4}},
-  permissions:['ReadMarketData'],marketGeneration:0,curveRead:curveController,pageRead:{controller:pageController},schedulingRoadmap:{show:desk=>{roadmapShown=desk;}},
+  permissions:['ReadMarketData'],marketGeneration:0,curveRead:curveController,pageRead:{controller:pageController},schedulingRoadmap:{show:desk=>{roadmapShown=desk;}},perspectives:{reset(){perspectiveResets++;}},lastListedBlotterViews:'[]',
   $:node,select:node,choose:noop,clearPrices:noop,clearReference:noop,setCurveNames:noop,renderBlotterViews:noop,scheduleWorkspace:undefined,
   gasLocations:{reset(){locationResets++;}},parkLoan:{reset(){parkLoanResets++;}},transportTicket:{reset(){transportResets++;}},pointTraderMark:{reset(){pointResets++;}},curveMarks:{reset(){markResets++;}}};
- for(const name of ['endOfDay','recInventory','settlementStatements','settlementDocuments','exchangeIntake','structuredPower','closeConventionDefaults','lifecycle','physicalOperations','deliverySetup','referenceConsole','curveWorkspace','customCurves',
+ for(const name of ['endOfDay','recInventory','settlementStatements','settlementDocuments','exchangeIntake','fxWorkspace','isoMarkets','isoAuctions','marginWorkbench','structuredPower','closeConventionDefaults','lifecycle','physicalOperations','deliverySetup','referenceConsole','curveWorkspace','customCurves',
   'volSurfaces','optionChains','riskJobs','riskViewsNav','facilities','facilityViewsNav','jobs','dashboard','deliveryPrices','intervalSeries','intervalCurves','ppa','gas','crude',
   'lng','gasSetup','crudeSetup','referenceEditor','parties','unitConverter','futures','power','touProducts','schedules','dateEditor','priceSetup',
   'curveDefinitions','volSurfaceDefinitions','administration','aiSettings','agentGrants','referenceNavigation','marketCalendar','accessPolicy','assistantPolicy','issueReportPolicy','issueReports'])
   context[name]={reset:noop,invalidate:noop,clear:noop};
- for(const name of ['exchangeIntake','recInventory','structuredPower','optionChains','volSurfaceDefinitions'])context[name]={reset:()=>productResets.push(name)};
+ for(const name of ['exchangeIntake','fxWorkspace','isoMarkets','isoAuctions','marginWorkbench','recInventory','structuredPower','optionChains','volSurfaceDefinitions'])context[name]={reset:()=>productResets.push(name),leave:()=>{}};
  let stream,submitted,accessReads=0,denyAccess;
  const heldAccess=new Promise((resolve,reject)=>{denyAccess=reject;});
  context.api=async path=>{assert.equal(path,'access');return ++accessReads===1?{permissions:['ReadMarketData','ReadTrading']}:heldAccess;};
@@ -58,11 +58,16 @@ test('permission refresh retires pending reads before temporarily clearing accou
   refreshing=context.openProfile().catch(error=>error.message);await flush();
   assert.equal(accessReads,2,'a changed permission list must enter identity refresh and await fresh access');
   assert.equal(roadmapShown,null,'the former desk roadmap must clear while fresh access is pending');
+  assert.equal(perspectiveResets,1,'perspectives must release the previous account state before fresh access returns');
   assert.equal(locationResets,1);assert.equal(node('gas-locations-page').hidden,true);
   assert.equal(parkLoanResets,1,'the Park and loan ticket must release the previous account draft');
   assert.equal(transportResets,1,'the Transport ticket must release the previous account draft');
-  assert.deepEqual(productResets.sort(),['exchangeIntake','optionChains','recInventory','structuredPower','volSurfaceDefinitions'],'Exchange intake, REC, power, options and surface definitions must each release the prior account state before access returns');
+  assert.deepEqual(productResets.sort(),['exchangeIntake','fxWorkspace','isoAuctions','isoMarkets','marginWorkbench','optionChains','recInventory','structuredPower','volSurfaceDefinitions'],'Exchange intake, FX markets, ISO markets/auctions, margin, REC, power, options and surface definitions must each release the prior account state before access returns');
   assert.equal(node('exchange-intake-page').hidden,true,'the previous account intake view must be hidden while access is pending');
+  assert.equal(node('fx-markets-page').hidden,true,'the previous account FX markets view must be hidden while access is pending');
+  assert.equal(node('iso-markets-page').hidden,true,'the previous account ISO markets view must be hidden while access is pending');
+  assert.equal(node('iso-auctions-page').hidden,true,'the previous account ISO auctions view must be hidden while access is pending');
+  assert.equal(node('margin-page').hidden,true,'the previous account margin view must be hidden while access is pending');
   assert.equal(node('rec-inventory-page').hidden,true,'the previous account REC view must be hidden while access is pending');
   assert.equal(node('physical-power-page').hidden,true,'the previous account power view must be hidden while access is pending');
   assert.equal(node('options-page').hidden,true,'the previous account option view must be hidden while access is pending');

@@ -76,6 +76,8 @@ public sealed record DiscountInput(SidePaymentKey Payment,[property:System.Text.
     internal int SourceHash()=>Source is null?0:HashCode.Combine(Source.Id,Source.Definitions,Source.ValuationAt,Source.MarketCutoff,Source.SelectionPolicy,Source.Knowledge);
 }
 
+// Implementations must be safe for concurrent reads: Resolve and ResolveForValuation
+// may be invoked concurrently across sibling risk bumps sharing a prepared portfolio.
 public interface ISideDiscounting
 {
     ImmutableArray<SidePaymentFactor> ResolveForValuation(ImmutableArray<SidePaymentKey> payments,MarketSnapshot source,
@@ -428,6 +430,7 @@ public sealed record SideApplicationValue
 
 public record SidePaymentCash
 {
+    private static readonly AmountFormat WeightFormat = new(18, CashTieRule.ToEven, false, true);
     public ScheduleRow Plan { get; }
     public ImmutableArray<ResolvedSchedulePrice> Prices { get; }
     public ExactMoney CashAmount { get; }
@@ -438,23 +441,40 @@ public record SidePaymentCash
     internal SidePaymentCash(ScheduleRow plan, ImmutableArray<ResolvedSchedulePrice> prices)
     {
         Plan = plan; Prices = prices;
-        var weight = prices.Aggregate(System.Numerics.BigInteger.Zero, (sum, price) => sum + price.Term.Weight.ScaledValue);
-        ObservationWeightTotal=new AmountFormat(18,CashTieRule.ToEven,false,true)
-            .FormatFraction(weight,ExactDecimal.WorkingScale);
-        if (prices.Any(p => p.ExactPrice.Unit.Currency != plan.Currency || p.ExactPrice.Unit.Quantity != plan.UnitQuantity.Specification))
-            throw new MarketDataException("unit_mismatch", "Scheduled cash requires the exact payment currency and quantity basis.");
-        Applications=plan.Applications.Select(application=>
+        var weight = System.Numerics.BigInteger.Zero;
+        for (var i = 0; i < prices.Length; i++)
         {
-            var price=prices[application.PriceOrdinal];
-            var cash=ExactMoney.FromFraction(price.ExactPrice.NumeratorValue*application.Weight.ScaledValue,
-                price.ExactPrice.DenominatorValue*weight,plan.Currency)
+            var p = prices[i];
+            if (p.ExactPrice.Unit.Currency != plan.Currency || p.ExactPrice.Unit.Quantity != plan.UnitQuantity.Specification)
+                throw new MarketDataException("unit_mismatch", "Scheduled cash requires the exact payment currency and quantity basis.");
+            weight += p.Term.Weight.ScaledValue;
+        }
+        ObservationWeightTotal = WeightFormat.FormatFraction(weight, ExactDecimal.WorkingScale);
+        var appBuilder = ImmutableArray.CreateBuilder<SideApplicationValue>(plan.Applications.Length);
+        var resetTotals = new ExactMoney?[prices.Length];
+        ExactMoney? cashTotal = null;
+        for (var i = 0; i < plan.Applications.Length; i++)
+        {
+            var application = plan.Applications[i];
+            var ord = application.PriceOrdinal;
+            var price = prices[ord];
+            var cash = ExactMoney.FromFraction(price.ExactPrice.NumeratorValue * application.Weight.ScaledValue,
+                price.ExactPrice.DenominatorValue * weight, plan.Currency)
                 .Scale(price.ExactPrice.Unit.Multiplier).Scale(plan.UnitQuantity.Amount)
-                .Scale(plan.AllocatedQuantity,plan.UnitQuantity.Specification);
-            return new SideApplicationValue(application,price,cash);
-        }).ToImmutableArray();
-        Resets=prices.Select((price,n)=>new SideResetValue(price,Applications.Where(a=>a.Application.PriceOrdinal==n)
-            .Select(a=>a.CashContribution).Aggregate((a,b)=>a.Add(b)))).ToImmutableArray();
-        CashAmount=Applications.Select(a=>a.CashContribution).Aggregate((a,b)=>a.Add(b));
+                .Scale(plan.AllocatedQuantity, plan.UnitQuantity.Specification);
+            appBuilder.Add(new SideApplicationValue(application, price, cash));
+            resetTotals[ord] = resetTotals[ord] is {} priorReset ? priorReset.Add(cash) : cash;
+            cashTotal = cashTotal is {} priorTotal ? priorTotal.Add(cash) : cash;
+        }
+        Applications = appBuilder.MoveToImmutable();
+        var resetBuilder = ImmutableArray.CreateBuilder<SideResetValue>(prices.Length);
+        for (var n = 0; n < prices.Length; n++)
+        {
+            var contribution = resetTotals[n] ?? throw new InvalidOperationException("Sequence contains no elements");
+            resetBuilder.Add(new SideResetValue(prices[n], contribution));
+        }
+        Resets = resetBuilder.MoveToImmutable();
+        CashAmount = cashTotal ?? throw new InvalidOperationException("Sequence contains no elements");
     }
     private SidePaymentCash(SidePaymentCash value,ExactDecimal factor)
     {
@@ -481,6 +501,7 @@ public abstract record SideSchedule
 
 public sealed record SidePaymentSchedule : SideSchedule
 {
+    private static readonly ExactDecimal One = ExactDecimal.Parse("1");
     public ImmutableArray<ScheduleRow> Payments { get; }
     public override IReadOnlyList<ScheduleRow> Rows=>Payments;
     public override ImmutableArray<CurveRequest> Dependencies => Payments.SelectMany(p => p.Prices)
@@ -527,16 +548,32 @@ public sealed record SidePaymentSchedule : SideSchedule
         var selected=ResolveFactors(context,[..Payments.Select(p=>p.Key)]);
         return new(this, context, Payments.Select((p, n) => new ScheduleRowValue(p, resolved[n], selected[p.Key])).ToImmutableArray());
     }
-    private static ImmutableDictionary<SidePaymentKey,SidePaymentFactor> ResolveFactors(SideValuationContext context,ImmutableArray<SidePaymentKey> keys)
+    private static ImmutableDictionary<SidePaymentKey,SidePaymentFactor> ResolveFactors(SideValuationContext context,ImmutableArray<SidePaymentKey> keys)=>
+        ResolveFactors(context.Discounting,context.Snapshot,keys,requireCurrencyDefaultRateDefinition:false);
+
+    internal static ImmutableDictionary<SidePaymentKey,SidePaymentFactor> ResolveFactors(ISideDiscounting discounting,MarketSnapshot snapshot,
+        ImmutableArray<SidePaymentKey> keys,bool requireCurrencyDefaultRateDefinition=false)
     {
-        var factors=context.Discounting.Resolve(keys,context.Snapshot);
-        if (factors.IsDefault || factors.Length != keys.Length || factors.Any(f => f is null ||
-            f.DiscountFactor.CompareTo(default) <= 0 || !Enum.IsDefined(f.Source) || !f.HasValidPaymentDayTerms(context.Snapshot.ValuationAt) ||
-            f.Source == DiscountFactorSource.Undiscounted && f.DiscountFactor != ExactDecimal.Parse("1") ||
-            !context.Snapshot.HasSameInputs(f.Snapshot)) || factors.Select(f => f.Payment).Distinct().Count() != factors.Length ||
-            !factors.Select(f => f.Payment).ToHashSet().SetEquals(keys))
+        var factors=discounting.Resolve(keys,snapshot);
+        if (factors.IsDefault || factors.Length != keys.Length)
             throw new MarketDataException("side_payment_factors", "Supply one positive factor for each exact side payment and complete context, without missing or extra rows.");
-        return factors.ToImmutableDictionary(f=>f.Payment);
+        var result=ImmutableDictionary.CreateBuilder<SidePaymentKey,SidePaymentFactor>();
+        var expected=keys.ToHashSet();
+        foreach (var f in factors)
+        {
+            if (f is null || f.DiscountFactor.CompareTo(default) <= 0 || !Enum.IsDefined(f.Source) ||
+                !f.HasValidPaymentDayTerms(snapshot.ValuationAt) ||
+                f.Source == DiscountFactorSource.Undiscounted && f.DiscountFactor != One ||
+                requireCurrencyDefaultRateDefinition && f.Source == DiscountFactorSource.CurrencyDefault && f.RateDefinition is null ||
+                !snapshot.HasSameInputs(f.Snapshot) ||
+                !expected.Contains(f.Payment) || !result.TryAdd(f.Payment, f))
+                throw new MarketDataException("side_payment_factors", "Supply one positive factor for each exact side payment and complete context, without missing or extra rows.");
+            if (requireCurrencyDefaultRateDefinition && f.RateDefinition is {} definition)
+                definition.Require(f, snapshot.ValuationAt);
+        }
+        if (result.Count != expected.Count)
+            throw new MarketDataException("side_payment_factors", "Supply one positive factor for each exact side payment and complete context, without missing or extra rows.");
+        return result.ToImmutable();
     }
     private PaymentSideValuation EvaluateRemaining(SideValuationContext context,PaymentSideState state)
     {

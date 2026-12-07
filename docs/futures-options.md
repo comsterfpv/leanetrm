@@ -9,7 +9,7 @@ state unpaid and paid commissions by exact currency; the trading P&L report
 states commission payments separately from economic P&L and still refuses futures
 holdings. Net P&L, commission totals by book or pivot, and exercise/assignment
 fees remain outside scope. The [commission contract](execution-commissions.md)
-records retry/upgrade compatibility and supported consumers. This does not
+records retry and upgrade behavior and supported consumers. This does not
 implement margined option premiums or establish hosted activation.
 
 Status: local implementation, verified as recorded in
@@ -111,7 +111,9 @@ margined premium is refused with `option_unsupported`, and a product whose own
 premium is margined with `option_product_margined`. Booking is idempotent under its
 request identity (D238) and needs a human booker with booking authority. A retry
 returns its first outcome only while the booker can still see the series, as an event
-retry does; otherwise it is refused as an unseen series.
+retry does; otherwise it is refused as an unseen series. A retry of a booking first
+sent before execution brokers were required is refused, and its booker reads that
+first outcome with `options/status`.
 
 ## Valuation
 
@@ -188,9 +190,13 @@ through `PricingInputs.Volatility`. Under
 and additive/multiplicative volatility stress layers (refused under
 `option_implied_volatility_held_v1` with `vol_surface_shock_policy`). On `master` (PR #466)
 ([D522](decisions.md#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution),
-not yet deployed), `vol_surface_bound_v1` additionally admits an
+not yet deployed), `vol_surface_bound_v1` additionally takes an
 explicit `volatilityDynamics` choice (`sticky_strike_v1` or
-`sticky_moneyness_model_v1`). Under `sticky_moneyness_model_v1`,
+`sticky_moneyness_model_v1`), which a sensitivity or joint risk request states
+wherever it applies and trading P&L's option volatility attribution states; the
+parametric, historical and Monte Carlo methods and price-only P&L take none and
+value options under sticky strike, a fixed term of theirs that their results
+name (amended 2026-12-06; see [volatility surfaces](vol-surfaces.md)). Under `sticky_moneyness_model_v1`,
 `ConnectedScenario` transports each solved anchor volatility along the bound
 slice's smooth fitted model `σ̂` (`σ′ = σ_base + σ̂(k′) − σ̂(k)`, scaling to
 `(σ_base + σ̂(k′) − σ̂(k)) · (1 + h)` under a combined relative volatility shift)
@@ -201,6 +207,16 @@ enforcing the definition's explicit `transport_wing_rule`
 wing breaches (`vol_dynamics_wing_refused`) and non-positive continuation
 (`vol_dynamics_nonpositive`); `FuturesOptionInstrument` remains unaware of smile
 transport and continues to price solely from `PricingInputs.Volatility`. Under
+[D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas)
+(merged on `master`, Increment 5, migration `0479_vol_surface_slice_and_model_shocks.sql`;
+not yet deployed), `vol_surface_bound_v1` also admits
+per-expiry-slice parallel shocks (`target.slice`) and model-declared
+smile-parameter bumps and stress layers (`a` level, `b` slope/skew, `c`
+curvature) evaluated via `Δσ̂(k_eval)` in exact `SignedRatio` while refusing
+collinear parallel-absolute + level `a` on the same scope
+(`vol_surface_shock_collinear`), unknown parameters (`vol_model_param`) and
+unfitted expiries (`vol_model_param_unfitted`); `FuturesOptionInstrument`
+remains unchanged and surface-unaware. Under
 all policies the option's declared pricing dependency is its underlying only. Its
 settlement curve is a calibration input read from the base market, not a risk
 factor, so no scenario shocks it; this is intentional. A new settlement revision
@@ -215,10 +231,11 @@ price times exp(2 · volatility · √(years ÷ steps)) − 1, which is 63 to 16
 ticks for the example's at-the-money calls. A solved option declares its tree's
 step on its underlying futures dependency, at its base futures price and active
 scenario volatility (under D518 merged on `master`, applying volatility stress
-layers refreshes `DeclaredPriceSteps`, and under D522 locally on
-`vol-surface-sticky-moneyness`, curve stress layers under
-`sticky_moneyness_model_v1` also re-resolve `DeclaredPriceSteps` at the
-transported volatility before downstream two-step bump validation).
+layers refreshes `DeclaredPriceSteps`, under D522 merged on `master`, curve
+stress layers under `sticky_moneyness_model_v1` also re-resolve
+`DeclaredPriceSteps` at the transported volatility, and under D528 merged on
+`master`, per-slice and model-parameter volatility stress
+layers refresh `DeclaredPriceSteps` before downstream two-step bump validation).
 An option valued at intrinsic has no lattice and declares none. A
 second difference of the value is meaningful only across whole steps. The
 [trading P&L bump](trading-pnl.md#price-bump) is sized from the step, and the
@@ -391,28 +408,33 @@ strategies, which are qualified for American exercise only.
 
 ## Lifecycle
 
-Each event is one authorized operation with a request identity. A retry returns its
+Exercise, assignment, instructions and expiry are Lifecycle actions, reviewed and
+recorded in Trading → Lifecycle under a saved action policy and option profile
+([Lifecycle actions](lifecycle-actions.md)). There is no direct event route. Each
+event is one authorized operation with a request identity. A retry returns its
 first outcome; the same fact recorded again under a new request returns the existing
 record. Every write needs booking authority at current knowledge. An exercise,
 assignment or instruction dated after the moment it is recorded is refused with
 `option_event_future` (D290).
 
-- **`options/exercise`, `options/assignment`.** Close lots of a long or a short
-  holding on a business day of the underlying's trading calendar, from the trade's
-  execution through the expiry date. Each lot books one future of the underlying at
-  the strike, in the option's book, through the futures booking path and in the same
-  transaction: a call exercise or put assignment books a long future, a put exercise
-  or call assignment a short one.
-- **`options/instruction`.** Refused for ON and LO, as above. Where a product accepts
-  instructions, a new one needs open lots and a business time from the trade's
-  execution through the series' cutoff.
-- **`options/expiry`.** Recorded only once the recording time is at or after the
-  expiry instant (`option_expiry_not_reached`). The automatic rule evaluates the one
-  final daily settlement selected from the frame; the event records the snapshot and
-  that settlement. With none it raises `option_expiry_settlement_missing` and writes
-  nothing.
+- **Exercise and assignment (`option.exercise`, `option.assignment`).** Close lots
+  of a long or a short holding on a business day of the underlying's trading
+  calendar, from the trade's execution through the expiry date. Each lot books one
+  future of the underlying at the strike, in the option's book, through the futures
+  booking path and in the same transaction: a call exercise or put assignment books
+  a long future, a put exercise or call assignment a short one.
+- **Instructions (`option.exercise_instruction`, `option.abandon_instruction`).**
+  Refused for ON and LO, as above. Where a product accepts instructions, a new one
+  needs open lots and a business time from the trade's execution through the
+  series' cutoff.
+- **Expiry (`option.expiry`).** Recorded only once the recording time is at or after
+  the expiry instant (`option_expiry_not_reached`). The automatic rule evaluates the
+  one final daily settlement selected from the frame; the event records the snapshot
+  and that settlement. With none it raises `option_expiry_settlement_missing` and
+  writes nothing.
 - **`options/holding`.** Reads a holding's open lots and events at the read's
-  knowledge. `options/status` reads a booking operation's first outcome.
+  knowledge. `options/status` reads a booking operation's first outcome; it reports
+  no Lifecycle action, which returns its own first outcome on retry.
 - **European series.** Exercise and assignment are refused with
   `option_exercise_style`, in the lifecycle proposal and in the event primitive,
   ahead of their notice and exercise-window tests. The lifecycle list and a holding's
@@ -495,9 +517,15 @@ See [the lifecycle contract](exchange-futures.md#option-lifecycle) for the full 
   book options or record lifecycle events: booking facts need a human booker.
   Migration `0166_futures_options.sql` adds the tool only when the agent tool list
   is exactly the expected one, and fails if any agent tool or the agent reader role
-  holds BookTrade or AmendTrade. The option entry page (`blotter_new_option`) is a
-  page the assistant does not read: it can be asked from there and its page
-  guidance is configurable, but the workspace operations do not cover it.
+  holds BookTrade or AmendTrade. Since D535 (merged through PR #491 at
+  `4314b4b8`) the option entry page
+  (`blotter_new_option`) is a page the assistant reads: its one workspace
+  operation is the listed-series catalog, a walkthrough can open the page, and
+  it can fill the unsaved ticket's series, side, lots, premium, premium payment
+  date and premium style from terms the question states
+  ([option ticket assistance](assistant-walkthroughs.md#option-ticket-assistance-d535)).
+  The book, parties and brokers are the person's to choose, and so is Book
+  option: no option booking is discoverable or proposable.
 
 ## Strategies
 
@@ -577,18 +605,35 @@ The sensitivities are the option model's own; Risk reports keep theirs.
   single-axis dual `vega` and `relativeVega` analytics, parallel portfolio
   surface shocks (`vega` and `relativeVega`), additive/multiplicative volatility
   stress layers and volatility-layered `PriceSteps` refresh are implemented.
-  Scheduled close-triggered fitting (Phase B) is merged on `master` via PR #466
-  ([D521](decisions.md#d521--scheduled-close-triggered-volatility-surface-fitting-sweeps),
-  not yet deployed). Sticky-moneyness dynamics,
-  model-parameter vegas and interpolated values for unsettled series remain
-  planned increments in
+  Scheduled close-triggered fitting (Phase B,
+  [D521](decisions.md#d521--scheduled-close-triggered-volatility-surface-fitting-sweeps))
+  and sticky-moneyness volatility dynamics plus opt-in option volatility P&L
+  attribution (Increment 3,
+  [D522](decisions.md#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution))
+  are merged on `master` (PR #462 / PR #466; not yet deployed). Per-slice
+  parallel shocks and model-parameter (`a`, `b`, `c`) vegas and stress layers
+  (Increment 5,
+  [D528](decisions.md#d528--model-parameter-and-per-slice-volatility-surface-vegas))
+  are merged on `master` (not yet deployed). Curve volatility term structures,
+  opt-in ATM (`k = 0`) curve-to-surface bindings, HRCO unified curve marks,
+  lifted portfolio-wide pinning, and Joint Risk volatility axes /
+  `surfaceVolatility` scenarios (Increment 8 Slice 8A,
+  [D537](decisions.md#d537--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a))
+  are implemented on the local integration under review
+  (pending review and merge; not yet deployed). SVI/arbitrage checks
+  (Increment 6), interpolated values for unsettled/OTC series (Increment 7), and
+  extrinsic gas storage / thermal tolling `Side` pricers (Increment 8 Slices
+  8B–8C) remain planned increments in
   [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects)
   ([design](superpowers/specs/2026-12-01-vol-surface-market-objects-design.md)).
   Strategies on one expiry and their
   payoff are analysed and drawn (D409); strategies across expiries, futures
   legs, saved strategies and booking a strategy in one action remain. The shared valuation layer
   supports held calibrated-series IV, opt-in bound surface anchor IV (D514),
-  parallel additive/multiplicative surface shocks (D518, merged on `master`) and
+  parallel additive/multiplicative surface shocks (D518, merged on `master`),
+  smooth-model sticky-moneyness transport (D522, merged on `master`), per-slice
+  and model-parameter shifts (D528, merged on `master`), curve-vol monthly
+  buckets and ATM (`k = 0`) coordinates (D537, on local branch), and
   weighted-node shocks with explicit annualized-volatility units. See
   [valuation layers](valuation-context-layers.md).
 - **Tick-sized risk bumps.** Parametric VaR and the PCA hybrid bump futures by
@@ -644,3 +689,30 @@ The sensitivities are the option model's own; Risk reports keep theirs.
   in continuous integration has not yet been observed for this change.
 - **Realized P&L.** Exercised value moves into the linked future's execution P&L; no
   separate realized lifecycle P&L or paid-premium lifecycle record exists.
+
+
+## Curve risk settings integration (D551)
+
+See [curve risk settings](curve-risk-settings.md) for the versioned configured
+price contract, model-step sizing, existing curve-edit authority, retained worker
+receipts and compatibility rules. Publication and deployment are separate steps.
+The [delivery status](plan.md#curve-owned-shock-defaults-d502) distinguishes this
+local increment from merged capabilities and remaining consumer work.
+
+New interactive fit and strategy selections use `option_sensitivities_configured_v1`
+with curve settings and explicit numerical tolerances. Fits first prepare native
+prices in bounded per-underlying reads at one cutoff, then admit the unchanged
+receipts with that context. The worker reproduces their model steps and retains
+actual native bumps in the surface's sensitivity provenance. Settings edits after
+admission do not alter queued fits. The ordinary legacy tick/model-step option
+contract and existing saved close-sweep selections remain executable unchanged.
+
+The **Advanced price shock overrides** table reads each exact native factor's
+configured state, effective bump, unit and declared model resolution. Selecting a
+row allows an explicit absolute override or **Reset to configured**. Missing
+settings stay visible; neither review nor reset invents a size. Calibration
+validates the complete selection again and lost acknowledgements retry the
+original admitted command. Historical views expose retained receipts read-only.
+Strategy setup identifies the exact published volatility-definition owner;
+configured strategy analysis resolves its current-at-cutoff policy and records
+that source separately from its native price settings.

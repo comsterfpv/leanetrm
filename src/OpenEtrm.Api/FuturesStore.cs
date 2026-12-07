@@ -23,12 +23,14 @@ public sealed record FuturesStatusRequest(Guid OperationId);
 public sealed record FuturesBlotterView(string? Mode,ImmutableArray<Guid> BookIds,ImmutableArray<Guid> PortfolioIds,
     ImmutableArray<string> GroupBy,ImmutableArray<string> Measures,string? PivotConvention,string? PriceNumericalPolicy=null);
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
-public sealed record FuturesBlotterRequest(FuturesReadRequest Context,FuturesBlotterView View);
+public sealed record FuturesBlotterRequest(FuturesReadRequest Context,FuturesBlotterView View,
+    [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] FxReportingSelection? ReportingFx=null);
 
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
-public sealed record TradingWorkspaceRequest(FuturesReadRequest Context,FuturesBlotterView View,string? BookingCatalog=null,ImmutableArray<FuturesBlotterView> Summaries=default,bool Progressive=false);
+public sealed record TradingWorkspaceRequest(FuturesReadRequest Context,FuturesBlotterView View,string BookingCatalog,ImmutableArray<FuturesBlotterView> Summaries=default,bool Progressive=false,
+    [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] FxReportingSelection? ReportingFx=null);
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
-public sealed record TradingWorkspaceStreamRequest(FuturesReadRequest Context,FuturesBlotterView View,string? BookingCatalog=null,ImmutableArray<FuturesBlotterView> Summaries=default);
+public sealed record TradingWorkspaceStreamRequest(FuturesReadRequest Context,FuturesBlotterView View,string BookingCatalog,ImmutableArray<FuturesBlotterView> Summaries=default);
 
 public sealed partial class FuturesStore(PreviewDatabase database)
 {
@@ -166,6 +168,122 @@ public sealed partial class FuturesStore(PreviewDatabase database)
             ImmutableArray<JsonObject> rows=[..priced["holdings"]!.AsArray().Select(n=>n!.DeepClone().AsObject())];
             if(!rows.IsEmpty)yield return rows;
         }
+    }
+    internal sealed record ValuedFuturesPosition(
+        Guid TradeId,
+        string TradeReference,
+        Guid BindingId,
+        Guid BookId,
+        string BookName,
+        Guid PortfolioId,
+        string PortfolioName,
+        Guid DefinitionRevisionId,
+        Guid? ObservationSeriesId,
+        string ExchangeCode,
+        string ProductCode,
+        string FuturesSeriesCode,
+        string CommodityCode,
+        string CurveCode,
+        Guid ContractId,
+        DateOnly DeliveryFrom,
+        DateOnly DeliveryTo,
+        ExactDecimal SignedLots,
+        ExactDecimal ExecutionPrice,
+        string CurrencyCode,
+        string CurrencyDisplayCode,
+        FuturesMarketBinding Binding,
+        FuturesHolding? Holding,
+        string? UnavailableReason);
+
+    internal sealed record ValuedFuturesSnapshot(
+        ImmutableArray<JsonElement> Books,
+        ImmutableDictionary<Guid,(PreviewData Data,InputFrame Frame)> Inputs,
+        ImmutableDictionary<Guid,PreviewData> Sources,
+        ImmutableArray<ValuedFuturesPosition> Positions);
+
+    internal async Task<ValuedFuturesSnapshot> ReadValuedPositions(
+        NpgsqlConnection connection,
+        PreviewData data,
+        InputFrame frame,
+        ImmutableArray<Guid> bookIds,
+        ImmutableArray<Guid> portfolioIds,
+        CancellationToken ct)
+    {
+        var view=new FuturesBlotterView("trades",bookIds.IsDefault?[]:bookIds,portfolioIds.IsDefault?[]:portfolioIds,[],[],null);
+        var scope=await Scope(connection,data,frame,view,ct);
+        var (books,_,_,_,resolved)=scope;
+        var rows=resolved.Rows;var trades=resolved.Trades;
+        var unvalued=ImmutableDictionary.CreateBuilder<CurveRequest,string>();
+        foreach(var market in trades.SelectMany(t=>t.Instruments.Select(p=>FuturesExecution.Require(p).MarketBinding.Market))
+            .Where(m=>!scope.Inputs.ContainsKey(m.Curve.Revision.RevisionId)).Distinct())
+            unvalued.Add(market,"market_inputs_missing");
+        var priced=new Dictionary<(Guid TradeId,Guid BindingId),FuturesHolding>();
+        foreach(var source in scope.Inputs.Values)
+        {
+            var sourceTrades=InSource(trades,source.Data.DefinitionRevision);
+            var snapshot=source.Data.Snapshot(source.Frame);
+            var qualified=ValuationStatus.BuildValued(held=>source.Data.Model.Build(snapshot,held),
+                sourceTrades.SelectMany(t=>t.Instruments.Select(p=>FuturesExecution.Require(p).MarketBinding.Market)).Distinct().ToImmutableArray());
+            foreach(var failure in qualified.Unvalued)unvalued.Add(failure.Key,failure.Value);
+            bool Valued(TradeInstrument position)=>!qualified.Unvalued.ContainsKey(FuturesExecution.Require(position).MarketBinding.Market);
+            if(qualified.Build is not {} build)continue;
+            foreach(var holding in FuturesHoldings.Price([..sourceTrades.Where(t=>t.Instruments.Any(Valued))
+                .Select(t=>t.Instruments.All(Valued)?t:new Trade(t.Id,t.BookId,[..t.Instruments.Where(Valued)],t.Booking))],snapshot,build,manifest.FuturesConvention))
+                priced.Add((holding.TradeId,holding.BindingId),holding);
+        }
+
+        PreviewData Source(DefinitionRevision revision)=>resolved.Sources[revision.RevisionId];
+        PreviewData References(ReferenceRevision revision)=>resolved.Sources.Values.FirstOrDefault(d=>d.ReferenceRevision==revision)
+            ??throw Error("reference_pin_mismatch","The holding requires its exact reference inputs.");
+        var bookById=books.ToDictionary(b=>b.Id("id"));
+        var result=ImmutableArray.CreateBuilder<ValuedFuturesPosition>();
+        foreach(var trade in trades)
+        {
+            var bookRow=bookById[trade.BookId];
+            var bookName=bookRow.Text("name");
+            var portfolioId=bookRow.Id("portfolio_id");
+            var portfolioName=bookRow.Text("portfolio");
+            foreach(var position in trade.Instruments)
+            {
+                var execution=FuturesExecution.Require(position);
+                var side=execution.MarketBinding;
+                var row=rows.Single(r=>r.Id("trade_id")==trade.Id&&r.Id("binding_id")==position.Id);
+                var src=Source(side.Contract.Key.Revision);
+                var refs=References(side.Quote.Currency.Revision);
+                var seriesRef=One(refs.ReferenceRows("futures_series","code",side.Series.Key.Code));
+                var productRef=One(refs.ReferenceRows("futures_products","code",seriesRef.Text("product_code")));
+                var currencyRef=One(refs.ReferenceRows("currencies","code",side.Quote.Currency.Code));
+                Guid? obsSeriesId=null;
+                try { obsSeriesId=side.Instrument.SettlementSource(side,side.Market.Curve,src.Model).ObservationSeries.Id; }
+                catch(MarketDataException) { }
+                result.Add(new(
+                    trade.Id,
+                    TradingReference.Trade(row),
+                    position.Id,
+                    trade.BookId,
+                    bookName,
+                    portfolioId,
+                    portfolioName,
+                    side.Contract.Key.Revision.RevisionId,
+                    obsSeriesId,
+                    productRef.Text("exchange_code"),
+                    productRef.Text("code"),
+                    side.Series.Key.Code,
+                    productRef.Text("commodity_code"),
+                    side.Market.Curve.Code,
+                    side.Contract.Key.Id,
+                    side.Contract.DeliveryFrom,
+                    side.Contract.DeliveryTo,
+                    ExactDecimal.Parse(row.Text("lots")),
+                    execution.ExecutionPrice.Value,
+                    side.Quote.Currency.Code,
+                    currencyRef.Text("display_code"),
+                    side,
+                    priced.GetValueOrDefault((trade.Id,position.Id)),
+                    unvalued.GetValueOrDefault(side.Market)));
+            }
+        }
+        return new(books,scope.Inputs,resolved.Sources,result.ToImmutable());
     }
     // A futures read's books, view and held trades, before any is valued.
     internal sealed record HeldScope(ImmutableArray<JsonElement> Books,FuturesBlotterView? View,ImmutableArray<BlotterDimension> Dimensions,
@@ -335,13 +453,13 @@ public sealed partial class FuturesStore(PreviewDatabase database)
             throw Error("futures_execution","Execution and selected market date must be in the retained trading interval, with execution no later than the market date.");
         TradeAnnotations.ValidateShape(body.TraderId,body.TraderRevision,body.Memo);
         var brokers=new ExecutionBrokerSubmission(body.ClearingBrokerId,body.ClearingBrokerRevision,body.ExecutingBrokerId,body.ExecutingBrokerRevision,body.PositionEffect);
-        await using var command=brokers.Command(connection,"SELECT security.book_futures_with_parties($1,$2,$3,$4,$5,$6,$7,$8,$9::numeric,$10::numeric,$11,$12,$13,$14,$15::jsonb)::text",
+        await using var command=brokers.Command(connection,
             "SELECT security.book_futures_with_brokers($1,$2,$3,$4,$5,$6,$7,$8,$9::numeric,$10::numeric,$11,$12,$13,$14,$15::jsonb,$16::jsonb)::text",
             manifest.CatalogId,body.OperationId,body.BookId,data.DefinitionRevision.RevisionId,body.Curve!,body.ContractId,frame.At,DBNull.Value,
             execution.Lots(position.Quantity).ToString(),execution.ExecutionPrice.Value.ToString(),body.Convention!,DBNull.Value,DBNull.Value,body.Memo is {} memo?memo:DBNull.Value,TradeParties.Submitted(body.LegalEntityId,body.LegalEntityRevision,body.CounterpartyId,body.CounterpartyRevision));
         var outcome=JsonSerializer.Deserialize<JsonElement>((string)(await command.ExecuteScalarAsync(ct))!);
         // The booking determines its commissions in the same transaction; a retry returns what the first one recorded.
-        if(!brokers.IsAbsent)await CommissionDeterminations.Determine(connection,manifest.CatalogId,body.OperationId,outcome.Id("tradeId"),CommissionDeterminations.Booking,ct);
+        await CommissionDeterminations.Determine(connection,manifest.CatalogId,body.OperationId,outcome.Id("tradeId"),CommissionDeterminations.Booking,ct);
         return outcome;
     }
     public async Task<JsonElement> Status(NpgsqlConnection connection,Guid operation,CancellationToken ct)

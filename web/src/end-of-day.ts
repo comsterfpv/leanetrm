@@ -1,4 +1,5 @@
 import {renderRegularTable} from './regular-table.js';
+import {friendly} from './market-view.js';
 
 type Work={jobId:string;name:string;state:string;action?:string;actions?:string[];scanned?:boolean;outcome?:string|null;error?:string|null;dispatch?:{reason:string;worker:string;observedAt:string}|null};
 type Session={session:string;name:string;businessDate:string;dueAt:string|null;closeId:string|null;closeState:string;configurationState:string;processingState:string;issues:number;exceptions:{action:string;state:string;reason:string|null}[];enrollments:Work[];tasks:Work[]};
@@ -8,7 +9,7 @@ const labels:Record<string,string>={recorded:'Prices recorded',missing:'Close ov
  not_enrolled:'No sweep enrolled',awaiting_close:'Waiting for close',attention:'Needs attention',review_required:'Review required',pending:'Processing pending',assessed:'Enrolled scope assessed',
  owner_permission_missing:'Owner or delegation needs permission',worker_permission_missing:'Worker needs permission',
  'futures.margin':'Futures margin','option.expiry':'Option expiry','swap.determine':'Swap determination',manual:'Manual action',review:'Review proposal',automatic:'Executed'};
-const label=(v:string)=>labels[v]??v.replaceAll('_',' ');
+const label=(v:string)=>labels[v]??friendly(v);
 const el=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
 
 export function setupEndOfDay(host:HTMLElement,o:{api:<T>(path:string,body?:unknown)=>Promise<T>;act:(w:()=>Promise<void>)=>Promise<void>;busy:()=>boolean;identity:()=>string;instant:(at:string)=>string;openJobs:()=>void}){
@@ -16,9 +17,9 @@ export function setupEndOfDay(host:HTMLElement,o:{api:<T>(path:string,body?:unkn
  host.classList.add('eod-page');
  const hero=el('div');hero.className='eod-hero';
  const intro=el('div'),kicker=el('p','OPERATIONS / DAILY CLOSE');kicker.className='eod-kicker';
- intro.append(kicker,el('h2','Bring the day into focus.'),el('p','Recorded prices. Enrolled processing. Every exception in sight.'));
+ intro.append(kicker,el('h2','End-of-day close & processing'),el('p','Recorded closes, enrolled sweeps, scheduled tasks and exceptions by business day.'));
  const stamp=el('p','Choose a business day to inspect the close sessions.');stamp.className='eod-stamp';intro.append(stamp);
- const orb=el('div');orb.className='eod-orbit';orb.setAttribute('aria-hidden','true');orb.append(el('span','EOD'));hero.append(intro,orb);
+ hero.append(intro);
  const form=el('form');form.className='eod-controls card';
  const dateLabel=el('label','Business day'),date=el('input');date.type='date';date.required=true;date.dataset.eod='date';dateLabel.append(date);
  const refresh=el('button','Inspect day');refresh.type='submit';refresh.dataset.eod='inspect';

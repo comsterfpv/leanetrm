@@ -127,6 +127,23 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
           and discovery['swaps.book_v1']['effect'] == 'requires_user_approval'
           and discovery['admin.update_v1']['effect'] == 'requires_user_approval'
           and discovery['swaps.catalog_v1']['effect'] == 'read_or_preview')
+    _, contract, _ = ask(
+        [
+            (
+                "discover_page_operations",
+                {"page": "blotter", "operation": "trading.workspace_v1"},
+            )
+        ]
+    )
+    workspace_read = contract[0]["operations"][0]["input"]["body"]
+    catalog = workspace_read["properties"]["bookingCatalog"]
+    check(
+        "the Blotter workspace read requires a booking catalog and offers its two catalogs",
+        "bookingCatalog" in workspace_read["required"]
+        and catalog["type"] == "string"
+        and catalog.get("values") == ["directory", "priced_contracts"]
+        and not catalog.get("nullable"),
+    )
     check('only the admitted application, agent and page guidance reaches the provider',
           calls[0]['system'][0]['text'] == application + '\n\nSynthetic agent instructions.\n\n' + prompt['instructions'])
     check('tool guidance is explicitly configured and absent guidance remains empty',
@@ -170,7 +187,44 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
           and pending_calls[1]['system'][0]['text'].startswith(application + '\n\n')
           and next(t['description'] for t in pending_calls[1]['tools'] if t['name'] == 'navigate') == '')
 
-    for page in ('dashboard', 'vol_surfaces', 'facility_outlook', 'facility_trades', 'curve_definitions'):
+    # Installation settings narrow the assistant globally and page by page; a turn keeps the settings it was asked under (D549).
+    settings_path = 'settings/ai/page-settings'
+    trader.call(settings_path, expected=403)
+    settings_directory = admin.call(settings_path)
+    check('the settings directory lists every tool, the application and each page with its own operations',
+          set(tools) <= set(settings_directory['tools']) and settings_directory['scopes'][0]['id'] == 'application'
+          and any(o['id'] == 'admin.update_v1' and o['effect'] == 'proposal' for s in settings_directory['scopes'] if s['id'] == 'users_access' for o in s['operations'])
+          and settings_directory['configuration']['settings'] == [])
+    for scope, bad in (('users_access', {'reads': 'maybe'}), ('users_access', {'operations': {'swaps.book_v1': 'deny'}}),
+                       ('nowhere', {}), ('application', {'tools': {'no_such_tool': 'deny'}}), ('application', {'other': 'deny'})):
+        assert admin.call(settings_path + '/save', {'operationId': str(uuid4()), 'scope': scope, 'expectedVersion': 0, 'settings': bad}, expected=422)['code'] == 'page_setting_input', (scope, bad)
+    check('settings name only allow or deny for a scope, tool or operation the application offers', True)
+    denial = {'operationId': str(uuid4()), 'scope': 'users_access', 'expectedVersion': 0, 'settings': {'operations': {'admin.update_v1': 'deny'}, 'tools': {'navigate': 'deny'}}}
+    saved_setting = admin.call(settings_path + '/save', denial)
+    check('a page setting saves one immutable version and a retry returns it', saved_setting['version'] == 1 and admin.call(settings_path + '/save', denial) == saved_setting)
+    check('stale settings versions refuse',
+          admin.call(settings_path + '/save', {**denial, 'operationId': str(uuid4()), 'settings': {}}, expected=409)['code'] == 'page_setting_version_conflict')
+    admin.call(settings_path + '/save', {'operationId': str(uuid4()), 'scope': 'application', 'expectedVersion': 0, 'settings': {'page': 'deny'}})
+    admin.call(settings_path + '/save', {'operationId': str(uuid4()), 'scope': 'users_access', 'expectedVersion': 1,
+                                         'settings': {**denial['settings'], 'page': 'allow'}})
+    narrowed, narrowed_results, narrowed_calls = ask([('discover_page_operations', {'page': 'users_access', 'operation': None}),
+        ('propose_page_action', {'operation': 'admin.update_v1', 'inputJson': '{"body":{},"parameters":{}}'}),
+        ('read_workspace_page', {'page': 'risk_jobs'})])
+    offered = {o['id'] for o in narrowed_results[0]['operations']}
+    check('a page denial, a page operation denial and a page tool denial narrow the turn asked from that page',
+          'admin.create_v1' in offered and 'admin.update_v1' not in offered
+          and narrowed_results[1]['code'] == 'page_setting_denied' and narrowed_results[2]['code'] == 'page_setting_denied'
+          and 'navigate' not in {t['name'] for t in narrowed_calls[0]['tools']})
+    check('the turn pins each configured scope at its exact version',
+          query(f"SELECT string_agg(scope||':'||version,',' ORDER BY scope) FROM assistant.turn_page_setting_pins WHERE turn_id='{narrowed['id']}';") == 'application:1,users_access:2')
+    admin.call(settings_path + '/save', {'operationId': str(uuid4()), 'scope': 'application', 'expectedVersion': 1, 'settings': {}})
+    admin.call(settings_path + '/save', {'operationId': str(uuid4()), 'scope': 'users_access', 'expectedVersion': 2, 'settings': {}})
+    cleared, cleared_results, cleared_calls = ask([('discover_page_operations', {'page': 'users_access', 'operation': None})])
+    check('cleared settings inherit again: the agent and permissions alone bound the next turn',
+          'admin.update_v1' in {o['id'] for o in cleared_results[0]['operations']} and 'navigate' in {t['name'] for t in cleared_calls[0]['tools']}
+          and query(f"SELECT string_agg(scope||':'||version,',' ORDER BY scope) FROM assistant.turn_page_setting_pins WHERE turn_id='{narrowed['id']}';") == 'application:1,users_access:2')
+
+    for page in ('dashboard', 'rec_inventory', 'facility_outlook', 'facility_trades', 'curve_definitions'):
         admin.call(prompt_path + '/save', {'operationId': str(uuid4()), 'page': page, 'expectedVersion': 0, 'instructions': 'Synthetic identity-only guidance.'})
         identity_turn, identity_results, _ = ask([('read_page_digest', {'mode': 'overview'}), ('read_current_page', {})], page=page)
         check(page + ' admits an empty report and pins guidance without inventing widget values',
@@ -180,6 +234,29 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
               and identity_results[0]['result']['pageStateSource'] == 'question'
               and identity_results[0]['result']['coverage'] == 'identity_and_selection'
               and identity_results[0]['result']['targets'] == [] and identity_results[1]['code'] == 'page_not_supported')
+    # Vol surfaces and Options are read and opened; Surface definitions is read where it is shown; their commands are proposals (D550).
+    _, surface_results, _ = ask([('read_workspace_page', {'page': 'vol_surfaces'}), ('read_workspace_page', {'page': 'vol_surface_definitions'}),
+                                 ('discover_page_operations', {'page': 'options', 'operation': None}), ('navigate', {'page': 'options', 'target': None})],
+                                page='vol_surfaces')
+    surface_ids = {o['id']: o['effect'] for o in surface_results[0]['operations']}
+    option_ids = {o['id']: o['effect'] for o in surface_results[2]['operations']}
+    check('Vol surfaces is read with its own operations and a target, and a fit is a proposal',
+          surface_ids.get('vol-surfaces.read_v1') == 'read_or_preview' and 'target' in surface_results[0]
+          and {'id': 'vol-surfaces.fit_v1', 'page': 'vol_surfaces', 'effect': 'proposal'} in next(
+              s for s in admin.call(settings_path)['scopes'] if s['id'] == 'vol_surfaces')['operations'])
+    check('Surface definitions is read where it is shown and issues no target',
+          'vol-surface-definitions_v1' in {o['id'] for o in surface_results[1]['operations']} and 'target' not in surface_results[1])
+    check('an option booking is a proposal the person approves, retired event routes are not offered, and Options opens',
+          option_ids.get('options.book_v1') == 'requires_user_approval'
+          and not any('options.' + name + '_v1' in option_ids for name in ('exercise', 'assignment', 'instruction', 'expiry'))
+          and option_ids.get('options.positions_v1') == 'read_or_preview' and surface_results[3].get('target', {}).get('page') == 'options')
+    admin.call(settings_path + '/save', {'operationId': str(uuid4()), 'scope': 'options', 'expectedVersion': 0, 'settings': {'proposals': 'deny'}})
+    _, closed_results, _ = ask([('discover_page_operations', {'page': 'options', 'operation': None})], page='vol_surfaces')
+    check("an installation closes a page's proposals and keeps its reads",
+          not any(o['effect'] == 'requires_user_approval' for o in closed_results[0]['operations'])
+          and 'options.positions_v1' in {o['id'] for o in closed_results[0]['operations']})
+    admin.call(settings_path + '/save', {'operationId': str(uuid4()), 'scope': 'options', 'expectedVersion': 1, 'settings': {}})
+
     # Risk names the view it shows (D392): a report naming none is refused before admission, and the page read and digest name it.
     unnamed = owner.call('assistant/turns/ask', {'operationId': str(uuid4()), 'conversationId': None, 'agentId': agent['id'], 'version': 1,
                                                  'question': 'Which Risk view is this?', 'pageReport': {'page': 'risk_jobs', 'selection': {}},
@@ -231,6 +308,59 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
                                    page='blotter_new_swap')
     check('a workspace-issued New swap handle can be presented without a command', entry_plan_results[1].get('status') == 'presented')
 
+    _, option_results, _ = ask(
+        [("read_workspace_page", {"page": "blotter_new_option"})],
+        page="blotter_new_option",
+    )
+    option_operations = {op["id"] for op in option_results[0]["operations"]}
+    check(
+        "New futures option discovers its listed-series read and no booking, amendment or lifecycle command",
+        option_operations == {"options.catalog_v1"}
+        and option_results[0].get("target") == "n1",
+    )
+    option_terms = [
+        ("option.series", "Call 3"),
+        ("option.side", "buy"),
+        ("option.lots", "2"),
+        ("option.premium", "0.25"),
+        ("option.premiumPaymentDate", "2026-10-23"),
+        ("option.premiumStyle", "premium_paid_up_front"),
+    ]
+    option_plan = json.dumps(
+        [{"kind": "go", "target": "n1"}]
+        + [
+            {
+                "kind": "fill",
+                "page": "blotter_new_option",
+                "field": field,
+                "value": value,
+            }
+            for field, value in option_terms
+        ]
+        + [{"kind": "pause", "page": "blotter_new_option"}]
+    )
+    option_requests = [
+        ("read_workspace_page", {"page": "blotter_new_option"}),
+        ("present_walkthrough", {"planJson": option_plan}),
+    ]
+    _, option_filled, _ = ask(
+        option_requests,
+        page="blotter_new_swap",
+        question="Fill unsaved option ticket"
+        + "".join(
+            f"\nSet {field} = {json.dumps(value)}" for field, value in option_terms
+        ),
+    )
+    check(
+        "explicitly stated option terms are presented on the New futures option page and recorded without a command",
+        option_filled[1].get("status") == "presented"
+        and option_filled[1].get("businessEffect") == "none",
+    )
+    _, option_unstated, _ = ask(
+        option_requests, page="blotter_new_swap", question="Buy two of the calls for me."
+    )
+    check('option terms the question does not state fill nothing', option_unstated[1].get('code') == 'walkthrough_fill_requires_explicit_terms')
+
     command = {'operation': 'admin.update_v1', 'inputJson': json.dumps({'body': {'operationId': str(uuid4()), 'id': target['id'], 'expectedVersion': target['version'],
                 'name': 'Synthetic authorized prompt editor', 'enabled': True, 'roles': ['assistant_prompt_editor']}, 'parameters': {}})}
     refusal_turn, results, _ = ask([('read_page_operation', command)])
@@ -272,9 +402,9 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
           controls['text'].endswith('Screen controls only. Financial values were not read.')
           and controls['coverage'] == 'controls' and controls['pageStateSource'] == 'question'
           and 'Positions:' not in controls['text'] and 'Totals:' not in controls['text']
-          and [t['label'] for t in controls['targets']] == ['Blotter', 'New trade', 'New futures trade', 'New swap']
+          and [t['label'] for t in controls['targets']] == ['Blotter', 'New trade', 'New futures trade', 'New swap', 'New futures option trade']
           and all('tradeId' not in json.dumps(t) for t in controls['targets'])
-          and len(controls['screens']) == 4)
+          and len(controls['screens']) == 5)
     controls_plan = [{'kind': 'go', 'target': 'n4'}, {'kind': 'pause', 'page': 'blotter_new_swap'}]
     _, controls_presented, _ = ask([('read_page_digest', {'mode': 'controls'}), ('present_walkthrough', {'planJson': json.dumps(controls_plan)})], report=digest_report)
     check('controls metadata alone can open the native entry page without redundant discovery', controls_presented[1].get('status') == 'presented')
@@ -336,6 +466,28 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
             knowledge={'mode': 'retained', 'contextId': retained_context, 'frameId': retained_frame['id']})
         check('a retained-context digest keeps the pre-correction server values',
               retained_digest[0]['result']['text'].split('Status:', 1)[1] == pinned_lines)
+        option_knowledge={'mode':'retained','contextId':retained_context,'frameId':retained_frame['id']}
+        option_body={'snapshotId':retained_frame['id'],'convention':'futures_option_premium_v1',
+                     'knowledgeMode':'retained','contextId':retained_context}
+        option_input=lambda body: {'operation':'options.catalog_v1','inputJson':json.dumps({'body':body,'parameters':{}})}
+        option_turn, historical_option, _ = ask([('read_page_operation',option_input(option_body))],
+                                               page='blotter_new_option',knowledge=option_knowledge)
+        direct_option=owner.call('options/catalog',option_body)
+        check('option catalog uses the exact retained frame and context with no historical booking',
+              historical_option[0].get('operation')=='options.catalog_v1' and historical_option[0]['knowledge']=='pinned'
+              and historical_option[0]['data']==direct_option and not direct_option['canBook']
+              and option_turn['context']['contextId']==retained_context)
+        # D550: the Options page's own positions read runs at the question's retained context, as the page reads it.
+        positions_body={'context':option_body,'model':'smile_quadratic_log_moneyness_v1'}
+        _, held_options, _ = ask([('read_page_operation',{'operation':'options.positions_v1','inputJson':json.dumps({'body':positions_body,'parameters':{}})})],
+                                 page='options',knowledge=option_knowledge)
+        check('option positions are read on the Options page at the exact retained context',
+              held_options[0].get('knowledge')=='pinned' and held_options[0]['data']==owner.call('options/positions',positions_body))
+        for key,value in [('snapshotId',str(uuid4())),('contextId',str(uuid4())),('knowledgeMode','current')]:
+            _, wrong, _ = ask([('read_page_operation',option_input({**option_body,key:value}))],
+                              page='blotter_new_option',knowledge=option_knowledge)
+            check('option catalog refuses changed '+key+' instead of escaping the pinned context',
+                  wrong[0].get('code')=='operation_context_mismatch')
         _, refusal_digest, _ = ask([('read_page_digest', {'mode': 'overview'})], report={'page': 'jobs', 'selection': {'view': 'jobs', 'job': None, 'page': 0, 'before': None}},
             knowledge={'mode': 'retained', 'contextId': retained_context, 'frameId': None})
         check('digest retains the underlying current-only job refusal', refusal_digest[0]['code'] == 'jobs_current_only')
@@ -368,6 +520,45 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
     check('one assistant turn reads nine independent selected report inputs without inheriting browser transport state',
           [result.get('data',{}).get('id') for result in report_results]==[job['id'] for job in risk_jobs]
           and query(f"SELECT context_id IS NULL AND pins IS NULL FROM assistant.turns WHERE id='{report_turn['id']}';")=='t')
+    # A read may name one part of its result: a member by path, or a window of a list's rows. A path that leads nowhere and a
+    # proposal that names a part are refused. On P&L explain the saved report directory is read; a report not held is refused.
+    listed={'operation':'portfolio.risk.jobs_v1'}
+    def part(value):return {**listed,'inputJson':json.dumps({'body':None,'parameters':{},**({} if value is None else {'part':value})})}
+    _,part_results,_=ask([('read_page_operation',part(None))],state=risk_agent,report={'page':'risk_jobs','selection':{'view':'reports'}},operational=True,timeout=90)
+    whole=part_results[0]['data'];rows_at=[] if isinstance(whole,list) else [next(key for key,value in whole.items() if isinstance(value,list) and len(value)>=2)]
+    rows=whole if isinstance(whole,list) else whole[rows_at[0]];assert len(rows)>=2,whole
+    _,part_results,_=ask([('read_page_operation',part({'path':rows_at,'offset':1,'limit':1})),('read_page_operation',part({'path':[*rows_at,0]})),
+        ('read_page_operation',part({'path':['synthetic-absent']})),('read_page_operation',part({'path':[*rows_at,0,'id'],'limit':1})),
+        ('read_page_operation',part({'path':rows_at,'sort':'id'})),
+        ('read_page_operation',{'operation':'portfolio.pnl.saved_v1','inputJson':json.dumps({'body':None,'parameters':{}})}),
+        ('read_page_operation',{'operation':'portfolio.pnl.saved.id_v1','inputJson':json.dumps({'body':None,'parameters':{'id':str(uuid4())}})}),
+        ('read_page_operation',{'operation':'portfolio.pnl.saved.id.summary_v1','inputJson':json.dumps({'body':None,'parameters':{'id':str(uuid4())}})})],
+        state=risk_agent,report={'page':'risk_jobs','selection':{'view':'pnl_explain'}},operational=True,timeout=90)
+    check('a read returns the named window of a list and the named row exactly as the whole result holds them',
+          part_results[0].get('data')==rows[1:2] and part_results[0].get('part')=={'path':rows_at,'offset':1,'rows':1,'count':len(rows)} and part_results[0].get('resultReadAt')
+          and part_results[1].get('data')==rows[0] and part_results[1].get('part')=={'path':[*rows_at,0]})
+    check('a path that leads nowhere, a window on a single value and a part member the read does not take are refused',
+          all('data' not in result for result in part_results[2:5]))
+    check('the assistant lists saved P&L reports from P&L explain and is refused a full report or summary the person does not hold',
+          isinstance(part_results[5].get('data',{}).get('reports'),list) and 'data' not in part_results[6] and 'data' not in part_results[7])
+    # Under a smaller tool result limit the same read is answered by its outline, and its parts are then read one at a time.
+    policy=next(p['current'] for p in owner.call('settings/operating-policies')['policies'] if p['kind']=='assistant')
+    reduced=owner.call('settings/operating-policies',{'operationId':str(uuid4()),'kind':'assistant','expectedVersion':policy['version'],
+        'values':{**policy['values'],'toolResultBytes':max(1024,len(json.dumps(whole,separators=(',',':'))))}})
+    try:
+        _,small_results,_=ask([('read_page_operation',part(None)),('read_page_operation',part({'path':[*rows_at,1,'id']})),('read_page_operation',part({'path':rows_at,'offset':0,'limit':len(rows)}))],
+            state=risk_agent,report={'page':'risk_jobs','selection':{'view':'reports'}},operational=True,timeout=90)
+    finally:
+        owner.call('settings/operating-policies',{'operationId':str(uuid4()),'kind':'assistant','expectedVersion':reduced['version'],'values':policy['values']})
+    assert small_results[0].get('outline'),(small_results[0],len(json.dumps(whole)))
+    outline=small_results[0]['outline']
+    for step in rows_at:outline=outline['members'][step]
+    check('a result over the turn limit is answered by an outline of its kinds, counts and sizes, with no data',
+          small_results[0].get('data',0) is None and small_results[0]['limits']['bytes']==reduced['values']['toolResultBytes'] and outline.get('kind')=='list' and outline.get('count')==len(rows) and 'id' in outline['rows']['members']
+          and rows[1]['id'] not in json.dumps(small_results[0]))
+    check('one member of the outlined result is then read exactly, and a window still too large is outlined in turn',
+          small_results[1].get('data')==rows[1]['id'] and small_results[2].get('data',0) is None and small_results[2]['outline']['count']==len(rows)
+          and small_results[2]['part']=={'path':rows_at,'offset':0,'rows':len(rows),'count':len(rows)})
     # A proposal's delegation can end while its ordinary command waits, without any role or epoch change. The final
     # guard must then roll back both the account mutation and the approval receipt rather than commit under the
     # human's lasting role. A term set to end on the clock before the request is sent can end before the first guard,

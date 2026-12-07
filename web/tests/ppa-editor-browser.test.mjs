@@ -55,7 +55,7 @@ test('the PPA cards are separate: none is nested inside the market inputs card',
 
 test('a PPA refusal names each affected trade, by its exact identifier when no reference was sent',{skip:!browserAvailable,timeout:browserTestTimeout},async()=>{
  await fixture(async evaluate=>{
-  await evaluate("window.refusal={code:'ppa_definition_revision',message:'No valuation',affectedBindings:[{tradeId:'6abf2a03-43a5-416c-aa17-098fa45830a2',reason:'ppa_definition_revision'},{tradeId:'4045f650-79fe-4970-b8f8-1c705d02d1c0',tradeReference:'TR-000007',reason:'ppa_terms'}]};click('ppa-book-value')");
+  await evaluate("window.refusal={code:'ppa_definition_revision',message:'No valuation',affectedBindings:[{tradeId:'6abf2a03-43a5-416c-aa17-098fa45830a2',reason:'ppa_definition_revision'},{tradeId:'4045f650-79fe-4970-b8f8-1c705d02d1c0',tradeReference:'TR-000007',reason:'missing_curve_view'}]};click('ppa-book-value')");
   assert.deepEqual(await evaluate("[...document.querySelectorAll('#ppa-error tbody tr')].map(tr=>tr.cells[0].textContent)"),['6abf2a03-43a5-416c-aa17-098fa45830a2','TR-000007']);
  });
 });
@@ -140,9 +140,10 @@ test('a saved PPA the Blotter takes over reads no catalog or inspection, and its
 
 test('a cutoff chosen after a saved PPA is kept: no fresh catalog replaces it',{skip:!browserAvailable,timeout:browserTestTimeout},async()=>{
  await fixture(async evaluate=>{
+  assert.equal(await evaluate("document.querySelector('#ppa-known-field').hidden"),true);
   await evaluate("window.takeOver=true");await evaluate(terminate);
   // The double states every local time twice, so the person chooses its offset too.
-  await evaluate("(async()=>{window.catalog.knownAt='2031-11-01T00:05:00Z';set('ppa-known','2031-11-02T01:00','input');await click('ppa-list');const offset=document.querySelector('#ppa-known + select');offset.value='2031-11-02T05:00:00Z';offset.dispatchEvent(new Event('change',{bubbles:true}));calls.length=0;await click('ppa-list');})()");
+  await evaluate("(async()=>{window.catalog.knownAt='2031-11-01T00:05:00Z';set('ppa-knowledge','historical');set('ppa-known','2031-11-02T01:00','input');await click('ppa-list');const offset=document.querySelector('#ppa-known + select');offset.value='2031-11-02T05:00:00Z';offset.dispatchEvent(new Event('change',{bubbles:true}));calls.length=0;await click('ppa-list');})()");
   const listed=await evaluate("({paths:calls.map(c=>c.path).filter(p=>p.startsWith('ppa/')),knownAt:calls.find(c=>c.path==='ppa/directory')?.body.knownAt})");
   assert.deepEqual(listed.paths,['ppa/directory']);assert.equal(new Date(listed.knownAt).toISOString(),'2031-11-02T05:00:00.000Z');
  });
@@ -162,7 +163,7 @@ test('a saved PPA\'s stale page reads nothing at its old cutoff when it changes 
 test('a cutoff the person chose before a PPA is saved stays: the saved trade is left out of a read at it',{skip:!browserAvailable,timeout:browserTestTimeout},async()=>{
  await fixture(async evaluate=>{
   // The double states every local time twice, so the person chooses its offset too.
-  await evaluate("(async()=>{set('ppa-known','2031-11-02T01:00','input');await click('ppa-list');const offset=document.querySelector('#ppa-known + select');offset.value='2031-11-02T05:00:00Z';offset.dispatchEvent(new Event('change',{bubbles:true}));errors.length=0;})()");
+  await evaluate("(async()=>{set('ppa-knowledge','historical');set('ppa-known','2031-11-02T01:00','input');await click('ppa-list');const offset=document.querySelector('#ppa-known + select');offset.value='2031-11-02T05:00:00Z';offset.dispatchEvent(new Event('change',{bubbles:true}));errors.length=0;})()");
   await evaluate("window.takeOver=true");await evaluate(terminate);
   await evaluate("window.catalog.knownAt='2031-11-01T00:05:00Z';calls.length=0;click('ppa-list')");
   const listed=await evaluate("({paths:calls.map(c=>c.path).filter(p=>p.startsWith('ppa/')),knownAt:calls.find(c=>c.path==='ppa/directory')?.body.knownAt})");

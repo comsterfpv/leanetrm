@@ -13,12 +13,17 @@ public static class FuturesOptionModels
 
     // Value per unit of quote, before the contract multiplier.
     public static LatticeDecimal UnitPrice(FuturesOptionTerms terms, LatticeDecimal futures, LatticeDecimal volatility,
-        LatticeDecimal discountToExpiry, DateTimeOffset valuationAt, OptionNumericalPolicy policy, CancellationToken ct)
+        LatticeDecimal discountToExpiry, DateTimeOffset valuationAt, OptionNumericalPolicy policy, CancellationToken ct) =>
+        UnitPrice(terms, futures, volatility, discountToExpiry, valuationAt, policy, ct, latticeCache: null);
+
+    internal static LatticeDecimal UnitPrice(FuturesOptionTerms terms, LatticeDecimal futures, LatticeDecimal volatility,
+        LatticeDecimal discountToExpiry, DateTimeOffset valuationAt, OptionNumericalPolicy policy, CancellationToken ct,
+        OptionLatticeCache? latticeCache)
     {
         RequireStyle(terms, policy);
         return ClosedForm(policy)
             ? EuropeanFuturesOptionModel.UnitPrice(terms, futures, volatility, discountToExpiry, valuationAt, policy)
-            : AmericanFuturesOptionModel.UnitPrice(terms, futures, volatility, discountToExpiry, valuationAt, policy, ct);
+            : AmericanFuturesOptionModel.UnitPrice(terms, futures, volatility, discountToExpiry, valuationAt, policy, ct, latticeCache);
     }
 
     // The move of the futures price across which a tree's value repeats its pattern (AmericanFuturesOptionModel), or

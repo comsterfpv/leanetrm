@@ -86,9 +86,14 @@ internal sealed class FuturesOptionMarkets
         Bindings=bindings.ToImmutable();
         VolSurfaceBindings=[..sources.SelectMany(s=>s.VolSurfaceBindings)
             .OrderBy(b=>b.DefinitionRevisionId).ThenBy(b=>b.Product.ReferenceCatalogId).ThenBy(b=>b.Product.ReferenceRevisionId).ThenBy(b=>b.Product.Code,StringComparer.Ordinal)];
+        var bound=ImmutableDictionary.CreateBuilder<Guid,BoundVolSurface>();
+        foreach(var surface in sources.SelectMany(s=>s.BoundSurfaces))
+            bound[surface.Key]=surface.Value;
+        BoundSurfaces=bound.ToImmutable();
     }
     internal ImmutableDictionary<Guid,FuturesOptionMarketBinding> Bindings{get;}
     internal ImmutableArray<RetainedVolSurfaceBinding> VolSurfaceBindings{get;}
+    internal ImmutableDictionary<Guid,BoundVolSurface> BoundSurfaces{get;}
     internal int TreePrices=>Bindings.Values.Sum(b=>b.TreePrices);
     internal ImmutableArray<FuturesOptionCalibrationReceipt> Receipts=>[..Bindings.Values.Select(b=>b.Receipt).OrderBy(r=>r.InstrumentId)];
 }
@@ -113,6 +118,7 @@ internal sealed class FuturesOptionMarket
     internal required MarketSnapshot Snapshot{get;init;}
     internal required ImmutableDictionary<MeasureBinding,RecordedCashValuation> CashStates{get;init;}
     internal ImmutableArray<RetainedVolSurfaceBinding> VolSurfaceBindings{get;init;}=[];
+    internal ImmutableDictionary<Guid,BoundVolSurface> BoundSurfaces{get;init;}=ImmutableDictionary<Guid,BoundVolSurface>.Empty;
 
     private RecordedCashValuation Cash(FuturesOptionPosition position)=>CashStates[new(position.Trade,position.PremiumBinding)];
     internal string PremiumState(FuturesOptionPosition position)
@@ -193,6 +199,7 @@ internal sealed record FuturesOptionCalibrations(ImmutableDictionary<Guid,Future
     CurveBuild? Basis,ImmutableDictionary<Guid,(CurveRequest Underlying,CurveRequest Settlement)> Requests)
 {
     internal ImmutableArray<RetainedVolSurfaceBinding> VolSurfaceBindings{get;init;}=[];
+    internal ImmutableDictionary<Guid,BoundVolSurface> BoundSurfaces{get;init;}=ImmutableDictionary<Guid,BoundVolSurface>.Empty;
 }
 
 internal static class FuturesOptionPortfolio
@@ -242,7 +249,7 @@ internal static class FuturesOptionPortfolio
             var calibrations=calculate(cancellation);
             return new(){Bindings=calibrations.Bindings,Settlements=calibrations.Settlements,OptionFailures=calibrations.Failures,Premiums=premiums,
                 PremiumFailures=calibrations.UncoveredPayments.ToImmutableDictionary(id=>id,_=>"discount_coverage"),Discounting=calibrations.Discounting,Snapshot=snapshot,CashStates=cashStates,
-                VolSurfaceBindings=calibrations.VolSurfaceBindings};
+                VolSurfaceBindings=calibrations.VolSurfaceBindings,BoundSurfaces=calibrations.BoundSurfaces};
         };
     }
 
@@ -346,6 +353,9 @@ internal static class FuturesOptionPortfolio
         {
             cancellation.ThrowIfCancellationRequested();
             var (failures,uncoveredPayments,discounting,requests,basis,calibrated)=preSurface??BuildStage(cancellation);
+            // Immutable CRR lattices depend only on (futures, vol, years, discount, steps), never strike or right;
+            // sharing them within this single calibration pass preserves bit-for-bit identical results with zero global state.
+            var latticeCache=new OptionLatticeCache();
             // Each series calibrates independently from the same immutable base, so the series run in parallel. Every outcome,
             // failures included, is kept in series-identity order; the first failure that is not one series' own then fails the
             // calibration, exactly as a sequential pass in that order would, and never as a parallel AggregateException.
@@ -356,7 +366,7 @@ internal static class FuturesOptionPortfolio
                     var binding=boundSurfaces is not null
                         ?FuturesOptionPricing.PrepareFromSurface(option,basis!,snapshot,discounting[option.Currency],policy.ObservationRole,
                             policy.NumericalFor(option.Series),policy.FallbackDeclaredFor(option.Series),boundSurfaces[option.Series.Product],cancellation)
-                        :Bind(option,basis!,snapshot,discounting[option.Currency],policy,cancellation);
+                        :Bind(option,basis!,snapshot,discounting[option.Currency],policy,cancellation,latticeCache);
                     return(option,binding,null);
                 }
                 catch(Exception error){return(option,null,error);}
@@ -374,14 +384,19 @@ internal static class FuturesOptionPortfolio
                 settlements.Add(option.Id,basis!.Values.Single(v=>v.Request==requests[option.Id].Settlement).Price.Value);
             }
             return new(bindings.ToImmutable(),settlements.ToImmutable(),failures.ToImmutableDictionary(),uncoveredPayments,discounting,
-                basis,requests.ToImmutableDictionary()){VolSurfaceBindings=retainedPins};
+                basis,requests.ToImmutableDictionary())
+            {
+                VolSurfaceBindings=retainedPins,
+                BoundSurfaces=boundSurfaces is null?ImmutableDictionary<Guid,BoundVolSurface>.Empty
+                    :boundSurfaces.Values.ToImmutableDictionary(s=>s.Source.SurfaceRevisionId)
+            };
         }
     }
 
     // Calibrates one series under the model the policy selects for its stated exercise style.
     internal static FuturesOptionMarketBinding Bind(FuturesOptionInstrument option,CurveBuild basis,MarketSnapshot snapshot,ISideDiscounting discounting,
-        FuturesOptionValuationPolicy policy,CancellationToken ct)=>FuturesOptionPricing.Prepare(option,basis,snapshot,discounting,policy.ObservationRole,
-            policy.NumericalFor(option.Series),policy.FallbackDeclaredFor(option.Series),ct);
+        FuturesOptionValuationPolicy policy,CancellationToken ct,OptionLatticeCache? latticeCache=null)=>FuturesOptionPricing.Prepare(option,basis,snapshot,discounting,policy.ObservationRole,
+            policy.NumericalFor(option.Series),policy.FallbackDeclaredFor(option.Series),ct,latticeCache);
 
     // The Blotter's base values of the held option and premium bindings, by trade and binding, through the same connected
     // valuation a portfolio risk run uses, under the option policy its convention states.

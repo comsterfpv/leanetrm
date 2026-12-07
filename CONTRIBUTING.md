@@ -4,6 +4,17 @@ Contributions are welcome, including small bug fixes and documentation updates.
 The Project and ordinary contributions are licensed under the
 [Apache License, Version 2.0](LICENSE).
 
+Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md). Report
+security vulnerabilities privately as described in [SECURITY.md](SECURITY.md),
+not in public issues.
+
+## Project stewardship
+
+Trusty Genius LLC, the Maintainer named in the [Core Contributor Agreement](CLA.md),
+stewards the Project, and Joe Isaac ([@zerodrift](https://github.com/zerodrift))
+leads it. [GOVERNANCE.md](GOVERNANCE.md) describes how decisions are made, and
+[MAINTAINERS.md](MAINTAINERS.md) lists individuals with commit access.
+
 ## Sign off your contributions
 
 Every contributor must certify the [Developer Certificate of Origin, version 1.1](https://developercertificate.org/)
@@ -83,6 +94,16 @@ LeanETRM is built to be maintained primarily by AI, with human customization and
 cleanup welcome. Keep contracts explicit and pair changes with thorough behavior
 tests using independently derived expectations—the specification and verification
 suite are what make future refactoring and model-driven rewrites safe.
+
+The repository keeps one current implementation, and the project is responsible
+for shipping the upgrade path. A change removes what it replaces and ships the
+transition an installation needs: a migration or one-time upgrade tool that
+converts stored data where the old contract establishes the answer and otherwise
+refuses with a way to resolve it, checked on a disposable database populated with
+synthetic data. A release that does not support its transition says so
+explicitly. Do not add permanent compatibility switches, duplicate workflows or
+speculative support for old interfaces
+([D541](docs/decisions.md#d541--one-current-implementation-explicit-upgrade-paths-and-preserved-business-meaning)).
 
 Read the [project instructions](AGENTS.md), [architecture](docs/architecture.md)
 and [delivery plan](docs/plan.md). Start new behavior and bug fixes with a

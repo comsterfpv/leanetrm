@@ -40,10 +40,18 @@ public sealed class SwapSettlementOperations(PreviewDatabase database)
         return frame.ContextId is null?TradingView.Reread(frame,context):TradingView.Retained(frame,context);
     }
 
+    private async Task<TradingView> Hydrate(NpgsqlConnection connection,TradingView view,CancellationToken ct)
+    {
+        if(!view.Frame.RequiresPartsHydration)return view;
+        await view.Bind(connection,database.Manifest.CatalogId,ct);
+        var hydrated=await MarketCloses.Hydrate(connection,database.Manifest.CatalogId,view.CalculationFrame,ct);
+        return view.WithFrame(hydrated with{ContextId=view.Frame.ContextId});
+    }
+
     public Task<object> Inspect(AgentIdentity agent,InputFrame frame,SwapSettlementReadRequest request,CancellationToken ct) =>
         Agent(agent,"swap_settlement.inspect_v1",async(connection,cancellation)=>
         {
-            var view=await View(connection,frame,request.Context,cancellation);
+            var view=await Hydrate(connection,await View(connection,frame,request.Context,cancellation),cancellation);
             var value=await reads.Read(connection,view,data=>store.InspectSettlement(connection,data,view.CalculationFrame,request,cancellation),cancellation);
             return JsonSerializer.SerializeToElement(new{context=view.Context,value},RiskJobs.Json);
         },ct);
@@ -51,23 +59,18 @@ public sealed class SwapSettlementOperations(PreviewDatabase database)
     public Task<object> Preview(AgentIdentity agent,InputFrame frame,SwapSettlementPreviewRequest request,CancellationToken ct) =>
         Agent(agent,"swap_settlement.preview_v1",async(connection,cancellation)=>
         {
-            var view=await View(connection,frame,request.Context,cancellation);
+            var view=await Hydrate(connection,await View(connection,frame,request.Context,cancellation),cancellation);
             var value=await reads.Read(connection,view,data=>store.SettlementPreview(connection,data,view.CalculationFrame,request,cancellation),cancellation);
             return JsonSerializer.SerializeToElement(new{context=view.Context,value},RiskJobs.Json);
         },ct);
 
-    public Task<object> Determine(AgentIdentity agent,InputFrame frame,SwapSettlementDetermineRequest request,CancellationToken ct) =>throw SwapStore.LifecycleRequired();
-
-    public Task<object> RecordCash(AgentIdentity agent,InputFrame frame,SwapCashRequest request,CancellationToken ct) =>throw SwapStore.LifecycleRequired();
-
     public Task<object> PreviewNet(AgentIdentity agent,InputFrame frame,SwapNetPreviewRequest request,CancellationToken ct) =>
         Agent(agent,"swap_settlement.net_preview_v1",async(connection,cancellation)=>
         {
-            var view=await View(connection,frame,request.Context,cancellation);
+            var view=await Hydrate(connection,await View(connection,frame,request.Context,cancellation),cancellation);
             var value=await reads.Read(connection,view,data=>store.PreviewSwapNet(connection,data,view.CalculationFrame,request,cancellation),cancellation);
             return JsonSerializer.SerializeToElement(new{context=view.Context,value},RiskJobs.Json);
         },ct);
-    public Task<object> RecordNet(AgentIdentity agent,InputFrame frame,SwapNetRecordRequest request,CancellationToken ct) =>throw SwapStore.LifecycleRequired();
 
     public Task<object> Status(AgentIdentity agent,Guid operation,CancellationToken ct) =>
         Agent(agent,"swap_settlement.status_v1",async(connection,cancellation)=>
@@ -88,6 +91,7 @@ public sealed class SwapSettlementOperations(PreviewDatabase database)
         async Task<SwapPnlSide> Side(TradingView view,SwapPnlSide? first=null)
         {
             await using(var save=ScheduleStore.Command(connection,"SAVEPOINT swap_pnl_side"))await save.ExecuteNonQueryAsync(ct);
+            view=await Hydrate(connection,view,ct);
             var result=(SwapPnlSide)await reads.Read(connection,view,data=>store.PnlRead(connection,data,view.CalculationFrame,request,ct,first),ct);
             await using(var rollback=ScheduleStore.Command(connection,"ROLLBACK TO SAVEPOINT swap_pnl_side"))await rollback.ExecuteNonQueryAsync(ct);
             await using(var release=ScheduleStore.Command(connection,"RELEASE SAVEPOINT swap_pnl_side"))await release.ExecuteNonQueryAsync(ct);

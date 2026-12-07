@@ -244,3 +244,24 @@ test('a new column order lays the rows out once, not once per moved column, keep
  assert.ok(result.layouts<=3,`the rows were laid out ${result.layouts} times for one new column order`);
  assert.equal(result.hidden,true);assert.equal(Math.round(result.width),180);assert.equal(result.first,'291');
 }));
+
+test('a grid hidden and shown again below the fold at the same dimensions redraws its rows',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage(
+ '<link rel="stylesheet" href="/vendor/tabulator.css"><link rel="stylesheet" href="/app.css"><div id="spacer" style="height:2000px" hidden></div><div id="wrap"><div id="host" style="width:900px"></div></div>',
+ async evaluate=>{
+  const result=await evaluate(`(async()=>{
+   const {renderDataGrid,emptyGridLayout}=await import('/data-grid.js'),spacer=document.querySelector('#spacer'),wrap=document.querySelector('#wrap'),host=document.querySelector('#host');
+   const rows=Array.from({length:40},(_,i)=>['Factor '+i,'USD']);
+   const grid=renderDataGrid(host,'hidden-below-fold','synthetic',['Factor','Unit'],rows,[],()=>false,
+    {keys:['factor','unit'],rowKeys:rows.map((_,i)=>'f-'+i),layout:emptyGridLayout(),onLayout(){},pageSize:25,onRowOpen:()=>true});${ready}
+   const before=host.querySelectorAll('.openable-row').length;
+   wrap.hidden=true;await new Promise(r=>setTimeout(r,150));
+   const whileHidden=host.querySelectorAll('.openable-row').length;
+   spacer.hidden=false;wrap.hidden=false;
+   for(let i=0;i<50&&host.querySelectorAll('.openable-row').length===0;i++)await new Promise(r=>setTimeout(r,20));
+   await grid.updated();
+   const after=host.querySelectorAll('.openable-row').length;
+   grid.destroy();return {before,whileHidden,after};
+  })()`);
+  assert.deepEqual(result,{before:25,whileHidden:0,after:25});
+ }));
+

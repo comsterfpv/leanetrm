@@ -2,9 +2,9 @@
 import {friendly,publicText,referenceName} from './market-view.js';
 
 export type VolSurfaceProductRef={referenceCatalogId:string;referenceRevisionId:string;code:string;name?:string;exerciseStyle?:string};
-export type VolSurfaceShockBasis='absolute'|'relative';
+export type VolSurfaceShockBasis='absolute'|'relative'|'volatility_points';
 export type VolTransportWingRule='model_continuation_v1'|'refuse';
-export type VolSurfaceShockDefault={basis:VolSurfaceShockBasis;amount:string};
+export type VolSurfaceShockDefault={basis:VolSurfaceShockBasis;amount:string;stability?:{first:string;second:string}};
 export type VolSurfaceShockOwner={catalogId:string;definitionId:string;version:number};
 export type VolSurfaceShockDefaultRevision={id:string;owner?:VolSurfaceShockOwner;revision:number;previousId?:string|null;default:VolSurfaceShockDefault;effectiveAt:string|null;knownAt:string;reason:string};
 export type VolSurfaceShockDefaultState={stated?:VolSurfaceShockOwner;owner?:VolSurfaceShockOwner;status:'configured'|'missing';selected:VolSurfaceShockDefaultRevision|null;headRevision:number};
@@ -67,19 +67,22 @@ function exactVolPoints(value:string):string{
 
 /** Formats an absolute or relative volatility default shock cleanly without floating-point arithmetic. */
 export function volShockDefaultText(value:VolSurfaceShockDefault):string{
- if(value.basis==='absolute')return `±${value.amount} (±${exactVolPoints(value.amount)} vol pts)`;
- if(value.basis==='relative')return `±${value.amount} (±${exactVolPoints(value.amount)}% relative)`;
+ const stability=value.stability?` · relative stability ${value.stability.first} / ${value.stability.second}`:'';
+ if(value.basis==='volatility_points')return `±${value.amount} vol pts${stability}`;
+ if(value.basis==='absolute')return `±${value.amount} (±${exactVolPoints(value.amount)} vol pts)${stability}`;
+ if(value.basis==='relative')return `±${value.amount} (±${exactVolPoints(value.amount)}% relative)${stability}`;
  throw Error('Unsupported volatility shock basis.');
 }
 
 /** Parses user input for an explicit absolute or relative volatility default shock without supplying any silent default. */
 export function volShockDefaultInput(amount:string,basis:string):VolSurfaceShockDefault{
  const normalizedBasis=(basis??'').trim();
- if(normalizedBasis!=='absolute'&&normalizedBasis!=='relative')
+ if(normalizedBasis!=='absolute'&&normalizedBasis!=='relative'&&normalizedBasis!=='volatility_points')
   throw Error('Choose the default volatility shock basis (absolute vol points or relative % of vol).');
  const trimmed=amount.trim();
  if(!trimmed)throw Error(normalizedBasis==='relative'
   ?'Enter the default relative volatility shock amount (for example 0.05 for 5% of volatility).'
+  :normalizedBasis==='volatility_points'?'Enter the absolute volatility shock in points (1 point = 0.01 annualized volatility).'
   :'Enter the default volatility shock amount (for example 0.01 for one volatility point).');
  return {basis:normalizedBasis,amount:trimmed};
 }
@@ -149,6 +152,93 @@ export function volSurfaceBindingRows(
    product.exerciseStyle?friendly(product.exerciseStyle):'—',
    status,
    publicText(target),
+   revision,
+   effective,
+  ];
+ });
+}
+
+export type CurveVolOwner={catalogId:string;definitionRevisionId:string;curveCode:string};
+export type CurveVolCurveMeta={definitionRevisionId:string;curveCode:string;curveName?:string;commodityCode?:string;currencyCode?:string};
+export type CurveVolShockDefaultRevision={id:string;owner?:CurveVolOwner;revision:number;previousId?:string|null;default:VolSurfaceShockDefault;effectiveAt:string|null;knownAt:string;reason:string};
+export type CurveVolShockDefaultState={stated?:CurveVolOwner;owner?:CurveVolOwner;status:'configured'|'missing';selected:CurveVolShockDefaultRevision|null;headRevision:number};
+export type CurveVolSourceMode='direct_curve_marks_v1'|'listed_surface_atm_v1';
+export type CurveVolSurfaceBindingRevision={
+ id:string;owner?:CurveVolOwner;revision:number;previousId?:string|null;
+ sourceMode:CurveVolSourceMode;product?:VolSurfaceProductRef|null;productName?:string|null;
+ coordinateRule?:string|null;sliceMatchingRule?:string|null;
+ effectiveAt:string|null;knownAt:string;reason:string;
+};
+export type CurveVolSurfaceBindingState={
+ stated?:CurveVolOwner;owner?:CurveVolOwner;status:'bound'|'direct'|'unbound';
+ sourceMode:CurveVolSourceMode;selected:CurveVolSurfaceBindingRevision|null;headRevision:number;
+};
+
+const CURVE_VOL_SOURCE_LABELS:Record<CurveVolSourceMode,string>={
+ direct_curve_marks_v1:'Direct curve marks',
+ listed_surface_atm_v1:'Listed option surface (ATM forward)',
+};
+
+export function curveVolSourceModeLabel(mode:string|null|undefined):string{
+ if(mode==null||mode==='')return CURVE_VOL_SOURCE_LABELS.direct_curve_marks_v1;
+ if(!Object.hasOwn(CURVE_VOL_SOURCE_LABELS,mode))throw Error(`Unsupported curve volatility source mode '${mode}'.`);
+ return CURVE_VOL_SOURCE_LABELS[mode as CurveVolSourceMode];
+}
+
+export function curveVolOwnerKey(owner:Pick<CurveVolOwner,'definitionRevisionId'|'curveCode'>):string{
+ return `${owner.definitionRevisionId}|${owner.curveCode}`;
+}
+
+/** Formats outright curves and their active dated curve volatility shock defaults into shared DataGrid rows. */
+export function curveVolShockDefaultRows(
+ curves:readonly CurveVolCurveMeta[],
+ statesByKey:ReadonlyMap<string,Pick<CurveVolShockDefaultState,'status'|'selected'|'headRevision'>>,
+ formatInstant:(iso:string)=>string,
+ setupLoaded=true
+):string[][]{
+ return curves.map(curve=>{
+  const state=statesByKey.get(curveVolOwnerKey(curve));
+  const selected=state?.selected;
+  const shock=!setupLoaded?'No close selected':selected?volShockDefaultText(selected.default):state?.headRevision?'Takes effect later':'Not configured';
+  const revision=selected?String(selected.revision):state?.headRevision?String(state.headRevision):'—';
+  const effective=selected?(selected.effectiveAt?formatInstant(selected.effectiveAt):'From the curve\'s start'):'—';
+  return [
+   publicText(referenceName(curve.curveName??curve.curveCode,curve.curveCode)),
+   publicText(curve.curveCode),
+   curve.commodityCode?friendly(curve.commodityCode):'—',
+   curve.currencyCode?curve.currencyCode.toUpperCase():'—',
+   shock,
+   revision,
+   effective,
+  ];
+ });
+}
+
+/** Formats outright curves and their active curve-to-surface ATM bindings into shared DataGrid rows. */
+export function curveVolSurfaceBindingRows(
+ curves:readonly CurveVolCurveMeta[],
+ statesByKey:ReadonlyMap<string,Pick<CurveVolSurfaceBindingState,'status'|'sourceMode'|'selected'|'headRevision'>>,
+ productNames:ReadonlyMap<string,string>,
+ formatInstant:(iso:string)=>string,
+ setupLoaded=true
+):string[][]{
+ return curves.map(curve=>{
+  const state=statesByKey.get(curveVolOwnerKey(curve));
+  const selected=state?.selected;
+  const mode=state?.sourceMode??'direct_curve_marks_v1';
+  const sourceText=!setupLoaded?'No close selected':curveVolSourceModeLabel(mode);
+  const productRef=selected?.product;
+  const productText=mode==='listed_surface_atm_v1'&&productRef
+   ?publicText(referenceName(productNames.get(volSurfaceProductKey(productRef))??productRef.name??productRef.code,productRef.code))
+   :'—';
+  const revision=selected?String(selected.revision):state?.headRevision?String(state.headRevision):'—';
+  const effective=selected?(selected.effectiveAt?formatInstant(selected.effectiveAt):'From the curve\'s start'):'—';
+  return [
+   publicText(referenceName(curve.curveName??curve.curveCode,curve.curveCode)),
+   publicText(curve.curveCode),
+   curve.currencyCode?curve.currencyCode.toUpperCase():'—',
+   sourceText,
+   productText,
    revision,
    effective,
   ];

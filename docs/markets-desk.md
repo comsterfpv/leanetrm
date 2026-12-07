@@ -230,7 +230,12 @@ spans stay its text.
   prices arrive, then changes its title, closes, tiles, chart and tables in one
   step. The chosen library row is pressed at once, the page is pending
   meanwhile and dims only when the read is slow, and nothing can be opened from
-  the curve that is leaving. A read that fails empties the page and says why.
+  the curve that is leaving. The retained close buttons are disabled during the
+  replacement. When the new prices arrive, the prior close list is removed until
+  the new curve's advisory close read completes; delayed reads from another
+  selection cannot change that list. Changing the selected close refreshes these
+  choices after both successful and failed pricing. A read that fails empties
+  the price view and says why while available closes remain usable.
 
 **Contract panel.** Header: contract, delivery period, price and unit. Tabs:
 

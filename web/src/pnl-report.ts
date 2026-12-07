@@ -20,6 +20,9 @@ function coverage(values:Values){
  return prior||current?`incomplete: prior ${days(prior)}; current ${days(current)}`:'';
 }
 const reasons:Record<string,string>={finite_difference_unstable:'Estimate did not converge',closing_exact_price_unavailable:'No closing price',closing_volatility_unavailable:'No closing volatility'};
+// A report attributes option volatility when it names its vega measure. A price-only report under surface-bound pricing names
+// sticky strike, the fixed volatility dynamics of its price Greeks, and attributes no volatility.
+const attributesVolatility=(report:Report)=>!!report.vegaMeasure;
 const vegaHeading=(dynamics:string|null|undefined)=>dynamics==='sticky_moneyness_model_v1'?'Fixed-moneyness vega effect':dynamics==='sticky_strike_v1'?'Fixed-strike vega effect':'Vega effect';
 // Whose calendar clock one calendar day was counted on.
 const clockOwners:Record<string,(name:string|null)=>string>={prior_close_convention:name=>`of the prior date’s close convention, ${name}`,request:()=>'chosen for the prior date, a working snapshot'};
@@ -36,12 +39,60 @@ function greek(effect:GreekEffect,unavailable='Unavailable',missing=(count:numbe
 export function drawReport(host:HTMLElement,report:Report,shown:Shown){
  if(!report.totals.length){
   host.append(node('p',comparedDates(report,shown)),node('p','No gross holdings or cash in this scope.'));
+  if(report.reportingCurrency)host.append(reportingCurrencySection(report));
   if(report.commissions)host.append(commissionsSection(report));
   return;
  }
  const total=report.totals[shown.currency]??report.totals[0],rows=report.positions.filter(p=>currencyId(p.values.economicPnl.currency)===currencyId(total.currency));
  host.append(hero(report,total,rows.length,shown),metrics(total.values),factorsSection(report,total),bridgeSection(report,total),timeSection(report,total,shown),positionsSection(report,rows));
+ if(report.reportingCurrency)host.append(reportingCurrencySection(report));
  if(report.commissions)host.append(commissionsSection(report));
+}
+
+function reportingCurrencySection(report:Report){
+ const fx=report.reportingCurrency!;
+ const ccy=fx.currencyLabel??fx.currency.code.toUpperCase();
+ const part=section('pnl-reporting-fx',`Reporting currency consolidation (${ccy})`);
+ part.append(node('p','Consolidated figures are translated by the backend using the selected FX source and knowledge cutoffs. Native currency results above remain unchanged.'));
+ if(fx.total){
+  const cards=node('div');cards.className='pnl-metrics';
+  for(const [label,m] of [['Consolidated economic P&L',fx.total.economicPnl],['PV movement',fx.total.valueMovement],['Period cash',fx.total.cash],['Prior cash adjustment',fx.total.priorCash],['Non-earning transfers',fx.total.transfers]] as const){
+   const card=node('div');card.append(node('span',`${label} (${ccy})`),amount(m));cards.append(card);
+  }
+  part.append(cards);
+ }else if(fx.totalError){
+  part.append(node('p',`Consolidated total unavailable: ${fx.totalError}`));
+ }
+ const book=(id:string)=>report.scope.books.find(b=>b.id===id)?.name??id;
+ if(fx.positions.length){
+  part.append(node('h4',`Translated positions (${ccy})`),table(['Book','Opening','Closing','PV movement','Period cash','Economic P&L','Status'],
+   fx.positions.map(p=>p.values
+    ?[book(p.position.bookId),amount(p.values.openingValue),amount(p.values.closingValue),amount(p.values.valueMovement),amount(p.values.cash),amount(p.values.economicPnl),'Translated']
+    :[book(p.position.bookId),unavailable(),unavailable(),unavailable(),unavailable(),unavailable(),p.detail??p.errorCode??'Unavailable'])));
+ }
+ if(fx.commissionBridge?.rows.length){
+  part.append(node('h4',`Commission FX remeasurement bridge (${ccy})`),table(['Book','Native currency','Opening unpaid','Determinations','Payments','FX remeasurement','Closing unpaid','Status'],
+   fx.commissionBridge.rows.map(r=>r.values
+    ?[book(r.bookId),r.nativeCurrencyLabel??r.nativeCurrency.code.toUpperCase(),amount(r.values.openingUnpaid),amount(r.values.periodDeterminations),amount(r.values.periodPayments),amount(r.values.fxRemeasurement),amount(r.values.closingUnpaid),'Translated']
+    :[book(r.bookId),r.nativeCurrencyLabel??r.nativeCurrency.code.toUpperCase(),unavailable(),unavailable(),unavailable(),unavailable(),unavailable(),r.detail??r.errorCode??'Unavailable'])));
+ }
+ if(fx.rates.length){
+  const details=node('details');
+  details.append(node('summary',`Applied FX rates (${fx.rates.length})`),table(['Source currency','Use','Factor (exact rational)','Legs'],
+   fx.rates.map(r=>[
+    r.queryCurrencyLabel??r.query.currency.code.toUpperCase(),
+    words(r.query.use),
+    `${r.numerator} / ${r.denominator}`,
+    r.legs.map(l=>l.kind==='fx_table'
+     ?`${l.baseCurrencyLabel??l.baseCurrency?.code.toUpperCase()}/${l.quoteCurrencyLabel??l.quoteCurrency?.code.toUpperCase()}${l.inverse?' (inverse)':''} · table rev ${l.revision}`
+     :`CIP curve${l.inverse?' (inverse)':''}`).join(' → '),
+   ])));
+  part.append(details);
+ }
+ if(fx.diagnostics.length){
+  part.append(table(['FX diagnostic','Detail'],fx.diagnostics.map(d=>[words(d.code),d.detail])));
+ }
+ return part;
 }
 
 function commissionsSection(report:Report){
@@ -50,7 +101,7 @@ function commissionsSection(report:Report){
  if(!fees.openingComplete||!fees.closingComplete)part.append(node('p','Unassessed fees remain incomplete; the amounts below cover determined fees.'));
  const book=(id:string)=>report.scope.books.find(b=>b.id===id)?.name??id;
  part.append(table(['Book','Currency','Opening unpaid','Knowledge adjustment','Determinations','Reversals','Period paid','Closing unpaid','Opening paid','Closing paid'],
-  fees.rows.map(r=>[book(r.bookId),r.currency.code.toUpperCase(),...[r.openingUnpaid,r.priorKnowledgeAdjustment,r.periodDeterminations,r.periodReversals,r.periodPayments,r.closingUnpaid,r.openingPaid,r.closingPaid].map(amount)])));
+  fees.rows.map(r=>[book(r.bookId),r.currencyLabel??r.currency.code.toUpperCase(),...[r.openingUnpaid,r.priorKnowledgeAdjustment,r.periodDeterminations,r.periodReversals,r.periodPayments,r.closingUnpaid,r.openingPaid,r.closingPaid].map(amount)])));
  const states=[...fees.openingAssessments.map(a=>({...a,endpoint:'Opening'})),...fees.closingAssessments.map(a=>({...a,endpoint:'Closing'}))].filter(a=>a.state.status!=='determined');
  if(states.length)part.append(table(['Endpoint','Book','Trade','Commission','Status','Reason'],states.map(a=>[a.endpoint,book(a.bookId),a.tradeId,words(a.state.kind),words(a.state.status),words(a.state.reason??'')])))
  return part;
@@ -97,7 +148,7 @@ function metrics(values:Values){
 function factorsSection(report:Report,total:Total){
  const part=section('pnl-factors','What moved'),named=new Map(report.factors.map(f=>[f.axis,f]));
  const deltaHead=riskDeltaLabel(report.volatilityDynamics)+' effect',gammaHead=riskGammaLabel(report.volatilityDynamics)+' effect';
- if(!total.factorEffects.length&&!total.volatilityFactorEffects?.length){part.append(node('p','No holding in this currency is priced on a market factor.'));return part;}
+ if(!total.factorEffects.length&&!total.volatilityFactorEffects?.length&&!total.rateFactorEffects?.length){part.append(node('p','No holding in this currency is priced on a market factor.'));return part;}
  if(total.factorEffects.length)part.append(table(['Factor','Opening','Closing','Change',deltaHead,gammaHead],total.factorEffects.map(effect=>{
   const factor=named.get(effect.axis);if(!factor)throw Error('The backend P&L result is incomplete.');
   const price=(value:string)=>amountText(value,'price',factor.priceTick)+' '+(factor.unitLabel??`${factor.unit.currency.code}/${factor.unit.quantity.code}`);
@@ -115,22 +166,29 @@ function factorsSection(report:Report,total:Total){
      factor.smileSlide?vol(factor.smileSlide):'—',factor.change?vol(factor.change.volatility):'—',greek(effect.vega)];
    })));
  }
+ if(report.rateFactors?.length&&total.rateFactorEffects?.length){
+  const namedRates=new Map(report.rateFactors.map(f=>[f.axis,f]));
+  part.append(node('h4','Parallel yield curves'),table(['Yield curve','Bump (basis points)','Parallel change (decimal annual rate)','Rho per +1 bp','Rho effect'],total.rateFactorEffects.map(effect=>{
+   const factor=namedRates.get(effect.axis);if(!factor)throw Error('The backend P&L result is incomplete.');
+   return [factor.label,factor.bump.basisPoints,factor.change??factor.unavailableReason??'Unavailable',greek(effect.rhoPerBasisPoint),greek(effect.rho)];
+  })));
+ }
  return part;
 }
 
 function bridgeSection(report:Report,total:Total){
  const part=section('pnl-bridge','What drove the result');part.append(node('p',report.policies.coverage));
  if(total.greekCoverage==='partial'){
-  // Of this currency's own factors, how many have no closing price (and, when option vol attribution is active, no closing volatility).
+  // Of this currency's own factors, how many have no closing price (and, when it attributes option volatility, no closing volatility).
   const closed=new Set(report.factors.filter(f=>f.closing).map(f=>f.axis)),unpriced=total.factorEffects.filter(effect=>!closed.has(effect.axis)).length;
   const closedVol=new Set((report.volatilityFactors??[]).filter(f=>f.closing).map(f=>f.axis)),unpricedVol=(total.volatilityFactorEffects??[]).filter(effect=>!closedVol.has(effect.axis)).length;
-  const missing=[...(unpriced||!report.volatilityDynamics?[`${unpriced} ${unpriced===1?'factor':'factors'} without a closing price`]:[]),
+  const volatility=attributesVolatility(report),missing=[...(unpriced||!volatility?[`${unpriced} ${unpriced===1?'factor':'factors'} without a closing price`]:[]),
    ...(unpricedVol?[`${unpricedVol} option series without a closing volatility`]:[])];
-  part.append(node('p',`Partial ${report.volatilityDynamics?'price- and volatility-Greek':'price-Greek'} coverage · ${missing.join(' · ')}${missing.length?' · ':''}`+
+  part.append(node('p',`Partial ${volatility?'price- and volatility-Greek':'price-Greek'} coverage · ${missing.join(' · ')}${missing.length?' · ':''}`+
    `${estimates(total.values.unavailableEstimates)} unavailable. Their effects remain in Residual.`));
  }
  try{
-  const legend=node('p',report.volatilityDynamics?'Solid bars are opening price and volatility Greeks and cash. The hollow bar is the residual they do not explain. The last bar is the result.'
+  const legend=node('p',attributesVolatility(report)?'Solid bars are opening price and volatility Greeks and cash. The hollow bar is the residual they do not explain. The last bar is the result.'
    :'Solid bars are opening price Greeks and cash. The hollow bar is the residual they do not explain. The last bar is the result.');legend.className='pnl-legend';
   part.append(bridgeChart(total.bridge,total.values.economicPnl),legend);
  }catch{part.append(node('p','The bridge cannot be plotted at this scale. Exact values remain available below.'));}
@@ -173,7 +231,7 @@ function positionsSection(report:Report,all:Position[]){
  const factors=new Map([...report.factors.map(f=>[f.axis,f.label] as const),...(report.volatilityFactors??[]).map(f=>[f.axis,f.label] as const)]);
  const still=(p:Position)=>!p.values.incomplete&&[p.values.valueMovement,p.values.cash,p.values.economicPnl,...(p.values.commissions?[p.values.commissions]:[])].every(isZero),quiet=all.filter(still).length;
  // Commission payments sit only on a commission's own cash row, so their column shows when this currency has one (D496).
- const paid=all.some(p=>p.values.commissions&&!isZero(p.values.commissions)),shownColumns=columns(!!report.volatilityDynamics).filter(([,key])=>key!=='commissions'||paid);
+ const paid=all.some(p=>p.values.commissions&&!isZero(p.values.commissions)),shownColumns=columns(attributesVolatility(report)).filter(([,key])=>key!=='commissions'||paid);
  const name=(p:Position)=>p.tradeReference&&p.instrumentReference?`${p.tradeReference} · ${p.instrumentReference}`:'Ledger cash',identity=(p:Position)=>p.position.tradeId+'/'+p.position.bindingId;
  const pricedOn=(axes:string[],between:string)=>factorName(axes.map(axis=>factors.get(axis)??axis).join(between));
  let sort:{key:SortKey;descending:boolean}|undefined,quietShown=false,page=0;const open=new Set<string>();

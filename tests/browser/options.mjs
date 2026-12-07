@@ -208,7 +208,7 @@ export async function run({command,evaluate,wait,click,persona,check,idle,fitsWi
   await check('each leg shows its implied volatility and delta, or a dash that says why, and a strategy figure that is missing says why',
    `[...document.querySelectorAll('#options-strategy-legs .options-leg-figure')].every(td=>td.textContent==='—'?td.title.length>0:/^-?[\\d.]+%?$/.test(td.textContent))&&
     [...document.querySelectorAll('#options-strategy-tiles .options-tile')].every(t=>t.querySelector('.options-tile-value').textContent==='—'?t.title.length>0:/^-?[\\d,.]+$/.test(t.querySelector('.options-tile-value').textContent))&&
-    (a=>a.expiry.rule==='option_expiry_exercise_value_v1'&&a.policies.sensitivities.policy==='option_sensitivities_layers_v1')(${calls('options/strategy/analyze')}.at(-1).answer)&&
+    (a=>a.expiry.rule==='option_expiry_exercise_value_v1'&&a.policies.sensitivities.policy==='option_sensitivities_configured_v1')(${calls('options/strategy/analyze')}.at(-1).answer)&&
     /At expiry an option in the money is exercised and worth its intrinsic value/.test(document.querySelector('#options-strategy-basis').textContent)&&/Risk reports keep their own calculations/.test(document.querySelector('#options-strategy-basis').textContent)`,
    "[document.querySelector('#options-strategy-legs').innerText,document.querySelector('#options-strategy-tiles').innerText]");
   await check('the dated curve at the valuation instant is drawn beside the expiry payoff, or the page says why there is none',

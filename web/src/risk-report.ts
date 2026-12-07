@@ -1,3 +1,4 @@
+import {friendly} from './market-view.js';
 import type {SwingRiskSample} from './risk-report-elements.js';
 import type {MonteCarloView} from './monte-carlo-risk.js';
 import type {ProjectionPolicyReceipt} from './projection-policy.js';
@@ -44,7 +45,7 @@ export type RiskWorkReport={heldInstruments:number;work:PricerCallWork&{position
  * A portfolio risk report: each factor's results by book and by holding, and the positions the run leaves out. An earlier job's
  * result can lack its list of those positions, which is refused when it is shown, never read as leaving out none.
  */
-type ReportBase=RiskWorkReport&{unassessedDays?:number;incomplete?:boolean;projectionPolicies:ProjectionPolicyReceipt[];displayPolicy:unknown;scenario:{depth:number;isBase:boolean};context:{contextId:string};snapshotId:string;tradeIds?:string[]|null;
+type ReportBase=RiskWorkReport&{priceSettings?:{factors:import('./risk-settings-receipts.js').PriceRiskReceipt[]};volatilitySettings?:{factors:import('./risk-settings-receipts.js').VolatilityRiskReceipt[]};unassessedDays?:number;incomplete?:boolean;projectionPolicies:ProjectionPolicyReceipt[];displayPolicy:unknown;scenario:{depth:number;isBase:boolean};context:{contextId:string};snapshotId:string;tradeIds?:string[]|null;
   detail?:string;inputs?:{positions:{tradeId:string;bindingId:string;bookId:string;measure:string}[];markets:{definitions:{revisionId:string}}[];pricingPolicy?:{futuresOptions?:Partial<OptionValuationPolicy>|null}};
   excludedPositions?:ExcludedPosition[];scenarioPolicy?:string|null;volatilityDynamics?:string|null;deltaMeasure?:string|null;gammaMeasure?:string|null;mixedGammaMeasure?:string|null;optionCalibrations?:unknown[]};
 export function volatilityDynamicsLabel(dynamics:string):string{
@@ -84,20 +85,83 @@ export function validateDynamicsMeasures(report:Pick<ReportBase,'volatilityDynam
   throw Error('The risk report Greek measures do not match its option volatility dynamics.');
 }
 export type RiskFactorResult={factor:RiskFactor;bump:string;totals:RiskTotal[];positions:RiskPosition[]};
-export type VolRiskAmounts={base:string;up:string;down:string;upPnl:string;downPnl:string;vega?:string;relativeVega?:string};
-export type VolRiskValues=VolRiskAmounts&{display:VolRiskAmounts;currency:string;currencyReference:import('./desk-model.js').Reference;vegaUnit?:string;relativeVegaUnit?:string};
+export type VolRiskAmounts={base:string;up:string;down:string;upPnl:string;downPnl:string;vega?:string;relativeVega?:string;sensitivity?:string};
+export type VolRiskValues=VolRiskAmounts&{display:VolRiskAmounts;currency:string;currencyReference:import('./desk-model.js').Reference;vegaUnit?:string;relativeVegaUnit?:string;sensitivityUnit?:string};
 export type VolRiskTotal={unassessedDays?:number;incomplete?:boolean;bookId:string;book:string;measure:string;measureLabel:string;values:VolRiskValues};
 export type VolRiskPosition={unassessedDays?:number;incomplete?:boolean;tradeId:string;bindingId:string;bookId:string;book:string;tradeReference:string;instrumentReference:string;instrumentType:string;
   measure:string;measureLabel:string;values:VolRiskValues;calibrationMode?:string};
+export type VolRiskSliceInfo={expiryAt:string;underlyingCode:string;label:string};
 export type VolRiskFactorResult={
- id:string;label:string;
- target:{definitionRevisionId:string;product:{referenceCatalogId:string;referenceRevisionId:string;code:string}};
- surfaceRevisionId:string;productCode:string;productName:string;
- basis:'absolute'|'relative';measure:'vega'|'relativeVega';bump:string;bumpConvention:string;
+ id:string;kind?:'listed_surface'|'curve_vol';label:string;
+ target:{definitionRevisionId:string;kind?:'curve_vol';curve?:string;bucketMonth?:string;product?:{referenceCatalogId:string;referenceRevisionId:string;code:string};slice?:{expiryAt:string;underlyingCode:string}};
+ surfaceRevisionId:string;productCode?:string|null;productName?:string|null;
+ curveCode?:string|null;curveName?:string|null;bucketMonth?:string|null;bucketLabel?:string|null;
+ slice?:VolRiskSliceInfo|null;
+ basis:'absolute'|'relative'|'model_parameter';measure:string;measureLabel?:string;
+ modelParameter?:string|null;modelParameterLabel?:string|null;
+ bump:string;bumpConvention:string;
  totals:VolRiskTotal[];positions:VolRiskPosition[];
 };
-export type RiskSensitivityReport=ReportBase&{monteCarlo?:undefined;joint?:undefined;parametric?:undefined;historical?:undefined;factors:RiskFactorResult[];volatilityFactors?:VolRiskFactorResult[]};
-export type RiskReport=RiskSensitivityReport|(ReportBase&{monteCarlo?:undefined;joint:JointReport;parametric?:undefined;historical?:undefined;factors?:never;volatilityFactors?:never})|(ReportBase&{monteCarlo?:undefined;parametric:ParametricView;joint?:undefined;historical?:undefined;factors?:never;volatilityFactors?:never})|(ReportBase&{monteCarlo?:undefined;historical:HistoricalView;parametric?:undefined;joint?:undefined;factors?:never;volatilityFactors?:never})|(ReportBase&{monteCarlo:MonteCarloView;historical?:undefined;parametric?:undefined;joint?:undefined;factors?:never;volatilityFactors?:never});
+export function volFactorScopeLabel(f:Pick<VolRiskFactorResult,'kind'|'slice'|'bucketMonth'|'bucketLabel'>):string{
+ if(f.kind==='curve_vol')return f.bucketLabel??f.bucketMonth??'Whole curve';
+ return f.slice?.label??'Whole surface';
+}
+export function volFactorKindLabel(f:Pick<VolRiskFactorResult,'basis'|'measure'|'measureLabel'|'modelParameter'|'modelParameterLabel'>):string{
+ if(f.basis==='model_parameter'){
+  const param=f.modelParameterLabel??(f.modelParameter?`Parameter ${f.modelParameter}`:'Model parameter');
+  return f.measureLabel?`${param} (${f.measureLabel})`:param;
+ }
+ return f.basis==='relative'?'Parallel relative (relative vega)':'Parallel absolute (vega)';
+}
+export function volFactorMeasureLabel(f:Pick<VolRiskFactorResult,'basis'|'measure'|'measureLabel'>):string{
+ if(f.measureLabel)return f.measureLabel;
+ if(f.basis==='relative')return 'Relative vega';
+ if(f.basis==='absolute')return 'Vega';
+ return f.measure;
+}
+export type ReportingCurrencyFxSensValues={base:string;up:string;down:string;upPnl:string;downPnl:string;delta:string;gamma:string;
+ display:{base:string;up:string;down:string;upPnl:string;downPnl:string;delta:string;gamma:string}};
+export type ReportingCurrencyRisk={
+ currency:{code:string;revision:{catalogId:string;revisionId:string}};
+ currencyLabel:string;tableId:string;tableRevision:number;tableCode:string;tableName?:string;numericalPolicy:string;
+ measures:{measure:string;measureLabel:string;portfolioTotal:string|null;portfolioTotalDisplay:string|null;portfolioUnavailableReason:string|null;
+  books:{bookId:string;book:string;total:string|null;display:string|null;unavailableReason:string|null}[];
+  fxSensitivities:{baseCurrency:string;quoteCurrency:string;pair:string;bump:string;convention:string;
+   portfolio:ReportingCurrencyFxSensValues|null;
+   books:{bookId:string;book:string;values:ReportingCurrencyFxSensValues|null;unavailableReason:string|null}[];
+   unavailableReason:string|null}[];
+ }[];
+};
+export type RiskSensitivityReport=ReportBase&{monteCarlo?:undefined;joint?:undefined;parametric?:undefined;historical?:undefined;factors:RiskFactorResult[];volatilityFactors?:VolRiskFactorResult[];reportingCurrencyRisk?:ReportingCurrencyRisk|null};
+export type RiskReport=RiskSensitivityReport|(ReportBase&{monteCarlo?:undefined;joint:JointReport;parametric?:undefined;historical?:undefined;factors?:never;volatilityFactors?:never;reportingCurrencyRisk?:never})|(ReportBase&{monteCarlo?:undefined;parametric:ParametricView;joint?:undefined;historical?:undefined;factors?:never;volatilityFactors?:never;reportingCurrencyRisk?:never})|(ReportBase&{monteCarlo?:undefined;historical:HistoricalView;parametric?:undefined;joint?:undefined;factors?:never;volatilityFactors?:never;reportingCurrencyRisk?:never})|(ReportBase&{monteCarlo:MonteCarloView;historical?:undefined;parametric?:undefined;joint?:undefined;factors?:never;volatilityFactors?:never;reportingCurrencyRisk?:never});
+export function renderReportingCurrencyRisk(fx:ReportingCurrencyRisk){
+ const mk=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string,cls?:string)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
+ const makeTable=(headers:string[],rows:string[][])=>{
+  const t=mk('table'),thead=mk('thead'),hr=mk('tr'),tbody=mk('tbody');
+  for(const h of headers)hr.append(mk('th',h));thead.append(hr);
+  for(const row of rows){const tr=mk('tr');for(const cell of row)tr.append(mk('td',cell));tbody.append(tr);}
+  t.append(thead,tbody);return t;
+ };
+ const section=mk('section',undefined,'risk-reporting-fx card');
+ const tableLabel=fx.tableName??friendly(fx.tableCode);
+ section.append(mk('h3',`Reporting currency risk (${fx.currencyLabel})`),
+  mk('p',`FX table ${tableLabel} (revision ${fx.tableRevision}). FX Delta and FX Gamma come from symmetric up/down scenario repricing.`));
+ for(const m of fx.measures){
+  section.append(mk('h4',m.measureLabel),
+   mk('p',m.portfolioTotalDisplay!==null?`Portfolio total: ${m.portfolioTotalDisplay} ${fx.currencyLabel}`:`Portfolio total unavailable: ${m.portfolioUnavailableReason??'Missing FX coverage'}`));
+  if(m.books.length){
+   section.append(makeTable(['Book',`Total (${fx.currencyLabel})`,'Status'],
+    m.books.map(b=>[b.book,b.display??'Unavailable',b.unavailableReason??'Translated'])));
+  }
+  if(m.fxSensitivities.length){
+   section.append(makeTable(['FX pair','Bump',`Up P&L (${fx.currencyLabel})`,`Down P&L (${fx.currencyLabel})`,'FX Delta','FX Gamma','Status'],
+    m.fxSensitivities.map(s=>s.portfolio
+     ?[s.pair,`±${s.bump}`,s.portfolio.display.upPnl,s.portfolio.display.downPnl,s.portfolio.display.delta,s.portfolio.display.gamma,'Calculated']
+     :[s.pair,`±${s.bump}`,'Unavailable','Unavailable','Unavailable','Unavailable',s.unavailableReason??'Unavailable'])));
+  }
+ }
+ return section;
+}
 export function sensitivityFactors(report:{factors?:RiskFactorResult[];joint?:unknown;parametric?:unknown;historical?:unknown;monteCarlo?:unknown}):RiskFactorResult[]{
  if(report.monteCarlo||report.joint||report.parametric||report.historical||!Array.isArray(report.factors))throw Error('This report is not an independent sensitivity report. Open its complete scenario, Greek or statistical report.');
  return report.factors;

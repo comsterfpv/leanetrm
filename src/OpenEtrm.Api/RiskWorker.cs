@@ -55,18 +55,30 @@ public static class RiskWorker
         {
             do
             {
-                await using var claim=source.CreateCommand(managed?"SELECT risk.pool_claim($1,$2,$3,$4,$5,$6)::text":"SELECT risk.claim($1,$2)::text");
-                claim.Parameters.AddWithValue(settings.LeaseSeconds);
-                claim.Parameters.AddWithValue(RiskJobs.EngineVersion);
-                if(managed)
+                JsonObject? job;
+                try
                 {
-                    claim.Parameters.AddWithValue(taskId!);claim.Parameters.AddWithValue(nodeId!);
-                    claim.Parameters.AddWithValue(slot);claim.Parameters.AddWithValue(settings.PollSeconds);
+                    job=await Claim(source,settings,taskId,nodeId,slot,stop.Token);
                 }
-                var raw=await claim.ExecuteScalarAsync(stop.Token);
-                if(raw is string text && text!="null")
+                catch(ClaimCommitException e)
                 {
-                    var job=JsonNode.Parse(text)!.AsObject();
+                    // A managed task may already own a job. Restart/replacement,
+                    // rather than another poll, must resolve that finite lease.
+                    Console.Error.WriteLine($"RISK_CLAIM_COMMIT_UNCERTAIN {e.InnerException!.GetType().Name}");
+                    return 1;
+                }
+                catch(NpgsqlException e) when(e.IsTransient&&stop.IsCancellationRequested){break;}
+                catch(NpgsqlException e) when(e.IsTransient&&args[0]=="serve")
+                {
+                    // Claim has unwound its uncommitted transaction before this
+                    // retry. Execution and publication are outside this catch.
+                    Console.Error.WriteLine($"RISK_CLAIM_RETRY {e.GetType().Name}");
+                    await Task.Delay(TimeSpan.FromSeconds(settings.PollSeconds),stop.Token);
+                    continue;
+                }
+                if(stop.IsCancellationRequested)break;
+                if(job is not null)
+                {
                     await Execute(source,control??source,job,settings,stop.Token);
                     if(managed)
                     {
@@ -82,6 +94,54 @@ public static class RiskWorker
         catch(OperationCanceledException) when(stop.IsCancellationRequested){ }
         finally{Console.CancelKeyPress-=interrupt;}
         return 0;
+    }
+
+    private sealed class ClaimCommitException(Exception inner)
+        : Exception("The worker could not confirm its claim commit.",inner);
+
+    private static async Task<JsonObject?> Claim(NpgsqlDataSource source,RiskWorkerConfiguration settings,
+        string? taskId,string? nodeId,int slot,CancellationToken stopping)
+    {
+        var commitAttempted=false;
+        try
+        {
+            // Receive and validate the lease before permitting the server to
+            // commit it. A lost SELECT response can then be rolled back safely.
+            await using var connection=await source.OpenConnectionAsync(stopping);
+            await using var transaction=await connection.BeginTransactionAsync(stopping);
+            await using var claim=connection.CreateCommand();
+            claim.Transaction=transaction;
+            claim.CommandText=taskId is not null?"SELECT risk.pool_claim($1,$2,$3,$4,$5,$6)::text":"SELECT risk.claim($1,$2)::text";
+            claim.Parameters.AddWithValue(settings.LeaseSeconds);
+            claim.Parameters.AddWithValue(RiskJobs.EngineVersion);
+            if(taskId is not null)
+            {
+                claim.Parameters.AddWithValue(taskId);claim.Parameters.AddWithValue(nodeId!);
+                claim.Parameters.AddWithValue(slot);claim.Parameters.AddWithValue(settings.PollSeconds);
+            }
+            var raw=await claim.ExecuteScalarAsync(stopping);
+            var job=raw is string text&&text!="null"?JsonNode.Parse(text)!.AsObject():null;
+            if(job is not null)
+            {
+                _=(job["id"]??job["jobId"])!.GetValue<Guid>();
+                _=job["leaseToken"]!.GetValue<Guid>();
+                if(taskId is not null)
+                {
+                    _=job["jobId"]!.GetValue<Guid>();
+                    _=job["attempt"]!.GetValue<int>();
+                }
+            }
+            stopping.ThrowIfCancellationRequested();
+            commitAttempted=true;
+            await transaction.CommitAsync(stopping);
+            return job;
+        }
+        catch(Exception e) when(commitAttempted&&(e is NpgsqlException or OperationCanceledException))
+        {
+            // Includes connection/transaction cleanup after COMMIT, whose
+            // failure must never enter the safe pre-commit retry path.
+            throw new ClaimCommitException(e);
+        }
     }
 
     private static async Task Execute(NpgsqlDataSource source,NpgsqlDataSource control,JsonObject job,RiskWorkerConfiguration settings,CancellationToken stopping)
@@ -313,19 +373,42 @@ public static class RiskWorker
             var sources=markets.Select(m=>m.Data).Append(data).ToDictionary(m=>m.DefinitionRevision.RevisionId);
             historical=[..values.GroupBy(r=>r.Id("definition_revision_id")).SelectMany(g=>PortfolioRiskPreview.ReadHistoryEvidence(sources[g.Key],[..g],ct))];
         }
+        var curveVolBindingsNode=job["frame"]!["curveVolSurfaceBindings"];
+        var workerCurveVolBindings=await CurveVolSurfaceBindingStore.ReadWorkerBindings(connection,id,lease,curveVolBindingsNode,ct);
+        var hasAtmCurveBindings=workerCurveVolBindings.Values.Any(b=>b.SourceMode==OpenEtrm.MarketData.Options.CurveVolatilityTermStructures.ListedSurfaceAtmMode);
         var surfaceBound=request.PricingPolicy.FuturesOptions?.ScenarioPolicy==OpenEtrm.MarketData.Trading.FuturesOptionPricing.SurfaceBoundScenarioPolicy;
+        var allowSurfacePins=surfaceBound||hasAtmCurveBindings;
         ImmutableDictionary<(Guid DefinitionRevisionId,VolSurfaceProductRef Product),WorkerBoundVolSurface>? workerVolSurfaces=null;
-        if(surfaceBound)
+        if(allowSurfacePins)
             workerVolSurfaces=await VolSurfaceBindingStore.ReadWorkerSurfaces(connection,id,lease,job["frame"]!["volSurfaceBindings"],ct);
+        var settingsReceipts=ImmutableArray<CurveRiskSettingsReceipt>.Empty;
+        if(job["frame"]!["priceSettings"] is {} settings)
+        {
+            await using var read=ScheduleStore.Command(connection,"SELECT risk.read_job_curve_risk_settings($1,$2)",id,lease);
+            var retainedSettings=JsonNode.Parse((string)(await read.ExecuteScalarAsync(ct))!)!;
+            if(!JsonNode.DeepEquals(settings,retainedSettings))throw new MarketDataException("risk_settings_receipt","The retained settings receipt differs from its admitted facts.");
+            settingsReceipts=retainedSettings.Deserialize<ImmutableArray<CurveRiskSettingsReceipt>>(RiskJobs.Json);
+        }
+        else if(request.Parametric?.PriceSettings is not null||request.Historical?.Comparison?.PriceSettings is not null)
+            throw new MarketDataException("risk_settings_receipt","Configured statistical derivatives require their admitted settings receipts.");
         var prepared=await new PortfolioRiskPreview(database).Prepare(connection,data,frame,request,ct,markets.ToImmutable(),
-            new(connected,excluded,workerVolSurfaces),historyPlan,historical,retainedReport:true);
+            new(connected,excluded,workerVolSurfaces,workerCurveVolBindings),historyPlan,historical,retainedReport:true,retainedPriceSettings:settingsReceipts);
         RiskJobs.RequireEconomicFrame(job["frame"]!["economicLifecycle"],prepared.Economic);
+        if(!settingsReceipts.IsEmpty)prepared=CurveRiskSettings.Replay(prepared,settingsReceipts,ct);
+        if(job["frame"]!["volatilitySettings"] is {} volatilitySettings)
+        {
+            await using var read=ScheduleStore.Command(connection,"SELECT risk.read_job_volatility_risk_settings($1,$2)::text",id,lease);
+            var retainedVolatility=JsonNode.Parse((string)(await read.ExecuteScalarAsync(ct))!)!;
+            if(!JsonNode.DeepEquals(volatilitySettings,retainedVolatility))throw new MarketDataException("risk_settings_receipt","Volatility settings differ from their admitted sources.");
+            prepared=VolatilityRiskSettings.Replay(manifest.CatalogId,prepared,retainedVolatility.Deserialize<ImmutableArray<VolatilityRiskSettingsReceipt>>(RiskJobs.Json));
+        }
         var axes=job["frame"]!["scenarioAxes"]?.Deserialize<ImmutableArray<RetainedRiskAxis>>(RiskJobs.Json)
             ??throw new MarketDataException("risk_graph_manifest","The retained job must include its exact resolved scenario coordinates.");
         if(JsonSerializer.Serialize(axes,RiskJobs.Json)!=JsonSerializer.Serialize(CurveRiskAxes.Retained(prepared),RiskJobs.Json))
             throw new MarketDataException("risk_graph_manifest","The requested scenario coordinates differ from their admitted graph targets.");
         RiskJobs.RequireOptionCalibrations(job["frame"]!["optionCalibrations"],prepared.Portfolio.OptionCalibrations);
-        RiskJobs.RequireVolSurfaceBindings(surfaceBound,job["frame"]!["volSurfaceBindings"],prepared.Portfolio.VolSurfaceBindings);
+        RiskJobs.RequireVolSurfaceBindings(allowSurfacePins,job["frame"]!["volSurfaceBindings"],prepared.Portfolio.VolSurfaceBindings);
+        RiskJobs.RequireCurveVolSurfaceBindings(curveVolBindingsNode,prepared.Portfolio.CurveVolSurfaceBindings);
         if(requiresHistory)
         {
             await using var authority=ScheduleStore.Command(connection,"SELECT risk.check_history($1,$2)",id,lease);
