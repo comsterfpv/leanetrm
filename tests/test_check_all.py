@@ -1041,6 +1041,7 @@ class CheckAllTests(unittest.TestCase):
                     "--programmatic-api",
                     "--p48b-slab-store",
                     "--iso-topology",
+                    "--perspectives",
                     "--close-risk",
                     "--automation",
                     "--live-calculation",
