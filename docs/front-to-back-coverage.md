@@ -11,6 +11,13 @@ defines qualification and deployment limits. **Partial** means some stages work.
 **Planned** means no qualified consumer yet. A proposed adapter, reference row or
 market-data feed is not a completed product or operating workflow.
 
+For a visual front-to-back overview across **Built Today**, **In Flight**,
+**Upcoming Roadmap**, **Known Unknowns** and **Unknown Unknowns**, see the
+[graphical capability and roadmap map](roadmap.md) (generated from
+[roadmap-data.json](roadmap-data.json)):
+
+[![LeanETRM front-to-back capability and roadmap heatmap](images/capability-roadmap.svg)](roadmap.md)
+
 ## Front office through financial close
 
 | Desk responsibility | Current coverage | Remaining front-to-back work |

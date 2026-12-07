@@ -35,22 +35,28 @@ The [hosted gateway template](../deploy/nginx.conf.template) consumes these file
 | `site.css` | `/_landing/site.css` |
 | `favicon.svg` | `/_landing/favicon.svg` |
 | Operator-installed `images/NAME` | `/_landing/images/NAME` |
+| Operator-installed `scripts/NAME.js` | `/_landing/scripts/NAME.js` |
 | `headers.inc` | Nginx include; never a public route |
 
 ## An installation's own page
 
 An operator may install its own `index.html`, `robots.txt`, `sitemap.xml`,
 `site.css` and `favicon.svg` in the gateway's landing folder, with optional
-single-slug subpages under `pages/SLUG.html` and images in `images/`.
+single-slug subpages under `pages/SLUG.html`, images in `images/` and static
+scripts in `scripts/` (D555).
 That content is the installation's: it is never committed here, and its claims,
 data and usage rights are the installation's responsibility.
 
 The gateway holds any such page to the same rules. Styles come only from the
-stylesheet. Subpage slugs and image names are single lowercase segments of
-letters, digits and hyphens, served only as regular files (D382, D520); absent
-pages, absent `sitemap.xml` and unknown paths return 404 without reaching the
-application. Exact workspace routes (`/app`, `/auth`, `/api`) always take
-precedence and carry `X-Robots-Tag: noindex, nofollow`. The gateway serves no
+stylesheet. Subpage slugs, image names and script names are single lowercase
+segments of letters, digits and hyphens, served only as regular files (D382,
+D520, D555); absent pages, absent `sitemap.xml`, absent scripts and unknown
+paths return 404 without reaching the application. The repository's default
+[headers.inc](headers.inc) admits no scripts (`default-src 'none'`); an
+installation that serves self-hosted static scripts under `/_landing/scripts/`
+opts in explicitly with `script-src 'self'` in its own `LANDING_HEADERS`. Exact
+workspace routes (`/app`, `/auth`, `/api`) always take precedence and carry
+`X-Robots-Tag: noindex, nofollow`. The gateway serves no
 films: a page shows one as a poster that links to the film where it is hosted,
 and plays nothing itself:
 
@@ -58,8 +64,8 @@ and plays nothing itself:
 <a href="https://video.example.test/watch/NAME"><img src="/_landing/images/NAME.webp" alt="Film: what it shows" /></a>
 ```
 
-See D382, D388 and D520 for the images route, films, crawlability files and
-subpages.
+See D382, D388, D520 and D555 for the images route, films, crawlability files,
+subpages and optional static scripts.
 
 `/app` remains protected by the application and opens its workspace. Static page
 publication is a separate reviewed gateway operation; it does not change the
