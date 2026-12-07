@@ -28,6 +28,10 @@ GUARDED_FUNCTIONS = (
     "security.market_catalogs(text)",
     "security.reference_catalogs(text)",
     "security.request_market_cut()",
+    "security.market_access(uuid,text)",
+    "security.trading_access(uuid,text)",
+    "security.ppa_visible_at(uuid,integer,timestamp with time zone,uuid,timestamp with time zone)",
+    "automation.close_sweep_candidates(automation.close_sweep_enrollments,uuid[],market_data.market_closes,uuid,text,uuid,uuid,uuid)",
     "automation.lifecycle_authorized(automation.jobs,uuid,timestamp with time zone)",
     "automation.lifecycle_until(automation.jobs,uuid,timestamp with time zone)",
     "automation.lifecycle_context_until(uuid,text)",
@@ -126,11 +130,18 @@ def lit(value: object) -> str:
     return "'" + json.dumps(value).replace("'", "''") + "'::jsonb"
 
 
-def expect_guard_failure(mutation: str, label: str, body: str) -> None:
+def expect_guard_failure(
+    mutation: str,
+    label: str,
+    body: str,
+    expected_object: str | None = None,
+) -> None:
     """Verify migration 0524 rejects an unexpected database precondition."""
     r = query_raw(f"BEGIN;{mutation}\n{body}\nROLLBACK;")
     assert (
-        r.returncode != 0 and "trading_visibility_lifecycle_auth_upgrade" in r.stderr
+        r.returncode != 0
+        and "trading_visibility_lifecycle_auth_upgrade" in r.stderr
+        and (expected_object is None or expected_object in r.stderr)
     ), f"{label}: rc={r.returncode} stderr={r.stderr!r}"
     print("PASS migration 0524 refuses " + label, flush=True)
 
@@ -298,16 +309,136 @@ try:
                 "owner drift on lifecycle_until",
                 body_0524,
             )
+            expect_guard_failure(
+                "GRANT SELECT ON security.operation_read_inputs TO PUBLIC;",
+                "PUBLIC select grant on operation_read_inputs",
+                body_0524,
+                "unexpected view security.operation_read_inputs",
+            )
+            expect_guard_failure(
+                "REVOKE SELECT ON security.operation_read_inputs FROM openetrm_runtime;",
+                "revoked runtime select grant on operation_read_inputs",
+                body_0524,
+                "unexpected view security.operation_read_inputs",
+            )
+            expect_guard_failure(
+                "GRANT SELECT (catalog_id) ON security.operation_read_inputs TO PUBLIC;",
+                "column-level select grant on operation_read_inputs",
+                body_0524,
+                "unexpected view security.operation_read_inputs",
+            )
+            expect_guard_failure(
+                "ALTER VIEW security.operation_read_inputs ALTER COLUMN trading_prefix SET DEFAULT 0;",
+                "column default on operation_read_inputs",
+                body_0524,
+                "unexpected view security.operation_read_inputs",
+            )
+            expect_guard_failure(
+                "ALTER VIEW security.operation_read_inputs SET (security_barrier = true);",
+                "security_barrier drift on operation_read_inputs",
+                body_0524,
+                "unexpected view security.operation_read_inputs",
+            )
+            expect_guard_failure(
+                "ALTER VIEW security.operation_read_inputs SET (security_invoker = true);",
+                "security_invoker drift on operation_read_inputs",
+                body_0524,
+                "unexpected view security.operation_read_inputs",
+            )
+            expect_guard_failure(
+                "ALTER VIEW security.operation_read_inputs OWNER TO CURRENT_USER;",
+                "owner drift on operation_read_inputs",
+                body_0524,
+                "unexpected view security.operation_read_inputs",
+            )
+            expect_guard_failure(
+                "CREATE OR REPLACE VIEW security.operation_read_inputs AS "
+                "SELECT s.* FROM security.request_contexts q "
+                "CROSS JOIN LATERAL unnest(q.read_sources) s WHERE false;",
+                "view body drift on operation_read_inputs",
+                body_0524,
+                "unexpected view security.operation_read_inputs",
+            )
+            expect_guard_failure(
+                "CREATE RULE tamper_del AS ON DELETE TO security.operation_read_inputs DO INSTEAD NOTHING;",
+                "extra pg_rewrite rule on operation_read_inputs",
+                body_0524,
+                "unexpected view security.operation_read_inputs",
+            )
+            expect_guard_failure(
+                "CREATE FUNCTION pg_temp.tamper_view_trig() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN OLD; END $$; "
+                "CREATE TRIGGER tamper_trig INSTEAD OF DELETE ON security.operation_read_inputs "
+                "FOR EACH ROW EXECUTE FUNCTION pg_temp.tamper_view_trig();",
+                "INSTEAD OF trigger on operation_read_inputs",
+                body_0524,
+                "unexpected view security.operation_read_inputs",
+            )
+            for sibling_view, sibling_body in (
+                (
+                    "security.operation_knowledge",
+                    (
+                        "CREATE OR REPLACE VIEW security.operation_knowledge WITH (security_invoker=true) AS "
+                        "SELECT catalog_id,id,effective_on,known_at,schedule_prefix AS known_through,coverage_from,certified_through "
+                        "FROM security.operation_read_inputs WHERE false;"
+                    ),
+                ),
+                (
+                    "security.operation_trading",
+                    (
+                        "CREATE OR REPLACE VIEW security.operation_trading WITH (security_invoker=true) AS "
+                        "SELECT catalog_id,id AS context_id,trading_prefix AS known_through "
+                        "FROM security.operation_read_inputs WHERE false;"
+                    ),
+                ),
+            ):
+                expect_guard_failure(
+                    f"ALTER VIEW {sibling_view} SET (security_invoker = false);",
+                    f"security_invoker drift on {sibling_view}",
+                    body_0524,
+                    f"unexpected view {sibling_view}",
+                )
+                expect_guard_failure(
+                    f"GRANT SELECT ON {sibling_view} TO PUBLIC;",
+                    f"PUBLIC select grant on {sibling_view}",
+                    body_0524,
+                    f"unexpected view {sibling_view}",
+                )
+                expect_guard_failure(
+                    sibling_body,
+                    f"view body drift on {sibling_view}",
+                    body_0524,
+                    f"unexpected view {sibling_view}",
+                )
 
         query(target_path.read_text() + "\n" + "\n".join(p.read_text() for p in later))
 
         # 2. Metadata & least-privilege ACL assertions for all new and replaced helpers.
         internal_sigs = (
-            "security.grants_until(uuid,uuid,uuid,text[],timestamp with time zone)",
-            "automation.lifecycle_grants_until(automation.jobs,uuid,timestamp with time zone,text[])",
-            "automation.lifecycle_authorized(automation.jobs,uuid,timestamp with time zone)",
-            "automation.lifecycle_until(automation.jobs,uuid,timestamp with time zone)",
-            "automation.lifecycle_context_until(uuid,text)",
+            (
+                "security.grants_until(uuid,uuid,uuid,text[],timestamp with time zone)",
+                "v",
+            ),
+            (
+                "automation.lifecycle_grants_until(automation.jobs,uuid,timestamp with time zone,text[])",
+                "v",
+            ),
+            (
+                "automation.lifecycle_authorized(automation.jobs,uuid,timestamp with time zone)",
+                "v",
+            ),
+            (
+                "automation.lifecycle_until(automation.jobs,uuid,timestamp with time zone)",
+                "v",
+            ),
+            ("automation.lifecycle_context_until(uuid,text)", "v"),
+            (
+                "security.ppa_visible_at(uuid,integer,timestamp with time zone,uuid,timestamp with time zone)",
+                "v",
+            ),
+            (
+                "automation.close_sweep_candidates(automation.close_sweep_enrollments,uuid[],market_data.market_closes,uuid,text,uuid,uuid,uuid)",
+                "s",
+            ),
         )
         visibility_acl = [
             "openetrm_risk_worker=X/openetrm_security_owner",
@@ -315,12 +446,12 @@ try:
             "openetrm_security_owner=X/openetrm_security_owner",
         ]
         owner_only_acl = ["openetrm_security_owner=X/openetrm_security_owner"]
-        for sig, expected_acl in (
-            *((s, owner_only_acl) for s in internal_sigs),
-            ("security.visible_trading_publications()", visibility_acl),
-            ("security.visible_reference_revisions()", visibility_acl),
-            ("security.visible_market_revisions()", visibility_acl),
-            ("security.visible_curve_grid_slabs()", visibility_acl),
+        for sig, expected_vol, expected_acl in (
+            *((s, vol, owner_only_acl) for s, vol in internal_sigs),
+            ("security.visible_trading_publications()", "v", visibility_acl),
+            ("security.visible_reference_revisions()", "v", visibility_acl),
+            ("security.visible_market_revisions()", "v", visibility_acl),
+            ("security.visible_curve_grid_slabs()", "v", visibility_acl),
         ):
             meta = json.loads(
                 query(
@@ -340,13 +471,13 @@ try:
                 and meta["secdef"] is True
                 and meta["strict"] is False
                 and meta["leakproof"] is False
-                and meta["volatile"] == "v"
+                and meta["volatile"] == expected_vol
                 and meta["parallel"] == "u"
                 and meta["config"] == ["search_path=pg_catalog"]
                 and meta["acl"] == expected_acl,
                 meta,
             )
-        for internal_sig in internal_sigs:
+        for internal_sig, _ in internal_sigs:
             for role in (
                 "public",
                 "openetrm_runtime",
@@ -1423,6 +1554,544 @@ try:
         worker_tc_calls <= 40,
         f"trading_catalogs={worker_tc_calls}",
     )
+
+    # 8. security.ppa_visible_at single-cut parity & automation.close_sweep_candidates multi-trade O(1) bounds.
+    # 8a. ppa_visible_at reads security.operation_read_inputs once (2 market_access calls per call vs 3 pre-0524)
+    #     and enforces cutoff, effective_at, UTC date, all NULL inputs, and ReadTrades/ReadMarketData revocation.
+    ppa_ctx = capture_ctx("2020-12-18")
+    ppa_tok = issue_human("trader")
+    reset_stats()
+    ppa_res = json.loads(
+        query(
+            f"""
+            BEGIN;
+            GRANT EXECUTE ON FUNCTION security.ppa_visible_at(uuid,integer,timestamptz,uuid,timestamptz) TO openetrm_runtime;
+            SET LOCAL SESSION AUTHORIZATION preview_runtime;
+            SELECT security.use_context('{ppa_tok}');
+            {register_sql(ppa_ctx)}
+            {register_sql(mid_ctx)}
+            SELECT jsonb_build_object(
+                'visible', security.ppa_visible_at('{catalog}',{mid_pub_count},'2020-12-18T15:00:00Z'::timestamptz,'{ppa_ctx["id"]}'::uuid,'2020-12-18T16:00:00Z'::timestamptz),
+                'future_eff', security.ppa_visible_at('{catalog}',{mid_pub_count},'2020-12-18T17:00:00Z'::timestamptz,'{ppa_ctx["id"]}'::uuid,'2020-12-18T16:00:00Z'::timestamptz),
+                'late_ord', security.ppa_visible_at('{catalog}',{late_pub_order},'2020-12-18T15:00:00Z'::timestamptz,'{mid_ctx["id"]}'::uuid,'2020-12-18T16:00:00Z'::timestamptz),
+                'wrong_day', security.ppa_visible_at('{catalog}',{mid_pub_count},'2020-12-18T15:00:00Z'::timestamptz,'{ppa_ctx["id"]}'::uuid,'2020-12-19T16:00:00Z'::timestamptz),
+                'null_cat', security.ppa_visible_at(NULL,{mid_pub_count},'2020-12-18T15:00:00Z'::timestamptz,'{ppa_ctx["id"]}'::uuid,'2020-12-18T16:00:00Z'::timestamptz),
+                'null_ord', security.ppa_visible_at('{catalog}',NULL,'2020-12-18T15:00:00Z'::timestamptz,'{ppa_ctx["id"]}'::uuid,'2020-12-18T16:00:00Z'::timestamptz),
+                'null_eff', security.ppa_visible_at('{catalog}',{mid_pub_count},NULL,'{ppa_ctx["id"]}'::uuid,'2020-12-18T16:00:00Z'::timestamptz),
+                'null_ctx', security.ppa_visible_at('{catalog}',{mid_pub_count},'2020-12-18T15:00:00Z'::timestamptz,NULL,'2020-12-18T16:00:00Z'::timestamptz),
+                'null_asof', security.ppa_visible_at('{catalog}',{mid_pub_count},'2020-12-18T15:00:00Z'::timestamptz,'{ppa_ctx["id"]}'::uuid,NULL),
+                'other_cat', security.ppa_visible_at('{uuid4()}',{mid_pub_count},'2020-12-18T15:00:00Z'::timestamptz,'{ppa_ctx["id"]}'::uuid,'2020-12-18T16:00:00Z'::timestamptz)
+            )::text;
+            ROLLBACK;
+            """
+        ).splitlines()[-1]
+    )
+    check(
+        "ppa_visible_at accepts visible revision and rejects future effective_at, late ordinal, wrong day, other catalog and all NULLs",
+        ppa_res["visible"] is True
+        and all(
+            ppa_res[k] is False
+            for k in (
+                "future_eff",
+                "late_ord",
+                "wrong_day",
+                "null_cat",
+                "null_ord",
+                "null_eff",
+                "null_ctx",
+                "null_asof",
+                "other_cat",
+            )
+        ),
+        ppa_res,
+    )
+    for revoked_perm in ("ReadTrades", "ReadMarketData"):
+        ppa_rev_tok = issue_human("trader")
+        ppa_rev_out = json.loads(
+            query(
+                f"""
+                BEGIN;
+                GRANT EXECUTE ON FUNCTION security.ppa_visible_at(uuid,integer,timestamptz,uuid,timestamptz) TO openetrm_runtime;
+                SET LOCAL SESSION AUTHORIZATION preview_runtime;
+                SELECT security.use_context('{ppa_rev_tok}');
+                {register_sql(ppa_ctx)}
+                CREATE TEMP TABLE _ppa_rev(before_ok boolean, after_ok boolean) ON COMMIT DROP;
+                INSERT INTO _ppa_rev(before_ok)
+                SELECT security.ppa_visible_at('{catalog}',{mid_pub_count},'2020-12-18T15:00:00Z'::timestamptz,'{ppa_ctx["id"]}'::uuid,'2020-12-18T16:00:00Z'::timestamptz);
+                RESET SESSION AUTHORIZATION;
+                DELETE FROM security.role_permissions WHERE permission='{revoked_perm}';
+                SET LOCAL SESSION AUTHORIZATION preview_runtime;
+                UPDATE _ppa_rev SET after_ok = security.ppa_visible_at('{catalog}',{mid_pub_count},'2020-12-18T15:00:00Z'::timestamptz,'{ppa_ctx["id"]}'::uuid,'2020-12-18T16:00:00Z'::timestamptz);
+                SELECT jsonb_build_object('before', before_ok, 'after', after_ok)::text FROM _ppa_rev;
+                ROLLBACK;
+                """
+            ).splitlines()[-1]
+        )
+        check(
+            f"ppa_visible_at flips from true to false immediately when {revoked_perm} is revoked",
+            ppa_rev_out["before"] is True and ppa_rev_out["after"] is False,
+            ppa_rev_out,
+        )
+    ppa_cnt_tok = issue_human("trader")
+    reset_stats()
+    ppa_cnt_out = int(
+        query(
+            f"""
+            BEGIN;
+            GRANT EXECUTE ON FUNCTION security.ppa_visible_at(uuid,integer,timestamptz,uuid,timestamptz) TO openetrm_runtime;
+            SET LOCAL SESSION AUTHORIZATION preview_runtime;
+            SELECT security.use_context('{ppa_cnt_tok}');
+            {register_sql(ppa_ctx)}
+            SELECT count(*) FROM generate_series(1, 10) g
+            WHERE security.ppa_visible_at('{catalog}',{mid_pub_count},'2020-12-18T15:00:00Z'::timestamptz,'{ppa_ctx["id"]}'::uuid,'2020-12-18T16:00:00Z'::timestamptz);
+            ROLLBACK;
+            """
+        ).splitlines()[-1]
+    )
+    # register_read_source (2) + 10 * (trading_access (1) + single operation_read_inputs (1)) = 22 (vs 32 pre-0524).
+    ppa_ma_calls = func_calls("security", "market_access")
+    check(
+        "10 ppa_visible_at calls read operation_read_inputs once each (market_access == 22, down from 32)",
+        ppa_cnt_out == 10 and ppa_ma_calls == 22,
+        f"out={ppa_cnt_out}, market_access={ppa_ma_calls}",
+    )
+
+    # 8b. Multi-trade automation.close_sweep_candidates:
+    #     - 4 extra Book A futures adopted to 25-occurrence policy_many_id (100 due occurrences)
+    #     - 1 Book A future with effective_at > close.at (must be excluded)
+    #     - 1 future booked in Book A (rev 1) then amended to Book B (rev 2, effective <= close.at) and adopted
+    #       (rev 2 in Book B must NOT revive rev 1 in Book A!)
+    #     - 1 Book A future adopted at rev 1 then amended at rev 2 (memo change, effective <= close.at) -> must bind rev 2
+    #     - 1 Book A future adopted at rev 1 then amended at rev 2 (memo change, effective > close.at) -> must bind rev 1
+    #     - 1 Book A future adopted at rev 1 then amended at rev 2 AFTER sweep admission cutoff -> must bind rev 1
+    book_b = "d1000000-0000-0000-0000-000000000002"
+    sweep_trades: list[dict[str, object]] = []
+    for _ in range(4):
+        rec = json.loads(
+            call_as(
+                f"SELECT security.book_futures_with_brokers('{catalog}','{uuid4()}','{book}','{manifest['revisionId']}',"
+                f"'future','{contract}','2020-11-01T15:00:00Z',NULL,2,3,'contract_lot_execution_pnl_v2',NULL,NULL,NULL,"
+                f"{lit(trade_booking())},'{futures_brokers_sql(trade_booking())}'::jsonb)::text;"
+            )
+        )
+        adopt_ctx = capture_ctx("2020-12-18")
+        call_as(
+            register_sql(adopt_ctx)
+            + f"SELECT settlement_data.adopt_futures_margin('{catalog}',"
+            f"{lit({'operationId': str(uuid4()), 'tradeId': rec['tradeId'], 'bindingId': rec['bindingId'], 'expectedRevision': 1, 'policyId': policy_many_id, 'policyRevision': 1, 'contextId': adopt_ctx['id'], 'asOf': '2020-12-18T16:00:00Z', 'adoption': 'native_execution_inception_v1'})});"
+            "SELECT security.finish_operation_read();"
+        )
+        sweep_trades.append(rec)
+
+    booked_future_eff = json.loads(
+        call_as(
+            f"SELECT security.book_futures_with_brokers('{catalog}','{uuid4()}','{book}','{manifest['revisionId']}',"
+            f"'future','{contract}','2020-12-20T15:00:00Z',NULL,2,3,'contract_lot_execution_pnl_v2',NULL,NULL,NULL,"
+            f"{lit(trade_booking())},'{futures_brokers_sql(trade_booking())}'::jsonb)::text;"
+        )
+    )
+    future_adopt_ctx = capture_ctx("2020-12-20")
+    call_as(
+        register_sql(future_adopt_ctx)
+        + f"SELECT settlement_data.adopt_futures_margin('{catalog}',"
+        f"{lit({'operationId': str(uuid4()), 'tradeId': booked_future_eff['tradeId'], 'bindingId': booked_future_eff['bindingId'], 'expectedRevision': 1, 'policyId': policy_many_id, 'policyRevision': 1, 'contextId': future_adopt_ctx['id'], 'asOf': '2020-12-20T16:00:00Z', 'adoption': 'native_execution_inception_v1'})});"
+        "SELECT security.finish_operation_read();"
+    )
+
+    booked_moved = json.loads(
+        call_as(
+            f"SELECT security.book_futures_with_brokers('{catalog}','{uuid4()}','{book}','{manifest['revisionId']}',"
+            f"'future','{contract}','2020-11-01T15:00:00Z',NULL,2,3,'contract_lot_execution_pnl_v2',NULL,NULL,NULL,"
+            f"{lit(trade_booking())},'{futures_brokers_sql(trade_booking())}'::jsonb)::text;"
+        )
+    )
+    moved_rev2 = json.loads(
+        call_as(
+            f"SELECT security.amend_futures_with_brokers('{catalog}','{uuid4()}','{booked_moved['tradeId']}',1,'{book_b}',"
+            f"'{manifest['revisionId']}','future','{contract}','2020-11-02T15:00:00Z','2020-11-02T15:00:00Z',NULL,2,3,"
+            f"'Synthetic move to Book B','contract_lot_execution_pnl_v2','unprocessed_futures_booking_amendment_v1',"
+            f"NULL,NULL,NULL,{lit(trade_booking())},'{futures_brokers_sql(trade_booking())}'::jsonb)::text;"
+        )
+    )
+    adopt_ctx = capture_ctx("2020-12-18")
+    call_as(
+        register_sql(adopt_ctx)
+        + f"SELECT settlement_data.adopt_futures_margin('{catalog}',"
+        f"{lit({'operationId': str(uuid4()), 'tradeId': booked_moved['tradeId'], 'bindingId': moved_rev2['bindingId'], 'expectedRevision': 2, 'policyId': policy_many_id, 'policyRevision': 1, 'contextId': adopt_ctx['id'], 'asOf': '2020-12-18T16:00:00Z', 'adoption': 'native_execution_inception_v1'})});"
+        "SELECT security.finish_operation_read();"
+    )
+
+    booked_eff_rev2 = json.loads(
+        call_as(
+            f"SELECT security.book_futures_with_brokers('{catalog}','{uuid4()}','{book}','{manifest['revisionId']}',"
+            f"'future','{contract}','2020-11-01T15:00:00Z',NULL,2,3,'contract_lot_execution_pnl_v2',NULL,NULL,NULL,"
+            f"{lit(trade_booking())},'{futures_brokers_sql(trade_booking())}'::jsonb)::text;"
+        )
+    )
+    adopt_ctx = capture_ctx("2020-12-18")
+    call_as(
+        register_sql(adopt_ctx)
+        + f"SELECT settlement_data.adopt_futures_margin('{catalog}',"
+        f"{lit({'operationId': str(uuid4()), 'tradeId': booked_eff_rev2['tradeId'], 'bindingId': booked_eff_rev2['bindingId'], 'expectedRevision': 1, 'policyId': policy_many_id, 'policyRevision': 1, 'contextId': adopt_ctx['id'], 'asOf': '2020-12-18T16:00:00Z', 'adoption': 'native_execution_inception_v1'})});"
+        "SELECT security.finish_operation_read();"
+    )
+    call_as(
+        f"SELECT security.amend_futures_with_brokers('{catalog}','{uuid4()}','{booked_eff_rev2['tradeId']}',1,'{book}',"
+        f"'{manifest['revisionId']}','future','{contract}','2020-11-05T15:00:00Z','2020-11-05T15:00:00Z',NULL,2,3,"
+        f"'Synthetic effective memo update','contract_lot_execution_pnl_v2','unprocessed_futures_booking_amendment_v1',"
+        f"NULL,NULL,'Pre-close memo',{lit(trade_booking())},'{futures_brokers_sql(trade_booking())}'::jsonb);"
+    )
+
+    # Enroll a D493 close sweep for Book A (pageLimit=8, dispatchLimit=8 per 0440 CHECK constraint) and run one real page
+    # over the 5 visible Book A trades (4 fresh + booked_eff_rev2 -> 125 due occurrences) while excluding booked_future_eff
+    # and booked_moved (Book B). All 5 visible trades match their current head, so all 8 page items dispatch deterministically!
+    now_sweep = datetime.now(UTC)
+    sweep_req = {
+        "schedule": {
+            "requestId": str(uuid4()),
+            "name": "Synthetic bounded close sweep",
+            "operation": "lifecycle_action_v1",
+            "dueAt": (now_sweep - timedelta(seconds=1)).isoformat(),
+            "expiresAt": (now_sweep + timedelta(hours=2)).isoformat(),
+            "intervalSeconds": 60,
+            "timeZone": "UTC",
+            "misfire": "run_once",
+            "overlap": "forbid",
+            "timeoutSeconds": 30,
+            "maximumAttempts": 2,
+            "profileId": None,
+            "profileVersion": None,
+        },
+        "enrollmentId": str(uuid4()),
+        "expectedRevision": 0,
+        "jobId": None,
+        "expectedJobVersion": None,
+        "source": {
+            "discoveryPolicy": "lifecycle_close_sweep_v1",
+            "knowledgePolicy": "current_knowledge_at_execution_v1",
+            "childTimeoutSeconds": 30,
+            "childMaximumAttempts": 2,
+            "session": "synthetic_bounded_margin",
+            "from": "2020-12-17",
+            "to": "2020-12-20",
+            "bookIds": [book],
+            "actions": ["futures.margin"],
+            "futuresPolicyId": action_policy_id,
+            "futuresPolicyRevision": 1,
+            "swapDuePolicy": None,
+            "physicalDelivery": False,
+            "pageLimit": 8,
+            "dispatchLimit": 8,
+        },
+    }
+    sweep_lines = call_as(
+        f"SELECT 'SWEEP|'||automation.save_close_sweep_enrollment('{catalog}',{lit(sweep_req)})::text;"
+        "SELECT security.finish_operation_read();"
+    ).splitlines()
+    sweep_job = json.loads(
+        next(line.split("|", 1)[1] for line in sweep_lines if line.startswith("SWEEP|"))
+    )["outcome"]["id"]
+    sweep_claim = json.loads(
+        query(
+            f"SET SESSION AUTHORIZATION pilot_fixture_scheduler;"
+            f"SELECT automation.claim_lifecycle_next('{uuid4()}',120)::text;"
+        )
+    )
+    check("claimed close sweep job", sweep_claim["jobId"] == sweep_job, sweep_claim)
+
+    def issue_sweep_token(claim_row: dict[str, object]) -> str:
+        """Issue a scoped lifecycle execution context token for a claimed sweep run."""
+        return query(
+            "SET SESSION AUTHORIZATION pilot_fixture_scheduler;"
+            f"SELECT automation.issue_lifecycle_context('{claim_row['id']}',{claim_row['fence']},'{claim_row['workerId']}');"
+        )
+
+    query(
+        f"SET SESSION AUTHORIZATION pilot_fixture_runtime;BEGIN;"
+        f"SELECT security.use_context('{issue_sweep_token(sweep_claim)}');"
+        "SELECT automation.admit_occurrence_inputs();SELECT security.finish_operation_read();COMMIT;"
+    )
+    reset_stats()
+    sweep_tok = issue_sweep_token(sweep_claim)
+    query(
+        f"SET SESSION AUTHORIZATION pilot_fixture_runtime;BEGIN;"
+        f"SELECT security.use_context('{sweep_tok}');"
+        "SELECT automation.capture_lifecycle_source()::text;"
+        "SELECT automation.publish_lifecycle_result('discovery',NULL,automation.run_close_sweep_page())::text;"
+        "SELECT security.finish_operation_read();COMMIT;"
+    )
+    sweep_outcome = json.loads(
+        query(
+            f"SELECT automation.close_sweep_scan_outcome(s)::text "
+            f"FROM automation.close_sweep_scan_results s WHERE s.run_id='{sweep_claim['id']}';"
+        )
+    )
+    sweep_ppa_calls = func_calls("security", "ppa_visible_at")
+    sweep_cand_calls = func_calls("automation", "close_sweep_candidates")
+    sweep_ta_calls = func_calls("security", "trading_access")
+    sweep_lcu_calls = func_calls("automation", "lifecycle_context_until")
+
+    check(
+        "real run_close_sweep_page dispatches full 8-item page with more=true over 125 due occurrences",
+        sweep_outcome["closeId"] == close_id
+        and sweep_outcome["items"] == 8
+        and sweep_outcome["dispatched"] == 8
+        and sweep_outcome["more"] is True,
+        sweep_outcome,
+    )
+    check(
+        "close_sweep_candidates ran once with zero ppa_visible_at calls during real sweep page dispatch",
+        sweep_cand_calls == 1 and sweep_ppa_calls == 0,
+        f"close_sweep_candidates={sweep_cand_calls}, ppa_visible_at={sweep_ppa_calls}",
+    )
+    check(
+        "close sweep page calls trading_access once (== 1) and keeps lifecycle_context_until bounded (<= 350) while dispatching 8 children",
+        sweep_ta_calls == 1 and sweep_lcu_calls <= 350,
+        f"trading_access={sweep_ta_calls}, lifecycle_context_until={sweep_lcu_calls}",
+    )
+
+    # Now add booked_late_rev2 (future-effective rev 2) and booked_cutoff_rev2 (post-cutoff rev 2), claim a second
+    # sweep run, and directly verify all 175 candidates, exact revisions, cursor, NULLs, and ReadTrades/ReadMarketData revocation.
+    booked_late_rev2 = json.loads(
+        call_as(
+            f"SELECT security.book_futures_with_brokers('{catalog}','{uuid4()}','{book}','{manifest['revisionId']}',"
+            f"'future','{contract}','2020-11-01T15:00:00Z',NULL,2,3,'contract_lot_execution_pnl_v2',NULL,NULL,NULL,"
+            f"{lit(trade_booking())},'{futures_brokers_sql(trade_booking())}'::jsonb)::text;"
+        )
+    )
+    adopt_ctx = capture_ctx("2020-12-18")
+    call_as(
+        register_sql(adopt_ctx)
+        + f"SELECT settlement_data.adopt_futures_margin('{catalog}',"
+        f"{lit({'operationId': str(uuid4()), 'tradeId': booked_late_rev2['tradeId'], 'bindingId': booked_late_rev2['bindingId'], 'expectedRevision': 1, 'policyId': policy_many_id, 'policyRevision': 1, 'contextId': adopt_ctx['id'], 'asOf': '2020-12-18T16:00:00Z', 'adoption': 'native_execution_inception_v1'})});"
+        "SELECT security.finish_operation_read();"
+    )
+    call_as(
+        f"SELECT security.amend_futures_with_brokers('{catalog}','{uuid4()}','{booked_late_rev2['tradeId']}',1,'{book}',"
+        f"'{manifest['revisionId']}','future','{contract}','2020-12-20T15:00:00Z','2020-12-20T15:00:00Z',NULL,2,3,"
+        f"'Synthetic future memo update','contract_lot_execution_pnl_v2','unprocessed_futures_booking_amendment_v1',"
+        f"NULL,NULL,'Post-close memo',{lit(trade_booking())},'{futures_brokers_sql(trade_booking())}'::jsonb);"
+    )
+
+    booked_cutoff_rev2 = json.loads(
+        call_as(
+            f"SELECT security.book_futures_with_brokers('{catalog}','{uuid4()}','{book}','{manifest['revisionId']}',"
+            f"'future','{contract}','2020-11-01T15:00:00Z',NULL,2,3,'contract_lot_execution_pnl_v2',NULL,NULL,NULL,"
+            f"{lit(trade_booking())},'{futures_brokers_sql(trade_booking())}'::jsonb)::text;"
+        )
+    )
+    adopt_ctx = capture_ctx("2020-12-18")
+    call_as(
+        register_sql(adopt_ctx)
+        + f"SELECT settlement_data.adopt_futures_margin('{catalog}',"
+        f"{lit({'operationId': str(uuid4()), 'tradeId': booked_cutoff_rev2['tradeId'], 'bindingId': booked_cutoff_rev2['bindingId'], 'expectedRevision': 1, 'policyId': policy_many_id, 'policyRevision': 1, 'contextId': adopt_ctx['id'], 'asOf': '2020-12-18T16:00:00Z', 'adoption': 'native_execution_inception_v1'})});"
+        "SELECT security.finish_operation_read();"
+    )
+
+    query(
+        f"UPDATE automation.jobs SET state='paused' WHERE id IN("
+        f"SELECT job_id FROM automation.close_sweep_children "
+        f"WHERE profile_id=(SELECT lifecycle_profile_id FROM automation.jobs WHERE id='{sweep_job}'));"
+        f"UPDATE automation.jobs SET next_due_at=clock_timestamp() - interval '1 second' WHERE id='{sweep_job}';"
+    )
+    sweep_claim2 = json.loads(
+        query(
+            f"SET SESSION AUTHORIZATION pilot_fixture_scheduler;"
+            f"SELECT automation.claim_lifecycle_next('{uuid4()}',120)::text;"
+        )
+    )
+    check(
+        "claimed second close sweep run for direct candidate checks",
+        sweep_claim2["jobId"] == sweep_job,
+        sweep_claim2,
+    )
+    query(
+        f"SET SESSION AUTHORIZATION pilot_fixture_runtime;BEGIN;"
+        f"SELECT security.use_context('{issue_sweep_token(sweep_claim2)}');"
+        "SELECT automation.admit_occurrence_inputs();SELECT security.finish_operation_read();COMMIT;"
+    )
+    # Publish AND certify revision 2 of booked_cutoff_rev2 AFTER admit_occurrence_inputs() so rev 2 has a certified
+    # trading.knowledge_receipts row strictly past the admitted sweep cutoff (effective_at <= close.at, but
+    # publication_order > cut.trading_prefix and known_from > cut.known_at -> rev 1 surfaces without leaking rev 2).
+    call_as(
+        f"SELECT security.amend_futures_with_brokers('{catalog}','{uuid4()}','{booked_cutoff_rev2['tradeId']}',1,'{book}',"
+        f"'{manifest['revisionId']}','future','{contract}','2020-11-06T15:00:00Z','2020-11-06T15:00:00Z',NULL,2,3,"
+        f"'Synthetic post-cutoff memo update','contract_lot_execution_pnl_v2','unprocessed_futures_booking_amendment_v1',"
+        f"NULL,NULL,'Post-cutoff memo',{lit(trade_booking())},'{futures_brokers_sql(trade_booking())}'::jsonb);"
+    )
+    capture_ctx("2020-12-18")
+    cutoff_rev2_certified = query(
+        f"SELECT EXISTS(SELECT 1 FROM trading.trade_revisions r "
+        f"JOIN trading.knowledge_receipts k ON (k.catalog_id,k.publication_order)=(r.catalog_id,r.publication_order) "
+        f"WHERE r.catalog_id='{catalog}' AND r.trade_id='{booked_cutoff_rev2['tradeId']}' AND r.revision=2);"
+    )
+    check(
+        "post-cutoff rev 2 has a certified trading.knowledge_receipts row",
+        cutoff_rev2_certified == "t",
+        cutoff_rev2_certified,
+    )
+
+    direct_tok = issue_sweep_token(sweep_claim2)
+    direct_res = json.loads(
+        query(
+            f"""
+            BEGIN;
+            GRANT EXECUTE ON FUNCTION automation.close_sweep_candidates(
+                automation.close_sweep_enrollments,uuid[],market_data.market_closes,uuid,text,uuid,uuid,uuid
+            ) TO openetrm_runtime;
+            CREATE TEMP TABLE _sweep_args(
+                e automation.close_sweep_enrollments,
+                anchor market_data.market_closes
+            ) ON COMMIT DROP;
+            INSERT INTO _sweep_args
+            SELECT e, c
+            FROM automation.close_sweep_enrollments e
+            JOIN automation.jobs j ON j.lifecycle_profile_id=e.profile_id
+            JOIN market_data.market_closes c ON c.id='{close_id}'
+            WHERE j.id='{sweep_job}';
+            GRANT SELECT ON _sweep_args TO openetrm_runtime;
+            SET LOCAL SESSION AUTHORIZATION pilot_fixture_runtime;
+            SELECT security.use_context('{direct_tok}');
+            CREATE TEMP TABLE _direct_out(payload jsonb) ON COMMIT DROP;
+            DO $$
+            DECLARE
+                src jsonb;
+                ctx_id uuid;
+                a _sweep_args;
+                total_cnt integer;
+                rev_map jsonb;
+                pivot record;
+                after_cnt integer;
+                after_strictly_gt boolean;
+                null_e integer;
+                null_anchor integer;
+                null_ctx integer;
+                null_books integer;
+                empty_books integer;
+            BEGIN
+                src := automation.capture_lifecycle_source();
+                ctx_id := (src #>> '{{context,contextId}}')::uuid;
+                IF ctx_id IS NULL THEN RAISE EXCEPTION 'expected non-null capture_lifecycle_source contextId'; END IF;
+                SELECT * INTO STRICT a FROM _sweep_args;
+                SELECT count(*) INTO total_cnt
+                FROM automation.close_sweep_candidates(a.e, ARRAY['{book}'::uuid], a.anchor, ctx_id, NULL, NULL, NULL, NULL);
+                SELECT jsonb_object_agg(trade_id::text, rev) INTO rev_map FROM (
+                    SELECT DISTINCT trade_id, (definition->'settings'->>'tradeRevision')::integer AS rev
+                    FROM automation.close_sweep_candidates(a.e, ARRAY['{book}'::uuid], a.anchor, ctx_id, NULL, NULL, NULL, NULL)
+                ) r;
+                SELECT action, trade_id, binding_id, occurrence_id INTO STRICT pivot
+                FROM automation.close_sweep_candidates(a.e, ARRAY['{book}'::uuid], a.anchor, ctx_id, NULL, NULL, NULL, NULL)
+                OFFSET 9 LIMIT 1;
+                SELECT count(*), bool_and(
+                    (c.action, c.trade_id::text, c.binding_id::text, c.occurrence_id::text)
+                    > (pivot.action, pivot.trade_id::text, pivot.binding_id::text, pivot.occurrence_id::text)
+                ) INTO after_cnt, after_strictly_gt
+                FROM automation.close_sweep_candidates(a.e, ARRAY['{book}'::uuid], a.anchor, ctx_id,
+                    pivot.action, pivot.trade_id, pivot.binding_id, pivot.occurrence_id) c;
+                SELECT count(*) INTO null_e FROM automation.close_sweep_candidates(NULL, ARRAY['{book}'::uuid], a.anchor, ctx_id, NULL, NULL, NULL, NULL);
+                SELECT count(*) INTO null_anchor FROM automation.close_sweep_candidates(a.e, ARRAY['{book}'::uuid], NULL, ctx_id, NULL, NULL, NULL, NULL);
+                SELECT count(*) INTO null_ctx FROM automation.close_sweep_candidates(a.e, ARRAY['{book}'::uuid], a.anchor, NULL, NULL, NULL, NULL, NULL);
+                SELECT count(*) INTO null_books FROM automation.close_sweep_candidates(a.e, NULL, a.anchor, ctx_id, NULL, NULL, NULL, NULL);
+                SELECT count(*) INTO empty_books FROM automation.close_sweep_candidates(a.e, ARRAY[]::uuid[], a.anchor, ctx_id, NULL, NULL, NULL, NULL);
+                INSERT INTO _direct_out VALUES (jsonb_build_object(
+                    'total', total_cnt,
+                    'revs', rev_map,
+                    'after_cnt', after_cnt,
+                    'after_strictly_gt', after_strictly_gt,
+                    'null_e', null_e,
+                    'null_anchor', null_anchor,
+                    'null_ctx', null_ctx,
+                    'null_books', null_books,
+                    'empty_books', empty_books
+                ));
+            END$$;
+            SELECT payload::text FROM _direct_out;
+            ROLLBACK;
+            """
+        ).splitlines()[-1]
+    )
+    expected_trades = {str(r["tradeId"]) for r in sweep_trades} | {
+        str(booked_eff_rev2["tradeId"]),
+        str(booked_late_rev2["tradeId"]),
+        str(booked_cutoff_rev2["tradeId"]),
+    }
+    rev_map = direct_res["revs"]
+    check(
+        "close_sweep_candidates surfaces all 175 due occurrences across 7 visible Book A trades with exact revisions",
+        direct_res["total"] == 175
+        and set(rev_map.keys()) == expected_trades
+        and rev_map.get(str(booked_eff_rev2["tradeId"])) == 2
+        and rev_map.get(str(booked_late_rev2["tradeId"])) == 1
+        and rev_map.get(str(booked_cutoff_rev2["tradeId"])) == 1,
+        direct_res,
+    )
+    check(
+        "close_sweep_candidates excludes future-effective trade and rev-2 Book B moved trade without reviving rev 1",
+        str(booked_future_eff["tradeId"]) not in rev_map
+        and str(booked_moved["tradeId"]) not in rev_map,
+        rev_map,
+    )
+    check(
+        "close_sweep_candidates keyset cursor returns exact 165 strictly-ordered remaining rows and NULL/empty inputs fail closed",
+        direct_res["after_cnt"] == 165
+        and direct_res["after_strictly_gt"] is True
+        and direct_res["null_e"] == 0
+        and direct_res["null_anchor"] == 0
+        and direct_res["null_ctx"] == 0
+        and direct_res["null_books"] == 0
+        and direct_res["empty_books"] == 0,
+        direct_res,
+    )
+
+    for revoked_perm in ("ReadTrades", "ReadMarketData"):
+        rev_cand_tok = issue_sweep_token(sweep_claim2)
+        rev_cand_res = json.loads(
+            query(
+                f"""
+                BEGIN;
+                GRANT EXECUTE ON FUNCTION automation.close_sweep_candidates(
+                    automation.close_sweep_enrollments,uuid[],market_data.market_closes,uuid,text,uuid,uuid,uuid
+                ) TO openetrm_runtime;
+                CREATE TEMP TABLE _sweep_args(
+                    e automation.close_sweep_enrollments,
+                    anchor market_data.market_closes
+                ) ON COMMIT DROP;
+                INSERT INTO _sweep_args
+                SELECT e, c
+                FROM automation.close_sweep_enrollments e
+                JOIN automation.jobs j ON j.lifecycle_profile_id=e.profile_id
+                JOIN market_data.market_closes c ON c.id='{close_id}'
+                WHERE j.id='{sweep_job}';
+                GRANT SELECT ON _sweep_args TO openetrm_runtime;
+                CREATE TEMP TABLE _rev_state(ctx_id uuid, before_cnt integer, after_cnt integer) ON COMMIT DROP;
+                GRANT SELECT, INSERT, UPDATE ON _rev_state TO openetrm_runtime;
+                SET LOCAL SESSION AUTHORIZATION pilot_fixture_runtime;
+                SELECT security.use_context('{rev_cand_tok}');
+                INSERT INTO _rev_state(ctx_id)
+                SELECT (automation.capture_lifecycle_source() #>> '{{context,contextId}}')::uuid;
+                UPDATE _rev_state s SET before_cnt = (
+                    SELECT count(*) FROM _sweep_args a,
+                    LATERAL automation.close_sweep_candidates(a.e, ARRAY['{book}'::uuid], a.anchor, s.ctx_id, NULL, NULL, NULL, NULL)
+                );
+                RESET SESSION AUTHORIZATION;
+                DELETE FROM security.role_permissions WHERE permission='{revoked_perm}';
+                SET LOCAL SESSION AUTHORIZATION pilot_fixture_runtime;
+                UPDATE _rev_state s SET after_cnt = (
+                    SELECT count(*) FROM _sweep_args a,
+                    LATERAL automation.close_sweep_candidates(a.e, ARRAY['{book}'::uuid], a.anchor, s.ctx_id, NULL, NULL, NULL, NULL)
+                );
+                SELECT jsonb_build_object('ctx_nonnull', ctx_id IS NOT NULL, 'before', before_cnt, 'after', after_cnt)::text FROM _rev_state;
+                ROLLBACK;
+                """
+            ).splitlines()[-1]
+        )
+        check(
+            f"close_sweep_candidates drops from 175 to 0 rows immediately when {revoked_perm} is revoked",
+            rev_cand_res["ctx_nonnull"] is True
+            and rev_cand_res["before"] == 175
+            and rev_cand_res["after"] == 0,
+            rev_cand_res,
+        )
 
     print("ALL BOUNDED TRADING VISIBILITY & LIFECYCLE AUTH CHECKS PASSED", flush=True)
 finally:

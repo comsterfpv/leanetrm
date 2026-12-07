@@ -8,13 +8,14 @@ qualification remains separate. Personal perspectives include the integrated FX
 and ISO auction pages under their existing market-data permission.
 
 D555 (implemented and locally verified on PR branch
-`fix/bounded-trading-visibility-lifecycle-auth`; merge, full CI and deployment
-qualification remain separate): migration
+`fix/bounded-trading-visibility-lifecycle-auth`; merge, updated full CI and
+deployment qualification remain separate): migration
 `0524_bounded_trading_visibility_and_lifecycle_auth.sql` eliminates per-row
 catalog/authorization re-evaluation in `security.visible_trading_publications()`,
-`visible_reference_revisions()`, `visible_market_revisions()` and
-`visible_curve_grid_slabs()` and replaces nested per-permission lifecycle loops
-with single-pass set-based `security.grants_until` /
+`visible_reference_revisions()`, `visible_market_revisions()`,
+`visible_curve_grid_slabs()`, `security.ppa_visible_at(...)` and
+`automation.close_sweep_candidates(...)` and replaces nested per-permission
+lifecycle loops with single-pass set-based `security.grants_until` /
 `automation.lifecycle_grants_until`, while `FuturesLifecycleActions.Discover`
 deduplicates `settlement_data.read_futures_margin_state` to once per distinct
 matched trade so D493 close-triggered `futures.margin` sweeps stay inside

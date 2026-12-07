@@ -12,42 +12,67 @@ stock PostgreSQL 19.0 (`/usr/lib/postgresql/19/bin`) and .NET SDK `10.0.402`:
   `tools/check_trading_visibility_and_lifecycle_auth.py --skip-upgrade-guards`
   failed on `visible_trading_publications` with `lifecycle_context_until=138`
   for `131` publications (confirming `O(N_publications)` per-row authorization).
-- **New qualification suite (`tools/check_trading_visibility_and_lifecycle_auth.py`, `84/84` PASS):**
-  - Migration `0524` upgrade guard tamper probes across all 17 guarded helpers:
-    body drift (including catalog helpers like `trading_catalogs`), search-path
-    independence, `PUBLIC` grant, revoked runtime grant, owner drift,
-    `SECURITY INVOKER` drift, `STRICT` drift, volatility drift, parallelism
-    drift, `LEAKPROOF` drift, and missing helper (`DROP FUNCTION`).
-  - Post-`0524` metadata and ACL verification across all 9 new/replaced
+- **New qualification suite (`tools/check_trading_visibility_and_lifecycle_auth.py`, `127/127` PASS):**
+  - Migration `0524` upgrade guard tamper probes across all **21** guarded
+    helpers and all **3** guarded views (`security.operation_read_inputs`,
+    `security.operation_knowledge` and `security.operation_trading`):
+    function body drift (including catalog helpers like `trading_catalogs`),
+    search-path independence, `PUBLIC` grant, revoked runtime grant, owner
+    drift, `SECURITY INVOKER` drift, `STRICT` drift, volatility drift,
+    parallelism drift, `LEAKPROOF` drift, missing helper (`DROP FUNCTION`),
+    plus view `PUBLIC` select grant, revoked runtime select grant, column-level
+    `GRANT SELECT (catalog_id) ... TO PUBLIC`, column `SET DEFAULT`,
+    `security_barrier`/`security_invoker` drift, owner drift, view body drift,
+    extra `pg_rewrite` rule, and `INSTEAD OF` trigger drift across all 3 views.
+  - Post-`0524` metadata and ACL verification across all 11 new/replaced
     functions, including explicit `REVOKE ALL` denial for `public`,
     `openetrm_runtime`, `openetrm_risk_worker`, `openetrm_scheduler` and
-    `openetrm_authenticator` on internal helpers `security.grants_until` and
-    `automation.lifecycle_grants_until`.
+    `openetrm_authenticator` on all 7 internal owner-only helpers
+    (`security.grants_until`, `automation.lifecycle_grants_until`,
+    `automation.lifecycle_authorized`, `automation.lifecycle_until`,
+    `automation.lifecycle_context_until`, `security.ppa_visible_at` and
+    `automation.close_sweep_candidates`).
   - `O(1)` visibility and single-pass authorization checks over `>= 120` trading
     publications: `visible_trading_publications` (`trading_catalogs == 1`,
     `lifecycle_context_until <= 10`), bound and unbound
     `visible_reference_revisions`, `visible_market_revisions` and
-    `visible_curve_grid_slabs` (`<= 1` catalog evaluation each), and 10
+    `visible_curve_grid_slabs` (`<= 1` catalog evaluation each), 10
     `authority_until` calls invoking `lifecycle_permissions == 10` and set-based
-    `grants_until == 20` with zero per-permission loops.
+    `grants_until == 20` with zero per-permission loops, and 10
+    `security.ppa_visible_at` calls reading `security.operation_read_inputs`
+    once each (`market_access == 22` including `register_read_source`, down from
+    `32` pre-`0524`).
   - Security, temporal and edge-case semantics: midpoint knowledge cutoff
-    exclusion, unbound context returning 0 rows, immediate `ReadTrades`
-    revocation and lifecycle profile narrowing, `grants_until` fail-closed
-    handling (`NULL`, empty, `NULL`-element, 2D `text[]`, `+/-infinity`,
-    missing permission, disabled principal/membership, wrong workspace,
-    out-of-window bounds, `max(granted_to)` ignoring revoked longer grants then
-    `min` across permissions), expired job `lifecycle_authorized=true` vs
-    clamped `lifecycle_until`, exact `authorized_pre_pilot` parity when
-    `checked_at` precedes expiry, delegated agent / service / delegator clamping,
-    and `lifecycle_context_until` refusals on unlisted permission, stale
-    `security.epoch`, non-running run state, cancelled job state and mismatched
-    `pilot_runtime_logins`.
+    exclusion, unbound context returning 0 rows, immediate `ReadTrades` and
+    `ReadMarketData` revocation (both on `visible_trading_publications` and
+    positive-to-false flips on `ppa_visible_at` and `close_sweep_candidates`),
+    `grants_until` fail-closed handling (`NULL`, empty, `NULL`-element, 2D
+    `text[]`, `+/-infinity`, missing permission, disabled principal/membership,
+    wrong workspace, out-of-window bounds, `max(granted_to)` ignoring revoked
+    longer grants then `min` across permissions), expired job
+    `lifecycle_authorized=true` vs clamped `lifecycle_until`, exact
+    `authorized_pre_pilot` parity when `checked_at` precedes expiry, delegated
+    agent / service / delegator clamping, `lifecycle_context_until` refusals on
+    unlisted permission, stale `security.epoch`, non-running run state,
+    cancelled job state and mismatched `pilot_runtime_logins`, and all 5 NULL
+    arguments + cross-catalog rejection on `ppa_visible_at`.
+  - Multi-trade `automation.close_sweep_candidates` & real D493
+    `automation.run_close_sweep_page()` verification: dispatching an 8/8 child
+    page (`more=true`) over 125 due occurrences with `close_sweep_candidates == 1`,
+    `ppa_visible_at == 0`, `trading_access == 1` and bounded
+    `lifecycle_context_until <= 350`, plus direct candidate verification over
+    175 due occurrences across 7 visible trades proving exact revision heads
+    (effective rev 2, future-effective rev 1, certified post-cutoff rev 1),
+    non-revival of rev 1 when rev 2 moved to another book, exclusion of
+    future-effective trades, keyset cursor ordering (`165` rows strictly after
+    pivot with no outer `WHERE` mask), fail-closed NULL/empty inputs, and
+    `175 -> 0` drops on `ReadTrades` and `ReadMarketData` revocation.
   - Unfiltered `FuturesLifecycleActions.Discover` (`$3 IS NULL`) skipping a
     later-booked trade with 0 due occurrences and executing exactly `1`
     `read_futures_margin_state` call across 25 due occurrences, followed by a
     real `OpenEtrm.Worker.dll --once` run under the unchanged 5-second SQL
-    `Command Timeout` determining all 25 occurrences with `read_futures_margin_state <= 6`
-    and total `trading_catalogs <= 40`.
+    `Command Timeout` determining all 25 occurrences with
+    `read_futures_margin_state <= 6` and total `trading_catalogs <= 40`.
 - **Managed builds & Python checks:**
   - `OpenEtrm.Api.csproj` and `OpenEtrm.Worker.csproj` built with 0 warnings and
     0 errors.
@@ -59,24 +84,30 @@ stock PostgreSQL 19.0 (`/usr/lib/postgresql/19/bin`) and .NET SDK `10.0.402`:
     (including `77/77` in `tests/test_check_all.py`).
 - **Existing PostgreSQL 19.0 regression checks (all PASS):**
   - `tools/check_permission_dispatch.py`
-  - `tools/check_close_sweeps.py` (all 5 multi-database scenarios)
+  - `tools/check_close_sweeps.py` (all 5 multi-database scenarios including
+    `futures.margin`, `option.expiry` and `swap.determine` sweeps)
   - `tools/check_lifecycle_scheduling.py`
   - `tools/check_close_visibility_scale.py`
   - `tools/check_lifecycle_future_worker.py` (including full historical migration
     upgrade guards and economic/margin worker replay)
   - `tools/check_futures_margin_adoption.py` (including full historical migration
     upgrade guards and deferred commit-admission expiry checks)
-- **Independent adversarial security and temporal review:** Reviewed `0524`,
-  `FuturesLifecycleActions.cs` and `check_trading_visibility_and_lifecycle_auth.py`.
-  All findings (restoring `authorized_pre_pilot(j)` parity on non-current
-  `checked_at` callers, replacing `NOT IN` with fail-closed `NOT EXISTS` plus
-  guarding all 4 catalog/cut helpers, guarding 2D `text[]` and `+/-infinity` in
-  `grants_until`, NULL-safe state/kind negations and `grants_deadline <= clock_timestamp()`
-  in `lifecycle_context_until`, explicit multi-role `REVOKE ALL`, and expanded
-  adversarial test assertions) were resolved and re-verified with the 84-check
-  run above.
-- **Remaining gates:** Full 20-group Linux CI on the PR, PR review/merge and
-  deployment qualification remain separate gates.
+- **Independent adversarial security and temporal reviews:** Two independent
+  adversarial reviews covered `0524`, `FuturesLifecycleActions.cs` and
+  `check_trading_visibility_and_lifecycle_auth.py`. All findings from both
+  passes (restoring `authorized_pre_pilot(j)` parity on non-current `checked_at`
+  callers, replacing `NOT IN` with fail-closed `NOT EXISTS`, guarding all 21
+  depended/replaced functions including `security.market_access`, guarding all 3
+  operation-cut views with `attacl`/`atthasdef`/`relhastriggers`/`relpersistence`/
+  single-`_RETURN` `pg_rewrite` checks, guarding 2D `text[]` and `+/-infinity`
+  in `grants_until`, NULL-safe state/kind negations and
+  `grants_deadline <= clock_timestamp()` in `lifecycle_context_until`, explicit
+  multi-role `REVOKE ALL`, certifying post-cutoff rev 2 receipts, unmasked
+  keyset-cursor ordering assertions, and positive-baseline revocation probes)
+  were resolved and re-verified (`127/127` PASS; re-review reported 0 remaining
+  findings in `0524`).
+- **Remaining gates:** Updated full 20-group Linux CI on the PR, PR review/merge
+  and deployment qualification remain separate gates.
 
 ## Gas portfolio input batching and CI placement
 

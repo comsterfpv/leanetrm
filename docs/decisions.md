@@ -14121,49 +14121,71 @@ workspace-shared read-only templates remain proposed and unimplemented.
 
 Status: implemented and locally verified on PR branch
 `fix/bounded-trading-visibility-lifecycle-auth` (migration
-`0524_bounded_trading_visibility_and_lifecycle_auth.sql`); merge, full CI and
-deployment qualification remain separate gates.
+`0524_bounded_trading_visibility_and_lifecycle_auth.sql`); merge, updated full
+CI and deployment qualification remain separate gates.
 
 Multi-month catalogs with over a hundred trading publications hit the unchanged
 5-second `OpenEtrm.Worker` SQL command budget (`Command Timeout=5`,
 `Maximum Pool Size=2`, `work_mem=4MB`) during native D493 close-triggered
-`futures.margin` sweeps because three per-row multipliers compounded inside
-`FuturesLifecycleActions.Discover`:
+`futures.margin` sweeps because four per-row multipliers compounded across
+`automation.close_sweep_candidates` and `FuturesLifecycleActions.Discover`:
 
 1. `security.visible_trading_publications()` joined `trading.knowledge_receipts`
-   against `security.operation_knowledge` / `security.operation_trading` and
-   checked `IN (SELECT security.trading_catalogs('ReadTrades'))` per publication
-   row, invoking `security.market_access` and `automation.lifecycle_context_until`
+   against `security.operation_knowledge` / `security.operation_trading` (two
+   separate reads of `security.operation_read_inputs`) and checked
+   `IN (SELECT security.trading_catalogs('ReadTrades'))` per publication row,
+   invoking `security.market_access` and `automation.lifecycle_context_until`
    $O(N_{\text{publications}})$ times per call. The sibling catalog visibility
    functions `security.visible_reference_revisions()`,
    `security.visible_market_revisions()` and `security.visible_curve_grid_slabs()`
-   had the same per-row catalog predicate pattern on unbound reads.
-2. `automation.lifecycle_context_until(uuid, text)` invoked
+   had the same per-row catalog predicate pattern on unbound reads, and
+   `security.ppa_visible_at(...)` joined `operation_knowledge` and
+   `operation_trading` twice per call.
+2. `automation.close_sweep_candidates(...)` evaluated `security.ppa_visible_at(...)`
+   inside `LATERAL` revision lookups joined against every policy occurrence in
+   `futures_margin_policy_occurrences`, multiplying visibility and authority
+   calls by $O(N_{\text{adoptions}} \times N_{\text{occurrences}})$ when
+   multiple trades shared a multi-month margin policy.
+3. `automation.lifecycle_context_until(uuid, text)` invoked
    `automation.lifecycle_permissions` four times and re-evaluated principal
    permissions in nested per-permission loops via
    `automation.pilot_service_eligible` and `automation.lifecycle_until`,
    scanning `security.role_permissions` dozens of times per `authority_until`
    or `has_permission` call.
-3. `FuturesLifecycleActions.Discover` (`src/OpenEtrm.Api/FuturesLifecycleActions.cs`)
+4. `FuturesLifecycleActions.Discover` (`src/OpenEtrm.Api/FuturesLifecycleActions.cs`)
    evaluated `settlement_data.read_futures_margin_state(...)` once per matching
    occurrence row only to project `->> 'version'`, multiplying repeated trade
    state reads by the number of due occurrences per trade.
 
 Migration `0524_bounded_trading_visibility_and_lifecycle_auth.sql` locks
 `security.epoch FOR UPDATE` and `pg_advisory_xact_lock(730849102)`, and fails
-closed unless all 17 replaced or depended helpers match their exact reviewed
+closed unless all 21 replaced or depended helpers match their exact reviewed
 SHA-256 definitions (`COLLATE "C"`), `openetrm_security_owner` ownership,
 `SECURITY DEFINER`, `NOT STRICT`, `NOT LEAKPROOF`, volatility, `PARALLEL UNSAFE`,
-`search_path=pg_catalog` and exact ACLs (`acldefault` aware). It then applies:
+`search_path=pg_catalog` and exact ACLs (`acldefault` aware), and unless all
+3 operation-cut views (`security.operation_read_inputs`,
+`security.operation_knowledge` and `security.operation_trading`) match their
+exact `pg_get_viewdef` SHA-256 digests, `relkind='v'`, `relpersistence='p'`,
+`NOT relhastriggers`, `openetrm_security_owner` ownership, `reloptions`, exact
+sorted `relacl`, absence of column-level `attacl`/`atthasdef`, and exact single
+`_RETURN` `pg_rewrite` rule. It then applies:
 
-- **Single-cut, bounded catalog visibility.** `security.visible_trading_publications()`,
+- **Single-cut, bounded catalog and close-sweep visibility.**
+  `security.visible_trading_publications()` and `security.ppa_visible_at(...)`
+  read `security.operation_read_inputs` directly once rather than joining
+  `operation_knowledge` and `operation_trading` twice.
+  `security.visible_trading_publications()`,
   `security.visible_reference_revisions()`, `security.visible_market_revisions()`
   and `security.visible_curve_grid_slabs()` hoist the bound operation read cut
   once and evaluate `security.trading_catalogs(...)`, `security.market_catalogs(...)`
   and `security.reference_catalogs(...)` once per call (using materialized CTEs
-  and fail-closed `NOT EXISTS` guards rather than three-valued `NOT IN`). No
-  visibility, effective-time, knowledge-cutoff or current-authority predicate
-  changes.
+  and fail-closed `NOT EXISTS` guards rather than three-valued `NOT IN`).
+  `automation.close_sweep_candidates(...)` hoists `security.trading_access` and
+  the bound `security.operation_read_inputs` cut once per page in materialized
+  `access` / `cut` CTEs and resolves visible `future_heads`, `option_heads` and
+  `swap_heads` once per trade before joining policy occurrences or filtering by
+  enrolled `books` / `binding_id`. No visibility, effective-time,
+  knowledge-cutoff or current-authority predicate changes.
 - **Set-based, single-pass lifecycle authorization.** Adds internal owner-only
   `security.grants_until(uuid, uuid, uuid, text[], timestamptz)` (rejecting
   `NULL`, empty, non-1D, or `NULL`-element permission arrays and `NULL`/infinite
@@ -14188,13 +14210,15 @@ SHA-256 definitions (`COLLATE "C"`), `openetrm_security_owner` ownership,
 Rejected: relaxing `OpenEtrm.Worker`'s 5-second command timeout, connection pool
 or `work_mem` budgets; caching authorization decisions across calls or
 transactions; weakening `authorized_pre_pilot` parity on non-current `checked_at`
-reads; and skipping `security.epoch` or helper tamper attestation in the
-migration.
+reads; bypassing `operation_knowledge`/`operation_trading` without guarding
+their view contracts; and skipping `security.epoch` or helper tamper attestation
+in the migration.
 
-Remaining limitations: full multi-group CI execution, PR review/merge and any
-hosted deployment qualification remain separate gates. Local disposable
+Remaining limitations: updated full multi-group CI execution, PR review/merge
+and any hosted deployment qualification remain separate gates. Local disposable
 PostgreSQL 19.0 checks establish $O(1)$ per-call visibility/auth evaluation and
 sub-5-second synthetic worker execution rather than a general production latency
 SLA. See [the context contract](context.md#bounded-trading-and-reference-visibility-and-lifecycle-authorization-d555)
 and [verification](verification.md#bounded-trading-visibility-and-lifecycle-authorization-d555).
+
 

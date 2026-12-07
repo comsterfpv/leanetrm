@@ -19,6 +19,10 @@ BEGIN
    '5b57f72f60725c42f9fe4f2f1b69742d40f424966b35a72d1df74aa8eb4f08a0',
    '["openetrm_security_owner=X/openetrm_security_owner"]'::jsonb,
    'v'),
+  ('automation.close_sweep_candidates(automation.close_sweep_enrollments,uuid[],market_data.market_closes,uuid,text,uuid,uuid,uuid)',
+   '5b3d948c51b3d38bbffc3af3c67a5420370525585d6380c0407e4c117a43e8d1',
+   '["openetrm_security_owner=X/openetrm_security_owner"]'::jsonb,
+   's'),
   ('automation.lifecycle_authorized(automation.jobs,uuid,timestamp with time zone)',
    '090e24fc512e46fbccfe2ff6d086495761d089032306a1cde6b29c7b11fe791f',
    '["openetrm_security_owner=X/openetrm_security_owner"]'::jsonb,
@@ -47,9 +51,17 @@ BEGIN
    '7988743088e4dddac93f949bfd952a3503398d4d76c94c6cfa76d7fb8e950f96',
    '["openetrm_security_owner=X/openetrm_security_owner"]'::jsonb,
    'v'),
+  ('security.market_access(uuid,text)',
+   '804fc62e6057b1b2d528e3493d761aa52d613a766a9087c90fcd6313b5832383',
+   '["openetrm_risk_worker=X/openetrm_security_owner","openetrm_runtime=X/openetrm_security_owner","openetrm_security_owner=X/openetrm_security_owner"]'::jsonb,
+   'v'),
   ('security.market_catalogs(text)',
    'b997b97395dde9669f0a865c9007a591d459b26c799f787dd288fdcafc0a3568',
    '["openetrm_risk_worker=X/openetrm_security_owner","openetrm_runtime=X/openetrm_security_owner","openetrm_security_owner=X/openetrm_security_owner"]'::jsonb,
+   'v'),
+  ('security.ppa_visible_at(uuid,integer,timestamp with time zone,uuid,timestamp with time zone)',
+   '236307025fa542d461d5ece92eaacb1ed3e522fd29754d8a86d5bf50eabefe7d',
+   '["openetrm_security_owner=X/openetrm_security_owner"]'::jsonb,
    'v'),
   ('security.principal_has_permission(uuid,uuid,uuid,text,timestamp with time zone)',
    '43e35b62e3ad9ea86286250b208edf56f3dd7ddce12801f4288d75b98d7506bb',
@@ -61,6 +73,10 @@ BEGIN
    'v'),
   ('security.request_market_cut()',
    '8b53d32aa3dc70634948e547d82aa9b1e8306f2db18408fdef5e80882f415b81',
+   '["openetrm_risk_worker=X/openetrm_security_owner","openetrm_runtime=X/openetrm_security_owner","openetrm_security_owner=X/openetrm_security_owner"]'::jsonb,
+   'v'),
+  ('security.trading_access(uuid,text)',
+   '212bbfc8e94790aff66fce278e884e066cc4c47892b7cb3fd4df0dbda7ae0bff',
    '["openetrm_risk_worker=X/openetrm_security_owner","openetrm_runtime=X/openetrm_security_owner","openetrm_security_owner=X/openetrm_security_owner"]'::jsonb,
    'v'),
   ('security.trading_catalogs(text)',
@@ -94,6 +110,39 @@ BEGIN
    AND p.proconfig=ARRAY['search_path=pg_catalog'])
   THEN RAISE EXCEPTION 'trading_visibility_lifecycle_auth_upgrade: unexpected helper %',h.signature USING ERRCODE='55000';END IF;
  END LOOP;
+ FOR h IN SELECT * FROM(VALUES
+  ('security.operation_read_inputs',
+   '8211a1adfa3e3598b88ccabeb336eb92102d9f5fdf19ac65d1e5aba70aa1a5ee',
+   NULL::text[]),
+  ('security.operation_knowledge',
+   'd5f28a4a42b98984b27f541ca0b1eeab448a5718cf50e89fa4f00cbe4bc660a2',
+   ARRAY['security_invoker=true']::text[]),
+  ('security.operation_trading',
+   'debea8beb9a79042b782318623d1483f84f927d3c94d06a38fb466a3356c3efd',
+   ARRAY['security_invoker=true']::text[])
+ )reviewed_views(name,hash,opts) LOOP
+  IF NOT EXISTS(
+   SELECT 1 FROM pg_class c
+   WHERE c.oid=to_regclass(h.name) AND c.relkind='v' AND c.relpersistence='p' AND NOT c.relhastriggers
+    AND encode(sha256(convert_to(pg_get_viewdef(c.oid),'UTF8')),'hex')=h.hash
+    AND pg_get_userbyid(c.relowner)='openetrm_security_owner'
+    AND c.reloptions IS NOT DISTINCT FROM h.opts
+    AND (SELECT jsonb_agg(a::text ORDER BY a::text COLLATE "C")
+         FROM unnest(coalesce(c.relacl,acldefault('r',c.relowner))) a)
+        = '["openetrm_risk_worker=r/openetrm_security_owner","openetrm_runtime=r/openetrm_security_owner","openetrm_security_owner=arwdDxt/openetrm_security_owner"]'::jsonb
+    AND NOT EXISTS(
+     SELECT 1 FROM pg_attribute a
+     WHERE a.attrelid=c.oid AND a.attnum>0 AND (a.attacl IS NOT NULL OR a.atthasdef)
+    )
+    AND (SELECT count(*) FROM pg_rewrite r WHERE r.ev_class=c.oid)=1
+    AND EXISTS(
+     SELECT 1 FROM pg_rewrite r
+     WHERE r.ev_class=c.oid AND r.rulename='_RETURN' AND r.ev_type='1' AND r.is_instead AND r.ev_enabled='O'
+    )
+  ) THEN
+   RAISE EXCEPTION 'trading_visibility_lifecycle_auth_upgrade: unexpected view %',h.name USING ERRCODE='55000';
+  END IF;
+ END LOOP;
 END $guard$;
 
 -- Resolve the single bound trading cut and ReadTrades catalog authority once
@@ -105,10 +154,9 @@ CREATE OR REPLACE FUNCTION security.visible_trading_publications()
 AS $$
 DECLARE cut record;
 BEGIN
- SELECT t.catalog_id, x.known_through, t.known_at INTO cut
+ SELECT i.catalog_id, i.trading_prefix AS known_through, i.known_at INTO cut
   FROM security.request_contexts c
-  JOIN security.operation_knowledge t ON(t.catalog_id,t.id)=(c.market_catalog_id,c.market_context_id)
-  JOIN security.operation_trading x ON(x.catalog_id,x.context_id)=(t.catalog_id,t.id)
+  JOIN security.operation_read_inputs i ON(i.catalog_id,i.id)=(c.market_catalog_id,c.market_context_id)
   WHERE c.backend_pid=pg_backend_pid() AND c.transaction_id=pg_current_xact_id_if_assigned() AND c.runtime_login=session_user;
  IF NOT FOUND OR cut.catalog_id IS NULL
   OR NOT EXISTS(SELECT 1 FROM security.trading_catalogs('ReadTrades') tc(id) WHERE tc.id=cut.catalog_id) THEN
@@ -402,5 +450,142 @@ BEGIN
  IF grants_deadline<=checked_at OR grants_deadline<=clock_timestamp() THEN RETURN '-infinity';END IF;
  RETURN least(q.expires_at,a.authority_until,r.lease_until,r.deadline_at,j.expires_at,grants_deadline);
 END$$;
+
+-- Read the bound operation cut once from security.operation_read_inputs rather
+-- than joining security.operation_knowledge and security.operation_trading twice.
+CREATE OR REPLACE FUNCTION security.ppa_visible_at(
+ catalog uuid,
+ ordinal integer,
+ effective timestamptz,
+ context uuid,
+ as_of timestamptz
+) RETURNS boolean
+ LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog
+AS $$
+ SELECT security.trading_access(catalog,'ReadTrades') AND EXISTS(
+  SELECT 1 FROM security.operation_read_inputs i
+  JOIN trading.knowledge_receipts k ON k.catalog_id=catalog AND k.publication_order=ordinal
+  WHERE i.catalog_id=catalog AND i.id=context AND i.effective_on=(as_of AT TIME ZONE 'UTC')::date
+    AND ordinal<=i.trading_prefix AND k.known_from<=i.known_at AND effective<=as_of);
+$$;
+
+-- Evaluate ReadTrades authority and the bound operation read cut once per
+-- close-sweep page and resolve each trade's visible head revision once before
+-- joining policy occurrences (avoids O(N_occurrences * N_revisions) calls to
+-- security.ppa_visible_at).
+CREATE OR REPLACE FUNCTION automation.close_sweep_candidates(
+ e automation.close_sweep_enrollments,
+ books uuid[],
+ anchor market_data.market_closes,
+ context uuid,
+ after_action text,
+ after_trade uuid,
+ after_binding uuid,
+ after_occurrence uuid
+) RETURNS TABLE(action text, trade_id uuid, binding_id uuid, occurrence_id uuid, state text, definition jsonb)
+ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog
+AS $$
+ WITH access AS MATERIALIZED(
+  SELECT security.trading_access(e.catalog_id,'ReadTrades') AS ok
+ ),
+ cut AS MATERIALIZED(
+  SELECT i.known_at, i.trading_prefix
+  FROM access
+  JOIN security.operation_read_inputs i ON access.ok IS TRUE
+  WHERE i.catalog_id=e.catalog_id AND i.id=context AND i.effective_on=(anchor.at AT TIME ZONE 'UTC')::date
+ ),
+ future_heads AS MATERIALIZED(
+  SELECT DISTINCT ON(r.trade_id) r.catalog_id, r.trade_id, r.revision, r.binding_id, r.book_id
+  FROM trading.trade_revisions r
+  WHERE e.futures AND r.catalog_id=e.catalog_id
+   AND r.effective_at<=anchor.at
+   AND EXISTS(
+    SELECT 1 FROM cut
+    JOIN trading.knowledge_receipts k ON k.catalog_id=r.catalog_id AND k.publication_order=r.publication_order
+    WHERE r.publication_order<=cut.trading_prefix AND k.known_from<=cut.known_at
+   )
+  ORDER BY r.trade_id, r.revision DESC
+ ),
+ option_heads AS MATERIALIZED(
+  SELECT DISTINCT ON(x.trade_id) x.catalog_id, x.trade_id, x.option_instrument_id, x.definition_revision_id, x.contract_id, x.book_id
+  FROM trading.futures_option_trade_revisions x
+  WHERE e.options AND x.catalog_id=e.catalog_id
+   AND x.effective_at<=anchor.at
+   AND EXISTS(
+    SELECT 1 FROM cut
+    JOIN trading.knowledge_receipts k ON k.catalog_id=x.catalog_id AND k.publication_order=x.publication_order
+    WHERE x.publication_order<=cut.trading_prefix AND k.known_from<=cut.known_at
+   )
+  ORDER BY x.trade_id, x.revision DESC
+ ),
+ swap_heads AS MATERIALIZED(
+  SELECT DISTINCT ON(r.trade_id) r.catalog_id, r.trade_id, r.book_id
+  FROM trading.swap_trade_revisions r
+  WHERE e.swaps AND e.swap_due_policy='swap_period_ended_by_close_business_day_v1' AND r.catalog_id=e.catalog_id
+   AND r.effective_at<=anchor.at
+   AND EXISTS(
+    SELECT 1 FROM cut
+    JOIN trading.knowledge_receipts k ON k.catalog_id=r.catalog_id AND k.publication_order=r.publication_order
+    WHERE r.publication_order<=cut.trading_prefix AND k.known_from<=cut.known_at
+   )
+  ORDER BY r.trade_id, r.revision DESC
+ ),
+ due AS(
+  SELECT 'futures.margin'::text action,a.trade_id,a.binding_id,o.id occurrence_id,
+   CASE WHEN NOT e.physical_delivery AND m.delivery_profile_id IS NOT NULL THEN 'physical_delivery_excluded' ELSE 'ready' END state,
+   jsonb_build_object('target',jsonb_build_object('handler','futures','scopeId',a.trade_id,'bindingId',a.binding_id),'action','futures.margin',
+    'occurrenceId',o.id,'policyId',e.futures_policy_id,'policyRevision',e.futures_policy_revision,
+    'settings',jsonb_build_object('tradeRevision',head.revision,'optionProfileRevision',NULL,'swapProfileId',NULL,'swapProfileRevision',NULL,
+     'marginPolicyId',a.policy_id,'marginPolicyRevision',a.policy_revision)) definition
+  FROM settlement_data.futures_margin_adoptions a
+  JOIN future_heads head ON(head.catalog_id,head.trade_id,head.binding_id)=(a.catalog_id,a.trade_id,a.binding_id)
+  JOIN settlement_data.futures_margin_policies m ON(m.catalog_id,m.id,m.revision)=(a.catalog_id,a.policy_id,a.policy_revision)
+  JOIN trading.trade_revisions origin ON(origin.catalog_id,origin.trade_id,origin.revision)=(a.catalog_id,a.trade_id,a.origin_revision)
+  -- The margin journal determines only occurrences after execution, or at it when the policy includes the opening.
+  JOIN settlement_data.futures_margin_policy_occurrences o ON(o.catalog_id,o.policy_id,o.policy_revision)=(a.catalog_id,a.policy_id,a.policy_revision) AND o.at<=anchor.at
+   AND(o.at>origin.execution_at OR o.at=origin.execution_at AND m.opening='include_opening_instant')
+  WHERE e.futures AND a.catalog_id=e.catalog_id AND head.book_id=ANY(books)
+   AND NOT EXISTS(SELECT 1 FROM settlement_data.futures_margin_determinations d
+    WHERE(d.catalog_id,d.trade_id,d.binding_id,d.occurrence_id)=(a.catalog_id,a.trade_id,a.binding_id,o.id))
+ UNION ALL
+  SELECT 'option.expiry',r.trade_id,r.option_instrument_id,r.trade_id,
+   CASE WHEN profile.revision IS NULL THEN 'configuration_required'
+    WHEN NOT e.physical_delivery AND EXISTS(SELECT 1 FROM settlement_data.futures_margin_policies m
+     WHERE(m.catalog_id,m.id,m.revision)=(profile.catalog_id,profile.margin_policy_id,profile.margin_policy_revision) AND m.delivery_profile_id IS NOT NULL)
+     THEN 'physical_delivery_excluded' ELSE 'ready' END,
+   CASE WHEN profile.revision IS NOT NULL THEN jsonb_build_object('target',jsonb_build_object('handler','listed_option','scopeId',r.trade_id,'bindingId',r.option_instrument_id),
+    'action','option.expiry','occurrenceId',r.trade_id,'policyId',profile.policy_id,'policyRevision',profile.policy_revision,
+    'settings',jsonb_build_object('tradeRevision',profile.option_revision,'optionProfileRevision',profile.revision,'swapProfileId',NULL,'swapProfileRevision',NULL,
+     'marginPolicyId',profile.margin_policy_id,'marginPolicyRevision',profile.margin_policy_revision)) END
+  FROM option_heads r
+  JOIN market_data.contracts c ON(c.catalog_id,c.revision_id,c.id)=(r.catalog_id,r.definition_revision_id,r.contract_id)
+  LEFT JOIN LATERAL(SELECT s.* FROM lifecycle.option_profiles s WHERE(s.catalog_id,s.trade_id,s.action)=(r.catalog_id,r.trade_id,'option.expiry')
+   ORDER BY s.revision DESC LIMIT 1) profile ON true
+  WHERE e.options AND r.book_id=ANY(books) AND c.expiry_at<=anchor.at
+   -- An expiry is recorded once; a holding whose lots are all exercised or assigned has none to expire.
+   AND NOT EXISTS(SELECT 1 FROM trading.futures_option_events x WHERE(x.catalog_id,x.trade_id,x.kind)=(r.catalog_id,r.trade_id,'expiry'))
+   AND(SELECT x.remaining_lots FROM trading.futures_option_events x WHERE(x.catalog_id,x.trade_id)=(r.catalog_id,r.trade_id) AND x.lots IS NOT NULL
+    ORDER BY x.publication_order DESC,x.id DESC LIMIT 1) IS DISTINCT FROM 0
+ UNION ALL
+  SELECT 'swap.determine',s.trade_id,origin.binding_id,terms.child,
+   'ready',
+   jsonb_build_object('target',jsonb_build_object('handler','financial_swap','scopeId',s.trade_id,'bindingId',origin.binding_id),'action','swap.determine',
+    'occurrenceId',terms.child,'policyId',s.policy_id,'policyRevision',s.policy_revision,
+    'settings',jsonb_build_object('tradeRevision',s.origin_revision,'optionProfileRevision',NULL,'swapProfileId',s.id,'swapProfileRevision',s.revision,
+     'marginPolicyId',NULL,'marginPolicyRevision',NULL))
+  FROM lifecycle.swap_profiles s
+  JOIN trading.swap_trade_revisions origin ON(origin.catalog_id,origin.trade_id,origin.revision)=(s.catalog_id,s.trade_id,s.origin_revision)
+  JOIN swap_heads head ON(head.catalog_id,head.trade_id)=(s.catalog_id,s.trade_id)
+  CROSS JOIN LATERAL settlement_data.swap_payment_terms(s.catalog_id,origin.instrument_id,origin.quantity,s.membership_ordinal,s.delivery_from,s.delivery_to) terms
+  WHERE e.swaps AND e.swap_due_policy='swap_period_ended_by_close_business_day_v1' AND s.catalog_id=e.catalog_id AND s.action='swap.determine'
+   AND s.delivery_to<=anchor.business_date AND head.book_id=ANY(books) AND terms.child IS NOT NULL
+   AND s.revision=(SELECT max(latest.revision) FROM lifecycle.swap_profiles latest WHERE(latest.catalog_id,latest.id)=(s.catalog_id,s.id))
+   -- A determined period's native occurrence is keyed by trade, membership and period.
+   AND NOT EXISTS(SELECT 1 FROM settlement_data.swap_occurrences so JOIN settlement_data.swap_determinations d ON(d.catalog_id,d.occurrence_id,d.trade_id)=(so.catalog_id,so.id,so.trade_id)
+    WHERE(so.catalog_id,so.trade_id,so.membership_ordinal,so.delivery_from,so.delivery_to)=(s.catalog_id,s.trade_id,s.membership_ordinal,s.delivery_from,s.delivery_to)))
+ SELECT due.action,due.trade_id,due.binding_id,due.occurrence_id,due.state,CASE WHEN due.state='ready' THEN due.definition END FROM due
+ WHERE after_action IS NULL OR(due.action,due.trade_id::text,due.binding_id::text,due.occurrence_id::text)>(after_action,after_trade::text,after_binding::text,after_occurrence::text)
+ ORDER BY due.action,due.trade_id::text,due.binding_id::text,due.occurrence_id::text
+$$;
 
 COMMIT;
