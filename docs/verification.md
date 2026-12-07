@@ -1,5 +1,57 @@
 # Local verification and continuous integration
 
+## P48D `.NET 10` SoA curve DAG & FTR compute kernel (`perf/p48d-soa-ftr-kernel`, PR branch)
+
+Verified on 6 December 2026 on PR branch `perf/p48d-soa-ftr-kernel` (over
+`master` `01733d2` after PR #531 merged Phase 0, P48C Slice 1A, Slice 1A-ext,
+P48B Slice 1B and managed P48A; pending review and merge; not deployed or
+qualified for production; architecture proposal
+[P48](decisions.md#proposed-architecture-p-records) /
+[ftr-scale-architecture-design.md](ftr-scale-architecture-design.md)), in a
+Linux x86-64 virtual machine with 2 logical CPUs (Ubuntu 24.04.5 LTS) and `.NET
+10.0.15` (host SDK `10.0.115` used via an external scratch `global.json`;
+repository `global.json` remains untouched at `10.0.402`). All checks ran in
+Release configuration with synthetic data after code audit, chunked parallel
+optimization, and adversarial edge-case hardening.
+
+| Check | Result |
+| --- | --- |
+| Release builds (`OpenEtrm.Shared.Checks`, `OpenEtrm.MarketData.Checks`, `OpenEtrm.Api.Checks`) | Passed, 0 warnings, 0 errors |
+| `OpenEtrm.MarketData.Checks --p48d-soa` | Passed (**7/7** `FtrSoaKernelChecks`: `CurveTopologyCodec` `ftr_topology_v1` `OETRMT01` round-trip, `LayoutSha256` parity vs `CurveGridSlabCodec.ComputeGridLayoutHash`, arbitrary node numbering Kahn sort, cycle/parent/scale/tenor/duplicate/corrupt-byte/trailing-byte refusals & zero-alloc leaf `CurveDagSoa.CollectAffectedPoints`; `MarketSlabView` direct & absent-ancestor `missing_grid_mark` refusal, grid-hash mismatch, discount/option/policy refusals; end-to-end oracle reconciliation against `RiskEngine.CalculateExact` & `RiskEngine.CalculateBinary64` for linear multi-hub/zone/PNode `+1`/`-1` FTR portfolios and `HeatRateCallInstrument` Kirk spread calls plus 30-digit `LatticeDecimal` Bachelier oracle; intra-hub zero-net-shift cancellation skipping bit-identity across linear/Bachelier with non-skip isolation proofs for lognormal Kirk and `MultiplyScale` curves; `VerifyAcceleratorAgainstBlackBox` parity, `CalculateFullLinearAcceleratedLadder` vs explicit ladder bit-identity, dense materialization, and `1e-12` finite-difference cancellation diagnostics; strict `1T == 2T == 4T == 8T` bit-identity and 5-permutation invariance + parallel exception/cancellation handling; and adversarial edge-case parity covering negative `MultiplyScale`, zero-scale legs, pure-linear zero-merge & pure-option fast paths, exact linear+option CSR cancellation, empty portfolio/shocks & fast full-byte/tail-bit mask checks, option validation refusals, low-level binary corruption, `> 2^53` `i64e6` boundary fallback, multi-fault lowest-index parallel determinism across `1T/2T/4T/8T`, `captureDiagnostics` `true` vs `false` bit-identity across `0.05`/`1e-6`/`1e-12`, and verifier mismatch reporting) |
+| `OpenEtrm.MarketData.Checks` full default suite | Passed (**872** managed core checks passed, including `FtrSoaKernelChecks` 7/7, P48A, P48B, P48C Slice 1A, and `curves-graph-opt`) |
+| `OpenEtrm.Shared.Checks` | Passed (**61** shared temporal checks + all connected graph, user time, bitemporal, `SignedRatio`, `IntegerRounding`, level-plan and moving-average checks) |
+| `OpenEtrm.Api.Checks` (default suite + `--p48b-slab-store` + `--economic-risk-contract`) | Passed (**110** `PASS` assertions across default suite incl. 10 preview adapter checks, `--p48b-slab-store`, and `--economic-risk-contract`) |
+| `OpenEtrm.MarketData.Checks --p48d-bench` (uncontended Release, 20,000 nodes × 24m = 480,000 points, 50,000 FTR spreads across 10 books: 40k linear + 10k Bachelier, 2 vCPUs) | Passed: Topology (`578,616 B`) encode `40.59 ms` / decode+SHA-256 `29.92 ms`; Slab (`3,900,064 B`) encode `25.35 ms` / decode+SHA-256 `17.58 ms`; Build `CurveDagSoa 26.81 ms`, `MarketSlabView 52.18 ms`, `PortfolioSoa 165.07 ms`; **Base PV** `1T median = 13.36 ms`, `2T median = 8.84 ms` (target `< 50 ms`, `UnitEvals = 50,000`, `SideEvals = 90,000`); **Full 480k-factor Accelerated Ladder** `1T median = 181.37 ms`, `2T median = 143.06 ms` (target `< 500 ms`, `NNZ = 146,701`, `CurveEvals = 1,037,653`, `UnitEvals = 149,756`, `SkippedCancellations = 5,061`); **1,000-factor Black-Box Ladder** (`2T`, median of 3) `skip=true 9.39 ms` (`UnitEvals = 59,054`, `SkippedCancellations = 954`) vs `skip=false 9.43 ms` (`UnitEvals = 60,962`), bit-for-bit identical; outside-timing oracle (`100` sampled `(factor, book)` pairs) passed (`maxRelDelta = 1.20E-010`, `maxRelGamma = 2.57E-008`, `maxBaseDiff = 0.00E+000`); memory `heapDelta = 58.66 MiB`, `totalAllocAcrossAllRuns = 291.49 MiB`, `processWorkingSet = 189.14 MiB`; see [risk-benchmark.md](risk-benchmark.md) |
+| Standalone boundary (`python3 tools/check_standalone.py`) | Passed (`13 managed projects; public database driver, pinned TypeScript/browser bundler and presentation components`) |
+
+Hardening items resolved during review on this branch:
+
+- Replaced per-leg/per-slot `Exception?[count]` parallel allocation and
+  per-element delegate dispatch in `FtrSoaEngine` with fixed-chunk parallel loops
+  and lock-guarded minimum-index failure capture (`RunParallelChunksWithScratch`
+  and `EvaluateBaseInternal`), preserving deterministic lowest-index exception
+  propagation (verified across `1T/2T/4T/8T` multi-fault runs) and M2
+  mismatched-token `OperationCanceledException` handling.
+- Converted `ShockSlotOutput` to a compact value type with inline single-book
+  entry storage, merged `AdjointWorkerScratch` `DirectWeights`/`AdjointValues`
+  into one array with reused per-worker scratch lists, added a zero-merge pure
+  linear CSR fast path, added fast byte-mask full-grid validation (with exact
+  first-missing-point `missing_grid_mark` parity across full bytes and tail
+  bits), and added a zero-allocation `EvaluateFiniteDifferenceFast` path proven
+  bit-for-bit identical to `DeterministicBinary64.FiniteDifferenceCheck`
+  (including `CancellationWarningCount`) across healthy, borderline, and
+  `1e-12` cancellation bumps.
+- Guarded zero-scale legs (`Scale == 0.0`) from setting `bookInputsChanged =
+  true` in `EvaluateCandidateLegs` so zero-quantity legs never emit false
+  cancellation warnings while still validating nonlinear option shocked prices.
+
+Remaining limits noted explicitly: database, live HTTP preview, worker, browser,
+pinned SDK `10.0.402` CI, and arm64 cross-architecture bit-identity checks were
+not run locally for this pure managed/docs branch; API/worker persistence wiring
+to feed stored `curve_grid_slabs` and booked FTR trades into `FtrSoaEngine`,
+low-rank factor Monte Carlo, distributed sharding, and production qualification
+remain planned work.
+
 ## Removal of compatibility paths written before D541, continued (`claude/d541-removals-1-11-to-1-14`, PR branch)
 
 Each change is its own commit on this branch, from `master` `26bee07f` after
