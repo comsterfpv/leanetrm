@@ -17,7 +17,8 @@ internal sealed record FxPortfolioInput(
     ValuationPortfolio Portfolio,
     string Measure,
     ImmutableArray<PortfolioPositionEvidence> Evidence,
-    FxWorkspaceStore.RetainedFxTablePin? FxTablePin);
+    FxWorkspaceStore.RetainedFxTablePin? FxTablePin,
+    ImmutableArray<PortfolioDiscountEvidence> DiscountInputs);
 
 internal sealed record FxPortfolioPreparation(
     ImmutableArray<FxPortfolioInput> Groups,
@@ -161,6 +162,7 @@ internal static class FxTradePortfolio
                 var instruments = new Dictionary<Guid, SidedInstrument>();
                 var trades = ImmutableArray.CreateBuilder<Trade>();
                 var evidence = ImmutableArray.CreateBuilder<PortfolioPositionEvidence>();
+                var discountInputs = ImmutableArray.CreateBuilder<PortfolioDiscountEvidence>();
                 var instrumentDiscounting = ImmutableDictionary.CreateBuilder<Guid, ISideDiscounting>();
                 var undiscountedProvider = new ExplicitDiscounting(ExactDecimal.Parse("1"), DiscountFactorSource.Undiscounted);
 
@@ -198,6 +200,7 @@ internal static class FxTradePortfolio
 
                     var candidate = MaterializeInstrument(pos);
                     ISideDiscounting provider;
+                    MultiCurrencyDefaultDiscounting? multiDisc = null;
                     if (!pos.Discounting)
                     {
                         provider = undiscountedProvider;
@@ -215,7 +218,8 @@ internal static class FxTradePortfolio
                             curves[ccy] = await GetDefault(ccy);
                         try
                         {
-                            provider = new MultiCurrencyDefaultDiscounting(paymentKeys, snapshot, true, curves);
+                            multiDisc = new MultiCurrencyDefaultDiscounting(paymentKeys, snapshot, true, curves);
+                            provider = multiDisc;
                         }
                         catch (MarketDataException err) when (err.Code is "discount_curve_missing" or "discount_curve" or "discount_coverage")
                         {
@@ -229,6 +233,11 @@ internal static class FxTradePortfolio
                         retained = identities.Retain(candidate);
                         instruments.Add(pos.InstrumentId, retained);
                         instrumentDiscounting[retained.Id] = provider;
+                        if (multiDisc is not null)
+                        {
+                            foreach (var kv in multiDisc.Inputs)
+                                discountInputs.Add(new(retained.Id, kv.Key, kv.Value));
+                        }
                     }
 
                     var qty = new Quantity(pos.SignedBaseNotional, pos.BaseCurrency);
@@ -257,7 +266,7 @@ internal static class FxTradePortfolio
                 };
                 var portfolio = ValuationPortfolio.FromTrades(trades.ToImmutable(), setup);
                 var measure = kindGroup.Key == FxTradePositions.SwapType ? FxTradePositions.SwapMeasure : FxTradePositions.ForwardMeasure;
-                groups.Add(new(market.Data, market.Frame, snapshot, portfolio, measure, evidence.ToImmutable(), fxPin));
+                groups.Add(new(market.Data, market.Frame, snapshot, portfolio, measure, evidence.ToImmutable(), fxPin, discountInputs.ToImmutable()));
             }
         }
 

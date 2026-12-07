@@ -32,6 +32,8 @@ public sealed partial class TradeReads
     internal Task<object> WorkspaceRun(NpgsqlConnection connection,TradingView view,FuturesBlotterView report,ImmutableArray<FuturesBlotterView> summaries,
         bool directory,Func<BlotterRun,Task<TradingBlotter.BlotterRead>>? stream,CancellationToken ct,FxReportingSelection? reportingFx=null,FxValuationSelection? fxValuation=null)
     {
+        if(reportingFx is not null&&string.Equals(report.Mode,"pivot",StringComparison.OrdinalIgnoreCase))
+            throw new MarketDataException("blotter_reporting_fx_pivot","Reporting-currency translation on the blotter is supported in Trades view; switch out of Pivot view or clear the reporting currency.");
         async Task<object> Complete(object catalog,BlotterRun run,PreviewData? data)
         {
             var read=stream is null?await run.Collect(ct):await stream(run);

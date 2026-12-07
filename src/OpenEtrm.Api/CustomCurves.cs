@@ -511,6 +511,8 @@ public static partial class CustomCurves
                 OpenEtrm.MarketData.Fx.FxObservedTable? table=null;
                 Guid? tableRevisionId=null;
                 var legs=ImmutableArray<OpenEtrm.MarketData.Fx.FxTableLeg>.Empty;
+                if(srcUnit.Currency==targetUnit.Currency&&!string.IsNullOrWhiteSpace(sourceSpec))
+                    throw Invalid("Same-currency unit conversion node must not specify an fxSource FX table.");
                 if(srcUnit.Currency!=targetUnit.Currency)
                 {
                     if(string.IsNullOrWhiteSpace(sourceSpec))

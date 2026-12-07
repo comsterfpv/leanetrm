@@ -1,4 +1,6 @@
-import {friendly} from './market-view.js';
+import {displayName,friendly} from './market-view.js';
+import {displayPaymentDate} from './payment-date.js';
+import {fxBumpConventionLabel} from './display-labels.js';
 import type {SwingRiskSample} from './risk-report-elements.js';
 import type {MonteCarloView} from './monte-carlo-risk.js';
 import type {ProjectionPolicyReceipt} from './projection-policy.js';
@@ -151,8 +153,8 @@ export function renderNativeFxRisk(factors:readonly NativeFxRiskFactor[]){
  section.append(mk('h3','FX rate sensitivity (native currency)'),
   mk('p','Symmetric up/down FX scenario repricing in each book’s native valuation currency.'));
  for(const f of factors){
-  const basis=f.convention==='symmetric_relative_fx_rate_bump_v1'?'relative':'absolute';
-  const scope=[f.valueDate?`value date ${f.valueDate}`:null,f.sourceCode?`table ${f.sourceCode}`:null].filter(Boolean).join(' · ');
+  const basis=fxBumpConventionLabel(f.convention);
+  const scope=[f.valueDate?`value date ${displayPaymentDate(f.valueDate)}`:null,f.sourceCode?`table ${displayName(f.sourceCode)}`:null].filter(Boolean).join(' · ');
   section.append(mk('h4',`${f.pair} · ±${f.bump} (${basis})${scope?` · ${scope}`:''}`));
   if(f.unavailableReason){
    section.append(mk('p',`Unavailable: ${f.unavailableReason}`));

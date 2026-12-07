@@ -116,7 +116,7 @@ BEGIN
   END IF;
   BEGIN
    q_mult=trim_scale((item->>'quoteMultiplier')::numeric);
-  EXCEPTION WHEN invalid_text_representation OR numeric_value_out_of_range THEN
+  EXCEPTION WHEN invalid_text_representation OR numeric_value_out_of_range OR check_violation THEN
    RAISE EXCEPTION 'exchange_intake_input' USING ERRCODE='22023';
   END;
   IF q_mult IS NULL OR q_mult<=0 THEN
@@ -268,7 +268,7 @@ BEGIN
   END IF;
   BEGIN
    q_mult=trim_scale((item->>'quoteMultiplier')::numeric);
-  EXCEPTION WHEN invalid_text_representation OR numeric_value_out_of_range THEN
+  EXCEPTION WHEN invalid_text_representation OR numeric_value_out_of_range OR check_violation THEN
    RAISE EXCEPTION 'exchange_intake_input' USING ERRCODE='22023';
   END;
   IF q_mult IS NULL OR q_mult<=0 THEN

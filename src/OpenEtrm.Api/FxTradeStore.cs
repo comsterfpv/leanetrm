@@ -197,6 +197,7 @@ public sealed class FxTradeStore(PreviewDatabase database)
             var farRate = ParsePositiveDecimal(t.FarRate, "An FX swap requires a positive far rate.");
             var farNotional = ParsePositiveDecimal(t.FarBaseNotional, "An FX swap requires a positive far base notional.");
             var farRatio = ExactRatioOf(farNotional, baseNotional);
+            ValidateExplicitFarBaseRatio(t, farRatio);
             var id = FxSwapInstrument.CanonicalId(Catalog, baseKey, quoteKey, valKey, t.ValuationPolicy, nearDate, nearRate, farDate, farRate, farRatio, t.Discounting);
             var swap = new FxSwapInstrument(id, baseKey, quoteKey, valKey, t.ValuationPolicy, nearDate, nearRate, farDate, farRate, farRatio, t.Discounting);
             var normalized = t with
@@ -212,6 +213,18 @@ public sealed class FxTradeStore(PreviewDatabase database)
             };
             return (swap, normalized, signedNotional, baseLabel, quoteLabel, valLabel);
         }
+    }
+
+    private static void ValidateExplicitFarBaseRatio(FxTradeTermsInput t, ExactRatio farRatio)
+    {
+        if (t.FarBaseRatioNum is null && t.FarBaseRatioDen is null) return;
+        if (string.IsNullOrWhiteSpace(t.FarBaseRatioNum) || string.IsNullOrWhiteSpace(t.FarBaseRatioDen)
+            || !BigInteger.TryParse(t.FarBaseRatioNum.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var num)
+            || !BigInteger.TryParse(t.FarBaseRatioDen.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var den)
+            || num <= 0 || den <= 0
+            || BigInteger.GreatestCommonDivisor(num, den) != BigInteger.One
+            || num != farRatio.Numerator || den != farRatio.Denominator)
+            throw Invalid("Explicit farBaseRatioNum and farBaseRatioDen must be coprime positive integers matching farBaseNotional / baseNotional.");
     }
 
     private async Task<FxTradeValuationResult> ValueInstrument(
@@ -300,6 +313,7 @@ public sealed class FxTradeStore(PreviewDatabase database)
             fxBinding.Table.TableId,
             fxBinding.Table.Revision,
             fxBinding.Table.Code,
+            fxBinding.Table.Name,
             legs);
     }
 
@@ -366,6 +380,7 @@ public sealed class FxTradeStore(PreviewDatabase database)
         var farRate = ParsePositiveDecimal(t.FarRate, "An FX swap requires a positive far rate.");
         var farNotional = ParsePositiveDecimal(t.FarBaseNotional, "An FX swap requires a positive far base notional.");
         var farRatio = ExactRatioOf(farNotional, baseNotional);
+        ValidateExplicitFarBaseRatio(t, farRatio);
         return t with
         {
             BaseNotional = baseNotional.ToString(),
@@ -460,6 +475,7 @@ public sealed class FxTradeStore(PreviewDatabase database)
                     slot = idx,
                     sideId = side.Id,
                     currency = side.Currency.Code,
+                    currencyLabel = side.Currency == p.BaseCurrency ? p.BaseCurrencyLabel : p.QuoteCurrencyLabel,
                     valueDate = side.ValueDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                     coefficient = m.Coefficient.ToString(),
                     nativeDiscounted = side.NativeDiscounted

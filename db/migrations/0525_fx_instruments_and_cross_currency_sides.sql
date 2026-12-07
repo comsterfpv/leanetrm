@@ -28,7 +28,7 @@ BEGIN
  THEN RAISE EXCEPTION 'fx_instruments_upgrade: unexpected risk.retain_axes(risk.jobs,jsonb)' USING ERRCODE='55000'; END IF;
 
  SELECT * INTO STRICT p FROM pg_proc WHERE oid='risk.retain_fx_tables()'::regprocedure;
- IF encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')<>'3041a0b5bb0475240d19ff74a0dfcaebea4c41a475f26961a4d81c2cfa303201'
+ IF encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')<>'e862c116cc717e7329007f7676e4180530c939481247cb0cc48636bec448e82e'
   OR p.proowner<>'openetrm_security_owner'::regrole OR NOT p.prosecdef OR p.provolatile<>'v'
   OR p.proacl::text IS DISTINCT FROM '{openetrm_security_owner=X/openetrm_security_owner}'
   OR p.proconfig IS DISTINCT FROM ARRAY['search_path=pg_catalog','TimeZone=UTC']
@@ -364,15 +364,15 @@ BEGIN
  INSERT INTO trading.publications VALUES(catalog,publication,pg_current_xact_id());
  binding=gen_random_uuid();
 
- -- D516 atomic canonical economic deduplication across trades and books (effective at or before at_time).
+ -- D516 atomic canonical economic deduplication across trades, books and booking instants (immutable catalog identity; trade visibility gated by fx_trade_revisions).
  SELECT h.instrument_id INTO existing_instrument
   FROM trading.fx_instruments h JOIN trading.instruments i ON(i.catalog_id,i.id)=(h.catalog_id,h.instrument_id)
-  WHERE h.catalog_id=catalog AND h.economic_hash=econ_hash AND h.economic_terms=econ_terms AND i.effective_at<=at_time
+  WHERE h.catalog_id=catalog AND h.economic_hash=econ_hash AND h.economic_terms=econ_terms
   ORDER BY h.instrument_id ASC LIMIT 1;
  IF existing_instrument IS NOT NULL THEN
   instrument=existing_instrument;
  ELSE
-  INSERT INTO trading.instruments VALUES(catalog,instrument,publication,at_time);
+  INSERT INTO trading.instruments VALUES(catalog,instrument,publication,TIMESTAMPTZ '0001-01-01 00:00:00+00');
   INSERT INTO trading.fx_instruments(
    catalog_id,instrument_id,reference_catalog_id,reference_revision_id,instrument_kind,
    base_currency_code,quote_currency_code,valuation_currency_code,valuation_policy,
@@ -537,6 +537,8 @@ DECLARE
  reporting_ccy_code text;
  val_tbl_id uuid;
  val_tbl_rev integer;
+ bump_ref_cat uuid;
+ bump_ref_rev uuid;
  reporting_pin_count integer:=0;
  custom_pin_count integer:=0;
  instrument_pin_count integer:=0;
@@ -599,6 +601,8 @@ BEGIN
   FOR path_el IN SELECT value FROM jsonb_array_elements(tbl_sel->'paths') LOOP
    IF jsonb_typeof(path_el)<>'object' OR jsonb_typeof(path_el->'currency')<>'object'
     OR jsonb_typeof(path_el->'legs')<>'array' OR jsonb_array_length(path_el->'legs') NOT BETWEEN 1 AND 2
+    OR coalesce(path_el#>>'{currency,revision,catalogId}','') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    OR coalesce(path_el#>>'{currency,revision,revisionId}','') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
     OR (path_el#>>'{currency,revision,catalogId}')::uuid IS DISTINCT FROM reporting_ccy_cat
     OR (path_el#>>'{currency,revision,revisionId}')::uuid IS DISTINCT FROM reporting_ccy_rev
     OR coalesce(trim(path_el#>>'{currency,code}'),'')=''
@@ -622,6 +626,10 @@ BEGIN
   THEN RAISE EXCEPTION 'fx_reporting_selection'; END IF;
   val_tbl_id:=(fx_val->>'tableId')::uuid;
   val_tbl_rev:=(fx_val->>'revision')::integer;
+  IF (SELECT count(DISTINCT (coalesce(p->>'fromCurrency',''), coalesce(p->>'toCurrency','')))
+      FROM jsonb_array_elements(fx_val->'paths') p)<>jsonb_array_length(fx_val->'paths') THEN
+   RAISE EXCEPTION 'fx_reporting_selection';
+  END IF;
   FOR path_el IN SELECT value FROM jsonb_array_elements(fx_val->'paths') LOOP
    IF jsonb_typeof(path_el)<>'object'
     OR coalesce(trim(path_el->>'fromCurrency'),'')='' OR coalesce(trim(path_el->>'toCurrency'),'')=''
@@ -743,6 +751,10 @@ BEGIN
      AND x.reference_catalog_id=reporting_ccy_cat
      AND x.reference_revision_id=reporting_ccy_rev)
   THEN RAISE EXCEPTION 'fx_bundle'; END IF;
+  IF NOT EXISTS(
+   SELECT 1 FROM ref_data.currencies c
+   WHERE (c.catalog_id,c.revision_id,c.code)=(reporting_ccy_cat,reporting_ccy_rev,reporting_ccy_code)
+  ) THEN RAISE EXCEPTION 'fx_reporting_selection'; END IF;
  ELSIF reporting_pin_count<>0 THEN
   RAISE EXCEPTION 'risk_job_input';
  END IF;
@@ -756,6 +768,26 @@ BEGIN
   THEN RAISE EXCEPTION 'fx_bundle'; END IF;
  ELSIF instrument_pin_count<>0 THEN
   RAISE EXCEPTION 'risk_job_input';
+ END IF;
+
+ IF has_fx_bumps THEN
+  IF reporting_fx IS NOT NULL THEN
+   bump_ref_cat:=reporting_ccy_cat; bump_ref_rev:=reporting_ccy_rev;
+  ELSE
+   SELECT x.reference_catalog_id, x.reference_revision_id INTO bump_ref_cat, bump_ref_rev
+    FROM risk.job_fx_tables x
+    WHERE (x.catalog_id,x.job_id)=(NEW.catalog_id,NEW.id)
+    ORDER BY CASE x.purpose WHEN 'instrument_fx_v1' THEN 0 ELSE 1 END, x.ordinal ASC
+    LIMIT 1;
+  END IF;
+  IF bump_ref_cat IS NULL OR bump_ref_rev IS NULL THEN
+   RAISE EXCEPTION 'fx_risk_input';
+  END IF;
+  FOR bump IN SELECT value FROM jsonb_array_elements(fx_bumps) LOOP
+   IF NOT EXISTS(SELECT 1 FROM ref_data.currencies c WHERE (c.catalog_id,c.revision_id,c.code)=(bump_ref_cat,bump_ref_rev,bump->>'baseCurrency'))
+    OR NOT EXISTS(SELECT 1 FROM ref_data.currencies c WHERE (c.catalog_id,c.revision_id,c.code)=(bump_ref_cat,bump_ref_rev,bump->>'quoteCurrency'))
+   THEN RAISE EXCEPTION 'fx_bump'; END IF;
+  END LOOP;
  END IF;
 
  matched_count:=0;
@@ -789,6 +821,22 @@ BEGIN
    src_code:=req_src.fx_source;
    IF (SELECT count(*) FROM risk.job_fx_tables x
        WHERE (x.catalog_id,x.job_id,x.purpose,x.code)=(NEW.catalog_id,NEW.id,'custom_curve_fx_v1',src_code))<>1
+   THEN RAISE EXCEPTION 'fx_bundle_missing'; END IF;
+   IF (SELECT count(*) FROM market_data.fx_tables t
+       JOIN trading.knowledge_receipts k ON (k.catalog_id,k.publication_order)=(t.catalog_id,t.publication_order)
+       JOIN ref_data.revisions rr ON (rr.catalog_id,rr.id)=(t.reference_catalog_id,t.reference_revision_id)
+       WHERE (t.catalog_id,t.code)=(NEW.catalog_id,src_code)
+        AND rr.state='sealed' AND t.publication_order<=cut.trading_prefix AND k.known_from<=cut.known_at
+        AND security.reference_access(t.reference_catalog_id,'ReadMarketData')
+        AND EXISTS(
+         SELECT 1 FROM market_data.revisions mr
+         JOIN market_data.knowledge_events ke ON (ke.catalog_id,ke.revision_id)=(mr.catalog_id,mr.id) AND ke.observation_id IS NULL
+         JOIN market_data.market_knowledge_receipts mk ON (mk.catalog_id,mk.event_order,mk.publication_xid)=(ke.catalog_id,ke.event_order,ke.publication_xid)
+         JOIN market_data.revision_periods p ON (p.catalog_id,p.revision_id)=(mr.catalog_id,mr.id)
+         WHERE mr.catalog_id=NEW.catalog_id AND mr.state='sealed'
+          AND (mr.reference_catalog_id,mr.reference_revision_id)=(t.reference_catalog_id,t.reference_revision_id)
+          AND ke.event_order<=cut.market_prefix AND mk.known_from<=cut.known_at
+          AND p.effective_from<=cut.effective_on AND cut.effective_on<p.effective_to))<>1
    THEN RAISE EXCEPTION 'fx_bundle_missing'; END IF;
   END IF;
  END LOOP;
@@ -924,10 +972,10 @@ BEGIN
   OR jsonb_typeof(commands->'bumps') IS DISTINCT FROM 'array'
   OR jsonb_array_length(commands->'bumps') NOT BETWEEN (CASE WHEN jsonb_typeof(job.request->'economic')='object' OR jsonb_typeof(job.request->'joint')='object' OR jsonb_typeof(job.request->'historical')='object' OR jsonb_typeof(job.request->'monteCarlo')='object' OR jsonb_array_length(coalesce(commands->'volatilityBumps','[]'::jsonb))>0 THEN 0 ELSE 1 END) AND 4096$old$;
  replacement:=$new$ IF jsonb_typeof(axes) IS DISTINCT FROM 'array' OR jsonb_array_length(axes) NOT BETWEEN (CASE WHEN job.request#>>'{economic,policy,implementation}'='economic_lifecycle_no_variable_factors_v1'
-     OR (jsonb_typeof(job.request#>'{joint,scenarios}')='object' OR jsonb_array_length(coalesce(commands->'volatilityBumps','[]'::jsonb))>0 OR jsonb_array_length(coalesce(NULLIF(job.request->'fxBumps','null'::jsonb),'[]'::jsonb))>0)
+     OR (jsonb_typeof(job.request#>'{joint,scenarios}')='object' OR jsonb_array_length(coalesce(commands->'volatilityBumps','[]'::jsonb))>0 OR (CASE WHEN jsonb_typeof(job.request->'fxBumps')='array' THEN jsonb_array_length(job.request->'fxBumps') ELSE 0 END)>0)
       AND commands->'bumps'='[]'::jsonb AND commands->'stress'='[]'::jsonb THEN 0 ELSE 1 END) AND 4112
   OR jsonb_typeof(commands->'bumps') IS DISTINCT FROM 'array'
-  OR jsonb_array_length(commands->'bumps') NOT BETWEEN (CASE WHEN jsonb_typeof(job.request->'economic')='object' OR jsonb_typeof(job.request->'joint')='object' OR jsonb_typeof(job.request->'historical')='object' OR jsonb_typeof(job.request->'monteCarlo')='object' OR jsonb_array_length(coalesce(commands->'volatilityBumps','[]'::jsonb))>0 OR jsonb_array_length(coalesce(NULLIF(job.request->'fxBumps','null'::jsonb),'[]'::jsonb))>0 THEN 0 ELSE 1 END) AND 4096$new$;
+  OR jsonb_array_length(commands->'bumps') NOT BETWEEN (CASE WHEN jsonb_typeof(job.request->'economic')='object' OR jsonb_typeof(job.request->'joint')='object' OR jsonb_typeof(job.request->'historical')='object' OR jsonb_typeof(job.request->'monteCarlo')='object' OR jsonb_array_length(coalesce(commands->'volatilityBumps','[]'::jsonb))>0 OR (CASE WHEN jsonb_typeof(job.request->'fxBumps')='array' THEN jsonb_array_length(job.request->'fxBumps') ELSE 0 END)>0 THEN 0 ELSE 1 END) AND 4096$new$;
  IF (length(body)-length(replace(body,needle,'')))/length(needle)<>1 THEN
   RAISE EXCEPTION 'fx_instruments_upgrade: retain_axes patch mismatch' USING ERRCODE='55000';
  END IF;

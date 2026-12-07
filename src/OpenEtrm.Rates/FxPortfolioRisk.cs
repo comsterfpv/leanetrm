@@ -105,7 +105,7 @@ public static class FxPortfolioRisk
             try
             {
                 Func<ReferenceKey, ReferenceKey, SignedRatio, DateOnly, string, SignedRatio>? shift =
-                    scenario is { FxShifts.Length: > 0 }
+                    scenario is { HasFxShifts: true }
                         ? (b, q, r, d, src) => scenario.ApplyFxRate(b, q, r, d, src)
                         : null;
                 var (factor, _) = table.Rate(nativeCurrency, reportingCurrency, legs, valuationDate, shift);

@@ -251,6 +251,7 @@ BEGIN
    IF NOT EXISTS(SELECT 1 FROM ref_data.currencies c WHERE(c.catalog_id,c.revision_id,c.code)=((first_unit->>0)::uuid,(first_unit->>1)::uuid,node.parameters->>'targetCurrency'))
     OR NOT EXISTS(SELECT 1 FROM ref_data.quantity_specifications q WHERE(q.catalog_id,q.revision_id,q.code)=((first_unit->>0)::uuid,(first_unit->>1)::uuid,node.parameters->>'targetQuantity'))
     OR ((first_unit->>2)<>(node.parameters->>'targetCurrency') AND coalesce(node.parameters->>'fxSource','')='')
+    OR ((first_unit->>2)=(node.parameters->>'targetCurrency') AND coalesce(node.parameters->>'fxSource','')<>'')
    THEN RAISE EXCEPTION 'recipe_units';END IF;
    unit=jsonb_build_object('uniform',jsonb_build_array(
     first_unit->0,first_unit->1,node.parameters->>'targetCurrency',node.parameters->>'targetQuantity',
@@ -536,6 +537,22 @@ BEGIN
    src_code:=req_src.fx_source;
    IF (SELECT count(*) FROM risk.job_fx_tables x
        WHERE (x.catalog_id,x.job_id,x.purpose,x.code)=(NEW.catalog_id,NEW.id,'custom_curve_fx_v1',src_code))<>1
+   THEN RAISE EXCEPTION 'fx_bundle_missing'; END IF;
+   IF (SELECT count(*) FROM market_data.fx_tables t
+       JOIN trading.knowledge_receipts k ON (k.catalog_id,k.publication_order)=(t.catalog_id,t.publication_order)
+       JOIN ref_data.revisions rr ON (rr.catalog_id,rr.id)=(t.reference_catalog_id,t.reference_revision_id)
+       WHERE (t.catalog_id,t.code)=(NEW.catalog_id,src_code)
+        AND rr.state='sealed' AND t.publication_order<=cut.trading_prefix AND k.known_from<=cut.known_at
+        AND security.reference_access(t.reference_catalog_id,'ReadMarketData')
+        AND EXISTS(
+         SELECT 1 FROM market_data.revisions mr
+         JOIN market_data.knowledge_events ke ON (ke.catalog_id,ke.revision_id)=(mr.catalog_id,mr.id) AND ke.observation_id IS NULL
+         JOIN market_data.market_knowledge_receipts mk ON (mk.catalog_id,mk.event_order,mk.publication_xid)=(ke.catalog_id,ke.event_order,ke.publication_xid)
+         JOIN market_data.revision_periods p ON (p.catalog_id,p.revision_id)=(mr.catalog_id,mr.id)
+         WHERE mr.catalog_id=NEW.catalog_id AND mr.state='sealed'
+          AND (mr.reference_catalog_id,mr.reference_revision_id)=(t.reference_catalog_id,t.reference_revision_id)
+          AND ke.event_order<=cut.market_prefix AND mk.known_from<=cut.known_at
+          AND p.effective_from<=cut.effective_on AND cut.effective_on<p.effective_to))<>1
    THEN RAISE EXCEPTION 'fx_bundle_missing'; END IF;
   END IF;
  END LOOP;

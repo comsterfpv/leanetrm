@@ -33,7 +33,7 @@ type FxTradeValuation={
  measure:string;measureLabel:string;valuationPolicy:string;
  valuationCurrency:{code:string};valuationCurrencyLabel:string;
  presentValue:string;presentValueDisplay:string;numericalPolicy:string;
- fxTableId:string;fxTableRevision:number;fxTableCode:string;legs:FxLegValuation[];
+ fxTableId:string;fxTableRevision:number;fxTableCode:string;fxTableName?:string;legs:FxLegValuation[];
 };
 type FxTradePreview={
  snapshotId:string;contextId:string|null;knownAt:string;convention:string;
@@ -58,7 +58,7 @@ type FxSavedTrade={
  nearValueDate:string;nearRate:string;farValueDate:string|null;farRate:string|null;
  discounting:boolean;tradeDate:string;legalEntity:string;counterparty:string;
  trader:string;executedAt:string;
- sides:{slot:number;sideId:string;currency:string;valueDate:string;coefficient:string;nativeDiscounted:boolean}[];
+ sides:{slot:number;sideId:string;currency:string;currencyLabel?:string;valueDate:string;coefficient:string;nativeDiscounted:boolean}[];
 };
 
 export type FxTradeTicketOptions={
@@ -120,7 +120,8 @@ function renderValuationOutput(host:HTMLElement,val:FxTradeValuation,limitations
   el('h4',`${val.measureLabel||fxMeasureLabel(val.measure)} · ${amountText(val.presentValue,'money')} ${val.valuationCurrencyLabel}`),
  );
  const summary=el('p',undefined,'field-help');
- const detailsText=`Policy: ${fxValuationPolicyLabel(val.valuationPolicy)} · FX table ${val.fxTableCode} (revision ${val.fxTableRevision})`;
+ const tableLabel=displayName(val.fxTableName||val.fxTableCode);
+ const detailsText=`Policy: ${fxValuationPolicyLabel(val.valuationPolicy)} · FX table ${tableLabel} (revision ${val.fxTableRevision})`;
  if(knownAt&&zone)summary.append(userTime(knownAt,zone,detailsText+' · known at ','.'));
  else summary.textContent=detailsText+'.';
  host.append(summary);
@@ -423,10 +424,10 @@ export function setupFxTradeTicket(host:HTMLElement,o:FxTradeTicketOptions):Prod
     ['Trade date',displayPaymentDate(result.tradeDate)],
     ['Legal entity',displayName(result.legalEntity)],
     ['Counterparty',displayName(result.counterparty)],
-    ['Booked at',displayExactInstant(result.executedAt,o.zone())],
+    ['Booked at',userTime(result.executedAt,o.zone())],
    ]),
    makeTable(['Leg slot','Currency','Value date','Sign','Discounted'],
-    result.sides.map(s=>[String(s.slot+1),s.currency.toUpperCase(),displayPaymentDate(s.valueDate),s.coefficient,s.nativeDiscounted?'Yes':'No'])),
+    result.sides.map(s=>[String(s.slot+1),s.currencyLabel??s.currency.toUpperCase(),displayPaymentDate(s.valueDate),s.coefficient,s.nativeDiscounted?'Yes':'No'])),
    auditDetails('Audit & technical details',[
     ['Trade ID',result.tradeId],
     ['Instrument ID',result.instrumentId],
@@ -546,7 +547,7 @@ export async function readFxTradeView(api:Api,context:Record<string,unknown>,hol
     wrap.append(
      el('h4','Currency cash legs'),
      makeTable(['Slot','Currency','Value date','Sign','Discounted'],
-      saved.sides.map(s=>[String(s.slot+1),s.currency.toUpperCase(),displayPaymentDate(s.valueDate),s.coefficient,s.nativeDiscounted?'Yes':'No'])),
+      saved.sides.map(s=>[String(s.slot+1),s.currencyLabel??s.currency.toUpperCase(),displayPaymentDate(s.valueDate),s.coefficient,s.nativeDiscounted?'Yes':'No'])),
      auditDetails('Audit & technical details',[
       ['Trade ID',saved.tradeId],
       ['Instrument ID',saved.instrumentId],

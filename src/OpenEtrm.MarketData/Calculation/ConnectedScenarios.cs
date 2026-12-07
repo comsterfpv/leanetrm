@@ -71,7 +71,7 @@ public sealed class ConnectedScenario
     public ImmutableArray<FxShift> FxShifts{get;}
     public string? VolatilityDynamics{get;}
     internal bool HasVolatilityShifts=>hasVolatilityShifts;
-    internal bool HasFxShifts=>hasFxShifts;
+    public bool HasFxShifts=>hasFxShifts;
     public ExactDecimal VolatilityOffset(Guid id)
     {
         if(VolatilityDynamics==Options.VolSurfaceDynamics.StickyMoneynessModel)

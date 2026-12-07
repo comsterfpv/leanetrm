@@ -829,7 +829,9 @@ public sealed class PortfolioValuation(PreviewDatabase database)
         if(volatilityDynamics is not null&&policy.FuturesOptions?.ScenarioPolicy!=FuturesOptionPricing.SurfaceBoundScenarioPolicy&&
             (!hasAtmCurveBindings||optionMarkets.Count>0))
             throw new MarketDataException("vol_dynamics_policy",VolSurfaceBindingStore.Refusal("vol_dynamics_policy"));
-        var discountInputs=SwapStore.DiscountEvidence(swaps).AddRange(optionMarkets.SelectMany(m=>m.DiscountInputs));
+        var discountInputs=SwapStore.DiscountEvidence(swaps)
+            .AddRange(optionMarkets.SelectMany(m=>m.DiscountInputs))
+            .AddRange(fxPrep.Groups.SelectMany(g=>g.DiscountInputs));
         if(excluded.Length!=futureExclusions.Length+swapExclusions.Length+gasExclusions.Count+(optionMarkets.Count==0?0:optionExclusions.Length)+fxExclusions.Length)
             throw new MarketDataException("risk_contract","Every retained exclusion must be consumed by its held-position loader.");
         var mergedCustomFxPins=markets.SelectMany(m=>m.InputMarket?.FxTablePins??[])
@@ -1138,7 +1140,7 @@ public sealed class PortfolioValuation(PreviewDatabase database)
         return new(market,groups,work,new(market.Snapshot.Definitions,scenario.Plan.ManifestId,scenario.Id,scenario.ParentId,scenario.Depth,run.GraphWork,market.Preparation),axes);
     }
     internal static bool HasFxRepricingSensitivity(PreparedConnectedPortfolioRisk connected)=>
-        connected.Scenario.Plan.Points.Values.Any(p=>p.Expression is ConnectedFxConvert)||
+        connected.Scenario.Plan.Points.Values.Any(p=>p.Expression is ConnectedFxConvert { Legs.IsEmpty: false })||
         connected.UnitContracts.Any(c=>!c.FxInputs.IsEmpty);
     internal static bool HasConnectedFxCurves(Prepared prepared)=>
         prepared.Markets.Any(m=>HasFxRepricingSensitivity(m.Connected));

@@ -1189,6 +1189,31 @@ def run_checks(
     # Near 2020-12-18 (F=1.25): buy 1,000,000 EUR @ 1.24 -> +10,000 USD;
     # Far  2021-06-18 (F=1.22): sell 1,500,000 EUR @ 1.21 -> -15,000 USD;
     # Total PV = -5,000 USD!
+    # M4 regression: explicit conflicting farBaseRatioNum/Den is refused cleanly (never silently overwritten).
+    bad_ratio_refused = trader.call(
+        "fx/trades/book",
+        {
+            **fwd1_body,
+            "operationId": str(uuid4()),
+            "tradeId": str(uuid4()),
+            "bookId": book,
+            "terms": {
+                **fwd_terms,
+                "instrumentKind": "fx_swap",
+                "valuationPolicy": "fx_observed_forward_pv_v1",
+                "nearValueDate": "2020-12-18",
+                "nearRate": "1.24",
+                "farValueDate": "2021-06-18",
+                "farRate": "1.21",
+                "farBaseNotional": "1500000",
+                "farBaseRatioNum": "9",
+                "farBaseRatioDen": "1",
+            },
+        },
+        expected=422,
+    )
+    assert bad_ratio_refused["code"] == "fx_trade_input", bad_ratio_refused
+
     swap_fx_id = str(uuid4())
     booked_fx_swap = trader.call(
         "fx/trades/book",
@@ -1296,6 +1321,34 @@ def run_checks(
             }
         ],
     }
+    # H2 regression: unknown currency in fxBumps returns 422 fx_bump (not 500), and all-excluded portfolio + reportingFx succeeds cleanly.
+    bad_bump_ccy = risk_client.call(
+        "portfolio/risk",
+        {
+            **fx_only_risk_body,
+            "fxBumps": [
+                {
+                    "baseCurrency": "zzz",
+                    "quoteCurrency": "usd",
+                    "size": "0.01",
+                    "convention": "symmetric_absolute_fx_rate_bump_v1",
+                }
+            ],
+        },
+        expected=422,
+    )
+    assert bad_bump_ccy["code"] == "fx_bump", bad_bump_ccy
+
+    all_excluded_rfx = risk_client.call(
+        "portfolio/risk",
+        {
+            **fx_only_risk_body,
+            "fxValuation": None,
+        },
+        expected=422,
+    )
+    assert all_excluded_rfx["code"] == "risk_position", all_excluded_rfx
+
     interactive_fx = risk_client.call("portfolio/risk", fx_only_risk_body)
     assert interactive_fx["factors"] == [], interactive_fx
     assert len(interactive_fx["fxRisk"]) == 1, interactive_fx

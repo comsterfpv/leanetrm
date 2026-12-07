@@ -676,6 +676,9 @@ static class ExchangeConnectorAdapterChecks
             "csv", string.Join('\n', mixedZoneLines), berlin, 60, "eur", "EUR", "megawatt_hour", "MWh", ExactDecimal.Parse("1")), "regional_power_scope");
         RefusedSync(() => RegionalMarketIntakeParsers.ParseRegionalPowerIntervalFile(
             "json", "{\"intervals\":[],\"extra\":1}", berlin, 60, "eur", "EUR", "megawatt_hour", "MWh", ExactDecimal.Parse("1")), "regional_power_file");
+        var trailingQuoteCsv = BuildEpexCsv(berlin, [mondayDay], 60, (_, _) => "50").Replace(",50,", ",\"50\"99,");
+        RefusedSync(() => RegionalMarketIntakeParsers.ParseRegionalPowerIntervalFile(
+            "csv", trailingQuoteCsv, berlin, 60, "eur", "EUR", "megawatt_hour", "MWh", ExactDecimal.Parse("1")), "regional_power_file");
     }
 
     sealed class StaticHandler(HttpStatusCode status, string body, string mediaType) : HttpMessageHandler

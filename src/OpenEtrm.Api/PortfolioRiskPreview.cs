@@ -860,6 +860,7 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
             throw new MarketDataException("fx_risk_input","Select an explicit reporting currency FX table, FX valuation table, or a portfolio with FX-converted custom curves before requesting FX bumps.");
         if(hasFxBumps&&body.FxBumps!.Value.Length>MaxFxBumps)
             throw new MarketDataException("fx_bump",$"Select at most {MaxFxBumps} FX sensitivity bumps per request.");
+        var referenceMarkets=portfolio.Markets.Select(m=>m.Data).Append(data).ToImmutableArray();
         if(hasFxBumps)
         {
             var fxBumpRefRev=body.ReportingFx?.Currency.Revision
@@ -883,8 +884,11 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
                         throw new MarketDataException("fx_bump",$"Supply FX bump valueDate as YYYY-MM-DD (got '{b.ValueDate}').");
                     valueDate=parsedVd;
                 }
-                fxBumpsBuilder.Add(new(new(fxBumpRefRev,b.BaseCurrency),new(fxBumpRefRev,b.QuoteCurrency),
-                    bumpSize,b.Convention,valueDate,b.SourceCode));
+                var baseKey=new ReferenceKey(fxBumpRefRev,b.BaseCurrency);
+                var quoteKey=new ReferenceKey(fxBumpRefRev,b.QuoteCurrency);
+                _=RequireCurrency(referenceMarkets,baseKey,"fx_bump",$"FX bump currency '{b.BaseCurrency}' does not exist in the active reference revision.");
+                _=RequireCurrency(referenceMarkets,quoteKey,"fx_bump",$"FX bump currency '{b.QuoteCurrency}' does not exist in the active reference revision.");
+                fxBumpsBuilder.Add(new(baseKey,quoteKey,bumpSize,b.Convention,valueDate,b.SourceCode));
             }
             preparedFxBumps=fxBumpsBuilder.ToImmutable();
             FxPortfolioRisk.ValidateBumps(preparedFxBumps,fxBumpRefRev);
@@ -918,7 +922,8 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
             var paths=tblSel.Paths.ToImmutableDictionary(
                 p=>p.Currency,
                 p=>p.Legs.Select(l=>new FxTableLeg(new(fxSelection.Currency.Revision,l.BaseCurrency),new(fxSelection.Currency.Revision,l.QuoteCurrency),l.Inverse)).ToImmutableArray());
-            var ccyLabel=Currency(portfolio.Markets.Select(m=>m.Data).ToImmutableArray(),fxSelection.Currency);
+            var ccyLabel=RequireCurrency(referenceMarkets,fxSelection.Currency,"fx_reporting_selection",
+                $"Reporting currency '{fxSelection.Currency.Code}' does not exist in the active reference revision.");
             preparedReportingFx=new(fxSelection,fxTable,tableRevisionId,paths,preparedFxBumps,ccyLabel,DateOnly.FromDateTime(frame.At.UtcDateTime),SchedulePreview.ParseAt(portfolio.Context.KnownAt));
         }
         var canonical=body with{
@@ -1103,6 +1108,7 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         var optionWork=prepared.Portfolio.OptionWork is {} work?work with{ScenarioTreePrices=prepared.Portfolio.Options!.TreePrices-trees}:null;
         var dynamics=ResultVolatilityDynamics(prepared.Request,prepared.Portfolio);
         var markets=prepared.Portfolio.Markets.Select(m=>m.Data).ToImmutableArray();
+        var currencyMarkets=prepared.Portfolio.OpeningScope is {} open?markets.Add(open.Data):markets;
         var positions=run.Positions.ToDictionary(p=>(p.Owner,p.BindingId));
         var bookNames=prepared.Books.ToDictionary(b=>b.Id("id"),b=>b.Text("name"));
         var axesById=run.Factors.ToDictionary(f=>f.Axis.Id,f=>f.Axis);
@@ -1116,7 +1122,7 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         var unitCache=new Dictionary<PriceUnit,string>();
         var shiftedNativeTotals=new Dictionary<FxShift,ImmutableDictionary<(string Measure,Guid BookId,ReferenceKey Currency),ExactMoney>>();
         string Book(Guid id)=>bookNames[id];
-        string CachedCurrency(ReferenceKey key)=>currencyCache.TryGetValue(key,out var code)?code:currencyCache[key]=Currency(markets,key);
+        string CachedCurrency(ReferenceKey key)=>currencyCache.TryGetValue(key,out var code)?code:currencyCache[key]=Currency(currencyMarkets,key);
         string CachedUnit(PriceUnit unit)=>unitCache.TryGetValue(unit,out var label)?label:unitCache[unit]=Unit(markets,unit);
         object Amounts(ExactDealRiskValues value,Func<ExactMoney,string> format)=>new{
             @base=format(value.Base),up=format(value.Up),down=format(value.Down),upPnl=format(value.UpPnl),downPnl=format(value.DownPnl),
@@ -1281,6 +1287,16 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         FxTradePositions.SwapMeasure=>"FX swap PV",
         _=>throw new MarketDataException("valuation_measure","The report requires an explicit valuation measure label.")};
     private static string Currency(ImmutableArray<PreviewData> markets,ReferenceKey key)=>Reference(markets,"currencies",key).Text("display_code");
+    private static string RequireCurrency(ImmutableArray<PreviewData> markets,ReferenceKey key,string code,string message)
+    {
+        var market=markets.FirstOrDefault(m=>m.ReferenceRevision==key.Revision);
+        if(market is null||!market.References.TryGetValue("currencies",out var rows))
+            throw new MarketDataException(code,message);
+        var row=rows.SingleOrDefault(r=>r.Text("code")==key.Code);
+        if(row.ValueKind==JsonValueKind.Undefined)
+            throw new MarketDataException(code,message);
+        return row.Text("display_code");
+    }
     private static JsonElement Reference(ImmutableArray<PreviewData> markets,string table,ReferenceKey key)=>
         markets.First(m=>m.ReferenceRevision==key.Revision).References[table].Single(r=>r.Text("code")==key.Code);
     private static string Unit(ImmutableArray<PreviewData> markets,PriceUnit unit)

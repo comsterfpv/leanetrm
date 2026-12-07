@@ -14,6 +14,7 @@ public sealed class MultiCurrencyDefaultDiscounting : ISideDiscounting
 {
     public MarketSnapshot Snapshot { get; }
     public bool Discounting { get; }
+    public ImmutableDictionary<SidePaymentKey, PaymentDiscount> Inputs { get; }
     private readonly ImmutableDictionary<ReferenceKey, CurrencyDefaultDiscounting> byCurrency;
 
     public MultiCurrencyDefaultDiscounting(
@@ -30,15 +31,19 @@ public sealed class MultiCurrencyDefaultDiscounting : ISideDiscounting
         Snapshot = snapshot;
         Discounting = discounting;
         var builder = ImmutableDictionary.CreateBuilder<ReferenceKey, CurrencyDefaultDiscounting>();
+        var inputs = ImmutableDictionary.CreateBuilder<SidePaymentKey, PaymentDiscount>();
         foreach (var group in payments.GroupBy(p => p.Currency))
         {
             var keys = group.ToImmutableArray();
             CurrencyDiscountCurve? curve = null;
             if (discounting)
                 currencyDefaults.TryGetValue(group.Key, out curve);
-            builder.Add(group.Key, new CurrencyDefaultDiscounting(keys, snapshot, discounting, curve));
+            var provider = new CurrencyDefaultDiscounting(keys, snapshot, discounting, curve);
+            builder.Add(group.Key, provider);
+            foreach (var entry in provider.Inputs) inputs.Add(entry.Key, entry.Value);
         }
         byCurrency = builder.ToImmutable();
+        Inputs = inputs.ToImmutable();
     }
 
     public ImmutableArray<SidePaymentFactor> Resolve(ImmutableArray<SidePaymentKey> payments, MarketSnapshot snapshot) =>

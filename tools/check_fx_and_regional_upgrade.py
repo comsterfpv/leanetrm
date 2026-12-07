@@ -1567,6 +1567,31 @@ def qualification() -> None:
         assert fx_rec2["instrumentId"] == fx_rec1["instrumentId"], (fx_rec1, fx_rec2)
         assert fx_rec2["bindingId"] != fx_rec1["bindingId"], (fx_rec1, fx_rec2)
 
+        # H1 regression: backdated booking (earlier at_time) with identical canonical economics reuses same instrumentId cleanly.
+        fwd_backdated_req = {
+            **fwd2_req,
+            "operationId": str(uuid4()),
+            "tradeId": str(uuid4()),
+            "tradeDate": "2020-12-17",
+        }
+        fx_rec_backdated = json.loads(
+            _runtime(
+                query,
+                manifest,
+                f"SELECT security.book_fx_trade('{catalog}','{_sql_json(fwd_backdated_req)}'::jsonb,"
+                f"'{_sql_json({'instrumentId': inst_fwd1})}'::jsonb,'2020-12-17T16:00:00Z')::text;",
+                actor="trader",
+            )
+        )
+        assert fx_rec_backdated["instrumentId"] == fx_rec1["instrumentId"], (
+            fx_rec1,
+            fx_rec_backdated,
+        )
+        assert fx_rec_backdated["bindingId"] != fx_rec1["bindingId"], (
+            fx_rec1,
+            fx_rec_backdated,
+        )
+
         # Uneven FX Swap (ratio 3/2) books cleanly; unauthorized viewer refused.
         swap_req = {
             **fwd1_req,

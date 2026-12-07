@@ -114,6 +114,7 @@ public sealed record FxTradeValuationResult(
     Guid FxTableId,
     int FxTableRevision,
     string FxTableCode,
+    string FxTableName,
     ImmutableArray<FxTradeLegResult> Legs);
 
 public sealed record FxTradePreviewResult(

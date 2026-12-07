@@ -446,6 +446,7 @@ public static class RegionalMarketIntakeParsers
         var row = new List<string>();
         var cell = new StringBuilder();
         var inQuotes = false;
+        var closedQuote = false;
         for (var i = 0; i < content.Length; i++)
         {
             var ch = content[i];
@@ -454,27 +455,33 @@ public static class RegionalMarketIntakeParsers
                 if (ch == '"')
                 {
                     if (i + 1 < content.Length && content[i + 1] == '"') { cell.Append('"'); i++; }
-                    else inQuotes = false;
+                    else { inQuotes = false; closedQuote = true; }
                 }
                 else cell.Append(ch);
+            }
+            else if (ch == ',')
+            {
+                row.Add(cell.ToString());
+                cell.Clear();
+                closedQuote = false;
+            }
+            else if (ch == '\n')
+            {
+                row.Add(cell.ToString());
+                cell.Clear();
+                closedQuote = false;
+                rows.Add(row);
+                row = [];
+            }
+            else if (closedQuote)
+            {
+                throw new MarketDataException(errorCode, "Malformed quoted CSV field.");
             }
             else if (ch == '"')
             {
                 if (cell.Length != 0)
                     throw new MarketDataException(errorCode, "Malformed quoted CSV field.");
                 inQuotes = true;
-            }
-            else if (ch == ',')
-            {
-                row.Add(cell.ToString());
-                cell.Clear();
-            }
-            else if (ch == '\n')
-            {
-                row.Add(cell.ToString());
-                cell.Clear();
-                rows.Add(row);
-                row = [];
             }
             else cell.Append(ch);
         }
