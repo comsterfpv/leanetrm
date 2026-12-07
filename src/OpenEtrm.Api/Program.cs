@@ -143,6 +143,9 @@ const string malformed="The request is incomplete or malformed.";
     PostgresException p when CurveVolSurfaceBindingStore.RefusalCode(p.MessageText)
         =>(p.SqlState=="42501"?403:p.MessageText is "curve_vol_surface_binding_stale" or "curve_vol_surface_binding_request_conflict"?409:422,
             p.MessageText,CurveVolSurfaceBindingStore.Refusal(p.MessageText)),
+    PostgresException p when FxWorkspaceStore.RefusalCode(p.MessageText)
+        =>(p.SqlState=="42501"?403:p.MessageText is "fx_table_request_conflict" or "fx_table_stale" or "fx_fixing_request_conflict" or "fx_fixing_conflict" or "currency_discount_request_conflict"?409:422,
+            p.MessageText,FxWorkspaceStore.Refusal(p.MessageText)),
     MarketDataException m when m.Code is "curve_mark_request_conflict" or "curve_shock_default_request_conflict" or "vol_surface_shock_default_request_conflict" or "curve_vol_shock_default_request_conflict" or "vol_surface_definition_conflict" or "vol_surface_binding_stale" or "vol_surface_binding_request_conflict" or "curve_vol_surface_binding_stale" or "curve_vol_surface_binding_request_conflict" or "risk_job_conflict" => (409,m.Code,m.Message),
     MarketDataException m when m.Code=="curve_mark_receipt" => (503,m.Code,m.Message),
     PostgresException p when p.MessageText.StartsWith("curve_mark_",StringComparison.Ordinal)

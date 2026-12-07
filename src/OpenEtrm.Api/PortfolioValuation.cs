@@ -217,6 +217,7 @@ public sealed class PortfolioValuation(PreviewDatabase database)
         private readonly ImmutableDictionary<Guid,BoundVolSurface>? _boundVolSurfaces;
         internal ImmutableDictionary<Guid,BoundVolSurface> BoundVolSurfaces{get=>_boundVolSurfaces??(Options?.BoundSurfaces??ImmutableDictionary<Guid,BoundVolSurface>.Empty);init=>_boundVolSurfaces=value;}
         public ImmutableArray<RetainedCurveVolSurfaceBinding> CurveVolSurfaceBindings{get;init;}=[];
+        internal ImmutableArray<FxWorkspaceStore.RetainedFxTablePin> CustomCurveFxTablePins{get;init;}=[];
         internal ImmutableArray<(PreviewData Data,InputFrame Frame)> OptionSourceMarkets{get;init;}=[];
         public ScenarioWork MaterializationWork{get;init;}=new(0,0,0,0);
         public int MaterializationScenarioCount{get;init;}
@@ -398,16 +399,18 @@ public sealed class PortfolioValuation(PreviewDatabase database)
         ImmutableArray<(PreviewData Data,InputFrame Frame)> supplemental,ImmutableArray<ExcludedPosition> excluded,CancellationToken ct,
         ImmutableArray<ConnectedMarketEvidence>? retainedGraphs=null,CloseBookRiskDefinition? closePolicy=null,RiskTradeSelection? selection=null,bool accounting=false,
         ImmutableDictionary<(Guid DefinitionRevisionId,VolSurfaceProductRef Product),WorkerBoundVolSurface>? workerVolSurfaces=null,string? volatilityDynamics=null,
-        ImmutableDictionary<(Guid DefinitionRevisionId,string CurveCode),WorkerCurveVolBinding>? workerCurveVolBindings=null,bool configuredRisk=false)
+        ImmutableDictionary<(Guid DefinitionRevisionId,string CurveCode),WorkerCurveVolBinding>? workerCurveVolBindings=null,bool configuredRisk=false,
+        ImmutableArray<FxWorkspaceStore.WorkerPinnedFxTable>? workerFxTables=null)
         =>await PrepareCore(connection,data,frame,snapshot,context,bookIds,policy,supplemental,excluded,ct,retainedGraphs,closePolicy,selection:selection,accounting:accounting,
-            workerVolSurfaces:workerVolSurfaces,volatilityDynamics:volatilityDynamics,workerCurveVolBindings:workerCurveVolBindings,configuredRisk:configuredRisk);
+            workerVolSurfaces:workerVolSurfaces,volatilityDynamics:volatilityDynamics,workerCurveVolBindings:workerCurveVolBindings,configuredRisk:configuredRisk,workerFxTables:workerFxTables);
 
     private async Task<Prepared> PrepareCore(NpgsqlConnection connection,PreviewData data,InputFrame frame,MarketSnapshot snapshot,
         ScheduleContext context,ImmutableArray<Guid> bookIds,PortfolioValuationPolicy policy,
         ImmutableArray<(PreviewData Data,InputFrame Frame)> supplemental,ImmutableArray<ExcludedPosition> excluded,CancellationToken ct,
         ImmutableArray<ConnectedMarketEvidence>? retainedGraphs=null,CloseBookRiskDefinition? closePolicy=null,PreparationScope? operation=null,RiskTradeSelection? selection=null,bool accounting=false,
         ImmutableDictionary<(Guid DefinitionRevisionId,VolSurfaceProductRef Product),WorkerBoundVolSurface>? workerVolSurfaces=null,string? volatilityDynamics=null,
-        ImmutableDictionary<(Guid DefinitionRevisionId,string CurveCode),WorkerCurveVolBinding>? workerCurveVolBindings=null,bool configuredRisk=false)
+        ImmutableDictionary<(Guid DefinitionRevisionId,string CurveCode),WorkerCurveVolBinding>? workerCurveVolBindings=null,bool configuredRisk=false,
+        ImmutableArray<FxWorkspaceStore.WorkerPinnedFxTable>? workerFxTables=null)
     {
         // Only an existing-close operation sizes its bumps by curve defaults (D506).
         ValidatePolicy(policy,curveDefaults:closePolicy is not null||configuredRisk);ct.ThrowIfCancellationRequested();
@@ -723,7 +726,7 @@ public sealed class PortfolioValuation(PreviewDatabase database)
             var retained=retainedGraphs?.SingleOrDefault(g=>g.RevisionId==first.Snapshot.Definitions.RevisionId);
             if(retainedGraphs is not null&&retained is null)throw new MarketDataException("risk_graph_manifest","The retained job omitted its required asset input graph.");
             var prepared=await CustomCurves.PrepareMarket(connection,database,first.Data,first.Frame,first.Snapshot,exact,[],dependencies,
-                CustomCurves.MarketPreparation.ScenarioUniverse,ct,retained,calculationContext:CustomCurves.CompleteContext(first.Frame,first.Snapshot,exact));
+                CustomCurves.MarketPreparation.ScenarioUniverse,ct,retained,calculationContext:CustomCurves.CompleteContext(first.Frame,first.Snapshot,exact),workerFxTables:workerFxTables);
             inputMarkets.Add(first with{Market=prepared,Dependencies=dependencies});
         }
         var markets=ImmutableArray.CreateBuilder<MarketPartition>();
@@ -747,7 +750,7 @@ public sealed class PortfolioValuation(PreviewDatabase database)
                 calculationContext:materialized.Any(m=>m.Measure==FuturesEconomicValuationPolicy.Version||!m.Portfolio.Setup.PhysicalOptionValueBindings.IsEmpty)
                     ?CustomCurves.CompleteContext(first.Frame,first.Snapshot,exact):null,
                 linkedMarkets:[..inputMarkets.Where(m=>m.Snapshot.Definitions!=first.Snapshot.Definitions).Select(m=>m.Market)],
-                volatilityDynamics:volatilityDynamics);
+                volatilityDynamics:volatilityDynamics,workerFxTables:workerFxTables);
             var exerciseMarkets=gas.Where(g=>g.Snapshot.Definitions==first.Snapshot.Definitions&&!g.ExerciseHoldings.IsEmpty).ToArray();
             if(exerciseMarkets.Length!=0)
             {
@@ -800,12 +803,18 @@ public sealed class PortfolioValuation(PreviewDatabase database)
         var discountInputs=SwapStore.DiscountEvidence(swaps).AddRange(optionMarkets.SelectMany(m=>m.DiscountInputs));
         if(excluded.Length!=futureExclusions.Length+swapExclusions.Length+gasExclusions.Count+(optionMarkets.Count==0?0:optionExclusions.Length))
             throw new MarketDataException("risk_contract","Every retained exclusion must be consumed by its held-position loader.");
+        var mergedCustomFxPins=markets.SelectMany(m=>m.InputMarket?.FxTablePins??[])
+            .Concat(inputMarkets.SelectMany(i=>i.Market.FxTablePins))
+            .Distinct()
+            .OrderBy(p=>p.Purpose,StringComparer.Ordinal).ThenBy(p=>p.Code,StringComparer.Ordinal).ThenBy(p=>p.Revision).ThenBy(p=>p.TableId)
+            .ToImmutableArray();
         return new(snapshot.Id,exact,policy,markets.ToImmutable(),evidence.ToImmutable(),discountInputs,excluded)
             {MaterializationWork=materializationWork,MaterializationScenarioCount=materializationScenarios,Ppas=[..ppas.Select(p=>p.Prepared)],
              Options=optionMarkets.Count==0?null:new(optionMarkets.ToImmutable()),OptionWork=optionMarkets.Count==0?null:optionWork,OptionModes=optionModes,
              VolSurfaceBindings=[..mergedSurfaceBindings.Values.OrderBy(b=>b.DefinitionRevisionId).ThenBy(b=>b.Product.Code,StringComparer.Ordinal)],
              BoundVolSurfaces=mergedBoundSurfaces.ToImmutableDictionary(),
              CurveVolSurfaceBindings=[..mergedCurveBindings.Values.OrderBy(b=>b.DefinitionRevisionId).ThenBy(b=>b.CurveCode,StringComparer.Ordinal)],
+             CustomCurveFxTablePins=mergedCustomFxPins,
              OptionSourceMarkets=optionSourceMarkets.ToImmutable(),
              InstantDiscountInputs=instantDiscounts.ToImmutable(),FuturesMargin=margins.ToImmutable(),Sources=materialized.ToImmutableArray(),InputMarkets=inputMarkets.ToImmutable(),OwnedGas=ownedGas,
              OpeningScope=new(data,frame,snapshot,bookIds,selection is null){SelectedTrades=selection?.Ids.ToImmutableArray()}};

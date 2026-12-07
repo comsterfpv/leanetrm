@@ -246,6 +246,138 @@ def qualification() -> None:
             baseline_defaults=baseline_defaults,
         )
 
+    def before_with_0523(query: Callable[[str], str], migration: Path) -> None:
+        if migration.name == "0520_fx_tables_and_discount_defaults.sql":
+            before(query, migration)
+            return
+        if migration.name != "0523_fx_risk_jobs_and_custom_curve_nodes.sql":
+            return
+        manifest: dict[str, Any] = retained["manifest"]
+        catalog: str = manifest["catalogId"]
+        def_rev: str = manifest["revisionId"]
+        ref_cat: str = manifest["referenceCatalogId"]
+        ref_rev: str = manifest["referenceRevisionId"]
+        frame_seed = manifest["frames"][0]
+        at = frame_seed["at"]
+        from check_risk_jobs_db import provision_worker
+
+        provision_worker(query, manifest, "fx_0523_worker")
+        books = json.loads(
+            query(
+                f"SELECT coalesce(jsonb_agg(id),'[]'::jsonb)::text FROM trading.books WHERE catalog_id='{catalog}';"
+            )
+        )
+        curve = {
+            "revision": {"catalogId": catalog, "revisionId": def_rev},
+            "code": next(iter(frame_seed["curveContracts"])),
+        }
+        factor = {
+            "coordinate": "market_quote",
+            "target": {"kind": "parallel", "curve": curve},
+        }
+        axis = {
+            "id": "a" * 64,
+            "marketRevisionId": def_rev,
+            "factor": factor,
+            "points": [{"curve": curve, "pointId": str(uuid4())}],
+        }
+        legacy_frame: dict[str, Any] = {
+            "id": str(uuid4()),
+            "name": "Pre-0523 legacy retained inputs",
+            "at": at,
+            "contextId": None,
+            "observationIds": frame_seed["observationIds"],
+            "curveContracts": frame_seed["curveContracts"],
+            "frozenObservationIds": [],
+            "businessDate": at[:10],
+            "sourceInputs": None,
+            "resolvesLatestCorrection": False,
+            "source": {
+                "definitionRevisionId": def_rev,
+                "referenceCatalogId": ref_cat,
+                "referenceRevisionId": ref_rev,
+            },
+            "supplementalMarkets": {},
+            "swapMarketSelections": {},
+            "scenarioAxes": [axis],
+            "connectedMarkets": [
+                {
+                    "revisionId": def_rev,
+                    "manifestId": "b" * 64,
+                    "sourceExecutionConvention": "contract_lot_execution_pnl_v2",
+                    "recipes": [],
+                    "samples": [],
+                }
+            ],
+        }
+        legacy_request: dict[str, Any] = {
+            "context": {
+                "snapshotId": legacy_frame["id"],
+                "contextId": None,
+                "knowledgeMode": "retained",
+                "convention": "trading_workspace_v1",
+            },
+            "bookIds": books,
+            "portfolioIds": [],
+            "bumps": [
+                {
+                    "factor": factor,
+                    "size": "0.01",
+                    "convention": "absolute_curve_coordinate_symmetric_v1",
+                }
+            ],
+            "convention": "portfolio_instrument_repricing_v1",
+            "numericalPolicy": "exact_rational_portfolio_repricing_v1",
+            "detail": "books",
+            "stress": [],
+            "engineVersion": "synthetic_legacy_0522_engine_v1",
+            "pricingPolicy": {
+                "curveNumericalPolicy": "exact_18_fractional_abs_lt_1e24_v1",
+                "riskNumericalPolicy": "exact_rational_portfolio_repricing_v1",
+                "futuresConvention": "contract_lot_execution_pnl_v2",
+                "swapConvention": "independent_side_financial_swap_v2",
+                "rateNumericalPolicy": "rate_curve_lattice30_to_even_18_v1",
+                "discountInterpolationPolicy": "log_discount_geometric_root_to_even_18_v1",
+                "bumpConvention": "absolute_quote_v1",
+                "bumpBasis": "trading_tick",
+                "bumpTicks": 1,
+            },
+        }
+        submitted = json.loads(
+            _runtime(
+                query,
+                manifest,
+                "CREATE TEMP TABLE _legacy_0522(res jsonb) ON COMMIT DROP;"
+                "DO $sub$ DECLARE ctx uuid; req jsonb; frm jsonb; job jsonb; BEGIN "
+                f"ctx:=security.resolve_operation_context('{catalog}','{at[:10]}',NULL);"
+                f"req:=jsonb_set('{_sql_json(legacy_request)}'::jsonb,'{{context,contextId}}',to_jsonb(ctx::text));"
+                f"frm:=jsonb_set('{_sql_json(legacy_frame)}'::jsonb,'{{contextId}}',to_jsonb(ctx::text));"
+                f"PERFORM security.use_market_context('{catalog}',ctx);"
+                f"PERFORM security.use_trading_context('{catalog}','{at}');"
+                f"job:=risk.submit('{catalog}','{uuid4()}',ctx,'{def_rev}','{at}',req,frm);"
+                "PERFORM security.finish_operation_read();"
+                "INSERT INTO _legacy_0522 VALUES(jsonb_build_object('job',job,'ctx',ctx));"
+                "END $sub$;"
+                "SELECT res::text FROM _legacy_0522;",
+                actor="risk",
+            )
+        )
+        legacy_job = submitted["job"]
+        ctx_id = submitted["ctx"]
+        legacy_frame["contextId"] = ctx_id
+        legacy_request["context"] = {**legacy_request["context"], "contextId": ctx_id}
+        baseline_legacy_job = query(
+            f"SELECT row_to_json(j)::text FROM risk.jobs j WHERE j.catalog_id='{catalog}' AND j.id='{legacy_job['jobId']}';"
+        )
+        retained.update(
+            legacy_job=legacy_job,
+            baseline_legacy_job=baseline_legacy_job,
+            legacy_frame=legacy_frame,
+            legacy_request=legacy_request,
+            legacy_ctx=ctx_id,
+            legacy_at=at,
+        )
+
     def after(query: Callable[[str], str], _: dict[str, Any]) -> None:
         manifest: dict[str, Any] = retained["manifest"]
         catalog: str = manifest["catalogId"]
@@ -724,9 +856,265 @@ def qualification() -> None:
             flush=True,
         )
 
+        # 7. 0523 D541 populated upgrade + risk.job_fx_tables / guard_run / read_job_fx_tables / fx_convert SQL security.
+        legacy_job = retained["legacy_job"]
+        post_legacy_job = query(
+            f"SELECT row_to_json(j)::text FROM risk.jobs j WHERE j.catalog_id='{catalog}' AND j.id='{legacy_job['jobId']}';"
+        )
+        assert post_legacy_job == retained["baseline_legacy_job"], (
+            "Pre-0523 non-FX risk job drifted after 0523 upgrade"
+        )
+        legacy_claim = json.loads(
+            query(
+                "SET SESSION AUTHORIZATION fx_0523_worker;"
+                "SELECT risk.claim(30,'synthetic_legacy_0522_engine_v1')::text;"
+            )
+        )
+        assert legacy_claim["jobId"] == legacy_job["jobId"], legacy_claim
+        empty_fx = json.loads(
+            query(
+                "BEGIN;SET LOCAL SESSION AUTHORIZATION fx_0523_worker;"
+                f"SELECT risk.bind('{legacy_job['jobId']}','{legacy_claim['leaseToken']}');"
+                f"SELECT risk.read_job_fx_tables('{legacy_job['jobId']}','{legacy_claim['leaseToken']}')::text;"
+                "ROLLBACK;"
+            ).splitlines()[-1]
+        )
+        assert empty_fx == [], f"Expected [] FX pins for pre-0523 job, got {empty_fx}"
+        query(
+            "SET SESSION AUTHORIZATION fx_0523_worker;"
+            f"SELECT risk.finish('{legacy_job['jobId']}','{legacy_claim['leaseToken']}','{{\"measure\":\"portfolio\"}}',NULL);"
+        )
+
+        # Verify risk.guard_run() rejects multi-part runs with mismatched reportingFx, fxBumps, or fxTablePins.
+        fx_at = retained["legacy_at"]
+        fx_ctx = _runtime(
+            query,
+            manifest,
+            f"SELECT security.resolve_operation_context('{catalog}','{fx_at[:10]}',NULL);",
+            actor="risk",
+        )
+        tbl_row = json.loads(
+            query(
+                "SELECT jsonb_build_object('tableId',t.table_id,'revision',t.revision,'revisionId',t.id)::text "
+                f"FROM market_data.fx_tables t WHERE t.catalog_id='{catalog}' AND t.code='desk_fx_main' "
+                "ORDER BY t.revision DESC LIMIT 1;"
+            )
+        )
+        fx_pin = {
+            "purpose": "reporting_fx_v1",
+            "tableId": tbl_row["tableId"],
+            "revision": tbl_row["revision"],
+            "tableRevisionId": tbl_row["revisionId"],
+            "code": "desk_fx_main",
+            "referenceCatalogId": ref_cat,
+            "referenceRevisionId": ref_rev,
+        }
+        rfx_eur = {
+            "currency": {
+                "revision": {"catalogId": ref_cat, "revisionId": ref_rev},
+                "code": "eur",
+            },
+            "numericalPolicy": "fx_reporting_leaf_half_even_18_v1",
+            "valuePolicy": "fx_declared_current_pv_v1",
+            "paths": [],
+            "table": {
+                "tableId": tbl_row["tableId"],
+                "revision": tbl_row["revision"],
+                "paths": [],
+            },
+        }
+        fx_bump_1 = [
+            {
+                "baseCurrency": "eur",
+                "quoteCurrency": "usd",
+                "size": "0.01",
+                "convention": "symmetric_absolute_fx_rate_bump_v1",
+            }
+        ]
+        fx_bump_2 = [
+            {
+                "baseCurrency": "eur",
+                "quoteCurrency": "usd",
+                "size": "0.02",
+                "convention": "symmetric_absolute_fx_rate_bump_v1",
+            }
+        ]
+
+        def submit_fx_job(
+            req_extra: dict[str, Any],
+            frame_extra: dict[str, Any],
+            actor: str = "risk",
+        ) -> dict[str, Any]:
+            req_payload: dict[str, Any] = {
+                **deepcopy(retained["legacy_request"]),
+                "engineVersion": "synthetic_fx_0523_engine_v1",
+                **req_extra,
+            }
+            req_payload["context"] = {**req_payload["context"], "contextId": fx_ctx}
+            frm_payload = {
+                **deepcopy(retained["legacy_frame"]),
+                "contextId": fx_ctx,
+                **frame_extra,
+            }
+            return json.loads(
+                _runtime(
+                    query,
+                    manifest,
+                    f"SELECT security.use_market_context('{catalog}','{fx_ctx}');"
+                    f"SELECT security.use_trading_context('{catalog}','{fx_at}');"
+                    f"SELECT risk.submit('{catalog}','{uuid4()}','{fx_ctx}','{def_rev}','{fx_at}',"
+                    f"'{_sql_json(req_payload)}'::jsonb,'{_sql_json(frm_payload)}'::jsonb)::text;",
+                    actor=actor,
+                )
+            )
+
+        run_id = str(uuid4())
+        part1 = submit_fx_job(
+            {"reportingFx": rfx_eur, "fxBumps": fx_bump_1},
+            {"fxTablePins": [fx_pin], "run": {"id": run_id, "part": 1, "parts": 2}},
+        )
+        # Mismatched fxBumps across parts of one run -> refused by risk.guard_run()
+        _expect_error(
+            lambda: submit_fx_job(
+                {"reportingFx": rfx_eur, "fxBumps": fx_bump_2},
+                {"fxTablePins": [fx_pin], "run": {"id": run_id, "part": 2, "parts": 2}},
+            ),
+            "risk_job_run",
+        )
+        # Mismatched reportingFx across parts of one run -> refused by risk.guard_run()
+        _expect_error(
+            lambda: submit_fx_job(
+                {},
+                {"run": {"id": run_id, "part": 2, "parts": 2}},
+            ),
+            "risk_job_run",
+        )
+
+        # Claim part1 as worker -> verify wrong lease refused, unbound read fails closed,
+        # valid bound lease returns pinned table, and revoking submitter's risk_analyst role
+        # causes read_job_fx_tables to refuse with risk_job_authority_changed!
+        fx_claim = json.loads(
+            query(
+                "SET SESSION AUTHORIZATION fx_0523_worker;"
+                "SELECT risk.claim(30,'synthetic_fx_0523_engine_v1')::text;"
+            )
+        )
+        assert fx_claim["jobId"] == part1["jobId"], fx_claim
+        _expect_error(
+            lambda: query(
+                "SET SESSION AUTHORIZATION fx_0523_worker;"
+                f"SELECT risk.read_job_fx_tables('{part1['jobId']}','{uuid4()}');"
+            ),
+            "risk_job_fence",
+        )
+        _expect_error(
+            lambda: query(
+                "SET SESSION AUTHORIZATION fx_0523_worker;"
+                f"SELECT risk.read_job_fx_tables('{part1['jobId']}','{fx_claim['leaseToken']}');"
+            ),
+            "fx_bundle_missing",
+        )
+        pinned_rows = json.loads(
+            query(
+                "BEGIN;SET LOCAL SESSION AUTHORIZATION fx_0523_worker;"
+                f"SELECT risk.bind('{part1['jobId']}','{fx_claim['leaseToken']}');"
+                f"SELECT risk.read_job_fx_tables('{part1['jobId']}','{fx_claim['leaseToken']}')::text;"
+                "ROLLBACK;"
+            ).splitlines()[-1]
+        )
+        assert (
+            len(pinned_rows) == 1
+            and pinned_rows[0]["purpose"] == "reporting_fx_v1"
+            and pinned_rows[0]["code"] == "desk_fx_main"
+            and pinned_rows[0]["revision"] == tbl_row["revision"]
+            and len(pinned_rows[0]["entries"]) >= 4
+        ), pinned_rows
+        # Revoke submitter's role inside a rolled-back transaction -> risk_job_authority_changed!
+        _expect_error(
+            lambda: query(
+                "BEGIN;"
+                "UPDATE security.role_grants SET granted_to=clock_timestamp()-interval '1 second' "
+                f"WHERE principal_id=(SELECT actor_id FROM risk.jobs WHERE id='{part1['jobId']}');"
+                "SET LOCAL SESSION AUTHORIZATION fx_0523_worker;"
+                f"SELECT risk.read_job_fx_tables('{part1['jobId']}','{fx_claim['leaseToken']}');"
+                "ROLLBACK;"
+            ),
+            "risk_job_authority_changed",
+        )
+        query(
+            "SET SESSION AUTHORIZATION fx_0523_worker;"
+            f"SELECT risk.finish('{part1['jobId']}','{fx_claim['leaseToken']}','{{\"measure\":\"portfolio\"}}',NULL);"
+        )
+
+        # Verify SQL publication guards on fx_convert nodes: malformed fxDateBasis refused by guard_fx_convert_publication,
+        # and cross-currency fx_convert with empty fxSource refused by zz_recipe_price_units!
+        for bad_params, expected_err in (
+            (
+                {
+                    "targetCurrency": "usd",
+                    "targetQuantity": "test_gas_quantity",
+                    "targetMultiplier": "1",
+                    "fxSource": "desk_fx_main@1",
+                    "fxDateBasis": "bad_basis",
+                    "conversionPolicy": "fx_and_unit_exact_conversion_v1",
+                },
+                "recipe_fx_convert_policy",
+            ),
+            (
+                {
+                    "targetCurrency": "eur",
+                    "targetQuantity": "test_gas_quantity",
+                    "targetMultiplier": "1",
+                    "fxSource": "",
+                    "fxDateBasis": "spot",
+                    "conversionPolicy": "fx_and_unit_exact_conversion_v1",
+                },
+                "recipe_units",
+            ),
+        ):
+            bad_curve_id = str(uuid4())
+            _runtime(
+                query,
+                manifest,
+                f"INSERT INTO market_data.custom_curves(catalog_id,id,code) VALUES('{catalog}','{bad_curve_id}','bad_fx_{bad_curve_id[:8]}');"
+                f"INSERT INTO market_data.custom_curve_versions(catalog_id,curve_id,version,generation,state,name,output_node,engine_version,layout) "
+                f"VALUES('{catalog}','{bad_curve_id}',1,1,'draft','Bad FX curve','out','custom_curve_recipe_v2','{{}}'::jsonb);"
+                f"INSERT INTO market_data.custom_curve_nodes(catalog_id,curve_id,version,node_id,kind,parameters) VALUES "
+                f"('{catalog}','{bad_curve_id}',1,'src','source','{{}}'::jsonb),"
+                f'(\'{catalog}\',\'{bad_curve_id}\',1,\'sel\',\'select\',\'{{"mode":"positions","first":"1","count":"1","binding":"each_sample"}}\'::jsonb),'
+                f'(\'{catalog}\',\'{bad_curve_id}\',1,\'dt\',\'dates\',\'{{"mode":"context","sampling":"context_utc_time","corrections":"exact_context_frame_history_latest_visible"}}\'::jsonb),'
+                f"('{catalog}','{bad_curve_id}',1,'smp','sample','{{}}'::jsonb),"
+                f"('{catalog}','{bad_curve_id}',1,'fx','fx_convert','{_sql_json(bad_params)}'::jsonb),"
+                f"('{catalog}','{bad_curve_id}',1,'out','output','{{}}'::jsonb);"
+                f"INSERT INTO market_data.custom_curve_node_sources(catalog_id,curve_id,version,node_id,source_catalog_id,source_revision_id,source_curve_code) "
+                f"VALUES('{catalog}','{bad_curve_id}',1,'src','{catalog}','{def_rev}','base_forward');"
+                f"INSERT INTO market_data.custom_curve_edges(catalog_id,curve_id,version,node_id,port,source_node) VALUES "
+                f"('{catalog}','{bad_curve_id}',1,'sel','source','src'),"
+                f"('{catalog}','{bad_curve_id}',1,'smp','selection','sel'),"
+                f"('{catalog}','{bad_curve_id}',1,'smp','dates','dt'),"
+                f"('{catalog}','{bad_curve_id}',1,'fx','values','smp'),"
+                f"('{catalog}','{bad_curve_id}',1,'out','values','fx');",
+                actor="editor",
+            )
+            _expect_error(
+                lambda cid=bad_curve_id: _runtime(
+                    query,
+                    manifest,
+                    f"SELECT security.publish_custom_curve('{catalog}','{cid}',1,1);",
+                    actor="approver",
+                ),
+                expected_err,
+            )
+
+        print(
+            "PASS 0523 D541 populated upgrade & SQL security (D555): pre-0523 job preserved and replayed, multi-part FX mismatch refused, "
+            "read_job_fx_tables lease/authority enforced, and fx_convert SQL publication & unit guards enforced",
+            flush=True,
+        )
+
     main(
         checks=after,
-        before_migration=before,
+        before_migration=before_with_0523,
         fixture_factory=lambda _root: ("", "", "", {}),
     )
 

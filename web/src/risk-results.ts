@@ -138,6 +138,9 @@ export function reportPresentation(run:RunView,metric:RiskMetric,window?:{offset
   series:[...g.books].map(([id,b])=>({id,name:b.name,points:drawnVol.filter(f=>f.basis===g.basis&&f.measure===g.volMeasure&&(f.modelParameter??null)===g.modelParameter&&[...g.books.values()].some(book=>book.values.has(f.id))).map(f=>({
    x:f.id,label:f.slice?`${volFactorScopeLabel(f)} · ${f.productCode??''} · ${volFactorShockText(f)}`:f.kind==='curve_vol'&&f.bucketMonth?`${volFactorScopeLabel(f)} · ${f.curveName??f.curveCode??f.label} · ${volFactorShockText(f)}`:`${f.label} · ${volFactorShockText(f)}`,y:b.values.get(f.id)?.exact??null,text:b.values.get(f.id)?.text,
   }))}))} satisfies ChartSpec}));
+ const reportingFxSet=new Set(reports.map(r=>canonical((r as RiskSensitivityReport).reportingCurrencyRisk??null)));
+ if(reportingFxSet.size!==1)
+  throw Error('The report parts do not share one reporting-currency FX valuation. Their results cannot be displayed together.');
  return {state:gaps.length||excluded.length||unassessedDays>0||!run.scope?'incomplete':'complete',unassessedDays,excluded,gaps,volatilityDynamics,factors,charts,volatilityFactors,volatilityCharts,reportingCurrencyRisk:(first as RiskSensitivityReport).reportingCurrencyRisk??null};
 }
 

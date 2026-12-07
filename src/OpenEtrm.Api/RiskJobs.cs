@@ -48,15 +48,11 @@ public static class RiskJobs
     {
         if(body.RequestId==Guid.Empty||body.Request?.Context is not {KnowledgeMode:"retained",ContextId:{} contextId})
             throw new MarketDataException("risk_job_context","Queue an exact retained financial context with a stable request identity.");
-        if(body.Request.ReportingFx is not null||body.Request.FxBumps is {IsDefaultOrEmpty:false})
-            throw new MarketDataException("fx_risk_job_unsupported","Queued portfolio risk jobs do not yet support reporting-currency FX tables or FX bumps; run synchronous portfolio risk instead.");
         var run=body.Run is {} part?RunFrame(part):null;
         if(run is not null&&body.Request.PriceSettings is not null&&admitted?.PriceSettingsAdmission is null)
             throw new MarketDataException("risk_settings_admission","Submit the complete configured multipart run through its batch admission.");
         if((body.Request.Joint is not null||body.Request.Parametric is not null||body.Request.Historical is not null||body.Request.MonteCarlo is not null||body.Request.Economic is not null)&&run is not null)throw new MarketDataException("risk_job_run","A joint or statistical request is one complete job; independent sensitivity parts do not combine complete results.");
         var prepared=admitted??await calculator.Prepare(connection,data,frame,body.Request,ct,retainedReport:true);
-        if(PortfolioValuation.HasConnectedFxCurves(prepared.Portfolio))
-            throw new MarketDataException("fx_risk_job_unsupported","Queued portfolio risk jobs do not yet support portfolios referencing FX-converted custom curves; run synchronous portfolio risk instead.");
         CloseBookRiskJobs.RequirePowerWorkerEvidence(prepared.Portfolio);
         var request=prepared.Request with {BookIds=prepared.BookIds,PortfolioIds=[],
             Detail=prepared.Detail==OpenEtrm.MarketData.Risk.RiskDetail.Books?"books":"holdings",
@@ -98,6 +94,9 @@ public static class RiskJobs
             pinnedFrame["curveVolSurfaceBindings"]=JsonSerializer.SerializeToNode(prepared.Portfolio.CurveVolSurfaceBindings,Json);
         if(surfaceBound||hasAtmCurveBindings)
             pinnedFrame["volSurfaceBindings"]=JsonSerializer.SerializeToNode(prepared.Portfolio.VolSurfaceBindings,Json);
+        var fxTablePins=CollectFxTablePins(prepared);
+        if(!fxTablePins.IsEmpty)
+            pinnedFrame["fxTablePins"]=JsonSerializer.SerializeToNode(fxTablePins,Json);
         if(prepared.Economic is {} economic)
             pinnedFrame["economicLifecycle"]=EconomicFrame(economic);
         var ppaSources=prepared.Portfolio.Ppas.SelectMany(p=>p.ReadContexts).Distinct().Order().ToImmutableArray();
@@ -110,6 +109,26 @@ public static class RiskJobs
             data.DefinitionRevision.RevisionId,frame.At,payload.ToJsonString(Json),pinnedFrame.ToJsonString(Json),JsonSerializer.Serialize(body,Json));
         var submitted=JsonNode.Parse((string)(await command.ExecuteScalarAsync(ct))!)!.AsObject();
         return await Read(connection,manifest.CatalogId,(submitted["id"]??submitted["jobId"])!.GetValue<Guid>(),ct);
+    }
+
+    internal static ImmutableArray<FxWorkspaceStore.RetainedFxTablePin> CollectFxTablePins(PortfolioRiskPreview.Prepared prepared)
+    {
+        var pins=ImmutableArray.CreateBuilder<FxWorkspaceStore.RetainedFxTablePin>();
+        if(prepared.ReportingFx is {} rfx)pins.Add(rfx.Pin);
+        pins.AddRange(prepared.Portfolio.CustomCurveFxTablePins);
+        return [..pins.ToImmutable().Distinct().OrderBy(p=>p.Purpose,StringComparer.Ordinal).ThenBy(p=>p.Code,StringComparer.Ordinal).ThenBy(p=>p.Revision).ThenBy(p=>p.TableId)];
+    }
+
+    internal static void RequireFxTablePins(JsonNode? retained,ImmutableArray<FxWorkspaceStore.RetainedFxTablePin> replayed)
+    {
+        if(replayed.IsEmpty)
+        {
+            if(retained is not null)
+                throw new MarketDataException("risk_job_input","The replayed FX table pins differ from the revisions the job retained.");
+            return;
+        }
+        if(retained is not JsonArray||!JsonNode.DeepEquals(retained,JsonSerializer.SerializeToNode(replayed,Json)))
+            throw new MarketDataException("risk_job_input","The replayed FX table pins differ from the revisions the job retained.");
     }
 
     internal static async Task<object?> Replay(NpgsqlConnection connection,Guid catalog,SubmitPortfolioRiskJob body,CancellationToken ct)
@@ -291,6 +310,7 @@ public static class RiskJobs
             string c when VolSurfaceBindingStore.RefusalCode(c)=>VolSurfaceBindingStore.Refusal(c),
             string c when CurveVolSurfaceBindingStore.RefusalCode(c)=>CurveVolSurfaceBindingStore.Refusal(c),
             string c when c.StartsWith("curve_vol_shock_default",StringComparison.Ordinal)||c=="curve_vol_shock_owner"=>CurveVolShockDefaultStore.Refusal(c),
+            string c when FxWorkspaceStore.RefusalCode(c)=>FxWorkspaceStore.Refusal(c),
             _=>"The risk job could not complete under its retained inputs and current authority."
         };
         value["error"]=code is null?null:JsonSerializer.SerializeToNode(new {code,message},Json);
