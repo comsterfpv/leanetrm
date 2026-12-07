@@ -6,6 +6,17 @@ Deployment qualification remains separate. Personal
 perspectives include the integrated FX and ISO auction pages under their existing
 market-data permission.
 
+Gas portfolio preparation reuses bounded composition reads within each resolved
+source, preserving exact binding revisions, retained cutoffs and per-binding
+authority. This removes repeated header and term queries from immediate and
+retained risk without extending worker input-loading deadlines. Release
+qualification and production rollout remain separate gates; see
+[the risk contract](risk-engine.md#shared-market-factors).
+The complete gas swing preview runs in the existing `gas-browser` CI group
+to separate its long workload from the remaining gas previews. All twenty
+required groups, assertions and deadlines remain in force; see
+[CI impact selection](ci-impact.md).
+
 Migration 0519 is implemented in this revision to give the sixteen official trade
 views and `market_data.fx_curves` deterministic grant ordering while preserving
 owners and exact permissions. Independent synthetic catalog identities must yield

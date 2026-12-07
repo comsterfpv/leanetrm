@@ -203,10 +203,18 @@ report `gas_lifecycle_value_v1`, unrealized plus realized unsettled, in their ow
 measure group. Gas-only scopes and mixed portfolios can
 run immediate and retained risk without a gas product exclusion. Migration 0165
 adds the read-only worker policies needed to load those programs under the same
-history, current-authority and lease checks. Started delivery and missing inputs
-still fail explicitly. Operational gas valuation and automated-close source
-admission remain separate capabilities. Older retained reports keep their
+history, current-authority and lease checks. Unsupported started-delivery profiles
+and missing inputs still fail explicitly. Operational gas valuation and automated-close
+source admission remain separate capabilities. Older retained reports keep their
 original exclusion evidence and are never reinterpreted.
+
+Within each resolved gas definition, portfolio preparation reads composition
+headers and member terms in batches of at most 32 held positions, using the same
+exact-revision reader as the Blotter. Reuse stays inside the admitted connection,
+source context and valuation instant; it never crosses jobs or replaces native
+row-level authorization. Retained programs, their authority and recorded cash
+remain binding-specific. Immediate and retained risk use this preparation path;
+worker input-loading deadlines and final publication checks are unchanged.
 
 ## User and job operations
 
