@@ -91,48 +91,126 @@ class CheckAllTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 2, result.stderr)
                 self.assertIn(f'--gas-charges-check and {flag} use different fixtures', result.stderr)
 
-    def test_gas_jobs_separate_native_browser_and_preview_workloads(self):
-        self.assertTrue({'gas', 'gas-native', 'gas-browser'}.issubset(GROUPS))
+    def test_gas_jobs_separate_native_browser_and_preview_workloads(self) -> None:
+        self.assertTrue({"gas", "gas-native", "gas-browser"}.issubset(GROUPS))
         workloads = {}
-        for group in ('gas', 'gas-native', 'gas-browser'):
+        for group in ("gas", "gas-native", "gas-browser"):
             commands = []
-            run_checks(Path('/pg'), Path('/sdk'), Path('/browser'), group=group,
-                       run=lambda command, **options: commands.append(command))
-            workloads[group] = [command for command in commands
-                                if command[0] == sys.executable and command[1].startswith('tools/')]
-        previews = workloads['gas']
-        self.assertEqual(len(previews), 12)
-        self.assertTrue(all(command[1] == 'tools/run_preview.py' for command in previews))
+            run_checks(
+                Path("/pg"),
+                Path("/sdk"),
+                Path("/browser"),
+                group=group,
+                run=lambda command, **options: commands.append(command),
+            )
+            workloads[group] = [
+                command
+                for command in commands
+                if command[0] == sys.executable and command[1].startswith("tools/")
+            ]
+        previews = workloads["gas"]
+        self.assertEqual(len(previews), 11)
+        self.assertTrue(
+            all(command[1] == "tools/run_preview.py" for command in previews)
+        )
         preview_flags = {
-            '--gas-basis-demo-check', '--gas-operations-check', '--gas-billing-check', '--settlement-statements-check',
-            '--gas-daily-quantity-check', '--gas-amendments-check', '--gas-indexed-check',
-            '--gas-in-term-check', '--gas-delivery-quantity-check', '--gas-pricing-check', '--gas-exercise-check', '--gas-charges-check', '--gas-swing-check'}
-        self.assertEqual({part for command in previews for part in command if part in preview_flags},
-                         preview_flags)
-        exercise=[command for command in previews if '--gas-exercise-check' in command]
-        self.assertEqual(len(exercise),1)
-        self.assertTrue({'--gas-pricing-check','--browser-check'}.issubset(exercise[0]))
-        swing, = [command for command in previews if '--gas-swing-check' in command]
-        self.assertIn('--browser-check', swing)
-        charge = [command for command in previews if '--gas-charges-check' in command]
+            "--gas-basis-demo-check",
+            "--gas-operations-check",
+            "--gas-billing-check",
+            "--settlement-statements-check",
+            "--gas-daily-quantity-check",
+            "--gas-amendments-check",
+            "--gas-indexed-check",
+            "--gas-in-term-check",
+            "--gas-delivery-quantity-check",
+            "--gas-pricing-check",
+            "--gas-exercise-check",
+            "--gas-charges-check",
+        }
+        self.assertEqual(
+            {part for command in previews for part in command if part in preview_flags},
+            preview_flags,
+        )
+        exercise = [
+            command for command in previews if "--gas-exercise-check" in command
+        ]
+        self.assertEqual(len(exercise), 1)
+        self.assertTrue(
+            {"--gas-pricing-check", "--browser-check"}.issubset(exercise[0])
+        )
+        charge = [command for command in previews if "--gas-charges-check" in command]
         self.assertEqual(len(charge), 1)
-        self.assertIn('--browser-check', charge[0])
-        self.assertNotIn('--gas-exercise-check', charge[0])
-        quantity=next(command for command in previews if '--gas-delivery-quantity-check' in command)
-        self.assertIn('--browser-check',quantity)
-        self.assertNotIn('--gas-composition-check',quantity)
-        native = workloads['gas-native']
+        self.assertIn("--browser-check", charge[0])
+        self.assertNotIn("--gas-exercise-check", charge[0])
+        quantity = next(
+            command
+            for command in previews
+            if "--gas-delivery-quantity-check" in command
+        )
+        self.assertIn("--browser-check", quantity)
+        self.assertNotIn("--gas-composition-check", quantity)
+        native = workloads["gas-native"]
         self.assertEqual(len(native), 25)
-        self.assertTrue(all(command[1] != 'tools/run_preview.py' and '--browser' not in command
-                            for command in native))
-        browsers = workloads['gas-browser']
-        self.assertEqual(len(browsers), 10)
-        helpers = [command for command in browsers if command[1].endswith('_browser.py')]
+        self.assertTrue(
+            all(
+                command[1] != "tools/run_preview.py" and "--browser" not in command
+                for command in native
+            )
+        )
+        browsers = workloads["gas-browser"]
+        self.assertEqual(len(browsers), 11)
+        helpers = [
+            command for command in browsers if command[1].endswith("_browser.py")
+        ]
         self.assertEqual(len(helpers), 9)
-        self.assertTrue(all('--browser' in command for command in helpers))
-        cashout, = [command for command in browsers if command[1] == 'tools/run_preview.py']
-        self.assertTrue({'--gas-imbalance-check', '--browser-check', '--browser'}.issubset(cashout))
-        self.assertEqual(sum('--provider-only' in command for command in browsers), 1)
+        self.assertTrue(all("--browser" in command for command in helpers))
+        (cashout,) = [
+            command for command in browsers if "--gas-imbalance-check" in command
+        ]
+        self.assertTrue(
+            {"--gas-imbalance-check", "--browser-check", "--browser"}.issubset(cashout)
+        )
+        self.assertEqual(sum("--provider-only" in command for command in browsers), 1)
+
+    def test_swing_browser_workflow_runs_once_outside_the_long_gas_queue(self) -> None:
+        expected = [
+            sys.executable,
+            "tools/run_preview.py",
+            "--pg-bin",
+            "/stock pg",
+            "--dotnet",
+            "/selected sdk",
+            "--no-build",
+            "--check",
+            "--gas-swing-check",
+            "--browser-check",
+            "--browser",
+            "/selected browser",
+        ]
+        self.assertEqual(len(ALL_GROUPS), 20)
+        for group in ("all", *ALL_GROUPS):
+            calls: list[tuple[list[str], dict]] = []
+            with self.subTest(group=group), redirect_stdout(io.StringIO()):
+                run_checks(
+                    Path("/stock pg"),
+                    Path("/selected sdk"),
+                    Path("/selected browser"),
+                    group=group,
+                    run=lambda command, **options: calls.append((command, options)),
+                )
+                selected = [
+                    (command, options)
+                    for command, options in calls
+                    if "--gas-swing-check" in command
+                ]
+                self.assertEqual(
+                    [command for command, _ in selected],
+                    [expected] if group in ("all", "gas-browser") else [],
+                )
+                for _, options in selected:
+                    self.assertTrue(options["check"])
+                    self.assertEqual(options["env"]["CHROME_BIN"], "/selected browser")
+                    self.assertEqual(options["env"]["DOTNET"], "/selected sdk")
 
     def test_cashout_browser_workflow_runs_once_outside_the_long_gas_queue(self):
         expected = [sys.executable, 'tools/run_preview.py', '--pg-bin', '/stock pg',
