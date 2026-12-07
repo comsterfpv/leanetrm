@@ -204,6 +204,11 @@ def main():
     parser.add_argument('--regional-seed-startup-check',action='store_true',help='Qualify the complete interactive regional/date seed and exit')
     parser.add_argument('--reference-check',action='store_true',help='Qualify reference metadata authoring and reviewed display activation')
     parser.add_argument('--iso-topology-check',action='store_true',help='Qualify Slice 1 ISO market topology, versioned pnodes, multi-component LMPs and auction clearing marks')
+    parser.add_argument(
+        "--iso-ftr-check",
+        action="store_true",
+        help="Qualify Slice 2 ISO FTR/CRR/TCR/TCC obligations, D516 reuse, RiskEngine nodal shocks, award intake, funding and browser UI",
+    )
     parser.add_argument('--booking-check',action='store_true',help='Qualify backend-owned immutable trade booking facts')
     parser.add_argument('--unit-check', action='store_true', help='Run amount/unit integration checks in the owned standard fixture')
     parser.add_argument('--execution-check',action='store_true',help='Qualify standard futures execution policies in an owned synthetic fixture')
@@ -381,7 +386,7 @@ def main():
     if args.context_read_check:
         args.check=True
         if args.example!='standard':parser.error('--context-read-check requires the standard fixture')
-    if args.side_calendar_check or args.lifecycle_swap_browser_check or args.factor_swap_check or args.scheduled_swap_check or args.side_observation_check or args.ppa_bookings_check or args.ppa_check or args.live_calculation_check or args.connected_portfolio_check or args.risk_jobs_check or args.async_workbench_check or args.factor_history_check or args.parametric_risk_check or args.historical_risk_check or args.monte_carlo_risk_check or args.power_actual_check or args.interval_series_check or args.interval_curves_check or args.index_fixing_check or args.swap_risk_holdings_check or args.close_out_drafts_check or args.pilot_close_check or args.regional_closes_check or args.contract_dates_check or args.identity_check or args.unit_check or args.party_check or args.execution_commissions_check or args.exchange_check or args.exchange_intake_check or args.fx_workspace_check or args.cash_pnl_check or args.vol_surface_valuation_check or args.option_risk_settings_check or args.booking_check or args.draft_check or args.hosted_check or args.jobs_check or args.issue_report_check or args.reference_check or args.iso_topology_check or args.execution_check or args.assistant_check or args.provider_adapters_check or args.custom_curves_check or args.contract_observation_curve_check or args.market_dates_check or args.market_read_check or args.reference_demo_check or args.valuation_status_check or args.desk_fields_check:
+    if args.side_calendar_check or args.lifecycle_swap_browser_check or args.factor_swap_check or args.scheduled_swap_check or args.side_observation_check or args.ppa_bookings_check or args.ppa_check or args.live_calculation_check or args.connected_portfolio_check or args.risk_jobs_check or args.async_workbench_check or args.factor_history_check or args.parametric_risk_check or args.historical_risk_check or args.monte_carlo_risk_check or args.power_actual_check or args.interval_series_check or args.interval_curves_check or args.index_fixing_check or args.swap_risk_holdings_check or args.close_out_drafts_check or args.pilot_close_check or args.regional_closes_check or args.contract_dates_check or args.identity_check or args.unit_check or args.party_check or args.execution_commissions_check or args.exchange_check or args.exchange_intake_check or args.fx_workspace_check or args.cash_pnl_check or args.vol_surface_valuation_check or args.option_risk_settings_check or args.booking_check or args.draft_check or args.hosted_check or args.jobs_check or args.issue_report_check or args.reference_check or args.iso_topology_check or args.iso_ftr_check or args.execution_check or args.assistant_check or args.provider_adapters_check or args.custom_curves_check or args.contract_observation_curve_check or args.market_dates_check or args.market_read_check or args.reference_demo_check or args.valuation_status_check or args.desk_fields_check:
         args.check = True
         if args.example != 'standard' or args.identity_check and args.browser_check:
             parser.error('--identity-check requires the standard fixture without --browser-check')
@@ -1166,6 +1171,22 @@ def main():
                     ('interest_rate_definitions','value_specifications')}},
                 expected_head=query(f"SELECT id FROM market_data.catalogue_publications WHERE catalog_id='{manifest['catalogId']}' ORDER BY publication_order DESC LIMIT 1;"),
                 request_id='fbf30992-496b-4cd5-9abf-2d7cd3ab0a96'))
+        if args.iso_ftr_check:
+            from check_iso_ftr import prepare_iso_ftr_fixture
+
+            iso_ftr_fixture = prepare_iso_ftr_fixture(query, manifest)
+            query(
+                catalogue_fixture(
+                    manifest,
+                    "https://preview.invalid",
+                    curve_sources=[iso_ftr_fixture["definitionRevisionId"]],
+                    role_revisions=catalogue_roles,
+                    expected_head=query(
+                        f"SELECT id FROM market_data.catalogue_publications WHERE catalog_id='{manifest['catalogId']}' ORDER BY publication_order DESC LIMIT 1;"
+                    ),
+                    request_id=str(uuid4()),
+                )
+            )
         # Only recorded closes are closes (D334): the built-in frames are recorded as synthetic session closes.
         from seed_session_closes import seed as seed_session_closes
         # The aligned-history check reads a correction through a working frame of its day, which a close's exact pins never take.
@@ -2391,6 +2412,46 @@ def main():
                 from check_iso_topology import run_checks as check_iso_topology
 
                 check_iso_topology(url, query, manifest)
+            elif args.iso_ftr_check:
+                from check_iso_ftr import run_checks as check_iso_ftr
+
+                worker_env = prepare_risk_worker()
+
+                def run_iso_ftr_worker() -> None:
+                    subprocess.run(
+                        [str(dotnet), str(frozen_dll), "--risk-worker", "once"],
+                        cwd=ROOT,
+                        env=worker_env,
+                        check=True,
+                        timeout=90,
+                    )
+
+                check_iso_ftr(url, query, manifest, run_worker=run_iso_ftr_worker)
+                if args.browser_check:
+                    target = temporary / "browser-target.json"
+                    target.write_text(
+                        json.dumps(
+                            {
+                                "suite": "business_browser_v1",
+                                "url": url,
+                                "runId": run_id,
+                            }
+                        )
+                    )
+                    browser_process = subprocess.Popen(
+                        [
+                            "node",
+                            str(ROOT / "tests/browser/run.mjs"),
+                            str(target),
+                            str(args.browser.resolve()),
+                            "--iso-ftr",
+                        ],
+                        cwd=ROOT,
+                        env=env,
+                        start_new_session=True,
+                    )
+                    if browser_process.wait(timeout=180):
+                        raise RuntimeError("Owned ISO FTR browser checks failed")
             elif args.market_read_check:
                 from check_market_read_authority import run_checks as check_market_authority
                 check_market_authority(query,manifest)

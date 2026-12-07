@@ -1161,6 +1161,7 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         CrudePositions.Measure=>"Crude contractual PV",LngPositions.Measure=>"LNG contractual PV",FuturesOptionPositions.Measure=>FuturesOptionPositions.MeasureLabel,
         OperatingPositions.Measure=>"Supplied operating-right PV",
         RecPositions.Measure=>"Certificate contractual PV",HeatRateCallPositions.Measure=>HeatRateCallPositions.MeasureLabel,GasStoragePositions.Measure=>GasStoragePositions.MeasureLabel,
+        IsoFtrPositions.Measure=>IsoFtrPositions.MeasureLabel,
         GasPositions.Measure=>"Gas contractual PV",GasPositions.LifecycleMeasure=>"Gas "+GasPositions.LifecycleLabel.ToLowerInvariant(),
         GasParkLoanTicket.Measure=>"Remaining scheduled plan PV",GasOwnedPortfolio.Measure=>"Independent gas holdings and cash PV",
         GasParkCustodyTicket.Measure=>GasParkCustodyTicketStore.MeasureLabel,

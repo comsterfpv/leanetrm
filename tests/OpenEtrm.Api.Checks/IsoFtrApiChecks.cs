@@ -1,0 +1,138 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using OpenEtrm.Api;
+using OpenEtrm.MarketData;
+
+static class IsoFtrApiChecks
+{
+    public static void Run()
+    {
+        // 1. Valid CSV award intake file (primary auction + ARR zero-cost + negative counterflow clearing price)
+        var validCsv = """
+            external_award_id,external_account_id,source_node_code,sink_node_code,tou_class_code,delivery_from,delivery_to,mw_quantity,clearing_price,price_unit_basis,billing_schedule_policy,valuation_policy,acquisition_kind,currency_code
+            AWD-PJM-001,PJM-ACCT-01,WEST_HUB,EAST_HUB,on_peak,2026-06-01,2026-06-30,25.5,1450.25,per_mw_period,pro_rata_monthly_installment_v1,nodal_congestion_curve_v1,primary_auction,usd
+            AWD-PJM-002,PJM-ACCT-01,EAST_HUB,WEST_HUB,on_peak,2026-06-01,2026-06-30,10,0,per_mw_period,pro_rata_monthly_installment_v1,mark_to_auction_nodal_v1,arr_self_schedule_zero_cost,usd
+            AWD-PJM-003,PJM-ACCT-01,EAST_HUB,WEST_HUB,off_peak,2026-06-01,2026-06-30,15,-320.50,per_mw_period,pro_rata_monthly_installment_v1,path_spread_curve_v1,primary_auction,usd
+            """;
+        var expectedSha = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(validCsv)));
+        var parsedCsv = IsoFtrAwardIntakeParser.ParseFile("csv", validCsv, expectedSha);
+        Require(parsedCsv.Rows.Length == 3, "Valid CSV award file parses 3 rows");
+        Require(parsedCsv.DocumentSha256 == expectedSha, "CSV award parser computes exact UTF-8 SHA-256 digest");
+        Require(parsedCsv.Rows[0].ExternalAwardId == "AWD-PJM-001" && parsedCsv.Rows[0].MwQuantity == "25.5", "CSV preserves award ID and MW quantity");
+        Require(parsedCsv.Rows[2].ClearingPrice == "-320.50", "CSV permits negative counterflow clearing price");
+
+        // 2. Valid JSON award intake file (both root array and {"rows":[...]} object)
+        var validJson = """
+            {
+              "rows": [
+                {
+                  "external_award_id": "ERCOT-CRR-101",
+                  "external_account_id": "ERCOT-CRRAH-01",
+                  "source_node_code": "HB_WEST",
+                  "sink_node_code": "HB_HOUSTON",
+                  "tou_class_code": "peak_wd",
+                  "delivery_from": "2026-07-01",
+                  "delivery_to": "2026-07-31",
+                  "mw_quantity": "50",
+                  "clearing_price": "2.45",
+                  "price_unit_basis": "per_mw_hour",
+                  "billing_schedule_policy": "upfront_auction_invoice_v1",
+                  "valuation_policy": "mark_to_auction_nodal_v1",
+                  "acquisition_kind": "primary_auction",
+                  "currency_code": "usd"
+                }
+              ]
+            }
+            """;
+        var parsedJson = IsoFtrAwardIntakeParser.ParseFile("json", validJson);
+        Require(parsedJson.Rows.Length == 1 && parsedJson.Rows[0].ExternalAwardId == "ERCOT-CRR-101", "Valid JSON object root parses 1 row");
+
+        // 3. Refusal tests: size cap, SHA-256 mismatch, extra/missing CSV column, duplicate JSON key, extra JSON root key
+        RequireThrowsCode(() => IsoFtrAwardIntakeParser.ParseFile("csv", new string('x', IsoFtrAwardIntakeParser.MaxRawBytes + 1)),
+            "iso_ftr_award_size", "Over-1-MB award file must refuse");
+        RequireThrowsCode(() => IsoFtrAwardIntakeParser.ParseFile("csv", validCsv, new string('0', 64)),
+            "iso_ftr_sha_mismatch", "Mismatched documentSha256 must refuse");
+        RequireThrowsCode(() => IsoFtrAwardIntakeParser.ParseFile("csv",
+            "external_award_id,external_account_id,source_node_code,sink_node_code,tou_class_code,delivery_from,delivery_to,mw_quantity,clearing_price,price_unit_basis,billing_schedule_policy,valuation_policy,acquisition_kind,currency_code,extra_col\n" +
+            "A1,ACC1,N1,N2,on_peak,2026-06-01,2026-06-30,10,100,per_mw_period,pro_rata_monthly_installment_v1,nodal_congestion_curve_v1,primary_auction,usd,oops"),
+            "iso_ftr_award_schema", "Unknown CSV column must refuse");
+        RequireThrowsCode(() => IsoFtrAwardIntakeParser.ParseFile("csv",
+            "external_award_id,external_account_id,source_node_code,sink_node_code,tou_class_code,delivery_from,delivery_to,mw_quantity,clearing_price,price_unit_basis,billing_schedule_policy,valuation_policy,acquisition_kind\n" +
+            "A1,ACC1,N1,N2,on_peak,2026-06-01,2026-06-30,10,100,per_mw_period,pro_rata_monthly_installment_v1,nodal_congestion_curve_v1,primary_auction"),
+            "iso_ftr_award_schema", "Missing currency_code column must refuse");
+        RequireThrowsCode(() => IsoFtrAwardIntakeParser.ParseFile("json",
+            """{"rows":[],"extra":true}"""),
+            "iso_ftr_award_schema", "Extra JSON root property must refuse");
+        RequireThrowsCode(() => IsoFtrAwardIntakeParser.ParseFile("json",
+            """[{"external_award_id":"A1","external_award_id":"A2","external_account_id":"ACC1","source_node_code":"N1","sink_node_code":"N2","tou_class_code":"on_peak","delivery_from":"2026-06-01","delivery_to":"2026-06-30","mw_quantity":"10","clearing_price":"100","price_unit_basis":"per_mw_period","billing_schedule_policy":"pro_rata_monthly_installment_v1","valuation_policy":"nodal_congestion_curve_v1","acquisition_kind":"primary_auction","currency_code":"usd"}]"""),
+            "iso_ftr_award_schema", "Duplicate JSON object key must refuse");
+
+        // 4. Domain invariants enforced in parser: primary MW must be > 0, ARR cost must be 0, secondary not allowed in primary award intake, source != sink
+        RequireThrowsCode(() => IsoFtrAwardIntakeParser.ParseFile("csv",
+            "external_award_id,external_account_id,source_node_code,sink_node_code,tou_class_code,delivery_from,delivery_to,mw_quantity,clearing_price,price_unit_basis,billing_schedule_policy,valuation_policy,acquisition_kind,currency_code\n" +
+            "A1,ACC1,N1,N2,on_peak,2026-06-01,2026-06-30,-10,100,per_mw_period,pro_rata_monthly_installment_v1,nodal_congestion_curve_v1,primary_auction,usd"),
+            "iso_ftr_primary_quantity", "Negative MW on primary auction award must refuse");
+        RequireThrowsCode(() => IsoFtrAwardIntakeParser.ParseFile("csv",
+            "external_award_id,external_account_id,source_node_code,sink_node_code,tou_class_code,delivery_from,delivery_to,mw_quantity,clearing_price,price_unit_basis,billing_schedule_policy,valuation_policy,acquisition_kind,currency_code\n" +
+            "A1,ACC1,N1,N2,on_peak,2026-06-01,2026-06-30,10,5.00,per_mw_period,pro_rata_monthly_installment_v1,nodal_congestion_curve_v1,arr_self_schedule_zero_cost,usd"),
+            "iso_ftr_arr_cost", "Non-zero clearing price on ARR self-schedule must refuse");
+        RequireThrowsCode(() => IsoFtrAwardIntakeParser.ParseFile("csv",
+            "external_award_id,external_account_id,source_node_code,sink_node_code,tou_class_code,delivery_from,delivery_to,mw_quantity,clearing_price,price_unit_basis,billing_schedule_policy,valuation_policy,acquisition_kind,currency_code\n" +
+            "A1,ACC1,N1,N1,on_peak,2026-06-01,2026-06-30,10,100,per_mw_period,pro_rata_monthly_installment_v1,nodal_congestion_curve_v1,primary_auction,usd"),
+            "iso_ftr_award_row", "Identical source and sink node must refuse");
+
+        // 5. Structured JSON award trimming & secondary_bilateral_v1 refusal on auction awards
+        var paddedJson = """
+            [{"external_award_id":"  AWD-TRIM-1  ","external_account_id":"  ACC-1 ","source_node_code":" N1 ","sink_node_code":" N2 ","tou_class_code":" on_peak ","delivery_from":" 2026-06-01 ","delivery_to":" 2026-06-30 ","mw_quantity":" 10 ","clearing_price":" 100 ","price_unit_basis":" per_mw_period ","billing_schedule_policy":" pro_rata_monthly_installment_v1 ","valuation_policy":" nodal_congestion_curve_v1 ","acquisition_kind":" primary_auction ","currency_code":" usd "}]
+            """;
+        var parsedTrimmed = IsoFtrAwardIntakeParser.ParseFile("json", paddedJson);
+        Require(parsedTrimmed.Rows[0].ExternalAwardId == "AWD-TRIM-1"
+            && parsedTrimmed.Rows[0].ExternalAccountId == "ACC-1"
+            && parsedTrimmed.Rows[0].SourceNodeCode == "N1"
+            && parsedTrimmed.Rows[0].CurrencyCode == "usd",
+            "Structured award intake must trim surrounding whitespace on every field");
+        RequireThrowsCode(() => IsoFtrAwardIntakeParser.ParseFile("csv",
+            "external_award_id,external_account_id,source_node_code,sink_node_code,tou_class_code,delivery_from,delivery_to,mw_quantity,clearing_price,price_unit_basis,billing_schedule_policy,valuation_policy,acquisition_kind,currency_code\n" +
+            "A1,ACC1,N1,N2,on_peak,2026-06-01,2026-06-30,10,100,per_mw_period,secondary_bilateral_v1,nodal_congestion_curve_v1,primary_auction,usd"),
+            "iso_ftr_billing_schedule", "secondary_bilateral_v1 must be rejected on primary auction award intake");
+
+        // 6. Closed JSON DTOs reject unmapped fields (including removed funding override fields)
+        var jsonOpts = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        RequireThrows<JsonException>(() => JsonSerializer.Deserialize<SaveIsoAccountRequest>(
+            """{"requestId":"11111111-1111-1111-1111-111111111111","isoMarketCode":"pjm","legalEntityId":"22222222-2222-2222-2222-222222222222","legalEntityRevision":1,"externalAccountId":"PJM-1","displayName":"PJM Account","accountRole":"ftr_participant","effectiveFrom":"2026-06-01","extraUnexpected":true}""",
+            jsonOpts), "Closed ISO FTR request DTO must reject unmapped JSON fields");
+        RequireThrows<JsonException>(() => JsonSerializer.Deserialize<DetermineIsoFtrAccountHourFundingRequest>(
+            """{"requestId":"11111111-1111-1111-1111-111111111111","isoAccountId":"22222222-2222-2222-2222-222222222222","hourStartUtc":"2026-07-06T12:00:00Z","verifiedHourlyPayoffs":[]}""",
+            jsonOpts), "DetermineIsoFtrAccountHourFundingRequest must reject removed verifiedHourlyPayoffs override field");
+        RequireThrows<JsonException>(() => JsonSerializer.Deserialize<DetermineIsoFtrAccountHourFundingRequest>(
+            """{"requestId":"11111111-1111-1111-1111-111111111111","isoAccountId":"22222222-2222-2222-2222-222222222222","hourStartUtc":"2026-07-06T12:00:00Z","snapshotId":"33333333-3333-3333-3333-333333333333"}""",
+            jsonOpts), "DetermineIsoFtrAccountHourFundingRequest must reject removed snapshotId field");
+
+        // 7. PageReports registers blotter_new_ftr and blotter_iso_ftr
+        Require(PageReports.NotSupported.Contains("blotter_new_ftr") && PageReports.NotSupported.Contains("blotter_iso_ftr"),
+            "blotter_new_ftr and blotter_iso_ftr must be registered in PageReports");
+
+        Console.WriteLine("PASS ISO FTR API intake parser, trimming, billing guard, 1 MB cap, closed DTO contracts, and page report classification");
+    }
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException($"Check failed: {message}");
+    }
+
+    private static void RequireThrowsCode(Action action, string expectedCode, string message)
+    {
+        try { action(); }
+        catch (MarketDataException ex) when (ex.Code == expectedCode) { return; }
+        catch (MarketDataException ex) { throw new InvalidOperationException($"{message}: expected code '{expectedCode}', got '{ex.Code}' ({ex.Message})"); }
+        throw new InvalidOperationException($"{message}: expected MarketDataException '{expectedCode}' but no exception was thrown.");
+    }
+
+    private static void RequireThrows<TException>(Action action, string message) where TException : Exception
+    {
+        try { action(); }
+        catch (TException) { return; }
+        throw new InvalidOperationException($"{message}: expected {typeof(TException).Name}.");
+    }
+}

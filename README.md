@@ -507,9 +507,23 @@ statement reconciliation and financial-accounting work for each.
   retained-file import, unit-basis-aware auction clearing normalization
   (`per_mw_hour`, `per_mw_period`, `per_mw_calendar_day`), and two
   presentation-only workspaces (**Reference Data → ISO markets & nodes** and
-  **Markets → ISO LMPs & auctions**). FTR/CRR/TCR/TCC trading, virtuals, ISO
-  charge-code statements, capacity/ancillary products and DA/RT physical
-  schedules remain Slices 2–7. See [ISO market topology and LMPs](docs/iso-topology-and-lmp.md).
+  **Markets → ISO LMPs & auctions**). See [ISO market topology and LMPs](docs/iso-topology-and-lmp.md).
+- **ISO FTR / CRR / TCR / TCC obligations (D558, local branch `iso-slice-2-ftr-obligations`, migration `0524_iso_ftr_obligations.sql`, pending review and merge):**
+  D417/D516 `SidedInstrument`/`Side` obligation booking and atomic cross-book /
+  cross-path Side deduplication (`IsoTransmissionRightInstrument`,
+  `IsoNodeCongestionSide`, `IsoPathCongestionSide`, `IsoFtrAcquisitionSide`),
+  explicit nodal-curve / path-spread / mark-to-auction valuation (with NYISO `-1`
+  congestion sign and DST-safe actual fixing), generic scenario-shock risk and
+  durable async risk worker parity, upfront and TOU-weighted pro-rata
+  acquisition billing with atomic SQL payment conservation, reviewed CSV/JSON
+  auction award intake, native participant-account operating-hour congestion
+  funding computed strictly from certified DA hourly LMP actuals (plus separate
+  excess congestion / annual true-up distributions), and presentation-only
+  Blotter, New trade, Award intake and Account funding workflows. FTR/CRR
+  options, ARRs, bid staging and ISO credit (Slice 3), virtuals (Slice 4), ISO
+  charge-code statements (Slice 5), capacity/ancillary products (Slice 6) and
+  DA/RT physical schedules/IBTs (Slice 7) remain unimplemented. See
+  [ISO FTR / CRR / TCR / TCC obligations](docs/iso-ftr-obligations.md).
 
 ### P&L, scenarios and portfolio risk
 
@@ -799,12 +813,18 @@ implemented inventory above and do not establish deployed capabilities.
 exact-rational node remaps, multi-component LMP validation/spreads and
 unit-basis-aware auction clearing marks are implemented in this revision
 (D548; deployment qualification remains separate; see
-[ISO market topology and LMPs](docs/iso-topology-and-lmp.md)). FTR/CRR/TCR/TCC
-booking, valuation, risk and settlement (Slices 2–3), INC/DEC bids and ISO
-virtual supply/demand trades (Slice 4), capacity/ancillary products (Slice 6)
-and DA/RT physical schedules/IBTs (Slice 7) remain outside current product
-coverage. Virtual PPAs are a separate, supported contract type. Transmission
-scheduling is explicitly TBD in the [Scheduling roadmap](docs/scheduling-roadmap.md).
+[ISO market topology and LMPs](docs/iso-topology-and-lmp.md)). Slice 2
+FTR/CRR/TCR/TCC obligation booking, valuation, generic scenario risk,
+acquisition billing, award intake and participant-account operating-hour
+funding are implemented on local branch `iso-slice-2-ftr-obligations` (D558,
+migration `0524`, pending review and merge; see
+[ISO FTR / CRR / TCR / TCC obligations](docs/iso-ftr-obligations.md)). FTR/CRR
+options, ARRs, bid staging and ISO credit (Slice 3), INC/DEC bids and ISO
+virtual supply/demand trades (Slice 4), ISO charge-code settlement
+reconciliation (Slice 5), capacity/ancillary products (Slice 6) and DA/RT
+physical schedules/IBTs (Slice 7) remain outside current product coverage.
+Virtual PPAs are a separate, supported contract type. Transmission scheduling
+is explicitly TBD in the [Scheduling roadmap](docs/scheduling-roadmap.md).
 The implementation records do not establish performance as the sole remaining
 FTR blocker.
 
@@ -984,6 +1004,7 @@ automatically enrolled or ready to net.
 - [Front-to-back workflow and commodity coverage](docs/front-to-back-coverage.md)
 - [Crude parcel, LNG cargo and NGL accounting](docs/parcel-cargo-accounting.md)
 - [ISO market topology, pricing nodes, multi-component LMPs and auction clearing marks](docs/iso-topology-and-lmp.md)
+- [ISO FTR / CRR / TCR / TCC obligations](docs/iso-ftr-obligations.md)
 - [ISO/RTO settlement charges and reconciliation](docs/iso-settlement-charges.md)
 - [Accounting coverage and policy boundary](docs/accounting-policy-boundary.md)
 - [Netting, margin methodologies and collateral design](docs/cross-trade-netting-margin-design.md)

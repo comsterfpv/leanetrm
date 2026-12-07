@@ -14204,3 +14204,89 @@ compo payoffs, and market-data vendor interfaces.
   named under D556.
 - This decision designs and implements none of them. Each needs its design, a
   named consumer and independent oracles before implementation.
+
+## D558 — ISO FTR / CRR / TCR / TCC obligations (Slice 2)
+
+Implemented on local branch `iso-slice-2-ftr-obligations` (migration
+`0524_iso_ftr_obligations.sql`, pending review, merge and deployment). Implements
+Slice 2 of the seven-slice
+[FTR and ISO products design](superpowers/specs/2026-12-05-ftr-and-iso-products-design.md)
+on top of merged Slice 1 ([ISO market topology and LMPs](iso-topology-and-lmp.md),
+D548, PR #531). See [ISO FTR / CRR / TCR / TCC obligations](iso-ftr-obligations.md).
+
+Decision.
+- **Mandatory `Instrument`/`Side` composition (D417) and unit/Side reuse (D516).**
+  `IsoTransmissionRightInstrument` derives from `SidedInstrument` and composes
+  `IsoNodeCongestionSide` (sink `+s`, source `-s` where $s \in \{+1,-1\}$ is the
+  sealed ISO congestion sign, `-1` for NYISO) or `IsoPathCongestionSide` (`+1`,
+  declaring strictly its explicit corridor curve with zero nodal dependencies),
+  plus `IsoFtrAcquisitionSide` (`-1`). Economic parameters carry
+  `[EconomicDefinition]` and `[IdentityField]` (including explicit contract
+  `DeliveryFrom`/`DeliveryTo` on `IsoFtrAcquisitionSide`), deduplicate atomically
+  on booking by canonical SHA-256 identity with distinct per-trade `binding_id`s,
+  validate via `InstrumentIdentityMap.Retain`, share unit PV across books
+  (`UnitPricerCalls == 1`) and share nodal `Side` evaluations across paths
+  touching a common node (`UniqueSideCalculations`), and run through generic
+  scenario shocks in `RiskEngine` and the durable async risk worker with zero
+  ISO-specific shock code.
+- **Zero silent defaults on valuation, actual fixing, and acquisition billing.**
+  Booking requires explicit `definitionRevisionId`, `actualRuleVersion`
+  (`pjm_da_normal_release_replay_v1` or `interval_actual_due_v1`),
+  `valuationPolicy` (`nodal_congestion_curve_v1`, `path_spread_curve_v1`, or
+  `mark_to_auction_nodal_v1` normalized via `IsoAuctionMarkNormalizer`),
+  `billingSchedulePolicy` (`upfront_auction_invoice_v1`,
+  `pro_rata_monthly_installment_v1`, `pro_rata_daily_installment_v1` weighted by
+  exact TOU hours per operating day skipping zero-hour weekends/holidays and
+  preserving DST 23h/25h weights, or `secondary_bilateral_v1` permitted strictly
+  on `secondary_transfer`), explicit `paymentLagDays` (`0..90`) or
+  `upfrontPaymentAtUtc`, and explicit `acquisitionKind` (`primary_auction`,
+  `arr_self_schedule_zero_cost`, or `secondary_transfer` with explicit
+  `gross_target_allocation_v1` vs. `iso_funded_passthrough_v1` and pinned primary
+  trade reference). Recorded acquisition payments integrate with
+  `PaymentSideState` / `CashflowBindingValuation` so paid upfront invoices drop
+  `AcquisitionCostPv` to `0`, while `iso_ftr_record_payment` atomically enforces
+  installment ordinal bounds, sign direction, and exact arbitrary-precision
+  rational cumulative conservation under an advisory lock.
+- **Native participant-account operating-hour funding and reviewed award intake.**
+  `DetermineAccountHourFunding` aggregates active primary positions per
+  `(isoAccountId, hourStartUtc)` strictly from certified DA hourly LMP actuals in
+  `power_data.component_prices` (no caller payoff overrides) and recorded hourly
+  funding ratios in `[0, 1]`, applying proration strictly when net target > 0 and
+  billing net counterflow hours at 100%, with optional conserving trade-level
+  shortfall attribution (`pro_rata_positive_targets_v1`) and separate monthly
+  excess / annual surplus true-up / CRR balancing-account distributions. Bulk
+  CSV/JSON auction award intake enforces a 1 MB raw UTF-8 cap, closed 14-column
+  schema, SHA-256 verification, atomic reviewed booking under a parent D238
+  receipt (`book_staged_awards`), and 4 MiB gateway/API body limits.
+- **Security, D238, D375, and D542.** Migration `0524_iso_ftr_obligations.sql`
+  adds 15 immutable `openetrm_security_owner` tables with `ENABLE`+`FORCE ROW
+  LEVEL SECURITY` (`private_storage`), 14 runtime-only `SECURITY DEFINER` RPCs
+  (explicitly denied to `PUBLIC` and `openetrm_risk_worker`), 3 risk-worker-admitted
+  read RPCs (`iso_ftr_position_scope`, `read_iso_ftr_positions`,
+  `read_iso_ftr_node_evidence`), and 3 owner-only internal helpers (all pinned to
+  `search_path = pg_catalog`, `TimeZone = 'UTC'`). Historical views fail closed
+  on cross-catalog mismatch, require explicit effective-date `as_of`, hide
+  future-effective trades and post-cutoff records, and refuse writes.
+  `GET /api/iso/ftr/catalog` scopes visibility by capability so `editor`
+  (`ImportObservations` / `WriteMarketDefinitions` without `ReadTrades`) stages
+  awards and records funding factors without trade or legal-entity leakage while
+  `viewer` receives `403`. `trading_ledger.trades` (`D542`) remains untouched.
+  `blotter_new_ftr` and `blotter_iso_ftr` are registered in `assistant.prompt_pages`
+  and `PageReports.NotSupported` without AI tools or write grants.
+- **Upgrade path (D541).** Migration `0524_iso_ftr_obligations.sql` upgrades
+  directly from `0523` with no conversion of existing trades, positions, cash or
+  valuations; verified on a populated disposable PostgreSQL 19 cluster via
+  `tools/check_iso_ftr.py` including D542 official trade-ledger boundary checks.
+
+Rejected. Caller-supplied funding payoff overrides; silent default actual rules,
+payment lags, or upfront dates; permitting `secondary_bilateral_v1` on primary
+auction or ARR trades; per-trade funding proration instead of participant-account
+operating-hour netting; ISO-specific shock paths outside `RiskEngine`; or
+client-side pricing/TOU/funding math in TypeScript.
+
+Remaining limitations. FTR/CRR options (Bachelier model, ERCOT RN derating), ARR
+financial revenue streams, bid staging and ISO credit assessment remain Slice 3;
+virtuals remain Slice 4; ISO settlement statements and charge codes remain
+Slice 5; capacity and ancillary services remain Slice 6; DA/RT physical schedules
+and IBTs remain Slice 7; downstream bilateral secondary-entitlement invoicing,
+live ISO portal scraping and AI assistant FTR tools remain future work.

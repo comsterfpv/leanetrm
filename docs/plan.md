@@ -4263,7 +4263,7 @@ A shared, backend-evaluated trade selection (books or portfolios or explicit
 trades, statuses and typed criteria) for the Blotter, risk and P&L runs, the
 assistant and the programmatic API is proposed and has no decision record yet.
 
-### North American ISO/RTO products and FTRs (D548)
+### North American ISO/RTO products and FTRs (D548, D558)
 
 Owner-approved seven-slice architecture (PR #500, merged on `master`;
 [design specification](superpowers/specs/2026-12-05-ftr-and-iso-products-design.md))
@@ -4273,7 +4273,7 @@ executable PJM and ERCOT acceptance suites:
 | Slice | Scope | Status |
 | --- | --- | --- |
 | 1 | Sealed 7-ISO market contracts (`ref_data.iso_markets`), TOU class bindings (5 modes incl. ERCOT 3-way split), versioned pnode registry, exact-rational acyclic node remaps, multi-component LMP storage/spreads/subhourly aggregation, unit-basis-aware auction clearing normalization, and presentation screens (`ISO markets & nodes`, `ISO LMPs & auctions`) | Implemented in this revision (D548, migration `0505_iso_topology_and_lmp_components.sql`; [contract](iso-topology-and-lmp.md)); deployment qualification remains separate |
-| 2 | FTR / CRR / TCR / TCC Obligations (`IsoTransmissionRightInstrument` + reusable `IsoNodeCongestionSide` / `IsoPathCongestionSide`, nodal/MTA/path-spread valuation, generic scenario risk) | Not started |
+| 2 | FTR / CRR / TCR / TCC Obligations (`IsoTransmissionRightInstrument` + reusable `IsoNodeCongestionSide` / `IsoPathCongestionSide` / `IsoFtrAcquisitionSide`, nodal/MTA/path-spread valuation, generic scenario risk & async worker, upfront/pro-rata billing & payment conservation, reviewed CSV/JSON award intake, native participant-account operating-hour funding from certified DA LMPs, and Blotter / New trade / Award intake / Account funding UI) | Implemented on local branch `iso-slice-2-ftr-obligations` (D558, migration `0524_iso_ftr_obligations.sql`; [contract](iso-ftr-obligations.md)); pending review, merge and deployment |
 | 3 | FTR / CRR Options (deterministic Bachelier spread-option model, ERCOT RN derating), ARRs, bid staging and ISO credit assessment | Not started |
 | 4 | Virtuals and convergence bids (INCs, DECs, PJM UTC, ERCOT DAM PTP) | Not started |
 | 5 | ISO settlement statements, charge-code reconciliation, resettlements and disputes ([iso-settlement-charges.md](iso-settlement-charges.md)) | Not started |

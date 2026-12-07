@@ -78,6 +78,11 @@ CHECK_PROJECTS = (
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--iso-topology',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--iso-topology',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--perspectives',)),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--iso-ftr",),
+    ),
+    ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--iso-ftr",)),
 )
 
 
@@ -247,6 +252,11 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
     check(
         "ISO market topology, LMP components and auction clearing upgrade (0505)",
         [sys.executable, "tools/check_iso_topology.py", "--pg-bin", str(pg_bin)],
+        suite="database",
+    )
+    check(
+        "ISO FTR/CRR/TCR/TCC obligations migration upgrade (0524)",
+        [sys.executable, "tools/check_iso_ftr.py", "--pg-bin", str(pg_bin)],
         suite="database",
     )
     check('owned reference metadata database',[sys.executable,'tools/check_reference_editing.py','--pg-bin',str(pg_bin)], suite='database')
@@ -569,6 +579,11 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
     preview_check(
         "ISO market topology, multi-component LMPs and auction clearing marks",
         [*preview, "--iso-topology-check"],
+        suite="ppa",
+    )
+    preview_check(
+        "ISO FTR/CRR/TCR/TCC obligations, D516 reuse, nodal RiskEngine shocks, award intake, funding and browser",
+        [*preview, "--iso-ftr-check", "--browser-check", "--browser", str(browser)],
         suite="ppa",
     )
     preview_check('isolated nested risk and durable workers', [*preview, '--risk-jobs-check', '--browser-check', '--browser', str(browser)], suite='risk')

@@ -51,10 +51,24 @@ versioned network models and pricing nodes, exact-rational acyclic node remaps,
 multi-component LMP storage alongside untouched `power_data.prices` (with
 atomic 4-component identity validation including NYISO `-1` congestion sign and
 ERCOT single SPP), unit-basis-aware auction clearing normalization, and two
-presentation-only screens (**ISO markets & nodes** and **ISO LMPs & auctions**).
-FTR/CRR/TCR/TCC booking, valuation, risk, virtuals, charge-code settlements,
-capacity/ancillary services and DA/RT physical schedules remain Slices 2–7; see
-[ISO market topology and LMPs](iso-topology-and-lmp.md).
+presentation-only screens (**ISO markets & nodes** and **ISO LMPs & auctions**);
+see [ISO market topology and LMPs](iso-topology-and-lmp.md).
+
+D558, implemented on local branch `iso-slice-2-ftr-obligations` (migration
+`0524_iso_ftr_obligations.sql`, pending review, merge and deployment), implements
+Slice 2: FTR/CRR/TCR/TCC obligation trades (`IsoTransmissionRightInstrument`
+composing reusable `IsoNodeCongestionSide` / `IsoPathCongestionSide` and
+`IsoFtrAcquisitionSide` under D417/D516), nodal/path-spread/mark-to-auction
+valuation, generic scenario-shock risk (including durable async risk worker
+parity), upfront and TOU-weighted pro-rata acquisition billing with atomic SQL
+payment conservation, reviewed CSV/JSON auction award intake, native
+participant-account operating-hour congestion funding computed strictly from
+certified DA hourly LMP actuals, and presentation-only Blotter, New trade,
+Award intake and Account funding workflows. FTR/CRR options, ARRs, bid staging
+and credit (Slice 3), virtuals (Slice 4), charge-code settlements (Slice 5),
+capacity/ancillary services (Slice 6) and DA/RT physical schedules/IBTs
+(Slice 7) remain future work; see
+[ISO FTR / CRR / TCR / TCC obligations](iso-ftr-obligations.md).
 
 ## FX tables, reporting translation and regional foundations (D552–D553)
 

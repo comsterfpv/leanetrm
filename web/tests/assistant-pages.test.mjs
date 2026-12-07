@@ -452,7 +452,7 @@ test('operating facilities report a distinct page without unsaved browser terms'
 test('REC ticket and saved structured inspectors report identity with real Blotter layout while financial selections stay private',()=>{
  const base={page:'futures',...open,risk:false,entry:null,lens:'values',view:blotter};
  const focus={tradeIds:[trade],pivotCell:null};
- for(const [instrumentType,page] of [['operating_right','blotter_operating_right'],['rec_forward','blotter_rec_forward']]){
+ for(const [instrumentType,page] of [['operating_right','blotter_operating_right'],['rec_forward','blotter_rec_forward'],['iso_ftr_obligation','blotter_iso_ftr']]){
   const report=pageReport({...base,focus,trade:{tradeId:trade,instrumentType,revision:2,reference:'TR-000009'},assistant:{operation:'unsupported.financial',inputJson:'{}'}});
   assert.deepEqual(report,{page,selection:{},layout,focus});
   const shown=lookingAt(report,{mode:'current',frameId:frame,frameLabel:'Synthetic close'},{curve:String,table:String});
@@ -460,6 +460,8 @@ test('REC ticket and saved structured inspectors report identity with real Blott
  }
  const ticket=pageReport({...base,trade:null,entry:{product:'rec'},assistant:{operation:'rec/trades/book',inputJson:'private draft'}});
  assert.deepEqual(ticket,{page:'blotter_new_rec',selection:{},layout});
+ const ftrTicket=pageReport({...base,trade:null,entry:{product:'ftr'},assistant:{operation:'iso/ftr/book',inputJson:'private draft'}});
+ assert.deepEqual(ftrTicket,{page:'blotter_new_ftr',selection:{},layout});
 });
 
 test('a selected unqualified gas service permits questions and identifies its unavailable trade read',()=>{
@@ -477,6 +479,6 @@ test('a selected unqualified gas service permits questions and identifies its un
 test('a trade being entered is named New trade, whichever instrument it is',()=>{
  const nameOf=page=>lookingAt({page,selection:{}},{mode:'current',frameId:null,frameLabel:null},{curve:code=>code,table:code=>code}).page;
  const entered=reportedPages.filter(page=>page.startsWith('blotter_new_'));
- assert.equal(entered.length,13);
+ assert.equal(entered.length,14);
  for(const page of entered)assert.equal(nameOf(page),'New trade',page);
 });

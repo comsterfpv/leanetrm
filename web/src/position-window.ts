@@ -11,6 +11,7 @@ import {readParkLoanView} from './park-loan-trade-view.js';
 import {readTransportView} from './transport-trade-view.js';
 import {readHeatRateCallView} from './heat-rate-call-view.js';
 import {readGasStorageView} from './gas-storage-view.js';
+import {readIsoFtrView} from './ftr-obligation-view.js';
 import {prepareAmountDisplay} from './amount-display.js';
 import {commodityColors,holdingFormats,positionRows,type Holding} from './desk-model.js';
 import {displayInstant,publicText,setCurveNames} from './market-view.js';
@@ -33,7 +34,7 @@ const panel=setupPositionPanel({element:name=>get('position-window-'+name),form:
   read:async(h,formats)=>{
    const api=reader,actor=readerActor,context={...positionWindowRequest(selection!).context,
     convention:h.instrumentType==='future'?'contract_lot_execution_pnl_v2':'independent_side_financial_swap_v2'};
-   const value:DetailRead=await(h.instrumentType==='gas_storage'?readGasStorageView(api,context,h,{recorded,working:null}):h.instrumentType==='heat_rate_call'?readHeatRateCallView(api,context,h):h.instrumentType==='futures_option'?readOptionView(api,context,h,{surface:null}):h.instrumentType==='physical_gas_transport'?readTransportView(api,context,h,{actor:()=>actor}):(h.instrumentType==='physical_gas_park_loan'||h.instrumentType==='physical_gas_park_custody')?readParkLoanView(api,context,h,{actor:()=>actor}):h.instrumentType==='physical_lng'?readLngView(api,context,h):h.instrumentType==='physical_crude'?readCrudeView(api,context,h):h.instrumentType==='physical_gas'?readGasView(api,context,h,{zone:()=>selection!.zone,onDenied:denied,actor:()=>actor,readOnly:true}):(h.instrumentType==='operating_right'||h.instrumentType==='rec_forward')?readRetainedSideTrade(api,context,h):h.instrumentType==='ppa'?readPpaView(api,context,h,selection!.context.knownAt):h.instrumentType==='future'?
+   const value:DetailRead=await(h.instrumentType==='iso_ftr_obligation'?readIsoFtrView(api,context,h,{zone:()=>selection!.zone,working:false}):h.instrumentType==='gas_storage'?readGasStorageView(api,context,h,{recorded,working:null}):h.instrumentType==='heat_rate_call'?readHeatRateCallView(api,context,h):h.instrumentType==='futures_option'?readOptionView(api,context,h,{surface:null}):h.instrumentType==='physical_gas_transport'?readTransportView(api,context,h,{actor:()=>actor}):(h.instrumentType==='physical_gas_park_loan'||h.instrumentType==='physical_gas_park_custody')?readParkLoanView(api,context,h,{actor:()=>actor}):h.instrumentType==='physical_lng'?readLngView(api,context,h):h.instrumentType==='physical_crude'?readCrudeView(api,context,h):h.instrumentType==='physical_gas'?readGasView(api,context,h,{zone:()=>selection!.zone,onDenied:denied,actor:()=>actor,readOnly:true}):(h.instrumentType==='operating_right'||h.instrumentType==='rec_forward')?readRetainedSideTrade(api,context,h):h.instrumentType==='ppa'?readPpaView(api,context,h,selection!.context.knownAt):h.instrumentType==='future'?
     readTradeView(api,context,h,formats):(h.instrumentType==='financial_swap'||h.instrumentType==='heat_rate')?readSwapView(api,context,h,formats,{busy:()=>loading,act:async work=>{await work();},settle(){throw Error('This trade window is read only.');}}):genericPositionView(h));
    const read=withSideSchedules(value,api,context,h,denied);
    return {...read,view:zone=>({...read.view(zone),actions:undefined})};
@@ -65,7 +66,8 @@ async function load(){
    return attachReadReferences(await response.json() as T,response.headers.get('X-OpenETRM-Read-References'));
   }
   const api:Api=async<T>(path:string,body?:unknown,signal?:AbortSignal)=>{
-   if(!operations.has(path))throw Error('This trade window supports authorized reads and earlier request status only.');
+   const allowed=operations.has(path)||(body===undefined&&/^iso\/ftr\/trades\/[0-9a-f-]{36}(?:\?snapshotId=[0-9a-f-]{36})?$/i.test(path));
+   if(!allowed)throw Error('This trade window supports authorized reads and earlier request status only.');
    const value=await request<T>(path,body,signal);
    if(path!=='amounts/display')await prepareAmountDisplay(value,body=>request<string[]>('amounts/display',body,signal));
    return value;

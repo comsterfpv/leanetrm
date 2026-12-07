@@ -13064,3 +13064,85 @@ clone with original-row and sequence preservation. All 34 disposable PostgreSQL
 19/LZ4 storage and typed C# hydration checks passed locally; the full default
 preview check also passed. A fresh complete rehearsal and exact-release
 qualification remain required before activation.
+
+### Slice 2 ISO FTR / CRR / TCR / TCC obligations (D558) — 2026-12-07
+
+Verified on local branch `iso-slice-2-ftr-obligations` (rebased onto
+`origin/master` `2239195`, migration `0524_iso_ftr_obligations.sql`, pending
+review, merge and deployment). All checks ran on isolated disposable stock
+PostgreSQL 19.0, .NET SDK 10.0.402, Node 24.22.0 and headless Chrome 158 using
+synthetic data only.
+
+- **Builds:** `dotnet build src/OpenEtrm.Api/OpenEtrm.Api.csproj --no-restore`
+  (0 warnings, 0 errors) and `npm run build --prefix web` (`tsc && node build.mjs`)
+  passed cleanly.
+- **Managed domain & API checks:**
+  - `OpenEtrm.MarketData.Checks --iso-ftr` passed participant-hour funding
+    netting (`+100/-80` at `85/100` -> `17` funded, `-3` shortfall; alternating-sign
+    hours; separate monthly excess + annual true-up), reversed-path vs.
+    sold-entitlement separation (`gross_target_allocation_v1` vs.
+    `iso_funded_passthrough_v1`), ERCOT `per_mw_hour` and PJM `per_mw_period` MTA
+    oracles, PJM spring-forward DST (`743h`) and `pjm_da_normal_release_replay_v1`
+    fixing, ERCOT upfront paid-invoice `PaymentSideState` liquidation, NYISO `-1`
+    congestion valuation and inverted generic `RiskEngine` Delta, path-spread
+    zero-nodal-dependency isolation, D516 cross-book (`UnitPricerCalls == 1`) and
+    cross-path (`UniqueSideCalculations == 7` base / `21` across 3 scenarios)
+    reuse, plus hardening checks (`IsoFtrTouGridTerm` structural equality,
+    TOU-weighted daily pro-rata installments skipping weekends/holidays and
+    weighting DST `24/71, 23/71, 24/71`, explicit `DeliveryFrom`/`DeliveryTo`
+    identity, duplicate actual refusal in `DependenciesAt`/`PV`,
+    `SecondaryBilateral` refusal on primary/ARR, and conservative asymmetric
+    settled-hour reporting).
+  - Full `OpenEtrm.MarketData.Checks` passed all 865 managed core checks
+    (including `InstrumentScheduleChecks` covering nodal and path-spread FTR
+    obligations), `--unit-reuse` passed all 7 D516 unit/Side reuse gates across
+    every concrete `Instrument`, and `--iso-topology` passed.
+  - `OpenEtrm.Api.Checks --iso-ftr`, `--iso-topology`, `--assistant-prompts`, and
+    `--perspectives` passed closed CSV/JSON award intake, field trimming,
+    `secondary_bilateral_v1` refusal, 1 MB cap, closed DTO rejection of removed
+    funding override fields, `PageReports.NotSupported` (`blotter_new_ftr`,
+    `blotter_iso_ftr`), and integrated Desk Perspectives permission parity.
+- **Database upgrade & security (`0523 -> 0524`):**
+  - `python3 tools/check_iso_ftr.py --pg-bin /usr/lib/postgresql/19/bin` passed
+    populated upgrade `0523 -> 0524` verifying assistant prompt page registration,
+    all 15 `openetrm_security_owner` `FORCE ROW LEVEL SECURITY` (`private_storage`)
+    append-only tables, 14 runtime-only `SECURITY DEFINER` RPCs (explicitly denied
+    to `PUBLIC` and `openetrm_risk_worker`), 3 risk-worker-admitted read RPCs,
+    3 owner-only internal helpers (`search_path = pg_catalog`, `TimeZone = 'UTC'`),
+    and untouched D542 official trade-ledger boundary (`check_trade_ledger`).
+- **Live PostgreSQL 19 + HTTP + Risk Worker + Chrome browser E2E:**
+  - `python3 tools/run_preview.py --pg-bin /usr/lib/postgresql/19/bin --dotnet ... --no-build --check --iso-ftr-check --browser-check --browser /usr/bin/google-chrome`
+    passed all 10 API/SQL/Risk/Worker verification stages (editor `ReadMarketData`
+    catalog isolation without legal-entity/trade leakage; D516 cross-book reuse &
+    exact `15/25` Blotter scaling; 3-path shared Node C Side & generic `RiskEngine`
+    nodal Delta `+12320` Book 1 / `+5280` Book 2, `Gamma = 0` with durable async
+    risk worker parity; ERCOT MTA upfront invoice payment ordinal/direction/conservation
+    `422` refusals and paid `-8800` liquidation; NYISO `-1` inverted Delta `-3520`;
+    zero-silent-default `422` refusals; zero-cost ARR path-spread & secondary
+    entitlement; bulk CSV award staging + parent `book_staged_awards` D238 replay/409;
+    participant-account operating-hour funding computed strictly from real imported
+    DA hourly LMPs `+180/-90` @ `85/100` -> `76.5` funded, `-13.5` shortfall,
+    exact per-trade attribution, D238 replay/no-op, and `+2.50` excess allocation
+    -> `79.0`; 15-table RLS/immutability; HTTP D375 historical cutoff hiding later
+    excess allocation and historical `effectiveOn` hiding future-effective trades on
+    `GET /api/iso/ftr/trades/{id}`) and all 9 owned headless Chrome browser checks
+    (trader Blotter/detail/payments/New trade/Award intake/Account funding,
+    capability-gated editor Award intake & Funding factor tabs, and viewer ISO
+    auctions).
+  - `python3 tools/run_preview.py ... --no-build --check --iso-topology-check`
+    passed Slice 1 regression checks end-to-end.
+- **Frontend, standalone & Python static checks:**
+  - `node --test web/tests/summary-strip.test.mjs web/tests/new-trade.test.mjs web/tests/assistant-pages.test.mjs web/tests/iso-ftr.test.mjs web/tests/iso-markets.test.mjs`
+    passed 82/82 tests.
+  - `python3 tools/check_standalone.py` and `python3 -m unittest tests/test_migration_identity.py tests/test_migration_spliced_conditions.py tests/test_check_all.py`
+    passed 80/80 tests.
+  - Pinned `uv run --locked ruff check`, `ruff format --check` and `ty check`
+    passed in full on new `tools/check_iso_ftr.py` and on all added/changed
+    blocks of `tools/check_all.py` and `tools/run_preview.py`.
+
+Independent adversarial review identified authorization, historical effective-time
+fencing, payment conservation, D238 parent receipt, DA LMP funding determination,
+duplicate-actual, and UI capability-gating findings; all findings were resolved
+and re-verified above. Not run: full `tools/check_all.py`, Docker release
+qualification, hosted Linux CI, and hosted deployment. Slices 3–7 remain future
+work.
