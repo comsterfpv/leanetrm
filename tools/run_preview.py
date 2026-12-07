@@ -2524,6 +2524,9 @@ def main():
                 for browser in browsers:browser.bootstrap()
                 from check_dashboard_layout import run_checks as check_dashboard_layout
                 check_dashboard_layout(url,query,browsers)
+                from check_perspectives import run_checks as check_perspectives
+
+                check_perspectives(url, query, browsers)
                 from check_risk_run_definitions import run_checks as check_risk_run_definitions
                 check_risk_run_definitions(url,query,browsers)
                 from check_schedule_storage import run_checks as check_schedule_storage

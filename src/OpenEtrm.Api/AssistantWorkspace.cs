@@ -273,7 +273,7 @@ internal sealed class AssistantWorkspace(PreviewDatabase database,string scope,s
         ct.ThrowIfCancellationRequested();
         settings??=PageSettings.None;
         var visible=AssistantOperations.ForPage(page).Where(o=>(id is null||o.Id==id)&&o.Permissions.All(permissions.Contains)&&
-            (page is "all" or IssueReports.Page||settings.Opens(page))&&settings.Allows(o)).ToArray();
+            (page is "all" or IssueReports.Page or Perspectives.Page||settings.Opens(page))&&settings.Allows(o)).ToArray();
         var operations=new JsonArray();
         if(visible.Length==0)return operations;
         // Resolve the catalog against one read-local snapshot of the route source, never one read per operation;
@@ -410,6 +410,10 @@ internal sealed class AssistantWorkspace(PreviewDatabase database,string scope,s
         RequireFacilityContext(operation,request,certificate,true);
         RequireLifecycleContext(operation,request,turn.Pin);
         RequirePin(request.Body,turn.Pin,true);RequirePin(request.Parameters,turn.Pin,true);
+        if(operation.Page==Perspectives.Page)
+            await AsOwner(owner,()=>database.WithIdentity(owner.Profile,AssistantOperations.Permission,
+                async(connection,t)=>{await Perspectives.ValidateProposal(connection,operation.Id,request.Body,t);return true;},ct),
+                new AssistantInvocation(owner.Session){ReadLimit=turn.ReadLimit});
         return new(){["status"]="awaiting_user_approval",["operation"]=id,["proposal"]=new JsonObject{["turnId"]=turn.TurnId.ToString(),["step"]=step},
             ["message"]="Prepared for review. No business change has been saved. The user must review and authorize this exact command in the application."};
     }

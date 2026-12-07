@@ -220,6 +220,24 @@ static class AssistantWorkspaceChecks
             throw new Exception("Full discovery lost or changed an authorized operation.");
         if(enumerations!=1||built!=AssistantOperations.Catalog.Count)
             throw new Exception($"Full operation discovery rebuilt route metadata: {enumerations} source reads and {built} route builds for {AssistantOperations.Catalog.Count} operations.");
+        // Perspective operations have no page of their own. Closing every page except
+        // Options must not make targeted discovery disagree with all-operation discovery.
+        using var perspectiveSettingsDocument=JsonDocument.Parse("""{"pageSettings":{"application":{"page":"deny"},"options":{"page":"allow"}}}""");
+        var perspectiveSettings=PageSettings.From(perspectiveSettingsDocument.RootElement);
+        string[] expectedPerspectiveOperations=["perspectives.catalog_v1","perspectives.save_v1","perspectives.select_v1"];
+        var allPerspectiveOperations=workspace.DiscoverOperations("all",null,permissions,CancellationToken.None,settings:perspectiveSettings)
+            .Where(o=>o!["page"]!.GetValue<string>()==Perspectives.Page).Select(o=>o!["id"]!.GetValue<string>()).ToArray();
+        var targetedPerspectiveOperations=workspace.DiscoverOperations(Perspectives.Page,null,permissions,CancellationToken.None,settings:perspectiveSettings)
+            .Select(o=>o!["id"]!.GetValue<string>()).ToArray();
+        if(!allPerspectiveOperations.SequenceEqual(expectedPerspectiveOperations)||!targetedPerspectiveOperations.SequenceEqual(expectedPerspectiveOperations))
+            throw new Exception("Allowed perspective operations disappeared from targeted discovery when application pages were closed.");
+        using var deniedPerspectiveSettingsDocument=JsonDocument.Parse("""{"pageSettings":{"application":{"page":"deny","proposals":"deny"},"options":{"page":"allow"}}}""");
+        var deniedPerspectiveSettings=PageSettings.From(deniedPerspectiveSettingsDocument.RootElement);
+        var readablePerspectiveOperations=workspace.DiscoverOperations(Perspectives.Page,null,permissions,CancellationToken.None,settings:deniedPerspectiveSettings)
+            .Select(o=>o!["id"]!.GetValue<string>()).ToArray();
+        if(!readablePerspectiveOperations.SequenceEqual(["perspectives.catalog_v1"]))
+            throw new Exception("Perspective discovery failed to preserve the application's proposal restriction.");
+
         var denied=workspace.DiscoverOperations("all",null,[],CancellationToken.None);
         if(denied.Count!=0)throw new Exception("A prior permission set survived a later discovery.");
         ((IEndpointRouteBuilder)app).DataSources.Clear();

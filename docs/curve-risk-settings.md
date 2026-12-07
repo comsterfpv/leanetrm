@@ -1,7 +1,7 @@
 # Curve risk settings and parallel rate attribution
 
-This increment is implemented on this branch and qualified locally. It has not
-been merged or deployed. D551 extends D502 without changing retained legacy
+This increment is implemented in this revision and qualified locally; deployment
+qualification remains separate. D551 extends D502 without changing retained legacy
 requests or the financial terms of existing curve versions.
 
 ## Authoring and resolution
@@ -124,9 +124,12 @@ Disposable PostgreSQL checks cover curve and volatility authoring, configured
 Risk/Blotter and P&L, multipart admission, native statistical differences, futures
 and swap drafts, operating hedges, Options receipt preparation/command recovery,
 generated-close interruption/recovery and existing-close execution. Populated
-upgrades from before 0506 preserve completed reports, queued request identity,
-worker replay and legacy saved sizes. A separate pre-0515 existing-close profile
-survives upgrade and executes under its original numeric contract.
+upgrade profiles beginning before `0508_curve_risk_settings.sql` preserve
+completed reports, queued request identity, worker replay and legacy saved sizes.
+A separate existing-close profile beginning before
+`0517_existing_close_risk_settings.sql` survives upgrade and executes under its
+original numeric contract. Dated verification records retain the migration labels
+of the tested revision.
 
 Options qualification passed numerical, strategy, admission, lease, close and
 source-isolation cases. Its final authoring section exposed a fixture using an
@@ -220,10 +223,8 @@ Deliver that increment in this order:
    nonparallel refusal, historical cuts, settings edits after admission and
    current-access revocation. Publish only after adversarial review.
 
-FX risk is a separate increment. Specify exact spot, forward and basis input
-identities; quote orientation and units; explicit inversion/cross dependencies;
-reporting-currency translation; and shared-input deduplication. An all-in FX mark
-has no inferred upstream rate or spot exposure. The implementation should use the
-same immutable scenario/PV boundary and pinned worker admission, with independent
-direct, inverse and cross-rate examples. These planned capabilities are not
-enabled by the current price or rate contracts.
+D552 implements observed-table and connected-conversion FX risk for interactive
+previews under explicit pair, path, quote-orientation and reporting-currency
+contracts. These scenarios use immutable base/up/down repricing; all-in FX marks
+have no inferred upstream rate or spot exposure. Durable `risk.jobs` FX overlays
+and broader cross-currency contracts remain open; see [FX reporting](fx-reporting-design.md).

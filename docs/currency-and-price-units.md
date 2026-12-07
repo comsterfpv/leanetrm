@@ -16,7 +16,7 @@ adds GBP, EUR and CAD examples alongside USD. Yield/zero-rate definitions retain
 explicit day count, compounding, interpolation and extrapolation; payments consume
 their own curve's discount factors.
 
-On branch `fx-native-and-regional-foundations` (D552–D553, pending review/merge):
+Implemented in this revision (D552–D553; deployment qualification remains separate):
 - **Explicit FX translation and risk:** Users can author immutable observed FX
   spot/forward tables (JSON or backend-parsed CSV), convert money amounts and
   unit prices across currencies, units and quote multipliers (such as AECO

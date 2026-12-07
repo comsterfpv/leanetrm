@@ -282,12 +282,19 @@ out the four existing modules does not need it.
 ### Web client
 
 - Product files move into one folder per module. Shared files import a module
-  only through its single entry, which registers its pages, New trade products,
-  ticket forms, position renderers and labels.
+  only through its single entry, which registers its pages, dedicated domain
+  workbenches, New trade products, ticket forms, position renderers, built-in
+  perspective entries and labels.
 - The lists of product codes in shared files become registrations: navigation
   (`navigation-groups.ts`), New trade (`new-trade.ts`, `product-tickets.ts`,
   `side-panel.ts`), the Blotter desk (`desk-model.ts`) and the assistant's pages
   (`assistant-pages.ts`).
+- Dedicated commodity/domain workbenches registered by active modules (such as
+  Power ISO `FTRs & Auctions`, `Virtuals`, `Operating facilities` or Crude
+  `Parcels & movements`) are curated in the sidebar through
+  [desk perspectives and skins](2026-12-06-desk-perspectives-and-skins-design.md),
+  while shared cross-asset workspaces (Blotter, Risk, bilateral Settlements and
+  Accounting close) stay single workspaces.
 - The shell (`app.ts`, `index.html`) assembles pages from the registered
   modules. The build already assembles marked regions of `index.html`; module
   markup and styles become fragments that it assembles in the same way.
