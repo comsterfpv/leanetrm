@@ -21,6 +21,34 @@ The [implemented facility contract](facility-quantity-ledger.md) uses relational
 write functions and constraint triggers. Reuse those boundaries; proposed domain
 object names do not justify a parallel persistence or event framework.
 
+## Product-module boundaries and Stage 0 guard (D558)
+
+Under [D558](decisions.md#d558--core-and-product-modules-one-host-contract-one-schema-and-stage-0-boundary-guards)
+and [core and product modules](superpowers/specs/2026-12-05-core-and-product-modules-design.md),
+commodity products belong to one of four compile-time modules (`lng`, `crude`,
+`power` including RECs and ISO topology/LMP/auctions, and `gas`) on top of the
+shared core and shared physical layer (`OpenEtrm.Shared` -> Core -> Module ->
+Host). Extending a product family will supply explicit contributions through
+the core contract (Operations, Blotter rows, Positions, Valuation loading,
+Retained schedules, Lifecycle, Delivery, Settlement sources, Setup, Assistant
+and Example data) rather than adding switches to shared files.
+
+Stage 0 (implemented on branch `feat/core-product-modules-stage0`; Stages 1–6
+remain pending) enforces non-regression bounds through
+`docs/module-ownership.json`, `tools/check_module_boundaries.py` and
+`tests/test_module_boundaries.py`:
+
+- Do not add new references from `OpenEtrm.Shared` to application layers or
+  modules, from shared backend/web files to a module's types, partial-core
+  members, product codes, routes, SQL objects or static DOM markers, or from
+  one module to another.
+- Every new migration after `0523` must declare
+  `-- module: <core|gas|power|crude|lng>` in its leading header comments. A
+  module migration creates and alters only its own objects and references only
+  `core` and itself; a `core` migration references no module object. Do not add
+  product columns or foreign keys from shared tables to module tables or
+  product branches to shared SQL functions.
+
 ## Start with the contract and current consumers
 
 The [mandatory instrument contract](instrument-contracts.md#mandatory-composition-boundary-d417)

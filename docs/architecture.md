@@ -1,5 +1,15 @@
 # Architecture and domain contracts
 
+D558 (**Stage 0 implemented on branch `feat/core-product-modules-stage0`; Stages
+1–6 remain pending**) adopts compile-time product modules (`lng`, `crude`,
+`power` including RECs and ISO topology/LMP/auctions, and `gas`) behind one
+core contract, one schema and one release, and enforces non-rising coupling and
+SQL migration ownership/direction guards via `docs/module-ownership.json`,
+`tools/check_module_boundaries.py` and `tests/test_module_boundaries.py`. See
+[§2 Application structure](#2-application-structure-and-deployment),
+[§12 Extension boundaries](#12-extension-boundaries) and
+[D558](decisions.md#d558--core-and-product-modules-one-host-contract-one-schema-and-stage-0-boundary-guards).
+
 D524 and D525 (merged on master in PR #469) add worker-specific lifecycle
 polling and an authorized [end-of-day status view](end-of-day.md). Calendar-aware
 close status and visible enrolled processing remain separate from financial sign-off.
@@ -1510,6 +1520,34 @@ Logical modules:
 | Agent operations | Discoverable tools, task execution, provider adapters and execution limits |
 | Automation execution | Durable scheduling, authorized job admission and Swarm workload reconciliation |
 | Presentation | Browser screens, reports and export views over the business operations |
+
+### Core and product modules (D558)
+
+Under [D558](decisions.md#d558--core-and-product-modules-one-host-contract-one-schema-and-stage-0-boundary-guards)
+and [core and product modules](superpowers/specs/2026-12-05-core-and-product-modules-design.md),
+the modular monolith separates a product-neutral core from compile-time
+commodity modules (`lng`, `crude`, `power` including RECs and ISO
+topology/LMP/auctions, and `gas`) within one repository, one version, one
+schema and one release:
+
+| Layer | May depend on |
+| --- | --- |
+| `OpenEtrm.Shared` | nothing in the application |
+| Core, including the shared physical layer | `OpenEtrm.Shared` |
+| Product module (`lng`, `crude`, `power`, `gas`) | Core |
+| Host | Core and the compiled modules |
+
+Financial instruments on any commodity curve (futures, futures options, swaps)
+stay in Core. Modules cannot depend on each other. Product families join shared
+reads and operations through eleven fixed contributions (Operations, Blotter
+rows, Positions, Valuation loading, Retained schedules, Lifecycle, Delivery,
+Settlement sources, Setup, Assistant and Example data) rather than editing
+shared hubs or adding product branches in shared SQL. Stage 0 (implemented on
+branch `feat/core-product-modules-stage0`) records complete ownership and
+enforces non-rising coupling and migration direction bounds (`-- module:`
+headers on migrations after `0523`) through `docs/module-ownership.json`,
+`tools/check_module_boundaries.py` and `tests/test_module_boundaries.py`.
+Stages 1–6 (module extraction and installation activation) remain pending.
 
 Presentation uses familiar business names. Market data provides futures and
 forward curves with commodity-first or market-type-first browsing. A compact
@@ -3851,6 +3889,13 @@ Bitwise reproducibility across platforms is a separate promise requiring evidenc
 The foundation is intended to endure through explicit contracts, retained versions,
 replayable inputs and conformance tests. It does not attempt to implement every
 future model in the first release.
+
+Commodity product extensions follow the compile-time module layers, product-family
+contribution contract and Stage 0 ownership/direction guard recorded under
+[§2 Core and product modules](#core-and-product-modules-d558) and
+[D558](decisions.md#d558--core-and-product-modules-one-host-contract-one-schema-and-stage-0-boundary-guards),
+without introducing runtime plugin loading, separate commodity schemas or
+per-module release trains.
 
 Risk unit pricers return typed exact cash. Execution bases, quote multipliers and
 position quantities remain exact through subtraction and scaling; conversion to

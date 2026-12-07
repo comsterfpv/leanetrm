@@ -13133,3 +13133,47 @@ clone with original-row and sequence preservation. All 34 disposable PostgreSQL
 19/LZ4 storage and typed C# hydration checks passed locally; the full default
 preview check also passed. A fresh complete rehearsal and exact-release
 qualification remain required before activation.
+
+## Core and product modules Stage 0 boundary guard (D558, 2026-12-07)
+
+Implemented on branch `feat/core-product-modules-stage0`, initially audited over
+`master` `2239195` and rebased onto `master` `f14545c` (after PR #536 merged;
+migrations remain through `0523_presentation_perspectives.sql`); Stages 1–6
+remain pending and unimplemented. Stage 0 adds `docs/module-ownership.json`,
+`tools/check_module_boundaries.py`, `tests/test_module_boundaries.py` and the
+D558 decision/architecture/plan/extension-guide updates without changing C#,
+TypeScript or SQL migration files.
+
+- Failing-first unit checks reproduced `OpenEtrm.Shared` namespace/alias/static
+  `using` leaks, shared backend type/partial-member/product-code/route leaks,
+  shared web import/export-star/product-code/DOM-marker leaks, cross-module
+  backend/web references, missing/unknown/duplicate `-- module:` headers on
+  migrations after `0523`, SQL direction violations inside `CREATE TABLE`,
+  `CREATE TEMP TABLE`, `ALTER TABLE`, `CREATE POLICY`, `CREATE FUNCTION` and
+  `pg_temp.*` helpers, `ALTER TABLE ... DROP COLUMN` / argless `DROP FUNCTION`
+  tracking, duplicate ownership claims, and `--require-zero` extraction gating.
+- `python3 -m unittest tests.test_module_boundaries -v` passed all 21 tests
+  (18 synthetic engine checks and 3 live repository ownership/baseline checks).
+- `python3 tools/check_module_boundaries.py --summary` exited 0 and matched the
+  checked-in Stage 0 baselines (`lng`: 25 shared backend / 12 shared web / 5
+  cross-module backend / 34 SQL tables / 21 SQL functions / 3 core SQL function
+  exceptions; `crude`: 29 / 15 / 5 / 87 / 114 / 7; `power`: 90 / 19 / 1 / 120 /
+  170 / 35; `gas`: 83 / 26 / 7 / 333 / 576 / 89; 0 cross-module web; 643 core
+  SQL tables, 1,360 core SQL functions, 183 core SQL policies; 63 frozen
+  shared-table column/FK exceptions; 107 distinct core SQL function exceptions;
+  0 `OpenEtrm.Shared` violations). `python3 tools/check_module_boundaries.py
+  --require-zero lng` exited 1 listing the 42 remaining LNG extraction targets.
+- The full repository Python test suite (`python3 -m unittest discover -s tests
+  -p 'test_*.py'`) passed all 381 tests (automatically discovering the 21 new
+  boundary checks under the `repository` CI group).
+- Pinned `uv run --locked ruff check`, `uv run --locked ruff format --check`,
+  and `uv run --locked ty check --output-format concise` passed with 0 findings
+  on `tools/check_module_boundaries.py` and `tests/test_module_boundaries.py`.
+- All 17 added Markdown links and section anchors resolved with 0 errors, and
+  `git diff --check` passed.
+
+Not run: managed .NET builds/tests, PostgreSQL migration/runtime suites, web
+client unit/browser suites, `tools/check_all.py` and hosted Linux CI (Stage 0
+changes no runtime, schema or frontend files; hosted PR CI remains a separate
+integration gate). Stages 1–6 (module extraction, installation activation,
+with-trades startup enforcement and benchmarks) remain unimplemented.

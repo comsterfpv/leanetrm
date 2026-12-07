@@ -1,6 +1,10 @@
 # Product scope: a gas and power core with switchable desks
 
-Status: draft proposal. Direction not yet approved by the owner. Not implemented.
+Status: superseded in part by [D558](../../decisions.md#d558--core-and-product-modules-one-host-contract-one-schema-and-stage-0-boundary-guards)
+and [core and product modules](2026-12-05-core-and-product-modules-design.md).
+D558 carries forward the explicit activation setting and the with-trades
+startup refusal rule (delivered at Stage 3) while superseding this draft's
+non-goal of separate assemblies at Stage 6. Activation remains unimplemented.
 
 ## Intent
 
