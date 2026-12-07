@@ -23,6 +23,33 @@ repository `global.json` remains untouched at `10.0.402`).
 
 Remaining limits noted explicitly: database, live HTTP API, worker, browser, arm64 cross-architecture, and pinned SDK `10.0.402` CI checks were not run on this branch; API/database job-receipt persistence for `low_rank_factor_mc_binary64_v1`, first-class FTR `Side` definitions, and P48D SoA kernel extraction remain planned work.
 
+## Gas portfolio input batching and CI placement
+
+The gas portfolio loader now reuses the existing exact-revision composition
+reader in bounded batches. Clean disposable checks passed for gas charges,
+gas compositions (including 33 distinct trades, exact per-trade PV/delta/gamma,
+retained replay and exclusion of a later booking), and retained risk jobs with
+current-authority and publication checks. API, API-check and worker builds had
+zero warnings or errors; managed input-reuse guards passed. The new Python
+helper and changed scopes passed the pinned Ruff and ty checks; existing
+caller diagnostics were compared with the original source and none were added.
+
+[The first PR CI run](https://github.com/zerodrift/leanetrm/actions/runs/47779171751)
+passed nineteen groups. Its gas job completed the new batch regression, the
+original charge/payment checks and the swing preview, then exceeded the
+90-minute job limit during the next delivery-quantity preview's setup. No
+financial assertion or worker input-loading failure was reported in that job.
+The swing preview now runs unchanged in the existing `gas-browser` group. This
+changes job ownership only; all assertions and deadlines remain required.
+
+The runner regression first failed the old ownership. After the move, all 123
+runner and impact-selection checks and all 354 repository unit checks passed.
+An exact comparison with the prior runner retained all 369 complete-gate
+commands and their order, all twenty group names, and every other group's
+command list. Only the swing preview moves from `gas` to `gas-browser`.
+Final updated-head CI, master publication, exact-artifact qualification and
+production rollout remain separate gates.
+
 ## Removal of compatibility paths written before D541, continued (`claude/d541-removals-1-11-to-1-14`, PR branch)
 
 Each change is its own commit on this branch, from `master` `26bee07f` after
@@ -5967,18 +5994,26 @@ each behavior command once, and each preview queue bounded to twelve suites.
 Jobs keep their 90-minute limit; the existing aggregate check rejects failed,
 cancelled or skipped selection/jobs. Lightweight groups do not install PostgreSQL.
 
-Gas qualification is split into `gas-native` (24 native, populated-upgrade and
-retained-worker helpers), `gas-browser` (nine browser invocations, including the
-provider-only custody case) and `gas` (seven preview workflows). The previous
-single job reached its 90-minute limit while the amendment workflow was still
-passing, after the earlier native and browser consumers had completed. See the
+Gas qualification uses three independently prepared groups: `gas-native` owns
+native, populated-upgrade and retained-worker helpers; `gas-browser` owns the
+browser helpers and complete cash-out and swing previews; `gas` owns the
+remaining gas previews. Moving the entire swing preview preserves its native,
+HTTP, retained-worker and browser assertions. The command list and order for
+`--group all`, twenty required groups, ordinary locked preparation and 90-minute
+job limits are unchanged. Orchestration checks cover complete coverage,
+exactly-once execution and rejection of failed or cancelled groups. See
+[gas input batching and CI placement](#gas-portfolio-input-batching-and-ci-placement)
+for this revision's evidence; hosted qualification remains separate.
+
+Historical split checkpoint (2026-11-17): the original split assigned 24 helpers
+to `gas-native`, nine browser invocations to `gas-browser` and seven previews to
+`gas`. The previous single job reached its 90-minute limit while the amendment
+workflow was still passing, after the earlier native and browser consumers had
+completed; see the
 [timed-out job](https://github.com/zerodrift/leanetrm/actions/runs/44097805646/job/134089647005).
-The complete local command list and order are unchanged; each new job retains
-the ordinary locked preparation and existing timeout. Orchestration checks cover
-complete coverage, exactly-once execution and rejection of failed or cancelled
-groups. Local qualification on 2026-11-17 passes all 166 Python checks and
-compares all 258 complete-gate commands and their order with the prior plan.
-Hosted qualification of the split remains pending.
+That local checkpoint passed all 166 Python checks and compared all 258
+complete-gate commands and their order with the prior plan. Hosted qualification
+was pending at that checkpoint.
 
 The integrated runner requires shared, isolated application and partition-specific
 native/application checks. The D404 local checkpoint passed 1,866 frontend checks and 122 Python
