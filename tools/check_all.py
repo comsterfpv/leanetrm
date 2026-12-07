@@ -567,6 +567,7 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
         suite="ppa",
     )
     preview_check('isolated nested risk and durable workers', [*preview, '--risk-jobs-check', '--browser-check', '--browser', str(browser)], suite='risk')
+    preview_check('curve-owned risk settings and editor authority', [*preview, '--curve-risk-settings-check'], suite='risk')
     preview_check('large retained report custody and exact reconstruction', [*preview, '--risk-report-check', '--browser-check', '--browser', str(browser)], suite='risk')
     preview_check('active worker scope authority and concurrent risk workload', [*preview, '--risk-pool-workload-check'], suite='risk')
     preview_check('Monte Carlo full-PV and hybrid VaR/ES, explicit consent, custody and graphical reports', [*preview, '--with-exchange', '--monte-carlo-risk-check', '--browser-check', '--browser', str(browser)], suite='risk')

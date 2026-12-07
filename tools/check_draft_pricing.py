@@ -253,10 +253,21 @@ def run_checks(
         "numericalPolicy": fp["numericalPolicy"],
         "priceSettings": native_settings,
     }
-    assert (
-        c.call("futures/draft-risk", configured_request, expected=422)["code"]
-        == "risk_settings_missing"
+    has_existing_defaults = bool(
+        query(
+            f"SELECT 1 FROM market_data.curve_shock_defaults WHERE catalog_id='{manifest['catalogId']}' LIMIT 1;"
+        ).strip()
     )
+    if has_existing_defaults:
+        # In the combined standard suite, tests/browser/risk.mjs records first defaults before check_draft_pricing runs;
+        # the isolated --draft-check lane exercises the unconfigured 422 refusal on a clean database.
+        preconfigured = c.call("futures/draft-risk", configured_request)
+        assert preconfigured["priceSettings"]["factors"][0]["selection"] == "configured"
+    else:
+        assert (
+            c.call("futures/draft-risk", configured_request, expected=422)["code"]
+            == "risk_settings_missing"
+        )
     native_factor = {
         "coordinate": "market_quote",
         "target": {
