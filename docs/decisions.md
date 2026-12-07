@@ -14207,12 +14207,13 @@ compo payoffs, and market-data vendor interfaces.
 
 ## D558 — ISO FTR / CRR / TCR / TCC obligations (Slice 2)
 
-Implemented on local branch `iso-slice-2-ftr-obligations` (migration
+Implemented on pending PR #542 (branch `iso-slice-2-ftr-obligations`, migration
 `0524_iso_ftr_obligations.sql`, pending review, merge and deployment). Implements
 Slice 2 of the seven-slice
 [FTR and ISO products design](superpowers/specs/2026-12-05-ftr-and-iso-products-design.md)
 on top of merged Slice 1 ([ISO market topology and LMPs](iso-topology-and-lmp.md),
-D548, PR #531). See [ISO FTR / CRR / TCR / TCC obligations](iso-ftr-obligations.md).
+D548, PR #531). See [ISO FTR / CRR / TCR / TCC obligations](iso-ftr-obligations.md)
+and the [pilot operations upgrade record](hosted-pilot.md#iso-ftr--crr--tcr--tcc-obligations-d558-migration-0524-pending-pr-542).
 
 Decision.
 - **Mandatory `Instrument`/`Side` composition (D417) and unit/Side reuse (D516).**

@@ -28,6 +28,50 @@ payment ledger and requires exact agreement with the held payment allocations.
 The balance and accounting reads share `security.require_gas_cashout_binding`,
 which checks the exact binding, current financial authority and worker lease.
 
+## ISO FTR / CRR / TCR / TCC boundary (D558, pending PR #542)
+
+Migration [0524_iso_ftr_obligations.sql](../db/migrations/0524_iso_ftr_obligations.sql)
+adds 15 append-only operational tables across `trading` and `settlement_data`,
+all owned by `openetrm_security_owner` with `ENABLE` + `FORCE ROW LEVEL SECURITY`
+(`owner_access` and deny-direct-read `private_storage` policies) and
+`immutable_record` (`market_data.guard_knowledge_receipt()`). No runtime, worker,
+or public role holds direct `SELECT` or `DML` privileges on these tables.
+
+Access flows strictly through 20 `openetrm_security_owner` functions pinned to
+`SET search_path = pg_catalog` and `SET TimeZone = 'UTC'`:
+
+- **14 runtime-only RPCs** (`EXECUTE` granted solely to `openetrm_runtime` and
+  explicitly revoked from `PUBLIC` and `openetrm_risk_worker`): request/receipt
+  idempotency (`iso_ftr_check_request`, `iso_ftr_record_batch_receipt`),
+  account and book-mapping writes (`iso_ftr_save_account`,
+  `iso_ftr_save_account_mapping`), obligation booking (`iso_ftr_book_obligation`),
+  award staging and booking links (`iso_ftr_stage_award_batch`,
+  `iso_ftr_link_award_booking`), funding factors, determinations, excess
+  allocations and payments (`iso_ftr_record_funding_factors`,
+  `iso_ftr_record_account_hour_determination`, `iso_ftr_record_excess_allocation`,
+  `iso_ftr_record_payment`), and runtime directory reads
+  (`iso_ftr_read_accounts_and_mappings`, `iso_ftr_read_award_batches`,
+  `iso_ftr_read_funding`).
+- **3 risk-worker-admitted read RPCs** (`EXECUTE` granted to `openetrm_runtime`
+  and `openetrm_risk_worker`): `iso_ftr_position_scope`, `read_iso_ftr_positions`,
+  and `read_iso_ftr_node_evidence`. Worker reads enforce the active lease,
+  explicit effective-date `as_of` (`knowledge_coverage`), and current authority;
+  they never receive write or settlement-recording privileges.
+- **3 owner-only internal helpers** (`iso_ftr_scope`, `iso_ftr_visible`,
+  `iso_ftr_gcd`) with `EXECUTE` revoked from `PUBLIC`, `openetrm_runtime` and
+  `openetrm_risk_worker`.
+
+At the HTTP boundary (`GET /api/iso/ftr/catalog`), a `ReadMarketData`-only
+`viewer` is refused (`403`). A market-data `editor` (`ImportObservations` /
+`WriteMarketDefinitions` without `ReadTrades`) receives `200` with explicit
+`capabilities` flags, `legalEntity*` masked to `null`, and empty books,
+account-book mappings, counterparties and primary entitlement trades so award
+staging and hourly funding-factor capture work without trade or legal-entity
+disclosure. Historical pinned contexts hide future-effective trades (`404` on
+`GET /api/iso/ftr/trades/{tradeId}`), hide post-cutoff records, fail closed on
+cross-catalog mismatch (`security.iso_ftr_visible`), and refuse all writes
+(`422 iso_ftr_historical`). See [iso-ftr-obligations.md](iso-ftr-obligations.md).
+
 Status: current security persistence, scoped role templates and PostgreSQL RLS are
 implemented locally and tested in disposable resources. The private pilot has
 invited human accounts, authenticated sessions and session revocation; see

@@ -112,8 +112,9 @@ are included in the implemented inventory.
 ### Trade capture and commercial controls
 
 - **Trade capture:** futures, listed American and European options on futures,
-  financial gas and power swaps, factor swaps and PPAs with exact party references and retained
-  history. **New trade** groups instruments by product family. From a supported
+  financial gas and power swaps, factor swaps, PPAs, and (on pending PR #542,
+  [D558](docs/iso-ftr-obligations.md)) ISO FTR/CRR/TCR/TCC obligations with exact
+  party references and retained history. **New trade** groups instruments by product family. From a supported
   position in the Blotter, review an amendment or run trade risk; futures and
   financial swaps also support close-out and quantity-adjustment drafts.
   General termination and novation remain open; PPA termination has its own
@@ -508,7 +509,7 @@ statement reconciliation and financial-accounting work for each.
   (`per_mw_hour`, `per_mw_period`, `per_mw_calendar_day`), and two
   presentation-only workspaces (**Reference Data → ISO markets & nodes** and
   **Markets → ISO LMPs & auctions**). See [ISO market topology and LMPs](docs/iso-topology-and-lmp.md).
-- **ISO FTR / CRR / TCR / TCC obligations (D558, local branch `iso-slice-2-ftr-obligations`, migration `0524_iso_ftr_obligations.sql`, pending review and merge):**
+- **ISO FTR / CRR / TCR / TCC obligations (D558, pending PR #542, branch `iso-slice-2-ftr-obligations`, migration `0524_iso_ftr_obligations.sql`, pending review and merge):**
   D417/D516 `SidedInstrument`/`Side` obligation booking and atomic cross-book /
   cross-path Side deduplication (`IsoTransmissionRightInstrument`,
   `IsoNodeCongestionSide`, `IsoPathCongestionSide`, `IsoFtrAcquisitionSide`),
@@ -816,8 +817,8 @@ unit-basis-aware auction clearing marks are implemented in this revision
 [ISO market topology and LMPs](docs/iso-topology-and-lmp.md)). Slice 2
 FTR/CRR/TCR/TCC obligation booking, valuation, generic scenario risk,
 acquisition billing, award intake and participant-account operating-hour
-funding are implemented on local branch `iso-slice-2-ftr-obligations` (D558,
-migration `0524`, pending review and merge; see
+funding are implemented on pending PR #542 (branch `iso-slice-2-ftr-obligations`,
+D558, migration `0524`, pending review and merge; see
 [ISO FTR / CRR / TCR / TCC obligations](docs/iso-ftr-obligations.md)). FTR/CRR
 options, ARRs, bid staging and ISO credit (Slice 3), INC/DEC bids and ISO
 virtual supply/demand trades (Slice 4), ISO charge-code settlement

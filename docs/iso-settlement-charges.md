@@ -1,13 +1,20 @@
 # ISO/RTO settlement charges and reconciliation
 
-Status: proposed market-specific settlement scope, 2026-11-30. This belongs to
-the intended [front-to-back ETRM](front-to-back-coverage.md); it is not an
-implemented statement interface, charge engine or accounting module.
+Status: proposed market-specific settlement scope (Slice 5 of the
+[phased FTR and ISO products design](superpowers/specs/2026-12-05-ftr-and-iso-products-design.md)),
+reviewed 2026-12-07. This belongs to the intended
+[front-to-back ETRM](front-to-back-coverage.md); it is not an implemented
+multi-charge-code statement interface, charge engine or accounting module.
 
 Current power consumers supply captured DA/RT prices, an unsaved interval-value
-calculation, fixed/indexed PPA cash previews and a bounded contractual price-change
-bridge. They do not supply ISO statement ingestion, charge-code reconciliation,
-resettlements, disputes or accepted ISO cash. See [power scope](power-curve-composition.md),
+calculation, fixed/indexed PPA cash previews, a bounded contractual price-change
+bridge, Slice 1 7-ISO market topology/multi-component LMPs ([D548](iso-topology-and-lmp.md)),
+and (on pending PR #542, [D558](iso-ftr-obligations.md)) Slice 2 participant
+accounts (`settlement_data.iso_accounts`), operating-hour FTR congestion funding
+determinations from certified DA LMPs and separate period excess allocations.
+They do not supply multi-charge-code ISO statement ingestion, charge-code
+reconciliation, resettlements, disputes or accepted ISO cash. See
+[power scope](power-curve-composition.md),
 [interval values](power-preview.md#collected-interval-delivery-value),
 [PPA previews](settlement-preview.md) and [close comparisons](power-booked-roll.md).
 

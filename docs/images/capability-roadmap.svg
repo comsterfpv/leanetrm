@@ -15,10 +15,10 @@
     <text x="653" y="44" font-size="12" font-weight="600" fill="#3dd68c">Built Today (42)</text>
     <rect x="778" y="26" width="128" height="28" rx="8" fill="#382510" stroke="#7d5324" stroke-width="1" />
     <circle cx="792" cy="40" r="4" fill="#ffb267" />
-    <text x="803" y="44" font-size="12" font-weight="600" fill="#ffb267">In Flight (10)</text>
+    <text x="803" y="44" font-size="12" font-weight="600" fill="#ffb267">In Flight (12)</text>
     <rect x="914" y="26" width="136" height="28" rx="8" fill="#132645" stroke="#2d528a" stroke-width="1" />
     <circle cx="928" cy="40" r="4" fill="#7eb2ff" />
-    <text x="939" y="44" font-size="12" font-weight="600" fill="#7eb2ff">Upcoming (25)</text>
+    <text x="939" y="44" font-size="12" font-weight="600" fill="#7eb2ff">Upcoming (23)</text>
     <rect x="1058" y="26" width="172" height="28" rx="8" fill="#281b45" stroke="#5a3d96" stroke-width="1" />
     <circle cx="1072" cy="40" r="4" fill="#c09cff" />
     <text x="1083" y="44" font-size="12" font-weight="600" fill="#c09cff">Known Unknowns (11)</text>
@@ -179,28 +179,28 @@
     <text x="36" y="363" font-size="12" fill="#9aa3b9">PPAs + Structured + ISO Sl…</text>
     <rect x="36.0" y="372.0" width="186.0" height="6.5" rx="3.5" fill="#182238" />
     <rect x="36.0" y="372.0" width="73.6" height="6.5" rx="2.5" fill="#3dd68c" />
-    <rect x="110.4" y="372.0" width="24.0" height="6.5" rx="2.5" fill="#ffb267" />
-    <rect x="135.2" y="372.0" width="73.6" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <rect x="110.4" y="372.0" width="48.8" height="6.5" rx="2.5" fill="#ffb267" />
+    <rect x="160.0" y="372.0" width="48.8" height="6.5" rx="2.5" fill="#7eb2ff" />
     <rect x="209.6" y="372.0" width="11.6" height="6.5" rx="2.5" fill="#c09cff" />
-    <text x="36" y="394" font-size="12" fill="#9aa3b9">6 built · 2 flight · 6 next ·…</text>
+    <text x="36" y="394" font-size="12" fill="#9aa3b9">6 built · 4 flight · 4 next ·…</text>
     <rect x="242" y="324" width="158" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
     <text x="252" y="344" font-size="12" font-weight="700" fill="#f3f5fa">2/4 built</text>
-    <rect x="336" y="331" width="56" height="18" rx="4" fill="#132645" stroke="#2d528a" stroke-width="1" />
-    <text x="364.0" y="344" text-anchor="middle" font-size="12" font-weight="600" fill="#7eb2ff">2 next</text>
+    <rect x="336" y="331" width="56" height="18" rx="4" fill="#382510" stroke="#7d5324" stroke-width="1" />
+    <text x="364.0" y="344" text-anchor="middle" font-size="12" font-weight="600" fill="#ffb267">1 flight</text>
     <rect x="252.0" y="354.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
     <rect x="252.0" y="354.0" width="68.2" height="6.5" rx="2.5" fill="#3dd68c" />
-    <rect x="321.0" y="354.0" width="68.2" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <rect x="321.0" y="354.0" width="33.7" height="6.5" rx="2.5" fill="#ffb267" />
+    <rect x="355.5" y="354.0" width="33.7" height="6.5" rx="2.5" fill="#7eb2ff" />
     <circle cx="256" cy="374" r="3" fill="#3dd68c" />
     <text x="264" y="378" font-size="12" fill="#d9e0f0">PPAs (Physical, Vi…</text>
     <text x="264" y="395" font-size="12" fill="#8bb6ff">+3 more areas</text>
     <rect x="408" y="324" width="158" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
     <text x="418" y="344" font-size="12" font-weight="700" fill="#f3f5fa">2/4 built</text>
     <rect x="502" y="331" width="56" height="18" rx="4" fill="#382510" stroke="#7d5324" stroke-width="1" />
-    <text x="530.0" y="344" text-anchor="middle" font-size="12" font-weight="600" fill="#ffb267">1 flight</text>
+    <text x="530.0" y="344" text-anchor="middle" font-size="12" font-weight="600" fill="#ffb267">2 flight</text>
     <rect x="418.0" y="354.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
     <rect x="418.0" y="354.0" width="68.2" height="6.5" rx="2.5" fill="#3dd68c" />
-    <rect x="487.0" y="354.0" width="33.7" height="6.5" rx="2.5" fill="#ffb267" />
-    <rect x="521.5" y="354.0" width="33.7" height="6.5" rx="2.5" fill="#7eb2ff" />
+    <rect x="487.0" y="354.0" width="68.2" height="6.5" rx="2.5" fill="#ffb267" />
     <circle cx="422" cy="374" r="3" fill="#3dd68c" />
     <text x="430" y="378" font-size="12" fill="#d9e0f0">Hourly/15-Min Curv…</text>
     <text x="430" y="395" font-size="12" fill="#8bb6ff">+3 more areas</text>
@@ -211,7 +211,7 @@
     <rect x="584.0" y="354.0" width="138.0" height="6.5" rx="3.5" fill="#182238" />
     <rect x="584.0" y="354.0" width="137.2" height="6.5" rx="2.5" fill="#3dd68c" />
     <circle cx="588" cy="374" r="3" fill="#3dd68c" />
-    <text x="596" y="378" font-size="12" fill="#d9e0f0">PPA, HRCO &amp; Operat…</text>
+    <text x="596" y="378" font-size="12" fill="#d9e0f0">PPA, HRCO, ISO FTR…</text>
     <rect x="740" y="324" width="158" height="80" rx="8" fill="#0e1526" stroke="#1d2945" stroke-width="1" />
     <text x="750" y="344" font-size="12" font-weight="700" fill="#f3f5fa">1/2 built</text>
     <rect x="834" y="331" width="56" height="18" rx="4" fill="#132645" stroke="#2d528a" stroke-width="1" />

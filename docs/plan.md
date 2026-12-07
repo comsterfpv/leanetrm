@@ -358,10 +358,12 @@ explicit. Planned delivery areas include:
   `guard_definition`/`guard_observation` triggers, `CurveGridSlabCodec`
   `ftr_slab_i64e6_v1`, typed binary `CurveGridSlabStore` and
   `PreviewDatabase.ReadObservationRows`) are also implemented in this revision;
-  deployment qualification remains separate. Persisted P48A
-  job-receipt storage/API wiring, remaining P48C items (Side-level CSR, FTR
-  sides, accelerators, low-rank MC), P48D kernel extraction, arm64 cross-arch CI,
-  and uncontended post-merge benchmarks remain proposed/pending.
+  deployment qualification remains separate. Persisted P48A job-receipt
+  storage/API wiring, remaining P48C items (Side-level CSR, FTR obligation/option
+  binary64 accelerators, low-rank MC; exact-rational Slice 2 FTR obligation
+  `Side`s are implemented on pending PR #542 under D558 while FTR option `Side`s
+  remain Slice 3), P48D kernel extraction, arm64 cross-arch CI, and uncontended
+  post-merge benchmarks remain proposed/pending.
 
 The remaining proposed delivery boundaries do not imply implemented modules
 or committed completion dates. First contracts, markets, methods and accounting
@@ -4273,7 +4275,7 @@ executable PJM and ERCOT acceptance suites:
 | Slice | Scope | Status |
 | --- | --- | --- |
 | 1 | Sealed 7-ISO market contracts (`ref_data.iso_markets`), TOU class bindings (5 modes incl. ERCOT 3-way split), versioned pnode registry, exact-rational acyclic node remaps, multi-component LMP storage/spreads/subhourly aggregation, unit-basis-aware auction clearing normalization, and presentation screens (`ISO markets & nodes`, `ISO LMPs & auctions`) | Implemented in this revision (D548, migration `0505_iso_topology_and_lmp_components.sql`; [contract](iso-topology-and-lmp.md)); deployment qualification remains separate |
-| 2 | FTR / CRR / TCR / TCC Obligations (`IsoTransmissionRightInstrument` + reusable `IsoNodeCongestionSide` / `IsoPathCongestionSide` / `IsoFtrAcquisitionSide`, nodal/MTA/path-spread valuation, generic scenario risk & async worker, upfront/pro-rata billing & payment conservation, reviewed CSV/JSON award intake, native participant-account operating-hour funding from certified DA LMPs, and Blotter / New trade / Award intake / Account funding UI) | Implemented on local branch `iso-slice-2-ftr-obligations` (D558, migration `0524_iso_ftr_obligations.sql`; [contract](iso-ftr-obligations.md)); pending review, merge and deployment |
+| 2 | FTR / CRR / TCR / TCC Obligations (`IsoTransmissionRightInstrument` + reusable `IsoNodeCongestionSide` / `IsoPathCongestionSide` / `IsoFtrAcquisitionSide`, nodal/MTA/path-spread valuation, generic scenario risk & async worker, upfront/pro-rata billing & payment conservation, reviewed CSV/JSON award intake, native participant-account operating-hour funding from certified DA LMPs, and Blotter / New trade / Award intake / Account funding UI) | Implemented on pending PR #542 (branch `iso-slice-2-ftr-obligations`, D558, migration `0524_iso_ftr_obligations.sql`; [contract](iso-ftr-obligations.md)); pending review, merge and deployment |
 | 3 | FTR / CRR Options (deterministic Bachelier spread-option model, ERCOT RN derating), ARRs, bid staging and ISO credit assessment | Not started |
 | 4 | Virtuals and convergence bids (INCs, DECs, PJM UTC, ERCOT DAM PTP) | Not started |
 | 5 | ISO settlement statements, charge-code reconciliation, resettlements and disputes ([iso-settlement-charges.md](iso-settlement-charges.md)) | Not started |

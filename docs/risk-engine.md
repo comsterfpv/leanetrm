@@ -31,7 +31,12 @@ shared header between runs. Each interactive risk calculation still freezes one
 resolved frame for its complete base/up/down work; retained jobs never advance.
 Instrument PVs and side schedules use the same bound context and normal pricing
 operations. Numerical curve memoization does not cache permissions or reuse
-instrument PVs across frames.
+instrument PVs across frames. On pending PR #542 ([D558](iso-ftr-obligations.md)),
+ISO FTR/CRR/TCR/TCC obligations (`IsoTransmissionRightInstrument`) enter both
+interactive portfolio risk and durable async risk workers through this exact
+generic scenario boundary—with zero ISO-specific shock code, D516 cross-book
+unit reuse, cross-path nodal `IsoNodeCongestionSide` reuse across paths sharing
+a node, automatic NYISO `-1` congestion Delta inversion, and `Gamma = 0`.
 
 Custom effective-version selection (D189) resolves before ordinary graph pricing.
 An admitted instrument/job keeps its exact recipe version even when a later

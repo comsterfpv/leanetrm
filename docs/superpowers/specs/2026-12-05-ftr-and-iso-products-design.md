@@ -2,7 +2,7 @@
 
 Date: 2026-12-05
 
-Status: **Design approved and merged in PR #500.** Slice 1 (**D548**, migration `0505_iso_topology_and_lmp_components.sql`) is implemented in this revision (deployment qualification remains separate; see [docs/iso-topology-and-lmp.md](../../iso-topology-and-lmp.md)). Slice 2 (**D558**, migration `0524_iso_ftr_obligations.sql`) is implemented on local branch `iso-slice-2-ftr-obligations` (pending review, merge and deployment; see [docs/iso-ftr-obligations.md](../../iso-ftr-obligations.md)). Slices 3–7 remain proposed and unimplemented. This document does not claim qualification for unimplemented slices.
+Status: **Design approved and merged in PR #500.** Slice 1 (**D548**, migration `0505_iso_topology_and_lmp_components.sql`) is implemented in this revision (deployment qualification remains separate; see [docs/iso-topology-and-lmp.md](../../iso-topology-and-lmp.md)). Slice 2 (**D558**, migration `0524_iso_ftr_obligations.sql`) is implemented on pending PR #542 (branch `iso-slice-2-ftr-obligations`, pending review, merge and deployment; see [docs/iso-ftr-obligations.md](../../iso-ftr-obligations.md)). Slices 3–7 remain proposed and unimplemented. This document does not claim qualification for unimplemented slices.
 
 ## 1. Purpose, Scope, and Relationship to Existing Foundations
 

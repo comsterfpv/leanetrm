@@ -664,7 +664,7 @@ BEGIN
  END IF;
  IF EXISTS(SELECT 1 FROM trading.trades t WHERE(t.catalog_id,t.operation_id)=(catalog,req_id))
  THEN RAISE EXCEPTION 'iso_ftr_request_conflict' USING ERRCODE='40001';END IF;
- IF (SELECT count(*) FROM trading.trades WHERE catalog_id=catalog)>=100000
+ IF (SELECT count(*) FROM trading.trades t WHERE t.catalog_id=catalog)>=100000
  THEN RAISE EXCEPTION 'trade_limit_reached';END IF;
 
  v_trade_id:=coalesce(nullif(payload->>'tradeId','')::uuid,gen_random_uuid());

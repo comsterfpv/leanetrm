@@ -54,8 +54,8 @@ ERCOT single SPP), unit-basis-aware auction clearing normalization, and two
 presentation-only screens (**ISO markets & nodes** and **ISO LMPs & auctions**);
 see [ISO market topology and LMPs](iso-topology-and-lmp.md).
 
-D558, implemented on local branch `iso-slice-2-ftr-obligations` (migration
-`0524_iso_ftr_obligations.sql`, pending review, merge and deployment), implements
+D558, implemented on pending PR #542 (branch `iso-slice-2-ftr-obligations`,
+migration `0524_iso_ftr_obligations.sql`, pending review, merge and deployment), implements
 Slice 2: FTR/CRR/TCR/TCC obligation trades (`IsoTransmissionRightInstrument`
 composing reusable `IsoNodeCongestionSide` / `IsoPathCongestionSide` and
 `IsoFtrAcquisitionSide` under D417/D516), nodal/path-spread/mark-to-auction

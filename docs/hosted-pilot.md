@@ -291,6 +291,41 @@ the backup taken before the upgrade.
   A job still queued after it stays queued until it is cancelled; queue it
   again from this release.
 
+### ISO FTR / CRR / TCR / TCC obligations (D558, migration 0524, pending PR #542)
+
+Migration [0524_iso_ftr_obligations.sql](../db/migrations/0524_iso_ftr_obligations.sql)
+adds Slice 2 ISO FTR/CRR/TCR/TCC obligation persistence and applies directly
+after `0523_presentation_perspectives.sql` with no intermediate stop and zero
+conversion or rewrite of existing trades, positions, market data, closes or
+retained results. Prerequisites: schema through `0523`, a verified pre-upgrade
+backup, and matching API, risk-worker and browser release artifacts (the
+migration also registers `blotter_new_ftr` and `blotter_iso_ftr` in
+`assistant.prompt_pages`).
+
+- **Affected interfaces:** adds 15 `openetrm_security_owner` append-only tables
+  with `FORCE ROW LEVEL SECURITY` (`private_storage`), 14 runtime-only
+  `SECURITY DEFINER` RPCs (revoked from `PUBLIC` and `openetrm_risk_worker`), 3
+  risk-worker-admitted read RPCs (`iso_ftr_position_scope`,
+  `read_iso_ftr_positions`, `read_iso_ftr_node_evidence`), 3 owner-only internal
+  helpers, `/api/iso/ftr/*` HTTP routes, and Blotter / New trade / Award intake
+  / Account funding presentation views.
+- **Gateway body limits:** re-render `deploy/nginx.conf.template` via
+  `tools/gateway_configuration.py`, validate with `nginx -t`, install and reload
+  nginx so `/api/iso/ftr/awards/import`, `/api/iso/ftr/awards/book` and
+  `/api/iso/ftr/funding-factors/record` (plus their `/examples/exchange/`
+  counterparts) accept up to 4 MiB alongside Slice 1's 4 MiB ISO import routes
+  (`/api/iso/lmp/import`, `/api/iso/auctions/clearing-prices/import`,
+  `/api/iso/nodes/save`). An earlier rendered gateway refuses bodies over 32 KiB
+  with nginx's own 413.
+- **Upgrade rehearsal and recovery:** `python3 tools/check_iso_ftr.py --pg-bin
+  <PG_BIN>` verifies a populated `0523 -> 0524` upgrade, all 15 RLS-enforced
+  tables, the 14/3/3 RPC privilege split and untouched D542 trade-ledger
+  invariants on a disposable PostgreSQL cluster; `tools/run_preview.py
+  --iso-ftr-check --browser-check` exercises live API, generic `RiskEngine`
+  async worker parity, funding from certified DA LMPs, D375 historical cutoffs
+  and Chrome UI flows. Returning to a pre-0524 release requires restoring the
+  backup taken before the upgrade.
+
 ## Page assistant
 
 The page assistant runs under `--hosted-pilot` ([ai-assistant.md](ai-assistant.md) §11,
@@ -411,13 +446,21 @@ HTML also includes `<meta name="robots" content="noindex, nofollow">`, and the
 API returns 404 for unknown unauthenticated paths rather than redirecting them
 to `/auth`. No application authentication or business operation moves into the
 public page.
-API routes keep the API's request body limits, 8 MiB for `/api/interval-series/revise`
-and 32 KiB otherwise, and the gateway answers a larger API body with 413 and the API's
-`request_too_large` code and message, so a page can tell that nothing was written.
-Every other route keeps the 32 KiB limit and nginx's own answer. The gateway buffers a
-revise body of up to 8 MiB before the application authenticates its request, so
-anonymous uploads of that size reach nginx's client body temporary files; allow for
-them there.
+API routes keep the API's request body limits: 12 MiB for `/api/desk/agreement`,
+8 MiB for `/api/interval-series/revise`, 4 MiB for `/api/gas/swing/record`,
+batch portfolio risk (`/api/portfolio/risk/(?:jobs/)?batch`), exchange intake
+imports (`/api/exchange-intake/import/*`), and ISO topology/LMP/FTR batch routes
+(`/api/iso/lmp/import`, `/api/iso/auctions/clearing-prices/import`,
+`/api/iso/nodes/save`, `/api/iso/ftr/awards/import`, `/api/iso/ftr/awards/book`,
+`/api/iso/ftr/funding-factors/record`, plus their `/examples/exchange/`
+counterparts), 256 KiB for `/api/crude/parcels/cost-scope/(?:preview|record)`,
+and 32 KiB otherwise. The gateway answers a larger API body with 413 and the
+API's structured `request_too_large` (or `swing_payload`) code and message, so a
+page can tell that nothing was written. Every other route keeps the 32 KiB limit
+and nginx's own answer. The gateway buffers larger bodies (up to 12 MiB on
+agreements, 8 MiB on interval revisions, 4 MiB on batch/ISO imports) before the
+application authenticates the request, so anonymous uploads of those sizes reach
+nginx's client body temporary files; allow for them there.
 
 Run the isolated gateway qualification explicitly with an installed stock nginx
 that supports TLS and HTTP/2, plus OpenSSL:

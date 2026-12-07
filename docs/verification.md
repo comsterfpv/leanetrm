@@ -13067,15 +13067,15 @@ qualification remain required before activation.
 
 ### Slice 2 ISO FTR / CRR / TCR / TCC obligations (D558) — 2026-12-07
 
-Verified on local branch `iso-slice-2-ftr-obligations` (rebased onto
+Verified on pending PR #542 (branch `iso-slice-2-ftr-obligations`, rebased onto
 `origin/master` `2239195`, migration `0524_iso_ftr_obligations.sql`, pending
-review, merge and deployment). All checks ran on isolated disposable stock
+review, merge and deployment). All local checks ran on isolated disposable stock
 PostgreSQL 19.0, .NET SDK 10.0.402, Node 24.22.0 and headless Chrome 158 using
 synthetic data only.
 
 - **Builds:** `dotnet build src/OpenEtrm.Api/OpenEtrm.Api.csproj --no-restore`
-  (0 warnings, 0 errors) and `npm run build --prefix web` (`tsc && node build.mjs`)
-  passed cleanly.
+  (0 warnings, 0 errors), `dotnet build tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj --no-restore`,
+  and `npm run build --prefix web` (`tsc && node build.mjs`) passed cleanly.
 - **Managed domain & API checks:**
   - `OpenEtrm.MarketData.Checks --iso-ftr` passed participant-hour funding
     netting (`+100/-80` at `85/100` -> `17` funded, `-3` shortfall; alternating-sign
@@ -13102,7 +13102,11 @@ synthetic data only.
     `secondary_bilateral_v1` refusal, 1 MB cap, closed DTO rejection of removed
     funding override fields, `PageReports.NotSupported` (`blotter_new_ftr`,
     `blotter_iso_ftr`), and integrated Desk Perspectives permission parity.
-- **Database upgrade & security (`0523 -> 0524`):**
+- **Database upgrade, ceiling audit & security (`0523 -> 0524`):**
+  - `python3 tools/check_workspace_trade_ceiling.py --pg-bin /usr/lib/postgresql/19/bin`
+    passed after aliasing `trading.trades t WHERE t.catalog_id=catalog` in
+    `security.iso_ftr_book_obligation` (retaining the 100,000 workspace trade
+    ceiling without altering `0486`'s 7-function inventory).
   - `python3 tools/check_iso_ftr.py --pg-bin /usr/lib/postgresql/19/bin` passed
     populated upgrade `0523 -> 0524` verifying assistant prompt page registration,
     all 15 `openetrm_security_owner` `FORCE ROW LEVEL SECURITY` (`private_storage`)
@@ -13112,37 +13116,59 @@ synthetic data only.
     and untouched D542 official trade-ledger boundary (`check_trade_ledger`).
 - **Live PostgreSQL 19 + HTTP + Risk Worker + Chrome browser E2E:**
   - `python3 tools/run_preview.py --pg-bin /usr/lib/postgresql/19/bin --dotnet ... --no-build --check --iso-ftr-check --browser-check --browser /usr/bin/google-chrome`
-    passed all 10 API/SQL/Risk/Worker verification stages (editor `ReadMarketData`
-    catalog isolation without legal-entity/trade leakage; D516 cross-book reuse &
-    exact `15/25` Blotter scaling; 3-path shared Node C Side & generic `RiskEngine`
-    nodal Delta `+12320` Book 1 / `+5280` Book 2, `Gamma = 0` with durable async
-    risk worker parity; ERCOT MTA upfront invoice payment ordinal/direction/conservation
-    `422` refusals and paid `-8800` liquidation; NYISO `-1` inverted Delta `-3520`;
-    zero-silent-default `422` refusals; zero-cost ARR path-spread & secondary
-    entitlement; bulk CSV award staging + parent `book_staged_awards` D238 replay/409;
-    participant-account operating-hour funding computed strictly from real imported
-    DA hourly LMPs `+180/-90` @ `85/100` -> `76.5` funded, `-13.5` shortfall,
-    exact per-trade attribution, D238 replay/no-op, and `+2.50` excess allocation
-    -> `79.0`; 15-table RLS/immutability; HTTP D375 historical cutoff hiding later
-    excess allocation and historical `effectiveOn` hiding future-effective trades on
+    re-verified and passed all 10 API/SQL/Risk/Worker verification stages (editor
+    `ReadMarketData` catalog isolation without legal-entity/trade leakage; D516
+    cross-book reuse & exact `15/25` Blotter scaling; 3-path shared Node C Side &
+    generic `RiskEngine` nodal Delta `+12320` Book 1 / `+5280` Book 2, `Gamma = 0`
+    with durable async risk worker parity; ERCOT MTA upfront invoice payment
+    ordinal/direction/conservation `422` refusals and paid `-8800` liquidation;
+    NYISO `-1` inverted Delta `-3520`; zero-silent-default `422` refusals;
+    zero-cost ARR path-spread & secondary entitlement; bulk CSV award staging +
+    parent `book_staged_awards` D238 replay/409; participant-account operating-hour
+    funding computed strictly from real imported DA hourly LMPs `+180/-90` @
+    `85/100` -> `76.5` funded, `-13.5` shortfall, exact per-trade attribution,
+    D238 replay/no-op, and `+2.50` excess allocation -> `79.0`; 15-table
+    RLS/immutability; HTTP D375 historical cutoff hiding later excess allocation
+    and historical `effectiveOn` hiding future-effective trades on
     `GET /api/iso/ftr/trades/{id}`) and all 9 owned headless Chrome browser checks
     (trader Blotter/detail/payments/New trade/Award intake/Account funding,
     capability-gated editor Award intake & Funding factor tabs, and viewer ISO
     auctions).
   - `python3 tools/run_preview.py ... --no-build --check --iso-topology-check`
     passed Slice 1 regression checks end-to-end.
-- **Frontend, standalone & Python static checks:**
+  - Updated New trade product chooser assertions from 13 to 14 products (adding
+    `new-trade-ftr:ISO FTR/CRR obligation:false`) in `tests/browser/swaps.mjs`,
+    `tests/browser/futures.mjs`, and `tests/browser/futures-loading.mjs`;
+    local `--draft-check --browser-check` passed `trade entry offers all fourteen
+    products and selects none` and subsequent swap flows before hitting the
+    devbox 300s Chrome timeout near the end of `swaps.mjs` (full `standard` and
+    `trading` suites remain gated by hosted CI on the updated commit).
+- **Frontend, standalone, roadmap & Python static checks:**
   - `node --test web/tests/summary-strip.test.mjs web/tests/new-trade.test.mjs web/tests/assistant-pages.test.mjs web/tests/iso-ftr.test.mjs web/tests/iso-markets.test.mjs`
     passed 82/82 tests.
-  - `python3 tools/check_standalone.py` and `python3 -m unittest tests/test_migration_identity.py tests/test_migration_spliced_conditions.py tests/test_check_all.py`
-    passed 80/80 tests.
+  - `python3 tools/render_roadmap.py --check` passed after regenerating
+    `docs/roadmap.md` and `docs/images/capability-roadmap.svg` from
+    `docs/roadmap-data.json`.
+  - `python3 tools/check_standalone.py` and the full Python repository unit test
+    suite (`python3 -m unittest discover -s tests -p "test_*.py"`) passed 361/361
+    tests (including `tests/test_roadmap.py`, `tests/test_public_routes.py`,
+    `tests/test_migration_identity.py`, `tests/test_migration_spliced_conditions.py`,
+    and `tests/test_check_all.py`).
   - Pinned `uv run --locked ruff check`, `ruff format --check` and `ty check`
     passed in full on new `tools/check_iso_ftr.py` and on all added/changed
     blocks of `tools/check_all.py` and `tools/run_preview.py`.
+- **Hosted CI (PR #542 initial run `47879401141` on `670cf56`):**
+  - 19 of 22 checks passed (`DCO`, `Select impacted checks`, `assistant`,
+    `exchange`, `frontend`, `gas`, `gas-browser`, `gas-native`, `lifecycle`,
+    `managed`, `physical`, `portfolio`, `ppa` including `--iso-ftr-check
+    --browser-check`, `recovery`, `reference`, `repository`, `risk`, `settlement`,
+    `workspace`); the 3 failures (`database` ceiling inventory, `standard` and
+    `trading` 13-vs-14 New trade product count) are addressed in the follow-up
+    commit pending re-run on hosted Linux CI.
 
 Independent adversarial review identified authorization, historical effective-time
 fencing, payment conservation, D238 parent receipt, DA LMP funding determination,
 duplicate-actual, and UI capability-gating findings; all findings were resolved
-and re-verified above. Not run: full `tools/check_all.py`, Docker release
-qualification, hosted Linux CI, and hosted deployment. Slices 3–7 remain future
-work.
+and re-verified above. Not yet completed on the updated head: full updated-head
+hosted Linux CI across all 22 checks, Docker release qualification, and hosted
+deployment. Slices 3–7 remain future work.

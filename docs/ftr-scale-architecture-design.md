@@ -2,8 +2,12 @@
 
 > **Status:** Phase 0, sparse dispatch and graph optimizations, managed P48A
 > and its binary64 entry point, and Slice 1B storage are implemented in this
-> revision. Deployment qualification remains separate. Persisted binary64 job
-> receipts, FTR Sides, remaining P48C items and P48D remain proposed.
+> revision. Deployment qualification remains separate. Exact-rational FTR
+> obligation `Side`s (`IsoNodeCongestionSide`, `IsoPathCongestionSide`,
+> `IsoFtrAcquisitionSide`) and generic `RiskEngine` repricing are implemented in
+> Slice 2 ([iso-ftr-obligations.md](iso-ftr-obligations.md), D558, pending PR #542).
+> Persisted binary64 job receipts, FTR option `Side`s (Slice 3), Side-level CSR,
+> FTR-scale binary64 accelerators, low-rank MC and P48D remain proposed.
 > Storage uses migration [`0504_curve_grid_slabs_and_partitioning.sql`](../db/migrations/0504_curve_grid_slabs_and_partitioning.sql).
 > Following Phase 0 measurements on local branch `perf/phase0-quick-wins`, the owner
 > selected **optimized `.NET 10` behind the P48D SoA boundary** for Phase 1/2 first
@@ -49,9 +53,12 @@ arithmetic.
 > **Implementation status:** The managed `Int128` exact fast path (§2.1) and opt-in
 > `deterministic_binary64_v1` risk/option primitives and `RiskEngine.CalculateBinary64`
 > entry point (§2.2) are **implemented in this revision**; deployment qualification
-> remains separate. Persisted database/API job-receipt wiring for
-> `deterministic_binary64_v1`, first-class FTR `Side` definitions, binomial-tree `binary64`
-> solvers, and arm64 cross-architecture CI verification remain planned.
+> remains separate. Exact-rational FTR obligation `Side`s are implemented in Slice 2
+> ([iso-ftr-obligations.md](iso-ftr-obligations.md), D558, pending PR #542).
+> Persisted database/API job-receipt wiring for `deterministic_binary64_v1`,
+> `deterministic_binary64_v1` FTR/option accelerators, FTR option `Side`s (Slice 3),
+> binomial-tree `binary64` solvers, and arm64 cross-architecture CI verification
+> remain planned.
 
 ### 2.1 Exact Contractual Mode (`Int128` Fast Path inside `ExactDecimal` & `SignedRatio`)
 
