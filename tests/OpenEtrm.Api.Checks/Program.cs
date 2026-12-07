@@ -6,6 +6,7 @@ using OpenEtrm.MarketData;
 using var nativeInputs=NativeReadInputs.Open(args);
 if(args is ["--crude-parcel-costs"]){CrudeParcelCostApiChecks.Run();return;}
 if(args is ["--perspectives"]){PerspectiveChecks.Run();return;}
+if(args is ["--assistant-panels"]){AssistantPanelScopeChecks.Run();return;}
 if(args is ["--programmatic-api"]){ProgrammaticApiChecks.Run();return;}
 if(args is ["--p48b-slab-store"]){CurveGridSlabStoreChecks.Run();return;}
 if(args is ["--p48b-slab-store-live",var p48bFixture]){await CurveGridSlabStoreChecks.RunLive(p48bFixture);return;}
@@ -183,7 +184,7 @@ if(args is ["--reference-reuse",var referenceReuse]){await ReferenceReuseChecks.
 if(args is ["--lng-admission",var lngAdmission]){await LngAdmissionChecks.Run(lngAdmission);return;}
 if(args is ["--tool-output-limits",var toolOutputFile]){ToolOutputLimitChecks.Run(toolOutputFile);return;}
 if(args is ["--reference-presentation"]){ReferencePresentationChecks.Run();return;}
-if(args is ["--assistant-workspace"]){AssistantWorkspaceChecks.Run();AssistantDigestChecks.Run();AssistantSelectionChecks.Run();AssistantWalkthroughChecks.Run();TradingBlotterChecks.Run();return;}
+if(args is ["--assistant-workspace"]){AssistantPanelScopeChecks.Run();AssistantWorkspaceChecks.Run();AssistantDigestChecks.Run();AssistantSelectionChecks.Run();AssistantWalkthroughChecks.Run();TradingBlotterChecks.Run();return;}
 if(args is ["--market-preparation-reuse"]){MarketPreparationReuseChecks.Run();return;}
 if(args is ["--publication-inputs"]){PricePublicationInputChecks.Run();return;}
 if(args is ["--crude-instants"]){CrudeInstantChecks.Run();return;}
@@ -358,6 +359,7 @@ if (args is ["--schedules"])
     await ModelProviderChecks.Run();
     TurnWorkerChecks.Run();
     AgentToolChecks.Run();
+    AssistantPanelScopeChecks.Run();
     AssistantWorkspaceChecks.Run();
     AssistantDigestChecks.Run();
     AssistantSelectionChecks.Run();

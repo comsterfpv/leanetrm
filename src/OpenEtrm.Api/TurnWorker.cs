@@ -136,9 +136,27 @@ public sealed class TurnWorker:IAsyncDisposable
     }
 
     // Optional installation guidance is omitted when unconfigured. No application prose is appended.
-    internal static string Instructions(JsonElement started)=>string.Join("\n\n",
-        new[]{"applicationPrompt","instructions","pagePrompt"}.Select(key=>
-            started.TryGetProperty(key,out var value)?value.GetString():null).Where(value=>!string.IsNullOrEmpty(value)));
+    // Mounted panel prompts follow focused-panel-first, then mount-order, deduplicated by panel kind, omitting
+    // unmounted keys and any panel closed by pinned PageSettings (D549, D559).
+    internal static string Instructions(JsonElement started,JsonElement pageReport=default)
+    {
+        var parts=new List<string>();
+        foreach(var key in new[]{"applicationPrompt","instructions"})
+            if(started.TryGetProperty(key,out var value)&&value.ValueKind==JsonValueKind.String&&!string.IsNullOrEmpty(value.GetString()))
+                parts.Add(value.GetString()!);
+        if(started.TryGetProperty("panelPrompts",out var panels)&&panels.ValueKind==JsonValueKind.Object)
+        {
+            var settings=started.TryGetProperty("pageSettings",out var ps)&&ps.ValueKind==JsonValueKind.Object
+                ?PageSettings.From(started):PageSettings.None;
+            IEnumerable<string> ordered=pageReport.ValueKind==JsonValueKind.Object&&PageReports.TryOrderedKinds(pageReport,out var kinds)
+                ?kinds
+                :panels.EnumerateObject().Select(p=>p.Name).Order(StringComparer.Ordinal);
+            foreach(var kind in ordered)
+                if(settings.Opens(kind)&&panels.TryGetProperty(kind,out var text)&&text.ValueKind==JsonValueKind.String&&!string.IsNullOrEmpty(text.GetString()))
+                    parts.Add(text.GetString()!);
+        }
+        return string.Join("\n\n",parts);
+    }
 
     async Task Steps(Guid turn,Running r)
     {
@@ -148,7 +166,7 @@ public sealed class TurnWorker:IAsyncDisposable
         var state=start.GetProperty("turn");
         var limits=version.GetProperty("limits");
         var deadline=state.GetProperty("askedAt").GetDateTimeOffset()+TimeSpan.FromSeconds(limits.GetProperty("elapsedSeconds").GetInt32());
-        var system=Instructions(version);
+        var system=Instructions(version,state.GetProperty("pageReport"));
         TurnReads reads;
         try{reads=r.Tools.Reads(state,version,r.Selection);}
         // A record its reads cannot use is a defect, never a reason to read another context.

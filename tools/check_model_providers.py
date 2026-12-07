@@ -70,8 +70,19 @@ def run_checks(url, query, psql, manifest, temporary, environment, dotnet, admin
         'workspace_grants,action_proposal,authorize_action,action_outcome,record_action_outcome,page_prompt_directory,save_page_prompt,page_setting_directory,save_page_setting,workspace_sources,resolve_turn_context,search_history,'
         'register_turn_inputs,turn_read_inputs,issue_report_policy_directory,save_issue_report_policy,my_issue_reports,request_issue_report,'
         'admit_issue_report_dispatch,admit_issue_report_resend,complete_issue_report,issue_report_status,admit_issue_report_lookup,abandon_issue_report').split(','))
-    private_definers = {'ask_turn_core','pin_page_prompt','pin_market_turn','start_turn_without_page_prompt','start_turn_with_page_prompt',
-        'open_test_without_prompt','pin_installation_instructions','pin_page_settings','start_turn_without_page_settings','pin_operating_limits','turn_operating_limits','pin_agent_operating_policy','pin_grant_operating_policy'}
+    private_definers = {
+        "ask_turn_core",
+        "pin_market_turn",
+        "start_turn_without_page_prompt",
+        "open_test_without_prompt",
+        "guard_scope_version",
+        "pin_installation_instructions",
+        "pin_page_settings",
+        "pin_operating_limits",
+        "turn_operating_limits",
+        "pin_agent_operating_policy",
+        "pin_grant_operating_policy",
+    }
     check('runtime execution is limited to the named application operations and excludes private pin/trigger helpers',
           set(query(f"{functions} AND prosecdef;").split(',')) == public_operations | private_definers
           and set(query(f"{functions} AND has_function_privilege('preview_runtime',oid,'EXECUTE');").split(',')) == public_operations)

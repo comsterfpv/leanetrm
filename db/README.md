@@ -33,6 +33,17 @@ Recent schema groups and their contracts:
   assistant settings for all pages and for each page as immutable versions, pins every
   scope's version to each turn at ask and adds them to the worker's start answer.
   Saving needs `ManageAssistantPrompts`; nothing is seeded (D549).
+- [0524](migrations/0524_assistant_panel_scopes.sql) retires string-patched
+  `assistant.is_prompt_page(text)`, single-row `assistant.turn_prompt_pins` and
+  the superseded `start_turn` wrapper chain in favor of the relational
+  `assistant.prompt_panel_scopes(panel_kind, module_code)` catalog (58 panel
+  kinds, forced RLS, immutable), `pg_dump`-safe `SECURITY DEFINER`
+  `scope_check` triggers on `page_prompt_versions`/`page_setting_versions`,
+  unified multi-scope `assistant.turn_instruction_pins`, canonical composite
+  `page_report` validation (`turns_v24`, 1–6 panels, ≤ 12,288 bytes), and an
+  explicit 18,000-character combined open-panel prompt budget enforced at
+  admission (D559, D541). Refuses upgrade while any earlier-runtime turn is
+  unfinished; finished earlier turns remain as recorded.
 - [0523](migrations/0523_presentation_perspectives.sql) adds account-owned
   **Desk perspectives** (`presentation.perspectives`,
   `presentation.perspective_selection` and immutable

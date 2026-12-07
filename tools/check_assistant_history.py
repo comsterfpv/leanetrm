@@ -117,7 +117,7 @@ def run_checks(ask, check, owner, trader, agent, query, stamp):
           all(m['answerTruncated'] and len(m['answerExcerpt']) == 500 and page_phrase in m['answerExcerpt'] for m in first['matches']))
 
     # A history hit carries its original authority into the searching turn. Removing that right must hide both.
-    private, _, _ = ask([('read_current_page', {})], question=phrase + ' restricted administration', operational=True)
+    private, _, _ = ask([("read_current_page", {"panelId": None})], question=phrase + " restricted administration", operational=True)
     retained, results, _ = ask(request)
     check('authorized history includes original context and clearly bounded excerpts',
           any(m['turnId'] == private['id'] and m['context']['mode'] == 'operational' for m in results[0]['matches'])

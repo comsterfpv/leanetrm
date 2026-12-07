@@ -24,8 +24,15 @@ static class RuntimeSet
     // turns_v21 adds the lifecycle workspace over product-native actions and exact-request approval (D401).
     // turns_v22 acquires financial context only on an explicit tool request and uses installation-owned guidance.
     // turns_v23 adds opt-in personal chat-history search, which follows the person's saved preference (D427).
-    public const string Turns="turns_v23";
-    // A question, in characters, so an ask's body stays under 32 KB at four bytes each beside its page report of 8 KiB.
+    // turns_v24 adopts panel-scoped prompt governance, canonical composite page_report (1..6 mounted panels),
+    // multi-panel tool dispatch, and an explicit 18,000-character combined panel-prompt budget (D559).
+    public const string Turns="turns_v24";
+    // Composite page_report bounds: at most 6 mounted panels and 12 KiB JSON so an ask stays under the 32 KiB body limit
+    // beside a 4,000-character UTF-8 question, and at most 18,000 combined characters of pinned panel guidance (D559).
+    public const int MaxMountedPanels=6;
+    public const int PageReportBytes=12288;
+    public const int PanelPromptBudget=18000;
+    // A question, in characters, so an ask's body stays under 32 KB at four bytes each beside its composite page report of 12 KiB.
     public const int QuestionLength=4000;
     // The turns a workspace runs at once.
     // Above every ordinary request deadline a host may select (ProcessLimits), so admission never takes an ask still pinning

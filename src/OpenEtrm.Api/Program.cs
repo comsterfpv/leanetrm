@@ -475,9 +475,9 @@ const string malformed="The request is incomplete or malformed.";
     PostgresException p when p.SqlState=="P0001" && p.MessageText=="grant_unknown" => (404,p.MessageText,AgentGrants.Refusal(p.MessageText)),
     PostgresException p when p.SqlState=="P0001" && p.MessageText=="grant_conflict" => (409,p.MessageText,AgentGrants.Refusal(p.MessageText)),
     PostgresException p when p.SqlState=="P0001" && p.MessageText=="grant_input" => (422,p.MessageText,AgentGrants.Refusal(p.MessageText)),
-    PostgresException p when p.SqlState=="P0001" && p.MessageText is "turn_input" or "question_too_long" => (422,p.MessageText,AgentTurns.Refusal(p.MessageText)),
+    PostgresException p when p.SqlState=="P0001" && p.MessageText is "turn_input" or "question_too_long" or "page_report_invalid" => (422,p.MessageText,AgentTurns.Refusal(p.MessageText)),
     PostgresException p when p.SqlState=="P0001" && p.MessageText is "turn_conflict" or "conversation_agent_mismatch"
-        or "access_changed" => (409,p.MessageText,AgentTurns.Refusal(p.MessageText)),
+        or "access_changed" or "panel_prompt_budget_exceeded" => (409,p.MessageText,AgentTurns.Refusal(p.MessageText)),
     PostgresException p when p.SqlState=="P0001" && p.MessageText is "conversation_not_found" or "turn_not_found" => (404,p.MessageText,AgentTurns.Refusal(p.MessageText)),
     PostgresException p when p.SqlState=="P0001" && p.MessageText=="grant_required" => (403,p.MessageText,AgentTurns.Refusal(p.MessageText)),
     PostgresException p when p.SqlState=="P0001" && p.MessageText is "model_admin_input" or "model_identifier_invalid" or "currency_unavailable" or "parameter_required"
@@ -3786,7 +3786,7 @@ api.MapPost("/assistant/grants/revoke",(HttpContext c,RevokeRequest body)=>Grant
 var agentTurns=new AgentTurns(database,turnScope,agentWorker,turnWorker,new AgentTools(database,marketReads,scheduleReads,partyReads,tradeReads,app.Logger){Workspace=assistantWorkspace});
 async Task<(string Mode,Guid? Retained,InputFrame? Frame)> KnowledgeAsync(PreviewSession session,AskKnowledge? knowledge,JsonElement report,CancellationToken ct)
 {
-    var page=report.GetProperty("page").GetString()!;
+    var composite=PageReports.Composite(report);
     var businessDate=PageReports.BusinessDate(report);
     var selected=session.MarketContext?.ContextId;
     var (mode,retained)=knowledge switch
@@ -3797,13 +3797,14 @@ async Task<(string Mode,Guid? Retained,InputFrame? Frame)> KnowledgeAsync(Previe
     };
     var header=knowledge.FrameId is {} chosen?HeaderFrame(session,chosen):null;
     if(header is not null&&header.ContextId!=retained)throw PinnedContext.Missing();
-    if(page=="facility_quantities")
+    var hasUndatedFacility=composite.Panels.Any(p=>p.Kind=="facility_quantities"&&p.BusinessDate is null);
+    if(hasUndatedFacility||businessDate is not null)
     {
-        if(header is not null||businessDate is null||mode=="retained"&&session.MarketContext!.EffectiveOn!=businessDate.Value.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture))throw PinnedContext.Missing();
+        if(hasUndatedFacility||header is not null||businessDate is null||mode=="retained"&&session.MarketContext!.EffectiveOn!=businessDate.Value.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture))throw PinnedContext.Missing();
         return(mode,retained,null);
     }
     var frame=header is null?null:await FrameAsync(session,header.Id,ct);
-    return mode=="current"&&frame is null&&PageReports.Operational(page)?("operational",null,null):(mode,retained,frame);
+    return mode=="current"&&frame is null&&PageReports.Operational(report)?("operational",null,null):(mode,retained,frame);
 }
 api.MapPost("/assistant/turns/ask",(HttpContext c,AskRequest body)=>Locked(c,async session=>
 {

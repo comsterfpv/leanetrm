@@ -15,11 +15,13 @@ def run_checks(ask, check, admin, owner, trader, tracker):
         return admin.call('settings/issue-reports', {'operationId': str(uuid4()), 'expectedVersion': expected, 'mode': mode, 'dailyLimit': limit})
 
     policy(0, 'review_required', 5)
-    _, results, _ = ask([('discover_page_operations', {'page': 'issue_reports', 'operation': None})], operational=True)
-    found = {operation['id']: operation for operation in results[0]['operations']}
-    check('issue reports are discoverable from any page as one read and one command that needs the person\'s approval',
-          list(found) == [READ, SUBMIT] and found[READ]['effect'] == 'read_or_preview' and found[SUBMIT]['effect'] == 'requires_user_approval')
-    _, results, _ = ask([('discover_page_operations', {'page': 'issue_reports', 'operation': SUBMIT})], operational=True)
+    _, results, _ = ask([("discover_page_operations", {"page": "issue_reports", "panelId": None, "operation": None})], operational=True)
+    found = {operation["id"]: operation for operation in results[0]["operations"]}
+    check(
+        "issue reports are discoverable from any page as one read and one command that needs the person's approval",
+        list(found) == [READ, SUBMIT] and found[READ]["effect"] == "read_or_preview" and found[SUBMIT]["effect"] == "requires_user_approval",
+    )
+    _, results, _ = ask([("discover_page_operations", {"page": "issue_reports", "panelId": None, "operation": SUBMIT})], operational=True)
     contract = results[0]['operations'][0]['input']['body']
     check('the command\'s contract is the ordinary request: a kind, a title and a body, and no repository',
           contract['contract'] == 'SubmitIssueReportRequest' and sorted(contract['properties']) == ['body', 'kind', 'operationId', 'title'] and contract['additionalProperties'] is False)

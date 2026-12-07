@@ -1589,21 +1589,33 @@ D427 additionally saves the human's personal chat-history search opt-in here.
 Turn admission reads and pins that choice on the server; it cannot grant another
 person's data or replace current user/agent authority.
 
-D545 (Phase 1, implemented in this revision; deployment qualification remains separate) adds account-owned
+D545 (Phase 1, merged; deployment qualification remains separate) adds account-owned
 **Desk perspectives** (`0523_presentation_perspectives.sql`) strictly inside one
 `security.workspace` — never as a replacement for tenant/workspace isolation.
 A perspective selects built-in permission-filtered desk presets (`All`,
-`Power & ISO`, `Gas`, `Crude`, `LNG`, `Risk & Settlements`) or personal
-sidebar groupings, pinned saved Blotter views, `schedulingDesk` and landing
-view, enforced with forced row-level security (`security.perspective_identity()`),
-D79 layout purity and D238 request-id replay. Inside `All`, `Scheduling` retains
-D461's desk switcher (`Gas | Power | Crude | LNG`). The workspace AI assistant
-can inspect permitted pages (`perspectives.catalog_v1`) and propose
-human-approved saves or switches (`perspectives.save_v1`,
-`perspectives.select_v1`) with a backend-validated plain-language preview.
-Phases 2–3 (panel-scoped assistant prompt cutover, composite `page_report`,
-composed multi-pane docks, selection channels and shared templates) remain
-proposed in
+`Power & ISO` including `iso-auctions`, `Gas`, `Crude`, `LNG`, and
+`Risk & Settlements` including `fx-markets`) or personal sidebar groupings,
+pinned saved Blotter views, `schedulingDesk` and landing view, enforced with
+forced row-level security (`security.perspective_identity()`), D79 layout purity
+and D238 request-id replay. Inside `All`, `Scheduling` retains D461's desk
+switcher (`Gas | Power | Crude | LNG`). The workspace AI assistant can inspect
+permitted pages (`perspectives.catalog_v1`) and propose human-approved saves or
+switches (`perspectives.save_v1`, `perspectives.select_v1`) with a
+backend-validated plain-language preview.
+
+D559 (Phase 2A, implemented on PR branch; deployment qualification remains
+separate) completes the panel-scoped assistant cutover (`0524_assistant_panel_scopes.sql`,
+runtime `turns_v24`): `assistant.prompt_panel_scopes(panel_kind, module_code)`
+replaces string-patched `assistant.is_prompt_page(text)`, unified
+`assistant.turn_instruction_pins` replaces single-row `assistant.turn_prompt_pins`
+with an explicit 18,000-character combined open-panel prompt budget at admission,
+canonical composite `page_report` (`panels[]` + `focusedPanelId`, 1–6 panels,
+≤ 12,288 bytes) replaces flat page reports without dual readers (D541), and
+`read_current_page`, `read_page_digest` and `discover_page_operations` support
+explicit `panelId` / `"mounted"` targeting with independent per-panel
+authorization and `PageSettings` (D549) isolation. Phases 2B–3 (composed
+multi-pane docks, typed selection channels and workspace-shared read-only
+templates) remain proposed in
 [desk perspectives and skins](superpowers/specs/2026-12-06-desk-perspectives-and-skins-design.md).
 
 Modules have explicit contracts. The domain and numerical core do not depend on

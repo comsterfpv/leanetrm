@@ -19,7 +19,8 @@ import type {NewProduct} from './new-trade.js';
 export type BlotterLayoutShown={pane:{details:boolean;charts:boolean};poppedOut:boolean};
 export type PivotCellFocus={keys:Record<string,unknown>;measure:string};
 export type PageFocus={tradeIds:string[];pivotCell:PivotCellFocus|null};
-export type PageReport={page:string;selection:Record<string,unknown>;layout?:BlotterLayoutShown;view?:BlotterDigestView;focus?:PageFocus;businessDate?:string};
+export type PanelReport={panelId:string;kind:string;selection:Record<string,unknown>;layout?:BlotterLayoutShown;view?:BlotterDigestView;focus?:PageFocus;businessDate?:string};
+export type PageReport={panels:PanelReport[];focusedPanelId:string};
 export type BlotterDigestView=BlotterSelection&{primaryMeasure:string|null};
 export type BlotterSelection={mode:'trades'|'pivot';bookIds:string[];portfolioIds:string[];groupBy:string[];measures:string[]};
 export type TradeShown={tradeId:string;instrumentType:TradingInstrumentType;revision:number;reference:string};
@@ -46,6 +47,11 @@ export type PageContext={mode:'current';frameId:string|null;frameLabel:string|nu
   |{mode:'retained';contextId:string;effectiveOn:string;knownAtLabel:string;frameId:string|null;frameLabel:string|null}|{mode:'unapplied'};
 
 export const inconsistent=()=>Error('The assistant’s page is inconsistent. Reload it.');
+export function focusedPanel(report:PageReport):PanelReport{
+  const panel=report.panels.find(p=>p.panelId===report.focusedPanelId);
+  if(!panel)throw inconsistent();
+  return panel;
+}
 const unsupported:Record<string,string>={'rec-inventory':'rec_inventory','physical-power':'physical_power',facilities:'facility_quantities',dashboard:'dashboard','crude-setup':'crude_setup','gas-setup':'gas_setup','iso-markets':'iso_markets','iso-auctions':'iso_auctions',gas:'physical_gas',crude:'physical_crude',delivery:'delivery_prices','interval-series':'interval_series',
   'interval-curves':'interval_curves','curve-marks':'curve_marks','vol-surfaces':'vol_surfaces',options:'options',admin:'users_access',ai:'settings_ai'};
 // Pages the assistant reads but Navigate does not open (D250).
@@ -56,54 +62,56 @@ export const facilityReportSection=(page:string)=>(Object.keys(facilityPages) as
 
 // The page a trade being entered is reported as: one id per product, and one while none is chosen. The assistant reads none of them.
 const entryPages={rec:'blotter_new_rec',none:'blotter_new_trade',futures:'blotter_new_future',swaps:'blotter_new_swap',ppa:'blotter_new_ppa',gas:'blotter_new_gas','gas-locations':'blotter_new_gas',transport:'blotter_new_transport','park-loan':'blotter_new_park_loan',crude:'blotter_new_crude',lng:'blotter_new_lng',options:'blotter_new_option',toll:'blotter_new_heat_rate_call',storage:'blotter_new_gas_storage'} as const;
-// The report an ask sends: a read page's selection is its read tool's input for the view the page shows; any other
-// page's is empty. Blotter trade rows name no grouping, which the Blotter keeps for when its totals are shown again. What the
-// Blotter's panel holds comes first, its risk report, a new trade or a position; then its trade rows under the Risk lens, whose
-// risk results the assistant does not read (D222), or the rows and totals it reads.
-export function pageReport(state:PageState):PageReport{
+
+function singlePanel(state:PageState):Omit<PanelReport,'panelId'>{
   switch(state.page){
-    case 'lifecycle':return {page:'lifecycle',selection:{}};
-    case 'physical-operations':return {page:'physical_operations',...(state.businessDate?{businessDate:state.businessDate}:{}),selection:{...(state.desk?{desk:state.desk}:{}),...state.physical}};
-    case 'facilities':return state.facilitySection&&state.facilitySection!=='quantities'?{page:facilityPages[state.facilitySection],selection:{}}:
-      {page:'facility_quantities',selection:state.businessDate?{ledgerId:state.facilityLedger??null}:{},...(state.businessDate?{businessDate:state.businessDate}:{})};
-    case 'curve-definitions':return {page:'curve_definitions',selection:{}};
-    case 'vol-surface-definitions':return {page:'vol_surface_definitions',selection:{}};
+    case 'lifecycle':return {kind:'lifecycle',selection:{}};
+    case 'physical-operations':return {kind:'physical_operations',...(state.businessDate?{businessDate:state.businessDate}:{}),selection:{...(state.desk?{desk:state.desk}:{}),...state.physical}};
+    case 'facilities':return state.facilitySection&&state.facilitySection!=='quantities'?{kind:facilityPages[state.facilitySection],selection:{}}:
+      {kind:'facility_quantities',selection:state.businessDate?{ledgerId:state.facilityLedger??null}:{},...(state.businessDate?{businessDate:state.businessDate}:{})};
+    case 'curve-definitions':return {kind:'curve_definitions',selection:{}};
+    case 'vol-surface-definitions':return {kind:'vol_surface_definitions',selection:{}};
     // Risk names the view it shows, and Reports the retained report open there (D392), P&L explain the saved report it shows (D536).
-    case 'risk':return {page:'risk_jobs',selection:{view:riskReportViews[state.view],...((state.view==='risk'||state.view==='risk-pnl')&&state.assistant?state.assistant:{})}};
-    case 'market':return {page:'curves',selection:state.curve===null?{view:'curves',curve:null}:{view:state.tab==='inputs'?'observations':'curve',curve:state.curve}};
-    case 'power':return {page:'power_tous',selection:{view:state.frame?'power_hours':'tou_products'}};
+    case 'risk':return {kind:'risk_jobs',selection:{view:riskReportViews[state.view],...((state.view==='risk'||state.view==='risk-pnl')&&state.assistant?state.assistant:{})}};
+    case 'market':return {kind:'curves',selection:state.curve===null?{view:'curves',curve:null}:{view:state.tab==='inputs'?'observations':'curve',curve:state.curve}};
+    case 'power':return {kind:'power_tous',selection:{view:state.frame?'power_hours':'tou_products'}};
     // Contract pricing and Publications have no assistant read contract; the panel stays unavailable on those views.
     case 'configuration':throw inconsistent();
     // Curve builder names the saved curve it has open, if any, and whether it holds unsaved edits, which the assistant does not save over (D260).
-    case 'custom-curves':return {page:'custom_curves',selection:{curve:state.curve,unsaved:state.unsaved}};
-    case 'schedules':return state.scheduleView==='contracts'?{page:'contract_definitions',selection:{view:'contract_definitions',curve:null}}:{page:'schedules',selection:{view:'library'}};
-    case 'reference':return {page:'reference_data',selection:{table:state.table,search:state.search}};
-    case 'parties':return {page:'parties',selection:{kind:state.kind}};
+    case 'custom-curves':return {kind:'custom_curves',selection:{curve:state.curve,unsaved:state.unsaved}};
+    case 'schedules':return state.scheduleView==='contracts'?{kind:'contract_definitions',selection:{view:'contract_definitions',curve:null}}:{kind:'schedules',selection:{view:'library'}};
+    case 'reference':return {kind:'reference_data',selection:{table:state.table,search:state.search}};
+    case 'parties':return {kind:'parties',selection:{kind:state.kind}};
     // An inspected PPA is the Blotter's trade view of it; a listed book is its PPA trades. Before either there is no
     // book to report, which Looking at says, and nothing is asked from.
-    case 'ppa':return {page:'ppa',selection:state.trade?{view:'trade',...noBlotter,bookIds:null,tradeId:state.trade.tradeId,instrumentType:'ppa',revision:state.trade.revision}
+    case 'ppa':return {kind:'ppa',selection:state.trade?{view:'trade',...noBlotter,bookIds:null,tradeId:state.trade.tradeId,instrumentType:'ppa',revision:state.trade.revision}
       :{view:'ppa_book',...noBlotter,bookIds:state.book?[state.book]:[],tradeId:null,instrumentType:null,revision:null}};
     // The page's own directory also lists jobs others own for a job manager, which the assistant does not read, so the list it
     // reports is always the first page of the person's own jobs.
-    case 'jobs':return {page:'jobs',selection:state.job?{view:'history',job:state.job,page:null,before:null}:{view:'jobs',job:null,page:0,before:null}};
+    case 'jobs':return {kind:'jobs',selection:state.job?{view:'history',job:state.job,page:null,before:null}:{view:'jobs',job:null,page:0,before:null}};
     case 'futures':{
       const layout:BlotterLayoutShown={pane:{...state.pane},poppedOut:state.poppedOut};
       const pointers={...(state.digestView?{view:cloneRead(state.digestView)}:{}),...(state.focus?{focus:cloneRead(state.focus)}:{})};
-      if(state.risk)return {page:'blotter_risk',selection:state.assistant??{},layout,...pointers};
-      if(state.entry)return {page:entryPages[state.entry.product??'none'],selection:state.entry.product==='rec'?{}:state.assistant??{},layout,...pointers};
-      if(!state.trade&&state.lens==='risk')return {page:'blotter_risk_lens',selection:state.assistant??{},layout,...pointers};
+      if(state.risk)return {kind:'blotter_risk',selection:state.assistant??{},layout,...pointers};
+      if(state.entry)return {kind:entryPages[state.entry.product??'none'],selection:state.entry.product==='rec'?{}:state.assistant??{},layout,...pointers};
+      if(!state.trade&&state.lens==='risk')return {kind:'blotter_risk_lens',selection:state.assistant??{},layout,...pointers};
       const t=state.trade,v=state.view,pivot=v.mode==='pivot';
-      if(t?.instrumentType==='operating_right'||t?.instrumentType==='rec_forward')return {page:t.instrumentType==='operating_right'?'blotter_operating_right':'blotter_rec_forward',selection:{},layout,...pointers};
-      return {page:'blotter',layout,...pointers,selection:t?{view:'trade',mode:null,bookIds:null,portfolioIds:null,groupBy:null,measures:null,tradeId:t.tradeId,instrumentType:t.instrumentType,revision:t.revision}
+      if(t?.instrumentType==='operating_right'||t?.instrumentType==='rec_forward')return {kind:t.instrumentType==='operating_right'?'blotter_operating_right':'blotter_rec_forward',selection:{},layout,...pointers};
+      return {kind:'blotter',layout,...pointers,selection:t?{view:'trade',mode:null,bookIds:null,portfolioIds:null,groupBy:null,measures:null,tradeId:t.tradeId,instrumentType:t.instrumentType,revision:t.revision}
         :{view:'blotter',mode:v.mode,bookIds:[...v.bookIds],portfolioIds:[...v.portfolioIds],groupBy:pivot?[...v.groupBy]:[],measures:pivot?[...v.measures]:[],
           tradeId:null,instrumentType:null,revision:null}};
     }
-    default:return {page:unsupported[state.page],selection:state.assistant??{}};
+    default:return {kind:unsupported[state.page],selection:state.assistant??{}};
   }
 }
 
-// What Looking at showed, kept to compare with the page at send: the report it shows whole, the Blotter's layout too, and its context.
-export const lookingKey=({report,context}:{report:PageReport;context:PageContext})=>JSON.stringify([report.page,report.selection,report.layout??null,report.view??null,report.focus??null,context]);
+// The canonical composite report an ask sends (D559): standalone pages emit a 1-element panels array with panelId "main".
+export function pageReport(state:PageState):PageReport{
+  return {panels:[{panelId:'main',...singlePanel(state)}],focusedPanelId:'main'};
+}
+
+// What Looking at showed, kept to compare with the page at send: the composite report whole and its context.
+export const lookingKey=({report,context}:{report:PageReport;context:PageContext})=>JSON.stringify([report.panels,report.focusedPanelId,context]);
 
 // The selection an ask retains. A financial tool validates any frame it requires when requested.
 export function askKnowledge(context:PageContext){
@@ -120,14 +128,14 @@ const pageNames:Record<string,string>={lifecycle:'Lifecycle',physical_operations
 export const reportedPages:readonly string[]=Object.freeze(Object.keys(pageNames));
 const dimensions:Record<string,string>={portfolio:'portfolio',book:'book',market:'market',contract:'contract',instrumentType:'instrument type',commodity:'commodity'};
 const counted=(n:number,noun:string)=>`${n} ${noun}${n===1?'':'s'}`;
-const unreadTrade=(report:PageReport)=>report.page==='blotter'&&report.selection.view==='trade'&&(report.selection.instrumentType==='physical_gas_park_loan'||report.selection.instrumentType==='physical_gas_park_custody'||report.selection.instrumentType==='physical_gas_transport');
+const unreadTrade=(panel:PanelReport)=>panel.kind==='blotter'&&panel.selection.view==='trade'&&(panel.selection.instrumentType==='physical_gas_park_loan'||panel.selection.instrumentType==='physical_gas_park_custody'||panel.selection.instrumentType==='physical_gas_transport');
 const joined=(names:string[])=>names.length>1?`${names.slice(0,-1).join(', ')} and ${names.at(-1)}`:names[0];
 export type Names={curve:(code:string)=>string;table:(code:string)=>string};
 
 const unsent='The assistant can inspect available terms, preview explicit drafts and prepare changes for your authorization.';
-function shows(report:PageReport,names:Names,trade?:string){
-  const s=report.selection;
-  switch(report.page){
+function shows(panel:PanelReport,names:Names,trade?:string){
+  const s=panel.selection;
+  switch(panel.kind){
     case 'curves':return s.view==='curves'?'Curve directory':`${s.view==='observations'?'Inputs':'Prices'} of ${names.curve(String(s.curve))}`;
     case 'contract_definitions':return 'Contract date definitions';
     case 'custom_curves':return 'Published curve ingredients and saved curve library. Unsaved edits are not sent.';
@@ -136,7 +144,7 @@ function shows(report:PageReport,names:Names,trade?:string){
     case 'reference_data':return s.table===''?'No table is shown yet':names.table(String(s.table))+(s.search?` · rows matching “${s.search}”`:'');
     case 'parties':return s.kind==='legal_entity'?'Legal entities':'Counterparties';
     case 'blotter':{
-      if(s.view==='trade'){if(!trade)throw inconsistent();return `Trade ${trade}, revision ${s.revision}`+(unreadTrade(report)?'. The assistant does not read this trade.':'');}
+      if(s.view==='trade'){if(!trade)throw inconsistent();return `Trade ${trade}, revision ${s.revision}`+(unreadTrade(panel)?'. The assistant does not read this trade.':'');}
       const books=(s.bookIds as string[]).length,portfolios=(s.portfolioIds as string[]).length;
       const scope=books||portfolios?[books?counted(books,'book'):'',portfolios?counted(portfolios,'portfolio'):''].filter(Boolean).join(', '):'every book you can read';
       return `${s.mode==='pivot'?`Totals by ${joined((s.groupBy as string[]).map(d=>dimensions[d]))}`:'Trade rows'} · ${scope}`;
@@ -174,7 +182,7 @@ function shows(report:PageReport,names:Names,trade?:string){
     case 'gas_setup':case 'crude_setup':return 'Published delivery setup and field definitions in the header context. Unsaved edits are not sent.';
     case 'facility_quantities':return 'Facility quantities and allocations at the header operating date and knowledge cutoff. Unsaved edits are not sent.';
     case 'risk_jobs':return (s.operation?s.view==='pnl_explain'?'The saved P&L report open here · ':'The retained report open here · ':'')+'Authorized page operations, reads and previews. Changes require your authorization.';
-    default:return readPages.includes(report.page)?'Authorized page operations, reads and previews. Changes require your authorization.':'The assistant does not read this page.';
+    default:return readPages.includes(panel.kind)?'Authorized page operations, reads and previews. Changes require your authorization.':'The assistant does not read this page.';
   }
 }
 function contextLine(context:PageContext){
@@ -187,19 +195,21 @@ function contextLine(context:PageContext){
 const layoutLine=({pane,poppedOut}:BlotterLayoutShown)=>
   [`Details ${pane.details?'open':'closed'}`,`Charts ${pane.charts?'open':'closed'}`,poppedOut?'Pop-out window':'Main window'].join(' · ');
 // The Risk view a report names, as its sidebar names it.
-function riskViewName(report:PageReport){
-  const view=riskViews.find(v=>riskReportViews[v]===report.selection.view);
+function riskViewName(panel:PanelReport){
+  const view=riskViews.find(v=>riskReportViews[v]===panel.selection.view);
   if(!view)throw inconsistent();
   return riskViewNames[view];
 }
-// Looking at: the page, what it shows, the Blotter's layout where it reports one, and the context the next question will pin, or that the
-// page is not read.
+// Looking at: the focused panel, what it shows, the Blotter's layout where it reports one, and the context the next
+// question will pin, or that the panel is not read.
 export function lookingAt(report:PageReport,context:PageContext,names:Names,extra:{trade?:string}={}){
-  if(!Object.hasOwn(pageNames,report.page))throw inconsistent();
+  const panel=focusedPanel(report);
+  if(!Object.hasOwn(pageNames,panel.kind))throw inconsistent();
   // A page whose report names no selection yet, Reference data before it shows a table or PPA bookings before it lists a
   // book, has nothing to be asked from.
-  const named=!(report.page==='reference_data'&&report.selection.table===''||report.page==='ppa'&&report.selection.view==='ppa_book'&&!(report.selection.bookIds as string[]).length);
-  return {page:report.page==='risk_jobs'?`${pageNames.risk_jobs} · ${riskViewName(report)}`:pageNames[report.page],shows:shows(report,names,extra.trade)+(report.focus?.tradeIds.length?` · ${counted(report.focus.tradeIds.length,'selected position')}`:report.focus?.pivotCell?' · Selected pivot cell':''),...(report.layout?{layout:layoutLine(report.layout)}:{}),context:contextLine(context),supported:!unreadTrade(report)&&(readPages.includes(report.page)||unopened.includes(report.page)),
+  const named=report.panels.every(p=>!(p.kind==='reference_data'&&p.selection.table===''||p.kind==='ppa'&&p.selection.view==='ppa_book'&&!(p.selection.bookIds as string[]).length));
+  const others=report.panels.length>1?` · ${counted(report.panels.length,'open panel')}`:'';
+  return {page:panel.kind==='risk_jobs'?`${pageNames.risk_jobs} · ${riskViewName(panel)}`:pageNames[panel.kind],shows:shows(panel,names,extra.trade)+(panel.focus?.tradeIds.length?` · ${counted(panel.focus.tradeIds.length,'selected position')}`:panel.focus?.pivotCell?' · Selected pivot cell':'')+others,...(panel.layout?{layout:layoutLine(panel.layout)}:{}),context:contextLine(context),supported:!unreadTrade(panel)&&(readPages.includes(panel.kind)||unopened.includes(panel.kind)),
     askable:named&&askKnowledge(context)!==undefined};
 }
 
@@ -236,6 +246,7 @@ const toolNames:Record<string,string>={present_walkthrough:'Present walkthrough'
   search_chat_history:'Search your earlier chats',read_workspace_page:'Read workspace page',discover_page_operations:'Inspect available operations',read_page_operation:'Read or preview page data',propose_page_action:'Prepare change for authorization'};
 const reasons:Record<string,string>={walkthrough_plan_invalid:'the plan names an unavailable step, page or target',walkthrough_fill_requires_explicit_terms:'state the exact unsaved ticket terms in a new ask',tool_arguments_invalid:'the request was not one this tool accepts',result_too_large:'the result was larger than one read returns',
   page_not_supported:'the assistant does not read the page you asked from',tool_not_enabled:'this agent does not read the page you asked from',
+  page_setting_denied:'workspace settings do not allow this on that panel',
   page_selection_unavailable:'what the page showed is not available in the pinned context',snapshot_missing:'it needs an As of date, and none was chosen',
   power_historical:'a historical view does not read current definitions',access_denied:'the agent’s access does not cover it',
   missing_curve:'that curve is not in the pinned market data',missing_observation:'market data it needs is missing',blotter_view:'that Blotter view is not available',
@@ -316,6 +327,7 @@ const messages:Record<string,string>={turn_active:'Wait for your current answer 
     +'conversation, or ask an administrator to restore the agent\'s access.',
   context_required:'Ask over the knowledge the page shows: working data, or the selected historical view.',
   snapshot_missing:'Choose an As of date to ask about working data.',page_report_invalid:'The page could not say what it shows. Reload it and ask again.',
+  panel_prompt_budget_exceeded:'The combined assistant guidance for the open panels exceeds the limit. Shorten a panel prompt or open fewer panels.',
   agent_runtime_unavailable:'The assistant is not running right now. Try again shortly.',
   agent_not_allowed:'This agent version is not one you may use. Choose another agent.',agent_retired:'This agent is retired. Choose another agent.',
   grant_permission_missing:'You lack a permission this agent version’s tools need.',access_denied:'Your current access cannot use the assistant.',
@@ -327,9 +339,25 @@ const messages:Record<string,string>={turn_active:'Wait for your current answer 
 export const panelMessage=(code:string|undefined)=>code!==undefined&&Object.hasOwn(messages,code)?messages[code]:undefined;
 
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const panelIdPattern=/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 export const isUuid=(value:unknown):value is string=>typeof value==='string'&&uuid.test(value);
 const exact=(value:unknown,names:string[])=>!!value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length===names.length
   &&names.every(n=>Object.hasOwn(value,n));
+export function validCompositeReport(report:unknown){
+  if(!exact(report,['panels','focusedPanelId']))return false;
+  const r=report as {panels:unknown;focusedPanelId:unknown};
+  if(!Array.isArray(r.panels)||r.panels.length<1||r.panels.length>6||typeof r.focusedPanelId!=='string'||!panelIdPattern.test(r.focusedPanelId))return false;
+  const seen=new Set<string>();
+  for(const item of r.panels){
+    if(!exact(item,['panelId','kind','selection',...['layout','view','focus','businessDate'].filter(key=>Object.hasOwn((item??{}) as object,key))]))return false;
+    const p=item as Record<string,unknown>;
+    if(typeof p.panelId!=='string'||!panelIdPattern.test(p.panelId)||seen.has(p.panelId)
+      ||typeof p.kind!=='string'||p.kind.length<1||p.kind.length>64||/[\u0000-\u001f\u007f-\u009f]/.test(p.kind)
+      ||!p.selection||typeof p.selection!=='object'||Array.isArray(p.selection))return false;
+    seen.add(p.panelId);
+  }
+  return seen.has(r.focusedPanelId);
+}
 // An ask kept in this tab's storage, read back only in the exact form the panel stores it, as a request whose outcome is
 // unknown: Retry sends it as it was first sent, and the server answers a repeat as it answered the original.
 export function keptAsk(stored:string|null){
@@ -338,7 +366,7 @@ export function keptAsk(stored:string|null){
     if(!exact(v,['operationId','path','body'])||!isUuid(v.operationId)||v.path!=='assistant/turns/ask'
       ||!exact(b,['conversationId','agentId','version','question','pageReport','knowledge'])||b.conversationId!==null&&!isUuid(b.conversationId)
       ||!isUuid(b.agentId)||!Number.isSafeInteger(b.version)||b.version<1||typeof b.question!=='string'||!b.question.trim()
-      ||!exact(b.pageReport,['page','selection',...['layout','view','focus','businessDate'].filter(key=>Object.hasOwn(b.pageReport??{},key))])||!exact(k,['mode','contextId','frameId']))return undefined;
+      ||!validCompositeReport(b.pageReport)||!exact(k,['mode','contextId','frameId']))return undefined;
     return {operationId:v.operationId as string,path:v.path as string,body:b as Record<string,unknown>,uncertain:true};
   }catch{return undefined;/* Invalid browser state keeps no request. */}
 }

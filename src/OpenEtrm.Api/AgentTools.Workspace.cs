@@ -4,18 +4,18 @@ using System.Text.Json.Nodes;
 
 namespace OpenEtrm.Api;
 
-sealed record WorkspaceArguments(string Kind,string? Page,string? Operation,JsonElement? Input):ToolArguments;
+sealed record WorkspaceArguments(string Kind,string? Page,string? Operation,JsonElement? Input,string? PanelId=null):ToolArguments;
 
 public sealed partial class AgentTools
 {
     static ImmutableArray<AgentTool> WorkspaceTools=>[
         WalkthroughTool,
         Tool("read_page_digest",
-            """{"type":"object","properties":{"mode":{"type":"string","enum":["overview","controls"]}},"required":["mode"],"additionalProperties":false}""",[AssistantOperations.Permission]),
+            """{"type":"object","properties":{"mode":{"type":"string","enum":["overview","controls"]},"panelId":{"type":["string","null"],"minLength":1,"maxLength":64,"pattern":"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"}},"required":["mode","panelId"],"additionalProperties":false}""",[AssistantOperations.Permission]),
         Tool("read_workspace_page",
             """{"type":"object","properties":{"page":{"type":"string"}},"required":["page"],"additionalProperties":false}""",[AssistantOperations.Permission]),
         Tool("discover_page_operations",
-            """{"type":"object","properties":{"page":{"type":"string"},"operation":{"type":["string","null"]}},"required":["page","operation"],"additionalProperties":false}""",[AssistantOperations.Permission]),
+            """{"type":"object","properties":{"page":{"type":["string","null"],"minLength":1,"maxLength":64},"panelId":{"type":["string","null"],"minLength":1,"maxLength":64,"pattern":"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"},"operation":{"type":["string","null"],"minLength":1,"maxLength":128}},"required":["page","panelId","operation"],"additionalProperties":false}""",[AssistantOperations.Permission]),
         Tool("read_page_operation",
             OperationSchema,[AssistantOperations.Permission]),
         Tool("propose_page_action",
@@ -33,13 +33,22 @@ public sealed partial class AgentTools
     static ImmutableArray<ReadAccess> WorkspaceAccess(PreviewManifest _)=>[new("workspace_access",null,AssistantOperations.Permission)];
     static ToolCall ParseWorkspace(string tool,ToolInput members)
     {
-        if(tool is "read_workspace_page" or "discover_page_operations")
+        if(tool=="read_workspace_page")
         {
-            if(tool=="read_workspace_page")members.Exactly("page");else members.Exactly("page","operation");
+            members.Exactly("page");
             var page=members.Text("page",1,64);
-            if(!PageReports.All.Contains(page)&&!(tool=="discover_page_operations"&&page is "all" or IssueReports.Page or Perspectives.Page))throw ToolInput.Invalid();
-            var operation=tool=="discover_page_operations"&&members.Has("operation")?members.Text("operation",1,128):null;
-            return new(Operations[tool=="read_workspace_page"?"workspace.page_v1":"workspace.discover_v1"],new WorkspaceArguments(tool,page,operation,null));
+            if(!PageReports.All.Contains(page))throw ToolInput.Invalid();
+            return new(Operations["workspace.page_v1"],new WorkspaceArguments(tool,page,null,null));
+        }
+        if(tool=="discover_page_operations")
+        {
+            members.Exactly("page","panelId","operation");
+            var page=members.Has("page")?members.Text("page",1,64):null;
+            var panelId=members.Has("panelId")?members.Text("panelId",1,64,PageReports.PanelIdPattern()):null;
+            if(page is not null&&panelId is not null)throw ToolInput.Invalid();
+            if(page is not null&&!PageReports.All.Contains(page)&&page is not ("all" or "mounted" or IssueReports.Page or Perspectives.Page))throw ToolInput.Invalid();
+            var operation=members.Has("operation")?members.Text("operation",1,128):null;
+            return new(Operations["workspace.discover_v1"],new WorkspaceArguments(tool,page,operation,null,panelId));
         }
         members.Exactly("operation","inputJson");
         var id=members.Text("operation",1,128);
@@ -65,23 +74,34 @@ public sealed partial class AgentTools
                 var read=await workspace.Read(turn,arguments.Operation!,arguments.Input!.Value,ct,parts:true);value=read.Value;
                 access=[..access.Concat(read.Access).Distinct()];
             }
+            else if(arguments.Kind=="discover_page_operations"&&arguments.Page=="mounted")
+            {
+                value=await workspace.DiscoverMounted(turn,arguments.Operation,ct);
+            }
             else
             {
-                value=await workspace.Discover(turn,arguments.Page!,arguments.Operation,ct);
+                var targetPage=arguments.Page??(PageReports.Panel(turn.PageReport,arguments.PanelId)??throw ToolInput.Invalid()).Kind;
+                value=await workspace.Discover(turn,targetPage,arguments.Operation,ct);
                 if(arguments.Kind=="read_workspace_page")
                 {
-                    value["page"]=arguments.Page;value["presentation"]=WalkthroughPlans.Capabilities(arguments.Page!);
-                    var observed=arguments.Page==turn.PageReport.GetProperty("page").GetString();
-                    var selection=observed?turn.PageReport.GetProperty("selection"):JsonSerializer.SerializeToElement(new{});
+                    value["page"]=targetPage;value["presentation"]=WalkthroughPlans.Capabilities(targetPage);
+                    var composite=PageReports.Composite(turn.PageReport);
+                    MountedPanel? observedPanel=arguments.PanelId is not null
+                        ?composite.Find(arguments.PanelId)
+                        :composite.Focused.Kind==targetPage
+                            ?composite.Focused
+                            :composite.Panels.Where(p=>p.Kind==targetPage).ToArray() is [var single]?single:null;
+                    var observed=observedPanel is not null&&observedPanel.Kind==targetPage;
+                    var selection=observed?observedPanel!.Selection:JsonSerializer.SerializeToElement(new{});
                     value["selection"]=JsonNode.Parse(selection.GetRawText());
                     value["pageStateSource"]=observed?"question":"unobserved";
-                    if(PageReports.SelectedRead(arguments.Page!,selection) is {} selected)
+                    if(PageReports.SelectedRead(targetPage,selection) is {} selected)
                     {
                         // The selected read is answered by its outline where it is too large, and a refusal is reported in its
                         // place, so the rest of the page stays readable.
                         try
                         {
-                            var selectedRead=await workspace.Read(turn,selected.Operation!,selected.Input!.Value,ct,parts:true);
+                            var selectedRead=await workspace.Read(turn,selected.Operation!,selected.Input!.Value,ct,parts:true,panelId:observedPanel?.PanelId);
                             value["selectedView"]=selectedRead.Value;access=[..access.Concat(selectedRead.Access).Distinct()];
                         }
                         catch(Exception e) when(e is ToolRefusal||Classify(e) is (_,ToolStepEnd.Refusal))
@@ -89,13 +109,13 @@ public sealed partial class AgentTools
                             value["selectedView"]=JsonNode.Parse(Refusal(e is ToolRefusal refused?refused.Code:Classify(e).Item1!));
                         }
                     }
-                    else if(arguments.Page=="physical_operations"&&SelectedGasDay(selection,turn.Pin) is {} gasDay)
+                    else if(targetPage=="physical_operations"&&SelectedGasDay(selection,turn.Pin) is {} gasDay)
                     {
                         // The selected gas day is read as its page reads it, under the turn's pin. A refusal is reported
                         // in place of the day, so the rest of the page stays readable.
                         try
                         {
-                            var financial=await workspace.Discover(turn,arguments.Page!,"gas.operations.read_v1",ct);
+                            var financial=await workspace.Discover(turn,targetPage,"gas.operations.read_v1",ct);
                             value["context"]=financial["context"]?.DeepClone();
                             gasDay=SelectedGasDay(selection,turn.Pin)!;
                             var dayRead=await workspace.Read(turn,"gas.operations.read_v1",JsonSerializer.SerializeToElement(gasDay),ct);
@@ -107,7 +127,7 @@ public sealed partial class AgentTools
                             value["selectedView"]=JsonNode.Parse(Refusal(code!));
                         }
                     }
-                    var directory=arguments.Page switch
+                    var directory=targetPage switch
                     {"risk_jobs"=>"portfolio.risk.jobs_v1","jobs"=>"jobs_v1","delivery_prices"=>"power-imports_v1","interval_series"=>"interval-series_v1",
                         "users_access"=>"admin_v1","gas_setup"=>"gas-setup.catalog_v1","crude_setup"=>"crude-setup.catalog_v1",
                         "facility_quantities"=>selection.TryGetProperty("ledgerId",out var ledger)&&ledger.ValueKind==JsonValueKind.String?"facilities.quantities.read_v1":"facilities.quantities.directory_v1",_=>null};
@@ -118,9 +138,9 @@ public sealed partial class AgentTools
                         var native=new JsonObject{["body"]=null,["parameters"]=new JsonObject()};
                         if(directory is "gas-setup.catalog_v1" or "crude-setup.catalog_v1")
                             native["parameters"]!["snapshotId"]=turn.Pin.RequireFrame().Id.ToString();
-                        if(arguments.Page=="facility_quantities")
+                        if(targetPage=="facility_quantities")
                         {
-                            var financial=await workspace.Discover(turn,arguments.Page!,directory,ct);
+                            var financial=await workspace.Discover(turn,targetPage,directory,ct);
                             var certificate=financial["context"]??throw new ToolRefusal("context_required");
                             value["context"]=certificate.DeepClone();
                             native["body"]=new JsonObject{["context"]=new JsonObject{["effectiveOn"]=certificate["effectiveOn"]!.DeepClone(),

@@ -24,11 +24,12 @@ existing workflows that no change touches remains planned; do not build
 duplicate commodity screens or a second demo suite.
 See [feature evidence and remote follow-up](feature-evidence.md).
 
-This revision integrates the scope of consolidation PR #531 and Desk Perspectives
-PR #532, with contiguous migrations through `0523_presentation_perspectives.sql`.
-Deployment qualification remains separate. Personal
-perspectives include the integrated FX and ISO auction pages under their existing
-market-data permission.
+This revision builds on consolidation PR #531 and Desk Perspectives Phase 1
+PR #532 with Desk Perspectives Phase 2A (D559, PR branch) and contiguous
+migrations through `0524_assistant_panel_scopes.sql`. Deployment qualification
+remains separate. Built-in desk presets include `iso-auctions` in `Power & ISO`
+and `fx-markets` in `Risk & Settlements`, and personal perspectives continue to
+include both under their existing market-data permission.
 
 Gas portfolio preparation reuses bounded composition reads within each resolved
 source, preserving exact binding revisions, retained cutoffs and per-binding
@@ -60,16 +61,19 @@ weighted minute rollover, with controlled-clock checks preserving exact
 threshold and decay expectations. Repository CI, attested release publication
 and hosted deployment retain their separate evidence gates.
 
-D545 (Phase 1, implemented and verified in this revision; deployment qualification
-remains separate): account-owned **Desk perspectives** strictly within one
-`security.workspace` (`0523_presentation_perspectives.sql`,
+D545 (Phase 1, merged PR #532) and D559 (Phase 2A, implemented on PR branch;
+deployment qualification remains separate): account-owned **Desk perspectives**
+strictly within one `security.workspace` (`0523_presentation_perspectives.sql`,
 `src/OpenEtrm.Api/Perspectives.cs`, top-of-sidebar Perspective switcher,
-personal perspective editor, pinned Blotter views, `All` preserving D461
-`#scheduling-desks`, and workspace assistant `perspectives.catalog_v1`,
-`perspectives.save_v1` and `perspectives.select_v1` with backend-validated
-plain-language review previews). Remaining in Phases 2–3: panel-scoped
-assistant prompt cutover (`assistant.prompt_panel_scopes`, multi-panel
-`assistant.turn_instruction_pins`, canonical composite `page_report`),
+built-in presets including `iso-auctions` in `Power & ISO` and `fx-markets` in
+`Risk & Settlements`, personal perspective editor, pinned Blotter views, `All`
+preserving D461 `#scheduling-desks`, and workspace assistant
+`perspectives.catalog_v1`, `perspectives.save_v1` and `perspectives.select_v1`),
+plus the panel-scoped assistant prompt and composite `page_report` cutover
+(`0524_assistant_panel_scopes.sql`, `turns_v24`, `assistant.prompt_panel_scopes`,
+unified `assistant.turn_instruction_pins`, 18,000-character open-panel prompt
+budget, `pg_dump`-safe `scope_check` triggers, and per-panel `panelId` /
+`"mounted"` tool dispatch with live D549 isolation). Remaining in Phases 2B–3:
 composed multi-pane docks with typed selection channels, and optional
 workspace-shared read-only templates; see
 [desk perspectives and skins](superpowers/specs/2026-12-06-desk-perspectives-and-skins-design.md).

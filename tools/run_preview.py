@@ -856,6 +856,16 @@ def main():
                 from check_agent_turns import check_current_runtime_upgrade
 
                 check_current_runtime_upgrade(query, migration.read_text())
+            if (
+                args.assistant_check
+                or args.assistant_runtime_check
+                or args.assistant_workspace_check
+            ) and migration.name == "0524_assistant_panel_scopes.sql":
+                from check_assistant_panel_scopes_upgrade import (
+                    run_checks as check_panel_scopes_upgrade,
+                )
+
+                check_panel_scopes_upgrade(query, migration)
             if args.check and migration.name=='0116_remove_unused_cash_rounding.sql':
                 from check_cash_rounding_retirement import run_checks as check_cash_retirement
                 check_cash_retirement(query,migration.read_text())

@@ -890,6 +890,34 @@ hosted deployment were not run locally; Slices 2–7 (FTR/CRR/TCR/TCC booking,
 valuation, risk, options/ARRs, virtuals, ISO charge-code statements, capacity/
 ancillary products, DA/RT physical schedules/IBTs) and AI assistant tools for
 the two ISO pages remain future work.
+
+## Desk perspectives — Phase 2A (D559, PR branch `feat/perspectives-phase2a-panel-prompts`)
+
+Verified locally on 7 December 2026 on Linux x86-64 with `.NET 10.0`,
+PostgreSQL 19 (disposable isolated instances), Node.js 22 and headless Chrome
+(`/usr/bin/google-chrome`), after resolving all 10 findings (3 High, 5 Medium,
+2 Low) from an independent adversarial security, authorization, temporal,
+`pg_dump`/`pg_restore` and D541 upgrade review, and re-verified after rebasing
+onto `master` (`efc2bd9`). Pending PR CI, review, merge and hosted deployment.
+
+| Check | Result |
+| --- | --- |
+| Managed builds (`src/OpenEtrm.Api`, `src/OpenEtrm.Worker`, `tests/OpenEtrm.Api.Checks`) | Passed post-rebase, 0 warnings, 0 errors |
+| Web build (`npm run build --prefix web` — `tsc && node build.mjs`) | Passed post-rebase (exit 0) |
+| `OpenEtrm.Api.Checks` (`--perspectives`, `--assistant-panels`, `--assistant-workspace`, `--assistant-prompts`, `--crude-parcels`) | All 5 suites passed post-rebase (exit 0), including built-in preset additions (`iso-auctions` in `Power & ISO`, `fx-markets` in `Risk & Settlements`), composite `page_report` / `jsonb::text` byte bounds, multi-panel `PageSettings.Offers` / `WalkthroughPlans` / `search_chat_history`, `TurnWorker.Instructions` closed/unmounted filtering, and `TurnPin.From` `ToolRefusal` handling |
+| Database login boundary profiles (`tools/check_database_login_boundaries.py --no-build`) | Passed post-fix with `track_commit_timestamp` on and off (migrations through `0524_assistant_panel_scopes.sql`) |
+| PostgreSQL 19 `pg_dump` + `psql` restore over populated panel-scoped prompts & settings | Passed post-fix (`page_prompt_versions`: 2, `page_setting_versions`: 1, `prompt_panel_scopes`: 58; post-data `scope_check` triggers restore cleanly after `prompt_panel_scopes` data) |
+| Assistant `SECURITY DEFINER` & runtime `EXECUTE` parity against `tools/check_model_providers.py` | Passed post-fix (exact match: 83 `SECURITY DEFINER` functions, 72 `openetrm_runtime` `EXECUTE` functions) |
+| Assistant workspace + Chrome browser suite (`tools/run_preview.py --no-build --assistant-workspace-check --browser-check --browser /usr/bin/google-chrome`) | Passed post-fix: pre-`0524` upgrade checks (25 pinned helpers, unfinished earlier-runtime turn drain guard, populated backfill/trigger/report reconciliation), **134/134** workspace integration checks (multi-panel prompt pinning/ordering, per-panel targeting, `discover(page="mounted"|"all")` exclusion, closed-panel prompt/budget exclusion, 18,000-char `panel_prompt_budget_exceeded` 409, mixed operating-date/frame refusal, history search, issue reports), and **48/48** owned Chrome workspace browser checks (`tests/browser/assistant-workspace.mjs`) |
+| Assistant runtime suite (`tools/run_preview.py --no-build --assistant-runtime-check`) | Passed post-fix: pre-`0494` and pre-`0524` upgrade checks, **110/110** DB turn checks, **22/22** HTTP turn checks, HTTP tool checks (`check_agent_tool_http.py`), **20/20** HTTP stream checks, **44/44** model usage checks, and 4 provider HTTP tests |
+| Physical assistant + Chrome browser suite (`tools/run_preview.py --no-build --physical-assistant-check --browser-check --browser /usr/bin/google-chrome`) | Passed post-fix: **51/51** physical assistant scenarios and **10/10** owned Chrome browser checks (`tests/browser/physical-assistant.mjs`) |
+| Assistant panel Chrome browser suite (`tools/run_preview.py --no-build --assistant-browser-check --browser /usr/bin/google-chrome`) | Passed pre-adversarial-hardening (**298/298** owned Chrome checks: 97 assistant panel + 35 pop-out Blotter + walkthrough/workspace checks); updated `assistant-pages.ts` and `assistant-walkthroughs.ts` were subsequently re-verified by the 114 targeted Chrome web tests and 48 workspace + 10 physical browser checks above |
+| Targeted real-Chrome web & unit suite (`CHROME_BIN=/usr/bin/google-chrome`: 12 touched test files — `assistant-pages`, `assistant-walkthrough`, `assistant-walkthrough-panel`, `assistant-authorization-browser`, `assistant-digest`, `assistant-browser-catalog`, `assistant-selection-browser`, `perspectives`, `perspectives-browser`, `iso-markets`, `facilities-back`, `lifecycle-model`) | **114/114** passed post-rebase, 0 failed, 0 skipped (broader pre-fix run across `web/tests/*.test.mjs` also passed 1,887 tests with 0 failures) |
+| Standalone boundary, roadmap & Python unit tests (`tools/check_standalone.py`, `tools/render_roadmap.py --check`, `tests/test_decision_numbers.py`, `tests/test_migration_identity.py`, `tests/test_check_all.py`, `tests/test_ci_impact.py`, `tests/test_feature_evidence.py`, `tests/test_feature_video.py`, `tests/test_roadmap.py`) | Passed post-rebase (`check_standalone.py` exit 0; **172/172** tests passed) |
+| Python lint & type checks (`uv run --locked ruff check`, `ruff format --check`, `ty check --output-format concise`) | Passed post-rebase: 0 findings on new `tools/check_assistant_panel_scopes_upgrade.py` in full and 0 findings on changed lines/definitions in modified `tools/*.py` files |
+
+Remaining limits: full repository CI (`tools/check_all.py`), `--assistant-browser-check` post-fix re-run, and hosted deployment/release Docker rollback qualification have not run locally; Phases 2B–3 (composed multi-pane docks, typed selection channels and workspace-shared templates) remain proposed.
+
 ## Desk perspectives — Phase 1 (D545, PR branch `feat/desk-perspectives-phase1`)
 
 Verified locally on 6 December 2026 on Linux x86-64 with `.NET 10.0.402`,

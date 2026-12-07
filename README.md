@@ -681,11 +681,15 @@ statement reconciliation and financial-accounting work for each.
   [Side inspection limits](docs/side-schedules.md#implementer-contract-d353)
 - **Dashboard:** account-owned layouts, curve levels/history and positions from
   saved risk run definitions; see [implemented widgets and limits](docs/market-dashboard.md)
-- **Perspectives (D545, Phase 1 on PR branch):** account-owned sidebar curation
-  strictly within one workspace (built-in permission-filtered desk presets
-  `All`, `Power & ISO`, `Gas`, `Crude`, `LNG` and `Risk & Settlements`, plus
-  personal sidebar groupings, pinned Blotter views, landing views and
-  review-and-confirm AI assistant proposals); see
+- **Perspectives (D545 Phase 1 merged; D559 Phase 2A on PR branch):** account-owned
+  sidebar curation strictly within one workspace (built-in permission-filtered
+  desk presets `All`, `Power & ISO` including ISO LMPs & auctions, `Gas`,
+  `Crude`, `LNG`, and `Risk & Settlements` including FX markets, plus personal
+  sidebar groupings, pinned Blotter views, landing views and review-and-confirm
+  AI assistant proposals), backed by panel-scoped assistant prompt governance
+  (`assistant.prompt_panel_scopes`, 18,000-character combined open-panel prompt
+  budget) and canonical composite `page_report` (`turns_v24`, `panelId` tool
+  targeting); see
   [desk perspectives design](docs/superpowers/specs/2026-12-06-desk-perspectives-and-skins-design.md)
 - **History:** browse supported market and trade history at explicit business and
   knowledge times; trading-history cutover boundaries refuse earlier trade contexts.

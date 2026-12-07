@@ -14234,3 +14234,82 @@ scope, relevant checks, signed commits and ordinary pushes. Merging, deployment,
 force-pushes, weakening checks and changing branch protections are excluded.
 Cloud follow-up reduces local waiting without changing the required CI gate.
 See [the operational contract](feature-evidence.md).
+
+## D559 — Panel-scoped assistant prompt governance and canonical composite page report (`turns_v24`)
+
+Status: proposed on PR branch (2026-12-07), implementing Phase 2A of
+[desk perspectives and skins](superpowers/specs/2026-12-06-desk-perspectives-and-skins-design.md#72-panel--and-capability-scoped-prompts-and-composite-page_report)
+under D541 and D549.
+
+### Why
+
+Single-page assistant assumptions (`assistant.is_prompt_page(text)` string-patched
+by later module migrations, single-row `assistant.turn_prompt_pins(turn_id)`,
+flat `{"page","selection"}` page reports, and parameterless current-page tools)
+prevent multi-panel composed docks from attaching governance prompts per
+registered panel kind without per-skin administrator authoring. Under D541, the
+cutover must keep one canonical implementation (`turns_v24`), retire the
+superseded schema and wrapper chain, preserve all recorded history, and enforce
+an explicit upgrade transition.
+
+### The decision
+
+- **Relational panel catalog (`assistant.prompt_panel_scopes`).** Migration
+  `0524_assistant_panel_scopes.sql` replaces `assistant.is_prompt_page(text)`
+  with `assistant.prompt_panel_scopes(panel_kind, module_code)` (58 registered
+  panel kinds, owned by `openetrm_security_owner`, forced RLS, zero runtime
+  table privileges, immutable trigger). Future modules register panel kinds by
+  inserting rows rather than string-patching a shared SQL function. To keep
+  `pg_dump`/`pg_restore` independent of table copy order while enforcing RLS,
+  table-scanning `CHECK` constraints on `assistant.page_prompt_versions` and
+  `assistant.page_setting_versions` are replaced with `SECURITY DEFINER`
+  `BEFORE INSERT` `scope_check` triggers (`assistant.guard_scope_version()`).
+- **Unified multi-scope prompt pinning and explicit 18,000-character budget.**
+  Single-row `assistant.turn_prompt_pins` is losslessly backfilled into
+  `assistant.turn_instruction_pins(turn_id, scope)` and dropped. On new turns,
+  trigger `pin_turn_instructions` runs after `page_settings` and pins
+  `application`, agent `tool:*` scopes, and distinct open mounted panel kinds
+  (excluding any panel closed by pinned `PageSettings` `page: "deny"`). If the
+  combined length of pinned panel prompts exceeds 18,000 characters, admission
+  refuses atomically with `panel_prompt_budget_exceeded` (HTTP 409) — never
+  silent truncation. Superseded `start_turn` wrappers
+  (`start_turn_with_page_prompt`, `start_turn_without_page_settings`) are
+  collapsed into one `assistant.start_turn(uuid, bytea)` returning
+  `panelPrompts` keyed by `panelKind`. `TurnWorker.Instructions` joins
+  `applicationPrompt`, agent `instructions`, and open mounted `panelPrompts`
+  ordered focused-panel-first then mount order, deduplicated by panel kind.
+- **Canonical composite `page_report` (`turns_v24`).** Every ask submits
+  `{"panels":[{"panelId","kind","selection",...}],"focusedPanelId"}` (1–6
+  mounted panels, unique `panelId` matching `^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`,
+  `focusedPanelId` present, PostgreSQL `jsonb::text` length ≤ 12,288 bytes,
+  consistent valid ISO `businessDate` across dated `facility_quantities` /
+  `physical_operations` panels, and no mixing of operating-date or undated
+  `facility_quantities` panels with a financial `frameId`). Standalone pages
+  emit a 1-element `panels` array with `panelId: "main"`. Legacy flat
+  `{"page","selection"}` reports are refused (`page_report_invalid`, HTTP 422);
+  no dual reader is retained (D541).
+- **Per-panel tool targeting and D549 isolation.** `read_current_page` accepts
+  `{"panelId": string | null}`, `read_page_digest` accepts
+  `{"mode": "overview" | "controls", "panelId": string | null}`, and
+  `discover_page_operations` accepts
+  `{"page": string | null, "panelId": string | null, "operation": string | null}`
+  (refusing both `page` and `panelId`, and supporting `page: "mounted"` across
+  open allowed mounted panels). Every tool enforces live user/agent permissions
+  and pinned `PageSettings` (D549) against the exact target panel or operation
+  scope; `search_chat_history` requires every mounted panel to allow it;
+  `read_current_page` and `read_page_digest` are offered only when at least one
+  open mounted panel allows them.
+- **Built-in desk preset alignment.** Built-in presets in `Perspectives.cs`
+  include `iso-auctions` (`ISO LMPs & auctions`) in `Power & ISO` and
+  `fx-markets` (`FX markets`) in `Risk & Settlements`.
+- **D541 upgrade transition and recovery.** Migration `0524` pins all 25 SQL
+  helpers it modifies, drops, or relies on, locks `assistant.turns` in `SHARE`
+  mode, and refuses with `assistant_panel_scopes_upgrade: unfinished
+  earlier-runtime turns` (SQLSTATE `55000`) while any non-`turns_v24` turn is
+  `queued`, `running`, or `cancel_requested`. Prerequisite: start the installed
+  release once and stop it so its assistant worker interrupts unfinished
+  earlier-runtime turns, take a verified pre-upgrade backup, then apply `0524`
+  and deploy matching `turns_v24` API, worker, and browser assets together. All
+  finished earlier-runtime turns, prompt/setting versions, and command receipts
+  stay as recorded without conversion. Returning to an earlier release requires
+  restoring the pre-upgrade backup.
