@@ -14,6 +14,8 @@ from itertools import pairwise
 from pathlib import Path
 from typing import TypedDict
 
+from feature_video_flows import flow_script
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -226,7 +228,7 @@ def capture(args: argparse.Namespace, output: Path) -> None:
             args.browser,
             children,
             {"frames": str(frames)},
-            "tests/browser/record-party-revision.mjs",
+            flow_script(args.flow),
             worker_enabled=False,
             timeout=180,
         )
@@ -254,9 +256,16 @@ def require_node() -> str:
 def main() -> None:
     """Publish a completed evidence directory only after all checks succeed."""
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--flow", required=True, help="Flow recorded by tests/browser/record-FLOW.mjs"
+    )
     for name in ("pg-bin", "dotnet", "browser", "ffmpeg", "ffprobe", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
     args = parser.parse_args()
+    try:
+        flow_script(args.flow)
+    except ValueError as error:
+        parser.error(str(error))
     node_version = require_node()
     for name in ("dotnet", "browser", "ffmpeg", "ffprobe"):
         path = getattr(args, name).resolve()
@@ -308,7 +317,7 @@ def main() -> None:
         )
         manifest = {
             "schema": "feature_video_v1",
-            "scenario": "party-revision",
+            "scenario": args.flow,
             "source": source,
             "synthetic": True,
             "result": "passed",

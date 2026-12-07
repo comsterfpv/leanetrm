@@ -2,14 +2,17 @@
 
 ## Scope and status
 
-This branch implements a pilot for short recordings of real frontend business
-workflows. The first scenario creates a synthetic legal entity, saves a later
+This branch implements short recordings of real frontend business workflows,
+pending merge. The first scenario creates a synthetic legal entity, saves a later
 name revision, and refreshes its retained history. It shares the same actions
 and assertions as the party acceptance suite. This is developer/reviewer
 evidence; no application screen or business operation is added.
 
-For each new or materially changed user workflow, include a 30–90 second video
-or explain in the PR why it is not applicable. One recording can cover a coherent
+For each new or materially changed GUI workflow, link a 30–90 second recording
+under the PR description's **Feature evidence** heading, or start a line there
+with `Not applicable:` and the reason. The
+[Feature evidence check](#feature-evidence-check) enforces this for changes under
+`web/src/`. One recording can cover a coherent
 set of related changes. Backend-only changes, refactoring and changes with no
 visible behavior need test evidence, not a manufactured UI demo. Apply this
 across asset classes and markets. Do not make another application screen to
@@ -22,7 +25,7 @@ generated footage or edited-in outcomes. Video supplements behavioral checks;
 it does not prove accounting correctness, authorization, performance or release
 qualification by itself.
 
-## Run the pilot
+## Record a flow
 
 Use the same stock PostgreSQL 19, pinned .NET and Node versions, and installed
 Chromium-compatible browser as the verification runner. PostgreSQL needs the
@@ -31,7 +34,7 @@ FFmpeg must include the H.264 encoder and MP4 timed-text support. Their observed
 versions are recorded; byte-identical video across platforms is not promised.
 
 ```sh
-python3 tools/record_feature_video.py \
+python3 tools/record_feature_video.py --flow party-revision \
   --pg-bin /path/to/postgresql/19/bin \
   --dotnet /path/to/dotnet \
   --browser /path/to/chrome \
@@ -42,9 +45,25 @@ python3 tools/record_feature_video.py \
 Use a new output directory for each run. The command installs locked frontend
 dependencies, builds this checkout's API/worker/frontend, migrates a newly owned
 database, and launches an owned browser against its loopback API. It accepts no
-arbitrary application URL or existing database. Only the party flow is currently
-wired; add another supported flow by sharing its acceptance actions and checks,
-not by creating a separate imitation of the application.
+arbitrary application URL or existing database.
+
+`--flow NAME` selects `tests/browser/record-NAME.mjs`; the recorder refuses any
+other name and lists the flows it has. Add a flow by moving the acceptance
+suite's actions and assertions into `tests/browser/NAME-flow.mjs` and using them
+from both the suite and a new `record-NAME.mjs`, as the party revision flow
+does. Do not create a separate imitation of the application. NAME is lowercase
+words joined by hyphens; flow selection fails on a misnamed `record-*.mjs`
+script rather than skip it.
+
+Every flow runs against the same synthetic trading and catalogue fixtures
+(`tools/preview_fixture.py`), with the background worker off and a 180-second
+browser limit. A flow that needs other data, the worker or more time extends the
+recorder first, in its own reviewed change.
+
+PostgreSQL refuses to run as root. Where a container runs commands as root, as
+cloud agent sessions can, run the recorder and the checks inside an unprivileged
+user namespace; files keep their ownership:
+`unshare --user --map-user=1000 --map-group=1000 -- python3 tools/record_feature_video.py ...`.
 
 The browser samples the actual 1440×1000 viewport about five times per second.
 The encoder preserves elapsed capture time, including API waits and reading
@@ -66,28 +85,78 @@ ignored `.local/` or outside the repository, never in Git.
 
 ## CI artifacts and review
 
-The supplemental **Feature video pilot** workflow runs when its recorder/shared
-flow changes and supports manual dispatch after the workflow exists on the
-default branch. It uploads only completed bundles and retains them for 30 days.
-On a PR, checkout records the tested merge commit; match the manifest commit to
-that run's SHA, not just the PR head. Link the artifact/run and tested revision
-in the PR. Refresh evidence after behavior changes; do not present an older clip
-as evidence for a newer implementation. Expired artifacts can be regenerated.
+The supplemental **Feature video** workflow runs when a pull request changes the
+GUI under `web/src/`, a flow (`tests/browser/record-*.mjs`,
+`tests/browser/*-flow.mjs`), the recorder or a harness file it calls directly
+(`tests/browser/owned-browser.mjs`, `tools/check_reference_editing.py`,
+`tools/owned_lifecycle_browser.py`, `tools/preview_fixture.py`). Its first job
+selects from the tested merge's diff each flow whose recording script or shared
+flow changed, and every flow when `web/src/`, the recorder, its harness or its
+workflow changed or the diff cannot be read. No map says which flows show a
+given GUI file, so a GUI change records them all; each flow is one more job
+beside CI, so consolidate related actions in existing flows. Changes to the
+application behind the GUI are checked by CI and are not re-recorded. Manual
+dispatch, available once the workflow is on the default branch, records every
+flow, and a dispatched run on the pull request's branch counts as its recording.
+Each flow records in its own job, which uploads only a completed bundle, plus
+the same video as one unzipped file, `FLOW-SHA-ATTEMPT.mp4`, so reviewers need
+not unpack a zip. Both are retained for 30 days. On a PR, checkout records the
+tested merge commit; match the manifest commit to that run's SHA, not just the
+PR head. Link the run and tested revision in the PR. Refresh evidence after
+behavior changes; do not present an older clip as evidence for a newer
+implementation. Expired artifacts can be regenerated.
 
-The pilot is not added to branch protection and is not a new required aggregate
-CI gate. Existing correctness checks remain required. Before expanding automated
-coverage, verify recording duration, readability, reliable capture on Linux,
-artifact size and maintenance cost on this scenario. Future coverage should
-reuse acceptance flows and consolidate related user actions in one clip.
+Recording is not added to branch protection and is not a new required aggregate
+CI gate. Existing correctness checks remain required. Coverage grows with the
+flows that changes add; reuse acceptance flows and consolidate related user
+actions in one clip.
+
+## Feature evidence check
+
+The **Feature evidence** workflow reads the pull request description in seconds
+while the pull request is open: when it is opened, pushed, reopened or marked
+ready, and when its description or target branch is edited. Correcting the
+description does not repeat CI. The check applies when the pull request's own
+changes, the tested merge compared with its target, touch anything under
+`web/src/`, whatever the target branch, or when that diff cannot be read.
+
+It reads the text under each `Feature evidence` heading, up to the next heading
+of the same or higher level. Headings are `#` headings, indented by at most
+three spaces; underlined headings are not recognized. HTML comments are
+ignored, and an unclosed comment hides the rest of the description, as GitHub
+shows it. Fenced code blocks are ignored too, so a sample description in one is
+not evidence. That text must contain one of:
+
+- A line that begins `Not applicable:` and gives the reason. A list marker,
+  quote marker, task box or bold around the label is fine.
+- A link to a Feature video run that GitHub confirms
+  (`https://github.com/OWNER/REPO/actions/runs/ID`). The run must be a
+  completed, successful run of `.github/workflows/feature-video.yml` in this
+  repository, on the pull request's head branch and head repository, that still
+  keeps an unexpired `.mp4` video. An earlier recording of the same branch
+  counts, so the link need not change with each push; refresh it when the
+  recorded behavior changes.
+
+Otherwise the job fails with an annotation naming both forms and any linked runs
+it could not confirm. On a new GUI pull request the check fails until the
+recording finishes and its run is linked; the edit reruns it in seconds. When
+GitHub cannot answer, the job fails and asks for a rerun. The check confirms
+that a recording of the branch exists, not that it shows this particular
+change; reviewers still match the manifest's commit with the run. It becomes a
+required status check only when a maintainer adds it to branch protection.
 
 ## Remote PR follow-up pilot
 
-GitHub Actions already runs CI remotely. A Codex Cloud task can take ownership of
+GitHub Actions already runs CI remotely. A cloud agent task, such as Codex Cloud
+or a Claude Code cloud session, can take ownership of
 watching a PR, investigating failures, reviewing comments and making bounded
 fixes while local development continues. This reduces local waiting; it does
 not by itself shorten a CI job. Cloud availability, repository access, branch
 push permission and ability to inspect Actions must be verified in the selected
-environment before claiming the handoff succeeded.
+environment before claiming the handoff succeeded. A cloud environment also
+needs the pinned .NET SDK and Node, and PostgreSQL 19 installed as
+`tools/ci_dependencies.py` installs it, before it can run checks or record; one
+that runs commands as root runs them in the user namespace described above.
 
 Use a separate checkout and one active writer for the PR branch. The handoff
 identifies repository, PR, branch, exact starting head, scope, checks and stop

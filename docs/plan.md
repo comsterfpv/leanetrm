@@ -13,9 +13,15 @@ Actions/review access and an ordinary push dry run in an isolated checkout.
 Independent review found no actionable defects; four additional publication
 failure regressions passed. Current-head CI status is recorded on the PR, not
 inferred from earlier runs. Human acceptance of the recording format remains.
-The initial failed Cloud launch remains historical evidence. Expand to further
-shared acceptance flows after the pilot; do not build duplicate commodity screens
-or a second demo suite.
+The initial failed Cloud launch remains historical evidence. Each new or changed
+GUI workflow can now add its own flow (`--flow`); the Feature video workflow
+records the flows a pull request's diff touches, and every flow when `web/src/`
+or the recorder changes, and keeps an unzipped MP4 of each. The Feature evidence
+check requires, when `web/src/` changes, a stated reason or a link to a
+successful recording run of the pull request's branch, which it confirms with
+GitHub (implemented on this branch, pending merge). Recording
+existing workflows that no change touches remains planned; do not build
+duplicate commodity screens or a second demo suite.
 See [feature evidence and remote follow-up](feature-evidence.md).
 
 This revision integrates the scope of consolidation PR #531 and Desk Perspectives

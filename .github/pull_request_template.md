@@ -9,10 +9,12 @@ limitations; do not imply deployment or production qualification from local test
 
 ## Feature evidence
 
-For a new or materially changed frontend business workflow, link a short
-synthetic recording and its tested revision (see docs/feature-evidence.md).
-Otherwise explain why a video is not applicable. Related actions can share one
-clip. Video supplements the checks above; it does not replace them.
+For a new or materially changed GUI workflow, link the Feature video run of
+this branch that recorded it and name the tested revision (see
+docs/feature-evidence.md). Otherwise, start a line with `Not applicable:` and
+give the reason. Related actions can share one clip. Video supplements the
+checks above; it does not replace them. When `web/src/` changes, the Feature
+evidence check reads this section and confirms a linked run with GitHub.
 
 ## Documentation
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Select conservative CI groups from the complete local Git diff."""
+from collections.abc import Mapping
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -7,6 +8,7 @@ import re
 import subprocess
 import urllib.parse
 import urllib.request
+from typing import Any
 
 from check_all import ALL_GROUPS, GROUPS
 
@@ -186,32 +188,51 @@ def verified_push_paths(root, payload, candidates):
         return None
 
 
-def changed_paths(root, event, payload):
-    def git(*arguments):
+def changed_paths(
+    root: Path, event: str, payload: Mapping[str, Any], *, any_base: bool = False
+) -> list[str] | None:
+    """Return the paths a push or pull request changes, or None when unknown.
+
+    Args:
+        root: The checkout holding the tested revision.
+        event: The GitHub event name.
+        payload: The GitHub event payload.
+        any_base: Compare a pull request to any target branch. Leave it off for
+            the CI selection, whose result must be the complete gate.
+
+    Returns:
+        The changed repository paths, or None when they cannot be determined.
+    """
+
+    def git(*arguments: str) -> bytes:
         return _git(root, *arguments)
 
-    def revision(value):
+    def revision(value: str) -> str:
         return _revision(root, value)
 
     try:
-        if event == 'pull_request':
-            request = payload['pull_request']
-            base, head = (revision(request[side]['sha']) for side in ('base', 'head'))
+        if event == "pull_request":
+            request = payload["pull_request"]
+            base, head = (revision(request[side]["sha"]) for side in ("base", "head"))
             # A later change of target runs no CI, so a result computed against
-            # another branch must already be the complete gate.
-            if request['base']['ref'] != payload['repository']['default_branch']:
-                raise ValueError('Not a pull request to the default branch')
+            # another branch must already be the complete gate. A caller that
+            # runs again whenever the target changes may compare with any target.
+            if not any_base:
+                default = payload["repository"]["default_branch"]
+                if request["base"]["ref"] != default:
+                    raise ValueError("Not a pull request to the default branch")
             # Checkout must be the PR merge result: the target first, the reported
             # head second. The reported base is not that target once the target
             # moves on, so compare the merge with its own first parent. That is
             # exactly what this pull request changes in the tested result.
-            target, *others = git('rev-list', '--parents', '-n', '1', 'HEAD').decode('ascii').split()[1:]
+            parents = git("rev-list", "--parents", "-n", "1", "HEAD")
+            target, *others = parents.decode("ascii").split()[1:]
             if others != [head]:
-                raise ValueError('Checkout is not the reported merge result')
-            git('merge-base', '--is-ancestor', base, target)
-            before, after = target, 'HEAD'
-        elif event == 'push':
-            before, after = (revision(payload[key]) for key in ('before', 'after'))
+                raise ValueError("Checkout is not the reported merge result")
+            git("merge-base", "--is-ancestor", base, target)
+            before, after = target, "HEAD"
+        elif event == "push":
+            before, after = (revision(payload[key]) for key in ("before", "after"))
         else:
             return None
         return _names(root, before, after)

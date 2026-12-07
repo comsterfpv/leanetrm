@@ -1,15 +1,22 @@
-name: Feature video pilot
+name: Feature video
 
 on:
   workflow_dispatch:
   pull_request:
     paths:
       - '.github/workflows/feature-video.yml'
+      - 'tools/feature_video_flows.py'
       - 'tools/record_feature_video.py'
+      - 'tools/check_reference_editing.py'
+      - 'tools/owned_lifecycle_browser.py'
+      - 'tools/preview_fixture.py'
       - 'tests/test_feature_video.py'
       - 'tests/browser/feature-video*'
-      - 'tests/browser/record-party-revision.mjs'
-      - 'tests/browser/party-revision-flow.mjs'
+      - 'tests/browser/owned-browser.mjs'
+      - 'tests/browser/record-*.mjs'
+      - 'tests/browser/*-flow.mjs'
+      # Feature evidence requires a recording for these.
+      - 'web/src/**'
 
 permissions:
   contents: read
@@ -19,10 +26,36 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  select:
+    name: Select flows to record
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      flows: ${{ steps.select.outputs.flows }}
+    steps:
+      - name: Check out complete comparison history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check flow selection and recording failure paths
+        run: python3 -m unittest discover -s tests -p test_feature_video.py
+      - name: Select the flows this change adds or edits
+        id: select
+        run: python3 tools/feature_video_flows.py
+
   record:
-    name: Record party revision
+    name: Record ${{ matrix.flow }}
+    needs: select
+    if: needs.select.outputs.flows != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        flow: ${{ fromJSON(needs.select.outputs.flows) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      FLOW: ${{ matrix.flow }}
     steps:
       - name: Check out the tested revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,22 +95,31 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y ffmpeg
-      - name: Check recording failure paths
-        run: |
-          node --test tests/browser/feature-video.test.mjs
-          python3 -m unittest discover -s tests -p test_feature_video.py
+      - name: Check browser capture failure paths
+        run: node --test tests/browser/feature-video.test.mjs
       - name: Record the synthetic business flow
         run: |
-          python3 tools/record_feature_video.py \
+          python3 tools/record_feature_video.py --flow "$FLOW" \
             --pg-bin /usr/lib/postgresql/19/bin \
             --dotnet "$(command -v dotnet)" \
             --browser "$(command -v google-chrome)" \
             --ffmpeg "$(command -v ffmpeg)" --ffprobe "$(command -v ffprobe)" \
-            --output .local/feature-videos/party-revision
+            --output ".local/feature-videos/$FLOW"
       - name: Retain completed evidence
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: party-revision-${{ github.sha }}-${{ github.run_attempt }}
-          path: .local/feature-videos/party-revision/
+          name: ${{ matrix.flow }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: .local/feature-videos/${{ matrix.flow }}/
+          if-no-files-found: error
+          retention-days: 30
+      # The bundle above is a zip. Reviewers also get the video as a single
+      # unzipped file, named after its flow, tested revision and attempt.
+      - name: Name the video after its flow and revision
+        run: cp ".local/feature-videos/$FLOW/feature.mp4" "$RUNNER_TEMP/$FLOW-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT.mp4"
+      - name: Retain the video unzipped
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/${{ matrix.flow }}-${{ github.sha }}-${{ github.run_attempt }}.mp4
+          archive: false
           if-no-files-found: error
           retention-days: 30

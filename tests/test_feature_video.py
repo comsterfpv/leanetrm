@@ -1,7 +1,9 @@
 """Evidence packaging checks independent of Chrome and FFmpeg."""
 
 import argparse
+import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -10,8 +12,119 @@ from pathlib import Path
 from typing import cast
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+from feature_video_flows import RECORDER, available_flows, changed_flows, flow_script
 from record_feature_video import Timeline, capture, main, require_node, timeline_inputs
+
+
+def synthetic_flows(test: unittest.TestCase, *names: str) -> Path:
+    """Register a synthetic ``record-NAME.mjs`` per name for the rest of ``test``."""
+    temporary = tempfile.TemporaryDirectory()
+    test.addCleanup(temporary.cleanup)
+    flows = Path(temporary.name)
+    for name in names:
+        (flows / f"record-{name}.mjs").write_text("// synthetic flow\n")
+    test.enterContext(patch("feature_video_flows.FLOWS", flows))
+    return flows
+
+
+def workflow_paths() -> list[str]:
+    """Return the path filters that start the Feature video workflow."""
+    workflow = (ROOT / ".github" / "workflows" / "feature-video.yml").read_text()
+    patterns = []
+    for line in workflow.split("\n    paths:\n", 1)[1].splitlines():
+        if re.fullmatch(r" +#.*", line):
+            continue
+        if not (item := re.fullmatch(r" +- '([^']+)'", line)):
+            break
+        patterns.append(item[1])
+    return patterns
+
+
+def filtered(pattern: str, path: str) -> bool:
+    """Match a path the way a workflow path filter does."""
+    expression = re.escape(pattern).replace(r"\*\*", ".*").replace(r"\*", "[^/]*")
+    return re.fullmatch(expression, path) is not None
+
+
+class FlowTests(unittest.TestCase):
+    def setUp(self) -> None:
+        flows = synthetic_flows(self, "alpha", "beta")
+        (flows / "alpha-flow.mjs").write_text("// synthetic shared flow\n")
+
+    def test_each_recording_script_names_a_flow(self) -> None:
+        self.assertEqual(available_flows(), ["alpha", "beta"])
+        self.assertEqual(flow_script("beta"), "tests/browser/record-beta.mjs")
+
+    def test_unknown_or_unsafe_flow_names_are_refused(self) -> None:
+        for name in (
+            "gamma",
+            "../record-alpha",
+            "Alpha",
+            "record-alpha",
+            "alpha.mjs",
+            "",
+        ):
+            with (
+                self.subTest(name=name),
+                self.assertRaisesRegex(ValueError, "available: alpha, beta"),
+            ):
+                flow_script(name)
+
+    def test_a_change_records_only_the_flows_it_touches(self) -> None:
+        self.assertEqual(changed_flows(["tests/browser/record-beta.mjs"]), ["beta"])
+        self.assertEqual(
+            changed_flows(["tests/browser/alpha-flow.mjs", "docs/plan.md"]), ["alpha"]
+        )
+        self.assertEqual(changed_flows(["web/tests/app.test.mjs", "web/srcmap"]), [])
+        self.assertEqual(changed_flows(["tests/browser/record-retired.mjs"]), [])
+
+    def test_a_gui_change_records_every_flow(self) -> None:
+        # Feature evidence requires a recording for any change under web/src/,
+        # and no map says which flows a GUI file appears in.
+        self.assertEqual(changed_flows(["web/src/parties.ts"]), ["alpha", "beta"])
+
+    def test_a_misnamed_recording_script_is_reported_not_skipped(self) -> None:
+        synthetic_flows(self, "alpha", "Gas_Ticket")
+        for select in (available_flows, lambda: changed_flows(None)):
+            with self.assertRaisesRegex(ValueError, "record-Gas_Ticket.mjs"):
+                select()
+
+    def test_recorder_changes_and_unknown_diffs_record_every_flow(self) -> None:
+        for paths in (
+            None,
+            [".github/workflows/feature-video.yml"],
+            ["tests/browser/feature-video.mjs"],
+            ["tools/feature_video_flows.py"],
+            ["tools/record_feature_video.py"],
+            ["tests/browser/owned-browser.mjs"],
+            ["tools/owned_lifecycle_browser.py"],
+            ["tools/preview_fixture.py"],
+            ["tools/check_reference_editing.py"],
+        ):
+            with self.subTest(paths=paths):
+                self.assertEqual(changed_flows(paths), ["alpha", "beta"])
+
+    def test_every_change_that_selects_a_flow_starts_the_workflow(self) -> None:
+        patterns = workflow_paths()
+        self.assertIn("web/src/**", patterns)
+        for path in (
+            *sorted(RECORDER),
+            "web/src/parties.ts",
+            "web/src/trading/ticket.ts",
+            "tests/browser/record-alpha.mjs",
+            "tests/browser/alpha-flow.mjs",
+        ):
+            with self.subTest(path=path):
+                self.assertTrue(any(filtered(item, path) for item in patterns))
+
+    def test_the_repository_registers_the_party_revision_flow(self) -> None:
+        with patch(
+            "feature_video_flows.FLOWS",
+            Path(__file__).resolve().parent / "browser",
+        ):
+            self.assertIn("party-revision", available_flows())
 
 
 class TimelineTests(unittest.TestCase):
@@ -75,13 +188,18 @@ class TimelineTests(unittest.TestCase):
                 timeline_inputs(cast(Timeline, {**valid, **change}))
 
     def test_unconfirmed_shutdown_retains_frames_with_the_owned_database(self) -> None:
+        synthetic_flows(self, "alpha")
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             args = argparse.Namespace(
-                dotnet=root / "dotnet", browser=root / "chrome", pg_bin=root
+                dotnet=root / "dotnet",
+                browser=root / "chrome",
+                pg_bin=root,
+                flow="alpha",
             )
 
             def unresolved(*arguments: object, **_keywords: object) -> None:
+                self.assertEqual(arguments[6], "tests/browser/record-alpha.mjs")
                 frames = Path(cast(dict[str, str], arguments[5])["frames"])
                 (frames / "frame-0000.jpg").write_bytes(b"synthetic capture")
                 cast(list[object], arguments[4]).append(object())
@@ -125,7 +243,9 @@ class PublicationTests(unittest.TestCase):
         arguments = ["record_feature_video.py", "--output", str(self.output)]
         for name in ("dotnet", "browser", "ffmpeg", "ffprobe", "pg-bin"):
             arguments.extend(["--" + name, executable])
-        self.enterContext(patch.object(sys, "argv", arguments))
+        self.arguments = arguments
+        synthetic_flows(self, "alpha")
+        self.enterContext(patch.object(sys, "argv", [*arguments, "--flow", "alpha"]))
         self.enterContext(
             patch("record_feature_video.require_node", return_value="synthetic")
         )
@@ -171,6 +291,25 @@ class PublicationTests(unittest.TestCase):
             main()
         self.capture.assert_called_once()
         self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_the_manifest_names_the_recorded_flow(self) -> None:
+        main()
+        manifest = json.loads((self.output / "manifest.json").read_text())
+        self.assertEqual(manifest["scenario"], "alpha")
+        self.assertEqual(self.capture.call_args.args[0].flow, "alpha")
+
+    def test_a_missing_or_unknown_flow_is_refused_before_capture(self) -> None:
+        for flow in ([], ["--flow", "unregistered-flow"]):
+            with self.subTest(flow=flow):
+                with (
+                    patch.object(sys, "argv", [*self.arguments, *flow]),
+                    patch("sys.stderr"),
+                    self.assertRaises(SystemExit) as refused,
+                ):
+                    main()
+                self.assertEqual(refused.exception.code, 2)
+                self.capture.assert_not_called()
+                self.assertEqual(list(self.root.iterdir()), [])
 
     def test_existing_evidence_is_preserved_without_starting_capture(self) -> None:
         self.output.mkdir()

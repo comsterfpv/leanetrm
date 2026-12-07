@@ -301,6 +301,16 @@ class GitChangesTests(DisposableRepository):
         del payload['repository']
         self.assertIsNone(changed_paths(self.repo, 'pull_request', payload))
 
+    def test_a_check_rerun_on_target_changes_compares_with_any_target(self) -> None:
+        # The Feature evidence check runs again when the target changes, so the
+        # tested merge's first parent is the right comparison for any target.
+        head = self.topic("docs/topic.md")
+        self.merge_topic()
+        payload = self.pull(self.base, head, target="feature")
+        del payload["repository"]
+        paths = changed_paths(self.repo, "pull_request", payload, any_base=True)
+        self.assertEqual(paths, ["docs/topic.md"])
+
     def test_documentation_push_compares_with_the_last_verified_push(self):
         self.write('docs/one.md', 'synthetic')
         before = self.commit()
