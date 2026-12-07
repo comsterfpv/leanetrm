@@ -5,7 +5,7 @@
 Commits `712258f` and `cb89e84`, after `ca491206` on PR #535's branch, make the
 recording a requirement for new or materially changed GUI workflows and record
 each flow a pull request changes ([the evidence contract](feature-evidence.md),
-D555). The checks below ran locally; hosted CI and the Feature video and Feature
+D558). The checks below ran locally; hosted CI and the Feature video and Feature
 evidence workflows report on the pull request.
 
 Clean commit `cb89e849f86405f6d0f92274a6372876fdddbdeb` recorded the party
@@ -40,7 +40,7 @@ regression tests:
 - The guidance described one recording script per flow, omitted the recorder's
   fixed fixtures and limits, skipped misnamed scripts silently and checked
   closed pull requests. AGENTS.md, the guide, the template, plan.md,
-  CONTRIBUTING.md and D555 now agree; a misnamed `record-*.mjs` fails flow
+  CONTRIBUTING.md and D558 now agree; a misnamed `record-*.mjs` fails flow
   selection; the check runs only on open pull requests; harness files the
   recorder calls directly re-record every flow.
 

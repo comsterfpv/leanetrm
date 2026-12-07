@@ -270,7 +270,9 @@ Native lifecycle integration into the general report remains incomplete.
 The [FX reporting design](fx-reporting-design.md) selects FX curves and reporting
 P&L first, using explicitly synthetic zero-basis covered interest parity with
 currency-specific discount curves. Bookable hedges and observed-forward/basis
-calibration follow separately. D509 records that selected scope; D510 records
+calibration follow separately. Quanto and compo payoffs and commodity legs
+paid in another currency are on the [roadmap](roadmap.md) without a design
+(D557). D509 records that selected scope; D510 records
 the separate native endpoint-cutoff requirement. D511 selects value-basis
 handling, a dated cash consumer, fixing bundles, carry, calendars, failure scope
 and numerical boundaries. [Implementation](decisions.md#d511--fx-first-delivery-contracts)
@@ -334,6 +336,12 @@ explicit. Planned delivery areas include:
   dual ECharts comparison charts). Reviewed STP booking for options/swaps,
   scheduled polling workers, persistent FIX sessions and live venue
   qualification remain planned.
+- Market-data vendor interfaces (D556, D557): clean-room connectors for
+  Bloomberg, LSEG, S&P Global Commodity Insights (Platts) and Argus terminals,
+  APIs and end-of-day files, mapping each vendor series to an explicit curve
+  input with its publication time and revisions. No connector exists yet; each
+  installation brings its own license and entitlements
+  ([licensing boundary](exchange-connectors.md#licensing-and-clean-room-boundary)).
 - [Margin method integration](margin-adapters.md)
   ([plan](cross-trade-netting-margin-plan.md)): D519, merged in PR #468,
   implements the managed adapter interfaces, centralized `MarginAssessment`
@@ -3420,7 +3428,9 @@ ACT/ACT ISDA, semi-annual and quarterly compounding, cubic-spline and
 monotone-convex interpolation, basis-point marks), each with a consumer and
 independent oracles; removing the now consumer-less interest-rate specification
 table; and bootstrapping zero curves from market instruments (overnight fixings,
-futures, OIS swaps), which has no current consumer and is not planned.
+deposits, futures, OIS swaps), now on the [roadmap](roadmap.md) (D557) for the
+currency discount curves entered as zero rates. Bootstrapping needs its
+instrument conventions and independent oracles before implementation.
 
 D286 local increment: separate crude reference selection, user-zone instant
 entry/display, and explicitly versioned independent PPA side composition.
