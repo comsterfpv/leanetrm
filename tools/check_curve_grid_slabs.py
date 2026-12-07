@@ -282,7 +282,9 @@ def main() -> None:
                 "--auth-local=trust",
                 "--auth-host=reject",
                 "--encoding=UTF8",
-                "--locale=C",
+                # Linux en_US sorts underscores differently from C; upgrade
+                # identity guards must not inherit the database collation.
+                "--locale=en_US.UTF-8",
                 "--no-instructions",
                 "--username=preview_owner",
             ],

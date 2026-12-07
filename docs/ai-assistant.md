@@ -408,7 +408,7 @@ audit as history.
   explicit grant; an older delegation cannot gain rights from the new role.
   The base reader grant remains. Every save names its operating role, None or
   the gas lifecycle operator. The API no longer offers the original reader-only
-  save, migration 0494 drops its signature, and the assistant catalog offers no
+  save, migration 0495 drops its signature, and the assistant catalog offers no
   agent-version save. Other agent-only roles are not offered by this qualified
   settings consumer.
 - Creating an agent is one `ManageAgents` security-definer operation: the principal,
