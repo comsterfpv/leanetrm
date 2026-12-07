@@ -665,7 +665,9 @@ app.Use((context,next)=>
         path.Equals("/api/iso/nodes/save",StringComparison.Ordinal)||
         path.Equals("/examples/exchange/api/iso/lmp/import",StringComparison.Ordinal)||
         path.Equals("/examples/exchange/api/iso/auctions/clearing-prices/import",StringComparison.Ordinal)||
-        path.Equals("/examples/exchange/api/iso/nodes/save",StringComparison.Ordinal)))
+        path.Equals("/examples/exchange/api/iso/nodes/save",StringComparison.Ordinal)||
+        path.Equals("/api/interval-series/import/regional-power",StringComparison.Ordinal)||
+        path.Equals("/examples/exchange/api/interval-series/import/regional-power",StringComparison.Ordinal)))
         size.MaxRequestBodySize=4*1024*1024;
     return next(context);
 });
@@ -1275,6 +1277,7 @@ Task<IResult> IntervalSeriesOperation<T>(HttpContext c,string permission,Func<Np
 api.MapGet("/interval-series",(Func<HttpContext,Task<IResult>>)(c=>IntervalSeriesOperation(c,"ReadMarketData",intervalSeries.Catalog)));
 api.MapPost("/interval-series/define",(HttpContext c,IntervalSeriesDefineRequest body)=>IntervalSeriesOperation(c,"WriteMarketDefinitions",(connection,ct)=>intervalSeries.Define(connection,body,ct)));
 api.MapPost("/interval-series/revise",(HttpContext c,IntervalSeriesReviseRequest body)=>IntervalSeriesOperation(c,"ImportObservations",(connection,ct)=>intervalSeries.Revise(connection,body,ct)));
+api.MapPost("/interval-series/import/regional-power",(HttpContext c,RegionalPowerIntervalImportRequest body)=>IntervalSeriesOperation(c,"ImportObservations",(connection,ct)=>intervalSeries.ImportRegionalPower(connection,body,ct)));
 api.MapPost("/interval-series/latest",(HttpContext c,IntervalSeriesLatestRequest body)=>IntervalSeriesOperation(c,"ReadMarketData",(connection,ct)=>intervalSeries.Latest(connection,body,ct)));
 api.MapPost("/interval-series/values",(HttpContext c,IntervalSeriesReadRequest body)=>IntervalSeriesOperation(c,"ReadMarketData",(connection,ct)=>intervalSeries.Values(connection,body,ct)));
 api.MapPost("/interval-series/changes",(HttpContext c,IntervalSeriesReadRequest body)=>IntervalSeriesOperation(c,"ReadMarketData",(connection,ct)=>intervalSeries.Changes(connection,body,ct)));

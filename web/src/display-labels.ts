@@ -92,6 +92,9 @@ export const intakeKindLabels:Readonly<Record<string,string>>={
 export const connectorLabels:Readonly<Record<string,string>>={
  cme_settlement_prices:'CME settlement prices',
  ice_settlement_prices:'ICE settlement prices',
+ ngx_synth_settlements:'NGX (AECO) synthetic settlements',
+ ice_eu_synth_settlements:'ICE Europe (NBP / TTF) synthetic settlements',
+ eex_synth_settlements:'EEX power synthetic settlements',
  cme_clearing_statements:'CME clearing statements',
  ice_clearing_statements:'ICE clearing statements',
  cme_stp_fixml:'CME STP (FIXML)',

@@ -250,6 +250,126 @@ def qualification() -> None:
         if migration.name == "0520_fx_tables_and_discount_defaults.sql":
             before(query, migration)
             return
+        if migration.name == "0524_regional_exchange_intake_multipliers.sql":
+            manifest_524: dict[str, Any] = retained["manifest"]
+            catalog_524: str = manifest_524["catalogId"]
+            req_s = str(uuid4())
+            req_e = str(uuid4())
+            doc_sha = "a" * 64
+            pre_settle_price = {
+                "providerCode": "CME",
+                "exchangeCode": "NYMEX",
+                "productCode": "SYN_NG",
+                "contractCode": "SYN_NG_PRE0524",
+                "maturityPeriod": "2021-02",
+                "instrumentKind": "Future",
+                "optionRight": None,
+                "strikePrice": None,
+                "businessDate": "2021-01-15",
+                "observedAtUtc": "2021-01-15T16:00:00Z",
+                "role": "daily_settlement",
+                "publicationState": "final",
+                "revisionNumber": 1,
+                "price": "3.25",
+                "currencyCode": "USD",
+                "quoteUnitCode": "MMBtu",
+                "volume": "500",
+                "openInterest": "9000",
+                "documentSha256": doc_sha,
+            }
+            pre_settle_body = {
+                "receipt": {
+                    "connectorId": "cme_settlement_prices",
+                    "providerCode": "CME",
+                    "provenanceKind": "OperatorRetainedFile",
+                    "requestId": req_s,
+                    "startedAtUtc": "2021-01-15T16:00:00Z",
+                    "completedAtUtc": "2021-01-15T16:00:01Z",
+                    "inputSha256": "1" * 64,
+                    "outputSha256": "2" * 64,
+                    "documents": [],
+                },
+                "prices": [pre_settle_price],
+            }
+            s_res = json.loads(
+                _runtime(
+                    query,
+                    manifest_524,
+                    f"SELECT market_data.record_exchange_settlement_batch('{catalog_524}','{req_s}','{_sql_json(pre_settle_body)}'::jsonb)::text;",
+                    actor="editor",
+                )
+            )
+            assert s_res["insertedCount"] == 1, s_res
+            pre_exec = {
+                "providerCode": "CME",
+                "exchangeCode": "NYMEX",
+                "clearingHouseCode": "CME_CLEARING",
+                "executionId": "EXEC-PRE-0524",
+                "revisionNumber": 1,
+                "supersedesExecutionId": None,
+                "tradeDate": "2021-01-15",
+                "executedAtUtc": "2021-01-15T15:00:00Z",
+                "instrumentKind": "Future",
+                "productCode": "SYN_NG",
+                "contractCode": "SYN_NG_PRE0524",
+                "maturityPeriod": "2021-02",
+                "optionRight": None,
+                "strikePrice": None,
+                "side": "Buy",
+                "quantityLots": "4",
+                "executionPrice": "3.25",
+                "currencyCode": "USD",
+                "priceUnitCode": "MMBtu",
+                "positionEffect": "Open",
+                "accountCode": "ACCT-01",
+                "clearingFirmCode": "FCM-01",
+                "executingBrokerCode": None,
+                "counterpartyCode": None,
+                "status": "New",
+                "documentSha256": doc_sha,
+                "dedupKey": "3" * 64,
+                "economicPayloadSha256": "4" * 64,
+            }
+            pre_exec_body = {
+                "receipt": {
+                    "connectorId": "cme_stp_fixml",
+                    "providerCode": "CME",
+                    "provenanceKind": "OperatorRetainedFile",
+                    "requestId": req_e,
+                    "startedAtUtc": "2021-01-15T16:00:00Z",
+                    "completedAtUtc": "2021-01-15T16:00:01Z",
+                    "inputSha256": "5" * 64,
+                    "outputSha256": "6" * 64,
+                    "documents": [],
+                },
+                "executions": [pre_exec],
+            }
+            e_res = json.loads(
+                _runtime(
+                    query,
+                    manifest_524,
+                    f"SELECT market_data.record_exchange_execution_batch('{catalog_524}','{req_e}','{_sql_json(pre_exec_body)}'::jsonb)::text;",
+                    actor="editor",
+                )
+            )
+            assert e_res["insertedCount"] == 1, e_res
+            s_id = s_res["settlementIds"][0]
+            e_id = e_res["executionIds"][0]
+            s_hash = query(
+                f"SELECT encode(fact_hash,'hex') FROM market_data.exchange_settlement_revisions WHERE id='{s_id}';"
+            ).strip()
+            e_hash = query(
+                f"SELECT encode(fact_hash,'hex') FROM market_data.exchange_execution_revisions WHERE id='{e_id}';"
+            ).strip()
+            retained.update(
+                pre_0524_settle_id=s_id,
+                pre_0524_settle_hash=s_hash,
+                pre_0524_settle_price=pre_settle_price,
+                pre_0524_exec_id=e_id,
+                pre_0524_exec_hash=e_hash,
+                pre_0524_exec=pre_exec,
+            )
+            return
         if migration.name != "0523_fx_risk_jobs_and_custom_curve_nodes.sql":
             return
         manifest: dict[str, Any] = retained["manifest"]
@@ -1109,6 +1229,216 @@ def qualification() -> None:
         print(
             "PASS 0523 D541 populated upgrade & SQL security (D555): pre-0523 job preserved and replayed, multi-part FX mismatch refused, "
             "read_job_fx_tables lease/authority enforced, and fx_convert SQL publication & unit guards enforced",
+            flush=True,
+        )
+
+        # 8. 0524 D541 populated upgrade & SQL quote_multiplier / bare-therm admission checks (D556).
+        s_id_524 = retained["pre_0524_settle_id"]
+        e_id_524 = retained["pre_0524_exec_id"]
+        assert (
+            query(
+                f"SELECT trim_scale(quote_multiplier)::text||'|'||encode(fact_hash,'hex') "
+                f"FROM market_data.exchange_settlement_revisions WHERE id='{s_id_524}';"
+            ).strip()
+            == f"1|{retained['pre_0524_settle_hash']}"
+        )
+        assert (
+            query(
+                f"SELECT trim_scale(quote_multiplier)::text||'|'||encode(fact_hash,'hex') "
+                f"FROM market_data.exchange_execution_revisions WHERE id='{e_id_524}';"
+            ).strip()
+            == f"1|{retained['pre_0524_exec_hash']}"
+        )
+
+        # Readers expose quoteMultiplier on pre-0524 rows.
+        intake_read = json.loads(
+            _runtime(
+                query,
+                manifest,
+                f"SELECT market_data.read_exchange_intake('{catalog}')::text;",
+                actor="editor",
+            )
+        )
+        pre_s_view = next(s for s in intake_read["settlements"] if s["id"] == s_id_524)
+        assert pre_s_view["quoteMultiplier"] == "1", pre_s_view
+        stp_read = json.loads(
+            _runtime(
+                query,
+                manifest,
+                f"SELECT market_data.read_exchange_stp('{catalog}','2021-01-15T16:00:00Z'::timestamptz,100)::text;",
+                actor="editor",
+            )
+        )
+        pre_e_view = next(e for e in stp_read["executions"] if e["id"] == e_id_524)
+        assert pre_e_view["quoteMultiplier"] == "1", pre_e_view
+
+        def _stage_settle(price_row: dict[str, Any]) -> dict[str, Any]:
+            rid = str(uuid4())
+            payload = {
+                "receipt": {
+                    "connectorId": "cme_settlement_prices",
+                    "providerCode": price_row["providerCode"],
+                    "provenanceKind": "OperatorRetainedFile",
+                    "requestId": rid,
+                    "startedAtUtc": "2021-01-15T16:00:00Z",
+                    "completedAtUtc": "2021-01-15T16:00:01Z",
+                    "inputSha256": "a" * 64,
+                    "outputSha256": "b" * 64,
+                    "documents": [],
+                },
+                "prices": [price_row],
+            }
+            return json.loads(
+                _runtime(
+                    query,
+                    manifest,
+                    f"SELECT market_data.record_exchange_settlement_batch('{catalog}','{rid}','{_sql_json(payload)}'::jsonb)::text;",
+                    actor="editor",
+                )
+            )
+
+        def _stage_exec(exec_row: dict[str, Any]) -> dict[str, Any]:
+            rid = str(uuid4())
+            payload = {
+                "receipt": {
+                    "connectorId": "cme_stp_fixml",
+                    "providerCode": exec_row["providerCode"],
+                    "provenanceKind": "OperatorRetainedFile",
+                    "requestId": rid,
+                    "startedAtUtc": "2021-01-15T16:00:00Z",
+                    "completedAtUtc": "2021-01-15T16:00:01Z",
+                    "inputSha256": "c" * 64,
+                    "outputSha256": "d" * 64,
+                    "documents": [],
+                },
+                "executions": [exec_row],
+            }
+            return json.loads(
+                _runtime(
+                    query,
+                    manifest,
+                    f"SELECT market_data.record_exchange_execution_batch('{catalog}','{rid}','{_sql_json(payload)}'::jsonb)::text;",
+                    actor="editor",
+                )
+            )
+
+        # D238 compatibility: re-importing pre-0524 rows with quoteMultiplier="1" is a no-op; "0.01" raises conflict!
+        s_noop = _stage_settle(
+            {**retained["pre_0524_settle_price"], "quoteMultiplier": "1"}
+        )
+        assert s_noop["insertedCount"] == 0 and s_noop["duplicateCount"] == 1, s_noop
+        _expect_error(
+            lambda: _stage_settle(
+                {**retained["pre_0524_settle_price"], "quoteMultiplier": "0.01"}
+            ),
+            "exchange_settlement_conflict",
+        )
+        e_noop = _stage_exec({**retained["pre_0524_exec"], "quoteMultiplier": "1"})
+        assert e_noop["insertedCount"] == 0 and e_noop["duplicateCount"] == 1, e_noop
+        _expect_error(
+            lambda: _stage_exec(
+                {**retained["pre_0524_exec"], "quoteMultiplier": "0.01"}
+            ),
+            "exchange_execution_conflict",
+        )
+
+        # Bare "therm", missing quoteMultiplier, and non-positive quoteMultiplier refused in SQL!
+        for bad_row in (
+            {
+                **retained["pre_0524_settle_price"],
+                "contractCode": "BAD_THERM",
+                "quoteUnitCode": "therm",
+                "quoteMultiplier": "0.01",
+            },
+            {**retained["pre_0524_settle_price"], "contractCode": "BAD_NOMULT"},
+            {
+                **retained["pre_0524_settle_price"],
+                "contractCode": "BAD_ZERO",
+                "quoteMultiplier": "0",
+            },
+        ):
+            _expect_error(lambda r=bad_row: _stage_settle(r), "exchange_intake_input")
+
+        # Post-0524 UK NBP 0.01 settlement promotes onto uk_nbp_pence (multiplier=0.01), while multiplier=1 is refused!
+        nbp_series_id = "90000000-0000-0000-0000-000000000999"
+        nbp_s_001 = _stage_settle(
+            {
+                **retained["pre_0524_settle_price"],
+                "providerCode": "ICE_EU",
+                "exchangeCode": "IFEU",
+                "productCode": "SYN_NBP",
+                "contractCode": "SYN_NBP_001",
+                "price": "82.50",
+                "currencyCode": "GBP",
+                "quoteUnitCode": "MMBtu",
+                "quoteMultiplier": "0.01",
+            }
+        )
+        nbp_s_1 = _stage_settle(
+            {
+                **retained["pre_0524_settle_price"],
+                "providerCode": "ICE_EU",
+                "exchangeCode": "IFEU",
+                "productCode": "SYN_NBP",
+                "contractCode": "SYN_NBP_MAJOR",
+                "price": "0.825",
+                "currencyCode": "GBP",
+                "quoteUnitCode": "MMBtu",
+                "quoteMultiplier": "1",
+            }
+        )
+        assert nbp_s_001["insertedCount"] == 1 and nbp_s_1["insertedCount"] == 1
+
+        def _save_map(contract_code: str) -> str:
+            rid = str(uuid4())
+            mbody = {
+                "expectedRevision": 0,
+                "providerCode": "ICE_EU",
+                "exchangeCode": "IFEU",
+                "productCode": "SYN_NBP",
+                "contractCode": contract_code,
+                "maturityPeriod": "2021-02",
+                "instrumentKind": "Future",
+                "optionRight": None,
+                "strikePrice": None,
+                "definitionRevisionId": def_rev,
+                "seriesId": nbp_series_id,
+                "sourceCode": "fixture",
+            }
+            return json.loads(
+                _runtime(
+                    query,
+                    manifest,
+                    f"SELECT market_data.save_exchange_contract_mapping('{catalog}','{rid}','{_sql_json(mbody)}'::jsonb)::text;",
+                    actor="editor",
+                )
+            )["id"]
+
+        map_001 = _save_map("SYN_NBP_001")
+        map_major = _save_map("SYN_NBP_MAJOR")
+        promo_001 = json.loads(
+            _runtime(
+                query,
+                manifest,
+                f"SELECT market_data.promote_exchange_settlement('{catalog}','{uuid4()}',"
+                f"'{_sql_json({'stagedSettlementId': nbp_s_001['settlementIds'][0], 'mappingId': map_001, 'observedAtUtc': '2021-01-15T16:00:00Z'})}'::jsonb)::text;",
+                actor="editor",
+            )
+        )
+        assert promo_001["observationId"], promo_001
+        _expect_error(
+            lambda: _runtime(
+                query,
+                manifest,
+                f"SELECT market_data.promote_exchange_settlement('{catalog}','{uuid4()}',"
+                f"'{_sql_json({'stagedSettlementId': nbp_s_1['settlementIds'][0], 'mappingId': map_major, 'observedAtUtc': '2021-01-15T16:00:00Z'})}'::jsonb)::text;",
+                actor="editor",
+            ),
+            "exchange_promote_unit",
+        )
+        print(
+            "PASS 0524 D541 populated upgrade & SQL quote_multiplier admission (D556): pre-0524 rows backfilled to 1 with D238 compatibility, "
+            "bare therm/non-positive multiplier refused, 0.01 NBP promoted cleanly and multiplier mismatch refused",
             flush=True,
         )
 

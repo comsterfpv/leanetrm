@@ -28,8 +28,9 @@ static class ExchangeConnectorAdapterChecks
         await CheckUnifiedReferenceConnectors();
         await CheckClearingStatements(bizDate);
         CheckRetainedDocumentParsers(bizDate);
+        await CheckRegionalMarketIntake(bizDate);
 
-        Console.WriteLine("PASS exchange connector adapters: CME STP FIXML, ICE FIX 4.4, broker drop-copy, settlements, ISO intervals, reference capture, clearing statements and retained-file parsers");
+        Console.WriteLine("PASS exchange connector adapters: CME STP FIXML, ICE FIX 4.4, broker drop-copy, settlements, regional intake (AECO/NBP/TTF/EEX/EPEX DST), ISO intervals, reference capture, clearing statements and retained-file parsers");
     }
 
     static async Task CheckCmeStpTradeCapture(DateTimeOffset fromUtc, DateTimeOffset throughUtc)
@@ -375,7 +376,8 @@ static class ExchangeConnectorAdapterChecks
               "revisionNumber": 1,
               "price": "3.285",
               "currencyCode": "USD",
-              "quoteUnitCode": "MMBtu"
+              "quoteUnitCode": "MMBtu",
+              "quoteMultiplier": "1"
             }
           ]
         }
@@ -385,7 +387,7 @@ static class ExchangeConnectorAdapterChecks
         Require(settleBatch.Receipt.ProvenanceKind == ConnectorProvenanceKind.OperatorRetainedFile, "retained settlement provenance");
         Require(!settleBatch.Receipt.TradingEnabled, "retained settlement tradingEnabled=false");
         Require(settleBatch.Receipt.Documents[0].SourceUri == "operator-file://cme-settle.json", "retained settlement source URI");
-        Require(settleBatch.Prices.Length == 1 && settleBatch.Prices[0].Price == ExactDecimal.Parse("3.285"), "retained settlement exact price");
+        Require(settleBatch.Prices.Length == 1 && settleBatch.Prices[0].Price == ExactDecimal.Parse("3.285") && settleBatch.Prices[0].QuoteMultiplier == ExactDecimal.Parse("1"), "retained settlement exact price and multiplier");
 
         // 2. Retained Clearing Statement JSON
         var stmtJson = $$"""
@@ -473,6 +475,7 @@ static class ExchangeConnectorAdapterChecks
               "executionPrice": "74.50",
               "currencyCode": "EUR",
               "priceUnitCode": "MWh",
+              "quoteMultiplier": "1",
               "accountCode": "ACCT-EU-01",
               "clearingFirmCode": "FCM-09",
               "status": "New"
@@ -502,6 +505,177 @@ static class ExchangeConnectorAdapterChecks
         RefusedSync(() => BrokerDropCopyTradeCaptureAdapter.ParseRetainedDocument(Guid.NewGuid(), "BROKER", "num-enum.json", brokerJson.Replace("\"side\": \"Buy\"", "\"side\": \"1\"")), "connector_response");
         RefusedSync(() => ExchangeSettlementFeedClient.ParseRetainedDocument(Guid.NewGuid(), "CME", "operator_retained_settlements", "num-enum.json", settleJson.Replace("\"role\": \"DailySettlement\"", "\"role\": \"1\"")), "connector_response");
         RefusedSync(() => ExchangeSettlementFeedClient.ParseRetainedDocument(Guid.NewGuid(), "CME", "operator_retained_settlements", "surrogate.json", settleJson + "\uD800"), "connector_response");
+    }
+
+    static async Task CheckRegionalMarketIntake(DateOnly bizDate)
+    {
+        // 1. Regional synthetic settlement loopback proxies (AECO CAD/GJ, UK NBP GBp->GBP/therm_ec x 0.01, Dutch TTF EUR/MWh, EEX EUR/MWh).
+        var ngxSettings = new ExchangeApiConnectionSettings("http://127.0.0.1/synthetic/ngx", "k", "s", true, 1024 * 1024);
+        using (var ngxHttp = new HttpClient(new SyntheticRegionalSettlementProxyHandler("NGX_SYNTH")))
+        {
+            var batch = await ExchangeConnectors.FetchSettlementsAsync(
+                new RegionalSettlementPriceAdapter(ngxHttp, ngxSettings, "NGX_SYNTH", "regional_ngx_synth"),
+                new(Guid.NewGuid(), "NGX_SYNTH", bizDate, ObservationRole.DailySettlement, ["SYN_AECO"], 50), CancellationToken.None);
+            Require(batch.Prices.Length == 1 && batch.Prices[0].CurrencyCode == "CAD" &&
+                    batch.Prices[0].QuoteUnitCode == "GJ" && batch.Prices[0].QuoteMultiplier == ExactDecimal.Parse("1") &&
+                    batch.Prices[0].Price == ExactDecimal.Parse("2.85"), "NGX AECO synthetic settlement proxy");
+        }
+
+        var iceEuSettings = new ExchangeApiConnectionSettings("http://127.0.0.1/synthetic/ice-eu", "k", "s", true, 1024 * 1024);
+        using (var iceEuHttp = new HttpClient(new SyntheticRegionalSettlementProxyHandler("ICE_EU_SYNTH")))
+        {
+            var batch = await ExchangeConnectors.FetchSettlementsAsync(
+                new RegionalSettlementPriceAdapter(iceEuHttp, iceEuSettings, "ICE_EU_SYNTH", "regional_ice_eu_synth"),
+                new(Guid.NewGuid(), "ICE_EU_SYNTH", bizDate, ObservationRole.DailySettlement, ["SYN_NBP", "SYN_TTF"], 50), CancellationToken.None);
+            Require(batch.Prices.Length == 2, "ICE EU synthetic proxy returned NBP and TTF");
+            var nbp = batch.Prices.Single(p => p.ProductCode == "SYN_NBP");
+            Require(nbp.CurrencyCode == "GBP" && nbp.QuoteUnitCode == "therm_ec" &&
+                    nbp.QuoteMultiplier == ExactDecimal.Parse("0.01") && nbp.Price == ExactDecimal.Parse("82.50"),
+                "ICE EU UK NBP maps GBp + 0.01 -> GBP / therm_ec x 0.01");
+            var ttf = batch.Prices.Single(p => p.ProductCode == "SYN_TTF");
+            Require(ttf.CurrencyCode == "EUR" && ttf.QuoteUnitCode == "MWh" &&
+                    ttf.QuoteMultiplier == ExactDecimal.Parse("1") && ttf.Price == ExactDecimal.Parse("34.75"),
+                "ICE EU Dutch TTF EUR/MWh x 1");
+        }
+
+        var eexSettings = new ExchangeApiConnectionSettings("http://127.0.0.1/synthetic/eex", "k", "s", true, 1024 * 1024);
+        using (var eexHttp = new HttpClient(new SyntheticRegionalSettlementProxyHandler("EEX_SYNTH")))
+        {
+            var batch = await ExchangeConnectors.FetchSettlementsAsync(
+                new RegionalSettlementPriceAdapter(eexHttp, eexSettings, "EEX_SYNTH", "regional_eex_synth"),
+                new(Guid.NewGuid(), "EEX_SYNTH", bizDate, ObservationRole.DailySettlement, ["SYN_DE_BASE"], 50), CancellationToken.None);
+            Require(batch.Prices.Length == 1 && batch.Prices[0].CurrencyCode == "EUR" &&
+                    batch.Prices[0].QuoteUnitCode == "MWh" && batch.Prices[0].Price == ExactDecimal.Parse("78.40"),
+                "EEX German power future synthetic settlement proxy");
+        }
+
+        // 2. Retained regional CSV settlements (AECO, UK NBP GBp & GBP, TTF, EEX) + strict refusals.
+        var csv = """
+            exchange_code,product_code,contract_code,maturity_period,instrument_kind,business_date,role,publication_state,revision_number,price,currency_code,quote_unit_code,quote_multiplier,volume,open_interest
+            NGX_SYNTH,SYN_AECO,SYN_AECO_204012,2040-12,Future,2040-11-15,DailySettlement,Final,1,2.85,CAD,GJ,1,1850,24000
+            ICE_EU_SYNTH,SYN_NBP,SYN_NBP_204012,2040-12,Future,2040-11-15,DailySettlement,Final,1,82.50,GBp,therm_ec,0.01,3200,45000
+            ICE_EU_SYNTH,SYN_NBP,SYN_NBP_204101,2041-01,Future,2040-11-15,DailySettlement,Final,1,84.10,GBP,therm_ec,0.01,1500,22000
+            ICE_EU_SYNTH,SYN_TTF,SYN_TTF_204012,2040-12,Future,2040-11-15,DailySettlement,Final,1,34.75,EUR,MWh,1,5100,88000
+            EEX_SYNTH,SYN_DE_BASE,SYN_DE_BASE_204012,2040-12,Future,2040-11-15,DailySettlement,Final,1,78.40,EUR,MWh,1,2400,41000
+            """;
+        var csvBatch = RegionalMarketIntakeParsers.ParseRetainedSettlementsCsv(
+            Guid.NewGuid(), "REGIONAL_CSV", "operator_settlement_upload", "regional-20401115.csv", csv);
+        Require(csvBatch.Prices.Length == 5 && csvBatch.Receipt.Documents[0].MediaType == "text/csv", "regional CSV parsed all 5 rows");
+        Require(csvBatch.Prices[1].CurrencyCode == "GBP" && csvBatch.Prices[1].QuoteMultiplier == ExactDecimal.Parse("0.01"), "CSV GBp + 0.01 normalized to GBP x 0.01");
+        Require(csvBatch.Prices[2].CurrencyCode == "GBP" && csvBatch.Prices[2].QuoteMultiplier == ExactDecimal.Parse("0.01"), "CSV GBP + 0.01 preserved");
+
+        // Refusals: contradictory GBp + 1, bare therm, missing quote_multiplier, unknown header, duplicate header.
+        RefusedSync(() => RegionalMarketIntakeParsers.ParseRetainedSettlementsCsv(Guid.NewGuid(), "REGIONAL", "op", "bad-gbp.csv",
+            "exchange_code,product_code,contract_code,maturity_period,instrument_kind,business_date,role,publication_state,revision_number,price,currency_code,quote_unit_code,quote_multiplier\n" +
+            "ICE_EU,SYN_NBP,SYN_NBP_204012,2040-12,Future,2040-11-15,DailySettlement,Final,1,82.50,GBp,therm_ec,1"), "connector_response");
+        RefusedSync(() => RegionalMarketIntakeParsers.ParseRetainedSettlementsCsv(Guid.NewGuid(), "REGIONAL", "op", "bad-therm.csv",
+            "exchange_code,product_code,contract_code,maturity_period,instrument_kind,business_date,role,publication_state,revision_number,price,currency_code,quote_unit_code,quote_multiplier\n" +
+            "ICE_EU,SYN_NBP,SYN_NBP_204012,2040-12,Future,2040-11-15,DailySettlement,Final,1,82.50,GBP,therm,0.01"), "connector_response");
+        RefusedSync(() => RegionalMarketIntakeParsers.ParseRetainedSettlementsCsv(Guid.NewGuid(), "REGIONAL", "op", "missing-mult.csv",
+            "exchange_code,product_code,contract_code,maturity_period,instrument_kind,business_date,role,publication_state,revision_number,price,currency_code,quote_unit_code\n" +
+            "NGX,SYN_AECO,SYN_AECO_204012,2040-12,Future,2040-11-15,DailySettlement,Final,1,2.85,CAD,GJ"), "connector_response");
+        RefusedSync(() => RegionalMarketIntakeParsers.ParseRetainedSettlementsCsv(Guid.NewGuid(), "REGIONAL", "op", "extra-col.csv",
+            "exchange_code,unknown_col\nNGX,1"), "connector_response");
+        RefusedSync(() => RegionalMarketIntakeParsers.ParseRetainedSettlementsCsv(Guid.NewGuid(), "REGIONAL", "op", "dup-col.csv",
+            "exchange_code,exchange_code\nNGX,NGX"), "connector_response");
+
+        // JSON refusals: missing quoteMultiplier, GBp + 1, bare therm.
+        RefusedSync(() => ExchangeSettlementFeedClient.ParseRetainedDocument(Guid.NewGuid(), "ICE_EU", "op", "no-mult.json",
+            "{\"settlements\":[{\"exchangeCode\":\"ICE_EU\",\"productCode\":\"SYN_NBP\",\"contractCode\":\"SYN_NBP_204012\",\"maturityPeriod\":\"2040-12\",\"instrumentKind\":\"Future\",\"businessDate\":\"2040-11-15\",\"role\":\"DailySettlement\",\"publicationState\":\"Final\",\"revisionNumber\":1,\"price\":\"82.50\",\"currencyCode\":\"GBP\",\"quoteUnitCode\":\"therm_ec\"}]}"), "connector_response");
+        RefusedSync(() => ExchangeSettlementFeedClient.ParseRetainedDocument(Guid.NewGuid(), "ICE_EU", "op", "bad-gbp.json",
+            "{\"settlements\":[{\"exchangeCode\":\"ICE_EU\",\"productCode\":\"SYN_NBP\",\"contractCode\":\"SYN_NBP_204012\",\"maturityPeriod\":\"2040-12\",\"instrumentKind\":\"Future\",\"businessDate\":\"2040-11-15\",\"role\":\"DailySettlement\",\"publicationState\":\"Final\",\"revisionNumber\":1,\"price\":\"82.50\",\"currencyCode\":\"GBp\",\"quoteUnitCode\":\"therm_ec\",\"quoteMultiplier\":\"1\"}]}"), "connector_response");
+        RefusedSync(() => ExchangeSettlementFeedClient.ParseRetainedDocument(Guid.NewGuid(), "ICE_EU", "op", "bare-therm.json",
+            "{\"settlements\":[{\"exchangeCode\":\"ICE_EU\",\"productCode\":\"SYN_NBP\",\"contractCode\":\"SYN_NBP_204012\",\"maturityPeriod\":\"2040-12\",\"instrumentKind\":\"Future\",\"businessDate\":\"2040-11-15\",\"role\":\"DailySettlement\",\"publicationState\":\"Final\",\"revisionNumber\":1,\"price\":\"82.50\",\"currencyCode\":\"GBP\",\"quoteUnitCode\":\"therm\",\"quoteMultiplier\":\"0.01\"}]}"), "connector_response");
+
+        // 3. EPEX SPOT Europe/Berlin 60m & 15m across 23h spring-forward (2026-03-29 Sun), 24h weekday (2026-03-30 Mon), 25h fall-back (2026-10-25 Sun).
+        var berlin = PowerClock.Capture(TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin"));
+        static string BuildEpexCsv(PowerClock clock, DateOnly[] days, int minutes, Func<DateTimeOffset, int, string> priceFor)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("venue_code,bidding_zone,delivery_date,starts_at_utc,ends_at_utc,price,currency_code,price_unit_code,quote_multiplier");
+            var step = TimeSpan.FromMinutes(minutes);
+            foreach (var day in days)
+            {
+                var start = clock.StartOfDay(day).ToUniversalTime();
+                var end = clock.StartOfDay(day.AddDays(1)).ToUniversalTime();
+                var idx = 0;
+                for (var t = start; t < end; t += step, idx++)
+                {
+                    sb.AppendLine($"EPEX_SYNTH,DE_LU,{day:yyyy-MM-dd},{ConnectorValidation.FormatUtc(t)},{ConnectorValidation.FormatUtc(t + step)},{priceFor(t, idx)},EUR,MWh,1");
+                }
+            }
+            return sb.ToString();
+        }
+
+        var springDay = new DateOnly(2026, 3, 29); // Sun: 23h
+        var mondayDay = new DateOnly(2026, 3, 30); // Mon: 24h (hours 08..19 = 12 peak hours)
+        var fallDay = new DateOnly(2026, 10, 25);  // Sun: 25h
+
+        // Hourly 60m CSV across all 3 days: Monday off-peak=40, peak (08:00..20:00 local)=100 -> Baseload = (12*40+12*100)/24 = 70, Peakload = 100!
+        var csv60 = BuildEpexCsv(berlin, [springDay, mondayDay, fallDay], 60, (t, idx) =>
+        {
+            var local = berlin.LocalAt(t);
+            if (DateOnly.FromDateTime(local.Date) == mondayDay)
+                return local.Hour is >= 8 and < 20 ? "100" : "40";
+            return "50";
+        });
+        var parsed60 = RegionalMarketIntakeParsers.ParseRegionalPowerIntervalFile(
+            "csv", csv60, berlin, 60, "eur", "EUR", "megawatt_hour", "MWh", ExactDecimal.Parse("1"));
+        Require(parsed60.Rows.Length == 23 + 24 + 25, $"Expected 72 hourly rows across 23h/24h/25h, got {parsed60.Rows.Length}");
+        Require(parsed60.DaySummaries.Length == 3, "3 operating day summaries");
+        Require(parsed60.DaySummaries[0].OperatingHours == 23 && parsed60.DaySummaries[0].DayKind == "dst_spring_forward_23h" &&
+                parsed60.DaySummaries[0].BaseloadPrice == "50" && parsed60.DaySummaries[0].PeakloadPrice is null && parsed60.DaySummaries[0].PeakloadIntervalCount == 0,
+            "23h spring-forward weekend summary exact");
+        Require(parsed60.DaySummaries[1].OperatingHours == 24 && parsed60.DaySummaries[1].DayKind == "standard_24h" &&
+                parsed60.DaySummaries[1].BaseloadPrice == "70" && parsed60.DaySummaries[1].PeakloadPrice == "100" && parsed60.DaySummaries[1].PeakloadIntervalCount == 12,
+            "24h Monday Baseload=70 and Peakload=100 exact");
+        Require(parsed60.DaySummaries[2].OperatingHours == 25 && parsed60.DaySummaries[2].DayKind == "dst_fall_back_25h" &&
+                parsed60.DaySummaries[2].BaseloadPrice == "50" && parsed60.DaySummaries[2].PeakloadPrice is null,
+            "25h fall-back weekend summary exact");
+        Require(parsed60.Segments.Length == 2, "spring+monday contiguous (1 segment) + october (1 segment)");
+
+        // 15-minute JSON wrapper across 23h (92), 24h (96), 25h (100) = 288 intervals!
+        var jsonRows15 = new List<object>();
+        foreach (var day in new[] { springDay, mondayDay, fallDay })
+        {
+            var start = berlin.StartOfDay(day).ToUniversalTime();
+            var end = berlin.StartOfDay(day.AddDays(1)).ToUniversalTime();
+            for (var t = start; t < end; t += TimeSpan.FromMinutes(15))
+            {
+                var local = berlin.LocalAt(t);
+                var px = DateOnly.FromDateTime(local.Date) == mondayDay && local.Hour is >= 8 and < 20 ? "80" : "60";
+                jsonRows15.Add(new
+                {
+                    venue_code = "EPEX_SYNTH", bidding_zone = "DE_LU", delivery_date = day.ToString("yyyy-MM-dd"),
+                    starts_at_utc = ConnectorValidation.FormatUtc(t), ends_at_utc = ConnectorValidation.FormatUtc(t.AddMinutes(15)),
+                    price = px, currency_code = "EUR", price_unit_code = "MWh", quote_multiplier = "1"
+                });
+            }
+        }
+        var parsed15 = RegionalMarketIntakeParsers.ParseRegionalPowerIntervalFile(
+            "json", JsonSerializer.Serialize(new { intervals = jsonRows15 }), berlin, 15, "eur", "EUR", "megawatt_hour", "MWh", ExactDecimal.Parse("1"));
+        Require(parsed15.Rows.Length == 92 + 96 + 100, "15-minute 23h/24h/25h counts exact (92+96+100=288)");
+        Require(parsed15.DaySummaries[1].IntervalCount == 96 && parsed15.DaySummaries[1].PeakloadIntervalCount == 48 &&
+                parsed15.DaySummaries[1].BaseloadPrice == "70" && parsed15.DaySummaries[1].PeakloadPrice == "80",
+            "15-minute Monday Baseload=70 and Peakload=80 exact");
+
+        // Refusals: missing 1 hour on 25h fall-back day (24 rows instead of 25), wrong currency, wrong multiplier, mixed zones, extra JSON wrapper key.
+        var fallLines = BuildEpexCsv(berlin, [fallDay], 60, (_, _) => "50").Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        var incompleteFall = string.Join('\n', fallLines.Take(fallLines.Length - 1));
+        RefusedSync(() => RegionalMarketIntakeParsers.ParseRegionalPowerIntervalFile(
+            "csv", incompleteFall, berlin, 60, "eur", "EUR", "megawatt_hour", "MWh", ExactDecimal.Parse("1")), "regional_power_dst_incomplete");
+        RefusedSync(() => RegionalMarketIntakeParsers.ParseRegionalPowerIntervalFile(
+            "csv", BuildEpexCsv(berlin, [mondayDay], 60, (_, _) => "50").Replace(",EUR,", ",USD,"),
+            berlin, 60, "eur", "EUR", "megawatt_hour", "MWh", ExactDecimal.Parse("1")), "regional_power_currency");
+        RefusedSync(() => RegionalMarketIntakeParsers.ParseRegionalPowerIntervalFile(
+            "csv", BuildEpexCsv(berlin, [mondayDay], 60, (_, _) => "50").Replace(",MWh,1", ",MWh,0.01"),
+            berlin, 60, "eur", "EUR", "megawatt_hour", "MWh", ExactDecimal.Parse("1")), "regional_power_unit");
+        var mixedZoneLines = BuildEpexCsv(berlin, [mondayDay], 60, (_, _) => "50").Split('\n', StringSplitOptions.RemoveEmptyEntries).ToArray();
+        mixedZoneLines[2] = mixedZoneLines[2].Replace(",DE_LU,", ",FR,");
+        RefusedSync(() => RegionalMarketIntakeParsers.ParseRegionalPowerIntervalFile(
+            "csv", string.Join('\n', mixedZoneLines), berlin, 60, "eur", "EUR", "megawatt_hour", "MWh", ExactDecimal.Parse("1")), "regional_power_scope");
+        RefusedSync(() => RegionalMarketIntakeParsers.ParseRegionalPowerIntervalFile(
+            "json", "{\"intervals\":[],\"extra\":1}", berlin, 60, "eur", "EUR", "megawatt_hour", "MWh", ExactDecimal.Parse("1")), "regional_power_file");
     }
 
     sealed class StaticHandler(HttpStatusCode status, string body, string mediaType) : HttpMessageHandler

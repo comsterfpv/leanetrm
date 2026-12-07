@@ -611,3 +611,67 @@ test('multi-currency clearing statement margin reconciliation renders one chart 
  assert.equal(charts.every(c=>c.hasCanvas),true);
  assert.deepEqual(await evaluate('pageErrors'),[]);
 }));
+
+test('D556 exchange intake renders explicit priceUnitLabel and quoteMultiplier and submits regional CSV settlements with format=csv',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage(page,async evaluate=>{
+ const regionalWs=workspaceFixture({
+  settlements:[
+   {
+    id:'s-nbp',batchId:'b-1',provenanceKind:'OperatorRetainedFile',connectorId:'ice_eu_synth_settlements',
+    providerCode:'ICE_EU_SYNTH',exchangeCode:'ICE_EU_SYNTH',productCode:'SYN_NBP',contractCode:'SYN_NBP_202101',
+    maturityPeriod:'2021-01',instrumentKind:'Future',optionRight:null,strikePrice:null,
+    businessDate:'2020-12-18',observedAtUtc:null,role:'daily_settlement',publicationState:'final',
+    revisionNumber:1,price:'82.50',previousRevisionPrice:null,priceDelta:null,
+    currencyCode:'GBP',quoteUnitCode:'therm_ec',quoteMultiplier:'0.01',priceUnitLabel:'0.01 GBP / therm_ec',
+    volume:'3200',openInterest:'45000',documentSha256:'e'.repeat(64),publicationOrder:4,promotion:null,matchingMappingIds:[]
+   }
+  ]
+ });
+ await evaluate(`(async()=>{
+  const {setupExchangeIntake}=await import('/exchange-intake.js');
+  window.calls=[];window.pageErrors=[];
+  window.addEventListener('error',e=>{if(!/ResizeObserver loop/.test(e.message))pageErrors.push(e.message);});
+  window.api=async(path,body)=>{
+   calls.push({path,body:body===undefined?null:structuredClone(body)});
+   if(path.startsWith('exchange-intake?'))return structuredClone(${JSON.stringify(regionalWs)});
+   if(path==='exchange-intake/import/settlements')return {insertedCount:4,duplicateCount:0,replayed:false};
+   throw Error('Unexpected API call: '+path);
+  };
+  window.view=setupExchangeIntake(document.querySelector('#host'),{api,snapshotId:()=>'snap-1',zone:()=>'UTC',busy:()=>false});
+  await window.view.load();
+ })()`);
+ await waitFor(evaluate,`document.querySelectorAll('[data-exchange-table="settlements"] .tabulator-row[data-row-key]').length===1`);
+ const gridRows=await evaluate(rows('settlements'));
+ assert.equal(gridRows[0][11],'0.01 GBP / therm_ec');
+ const detailText=await evaluate("document.querySelector('[data-exchange=\"settlement-detail\"]').textContent");
+ assert.match(detailText,/82\.50 0\.01 GBP \/ therm_ec/);
+ assert.match(detailText,/Quote multiplier0\.01/);
+ assert.ok(await evaluate("!!document.querySelector('[data-exchange=\"import-ngx-1\"]')"));
+ assert.ok(await evaluate("!!document.querySelector('[data-exchange=\"import-ice-eu-1\"]')"));
+ assert.ok(await evaluate("!!document.querySelector('[data-exchange=\"import-eex-1\"]')"));
+
+ // JSON template includes explicit quoteMultiplier='1'.
+ await evaluate("document.querySelector('[data-exchange=\"import-template\"]').click()");
+ await settle();
+ const jsonSample=JSON.parse(await evaluate("document.querySelector('[data-exchange=\"import-payload\"]').value"));
+ assert.equal(jsonSample.settlements[0].quoteMultiplier,'1');
+
+ // Switch to CSV settlements -> regional template includes AECO/NBP/TTF/EEX and posts format='csv'.
+ await evaluate(`(()=>{
+  const sel=document.querySelector('[data-exchange="import-kind"]');
+  sel.value='settlements-csv';sel.dispatchEvent(new Event('change',{bubbles:true}));
+  document.querySelector('[data-exchange="import-template"]').click();
+ })()`);
+ await settle();
+ const csvText=await evaluate("document.querySelector('[data-exchange=\"import-payload\"]').value");
+ assert.match(csvText,/NGX_SYNTH,SYN_AECO.*CAD,GJ,1/);
+ assert.match(csvText,/ICE_EU_SYNTH,SYN_NBP.*GBp,therm_ec,0\.01/);
+ assert.match(csvText,/ICE_EU_SYNTH,SYN_TTF.*EUR,MWh,1/);
+ assert.match(csvText,/EEX_SYNTH,SYN_DE_BASE.*EUR,MWh,1/);
+ await evaluate("document.querySelector('[data-exchange=\"import-submit\"]').click()");
+ await waitFor(evaluate,"calls.some(c=>c.path==='exchange-intake/import/settlements')");
+ const csvCall=await evaluate("calls.find(c=>c.path==='exchange-intake/import/settlements')");
+ assert.equal(csvCall.body.format,'csv');
+ assert.equal(csvCall.body.providerCode,'REGIONAL');
+ assert.deepEqual(await evaluate('pageErrors'),[]);
+}));
+

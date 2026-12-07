@@ -50,39 +50,67 @@ internal static class ExchangeConnectorContractChecks
         Refused(() => new TradeCaptureQuery(Guid.NewGuid(), "NYMEX", "ACCT-01", now.AddDays(-32), now, null, 500), "connector_query");
         Refused(() => new TradeCaptureQuery(Guid.NewGuid(), "NYMEX", "ACCT-01", now.AddHours(-2), now, null, 0), "connector_query");
 
+        var one = ExactDecimal.Parse("1");
+        var pence = ExactDecimal.Parse("0.01");
+
         // Trade executions enforce instrument-specific invariants and D238 idempotency/conflict rules.
         var exec1 = new CapturedTradeExecution(
             "CME", "NYMEX", "CME_CLEARING", "EXEC-1001", 1, null,
             new DateOnly(2040, 11, 15), now, ExecutionInstrumentKind.Future,
             "SYN_NG", "SYN_NG_Z40", "2040-12", null, null,
             ExecutionSide.Buy, ExactDecimal.Parse("10"), ExactDecimal.Parse("3.250"),
-            "USD", "MMBtu", ExecutionPositionEffect.Open,
+            "USD", "MMBtu", one, ExecutionPositionEffect.Open,
             "ACCT-01", "FCM-01", "BRK-01", null, ExecutionStatus.New, docHash);
         var optExec = new CapturedTradeExecution(
             "ICE", "IFED", "ICE_CLEAR_US", "EXEC-2001", 1, null,
             new DateOnly(2040, 11, 15), now, ExecutionInstrumentKind.FuturesOption,
             "SYN_ON", "SYN_ON_Z40_C350", "2040-12", ExecutionOptionRight.Call, ExactDecimal.Parse("3.50"),
             ExecutionSide.Sell, ExactDecimal.Parse("5"), ExactDecimal.Parse("0.225"),
-            "USD", "MMBtu", ExecutionPositionEffect.Open,
+            "USD", "MMBtu", one, ExecutionPositionEffect.Open,
             "ACCT-01", "FCM-02", null, null, ExecutionStatus.New, docHash);
         Require(exec1.DeterministicDeduplicationKey != optExec.DeterministicDeduplicationKey, "distinct executions get distinct keys");
+
+        // D556: Positive quote multiplier and exact therm unit checks on executions.
+        var nbpExecPence = new CapturedTradeExecution(
+            "ICE_EU", "IFEU", "ICE_CLEAR_EUROPE", "EXEC-NBP-1", 1, null,
+            new DateOnly(2040, 11, 15), now, ExecutionInstrumentKind.Future,
+            "SYN_NBP", "SYN_NBP_Z40", "2040-12", null, null,
+            ExecutionSide.Buy, ExactDecimal.Parse("10"), ExactDecimal.Parse("82.50"),
+            "GBP", "therm_ec", pence, ExecutionPositionEffect.Open,
+            "ACCT-EU", "FCM-EU", null, null, ExecutionStatus.New, docHash);
+        var nbpExecMajor = new CapturedTradeExecution(
+            "ICE_EU", "IFEU", "ICE_CLEAR_EUROPE", "EXEC-NBP-1", 1, null,
+            new DateOnly(2040, 11, 15), now, ExecutionInstrumentKind.Future,
+            "SYN_NBP", "SYN_NBP_Z40", "2040-12", null, null,
+            ExecutionSide.Buy, ExactDecimal.Parse("10"), ExactDecimal.Parse("82.50"),
+            "GBP", "therm_ec", one, ExecutionPositionEffect.Open,
+            "ACCT-EU", "FCM-EU", null, null, ExecutionStatus.New, docHash);
+        Require(nbpExecPence.EconomicPayloadSha256 != nbpExecMajor.EconomicPayloadSha256, "distinct quote multipliers yield distinct EconomicPayloadSha256");
+        Refused(() => new CapturedTradeExecution("ICE_EU", "IFEU", "ICE_CLEAR_EUROPE", "EXEC-NBP-2", 1, null,
+            new DateOnly(2040, 11, 15), now, ExecutionInstrumentKind.Future, "SYN_NBP", "SYN_NBP_Z40", "2040-12", null, null,
+            ExecutionSide.Buy, ExactDecimal.Parse("10"), ExactDecimal.Parse("82.50"), "GBP", "therm_ec", ExactDecimal.Parse("0"),
+            ExecutionPositionEffect.Open, "ACCT-EU", "FCM-EU", null, null, ExecutionStatus.New, docHash), "connector_execution");
+        Refused(() => new CapturedTradeExecution("ICE_EU", "IFEU", "ICE_CLEAR_EUROPE", "EXEC-NBP-3", 1, null,
+            new DateOnly(2040, 11, 15), now, ExecutionInstrumentKind.Future, "SYN_NBP", "SYN_NBP_Z40", "2040-12", null, null,
+            ExecutionSide.Buy, ExactDecimal.Parse("10"), ExactDecimal.Parse("82.50"), "GBP", "therm", pence,
+            ExecutionPositionEffect.Open, "ACCT-EU", "FCM-EU", null, null, ExecutionStatus.New, docHash), "connector_execution");
 
         // Option must have right and strike; future must not; quantity positive; UTC strict.
         Refused(() => new CapturedTradeExecution("CME", "NYMEX", "CME_CLEARING", "EXEC-1", 1, null, new DateOnly(2040, 11, 15), now,
             ExecutionInstrumentKind.Future, "SYN_NG", "SYN_NG_Z40", "2040-12", ExecutionOptionRight.Call, null,
-            ExecutionSide.Buy, ExactDecimal.Parse("10"), ExactDecimal.Parse("3.25"), "USD", "MMBtu", ExecutionPositionEffect.Open,
+            ExecutionSide.Buy, ExactDecimal.Parse("10"), ExactDecimal.Parse("3.25"), "USD", "MMBtu", one, ExecutionPositionEffect.Open,
             "ACCT-01", "FCM-01", null, null, ExecutionStatus.New, docHash), "connector_execution");
         Refused(() => new CapturedTradeExecution("ICE", "IFED", "ICE_CLEAR_US", "EXEC-2", 1, null, new DateOnly(2040, 11, 15), now,
             ExecutionInstrumentKind.FuturesOption, "SYN_ON", "SYN_ON_Z40", "2040-12", ExecutionOptionRight.Call, null,
-            ExecutionSide.Sell, ExactDecimal.Parse("5"), ExactDecimal.Parse("0.225"), "USD", "MMBtu", ExecutionPositionEffect.Open,
+            ExecutionSide.Sell, ExactDecimal.Parse("5"), ExactDecimal.Parse("0.225"), "USD", "MMBtu", one, ExecutionPositionEffect.Open,
             "ACCT-01", "FCM-02", null, null, ExecutionStatus.New, docHash), "connector_execution");
         Refused(() => new CapturedTradeExecution("CME", "NYMEX", "CME_CLEARING", "EXEC-3", 1, null, new DateOnly(2040, 11, 15), now,
             ExecutionInstrumentKind.Future, "SYN_NG", "SYN_NG_Z40", "2040-12", null, null,
-            ExecutionSide.Buy, ExactDecimal.Parse("0"), ExactDecimal.Parse("3.25"), "USD", "MMBtu", ExecutionPositionEffect.Open,
+            ExecutionSide.Buy, ExactDecimal.Parse("0"), ExactDecimal.Parse("3.25"), "USD", "MMBtu", one, ExecutionPositionEffect.Open,
             "ACCT-01", "FCM-01", null, null, ExecutionStatus.New, docHash), "connector_execution");
         Refused(() => new CapturedTradeExecution("CME", "NYMEX", "CME_CLEARING", "EXEC-4", 1, null, new DateOnly(2040, 11, 15), now.ToOffset(TimeSpan.FromHours(1)),
             ExecutionInstrumentKind.Future, "SYN_NG", "SYN_NG_Z40", "2040-12", null, null,
-            ExecutionSide.Buy, ExactDecimal.Parse("10"), ExactDecimal.Parse("3.25"), "USD", "MMBtu", ExecutionPositionEffect.Open,
+            ExecutionSide.Buy, ExactDecimal.Parse("10"), ExactDecimal.Parse("3.25"), "USD", "MMBtu", one, ExecutionPositionEffect.Open,
             "ACCT-01", "FCM-01", null, null, ExecutionStatus.New, docHash), "connector_execution");
 
         // M8: TradeCaptureBatch refuses complete=false with null/empty nextCursor.
@@ -100,7 +128,7 @@ internal static class ExchangeConnectorContractChecks
             new DateOnly(2040, 11, 15), now, ExecutionInstrumentKind.Future,
             "SYN_NG", "SYN_NG_Z40", "2040-12", null, null,
             ExecutionSide.Buy, ExactDecimal.Parse("10"), ExactDecimal.Parse("3.260"),
-            "USD", "MMBtu", ExecutionPositionEffect.Open,
+            "USD", "MMBtu", one, ExecutionPositionEffect.Open,
             "ACCT-01", "FCM-01", "BRK-01", null, ExecutionStatus.Amended, docHash);
         var amendResult = TradeCaptureReconciler.Classify(existing, [amended]);
         Require(amendResult.Single().Outcome == TradeCaptureIntakeOutcome.RevisionUpdate, "higher revision classified as revision update");
@@ -111,7 +139,7 @@ internal static class ExchangeConnectorContractChecks
             new DateOnly(2040, 11, 15), now, ExecutionInstrumentKind.Future,
             "SYN_NG", "SYN_NG_Z40", "2040-12", null, null,
             ExecutionSide.Buy, ExactDecimal.Parse("10"), ExactDecimal.Parse("3.999"),
-            "USD", "MMBtu", ExecutionPositionEffect.Open,
+            "USD", "MMBtu", one, ExecutionPositionEffect.Open,
             "ACCT-01", "FCM-01", "BRK-01", null, ExecutionStatus.New, docHash);
         Refused(() => TradeCaptureReconciler.Classify(existing, [conflictingSameRevision]), "connector_execution_conflict");
 
@@ -122,18 +150,29 @@ internal static class ExchangeConnectorContractChecks
             "H1: in-batch revision update updates highestRevision and classifies Rev 2 as RevisionUpdate");
         Refused(() => TradeCaptureReconciler.Classify([], [amended, exec1]), "connector_execution_conflict");
 
-        // Settlement price contracts forbid inventing timestamps from date-only sources and enforce exact roles.
+        // Settlement price contracts forbid inventing timestamps from date-only sources and enforce exact roles, quote multipliers and therm units.
         var settle = new CapturedSettlementPrice(
             "CME", "NYMEX", "SYN_NG", "SYN_NG_Z40", "2040-12", ExecutionInstrumentKind.Future, null, null,
             new DateOnly(2040, 11, 15), null, ObservationRole.DailySettlement, PublicationState.Final, 1,
-            ExactDecimal.Parse("3.275"), "USD", "MMBtu", ExactDecimal.Parse("1200"), ExactDecimal.Parse("45000"), docHash);
-        Require(settle.ObservedAtUtc is null, "date-only settlement keeps unknown UTC instant null");
+            ExactDecimal.Parse("3.275"), "USD", "MMBtu", one, ExactDecimal.Parse("1200"), ExactDecimal.Parse("45000"), docHash);
+        Require(settle.ObservedAtUtc is null && settle.QuoteMultiplier == one, "date-only settlement keeps unknown UTC instant null and preserves multiplier");
+        var nbpSettle = new CapturedSettlementPrice(
+            "ICE_EU", "IFEU", "SYN_NBP", "SYN_NBP_Z40", "2040-12", ExecutionInstrumentKind.Future, null, null,
+            new DateOnly(2040, 11, 15), null, ObservationRole.DailySettlement, PublicationState.Final, 1,
+            ExactDecimal.Parse("82.50"), "GBP", "therm_ec", pence, ExactDecimal.Parse("3200"), ExactDecimal.Parse("45000"), docHash);
+        Require(nbpSettle.QuoteMultiplier == pence && nbpSettle.QuoteUnitCode == "therm_ec", "UK NBP settlement preserves 0.01 multiplier and therm_ec");
         Refused(() => new CapturedSettlementPrice("CME", "NYMEX", "SYN_NG", "SYN_NG_Z40", "2040-12", ExecutionInstrumentKind.Future, null, null,
             new DateOnly(2040, 11, 15), null, ObservationRole.TraderMark, PublicationState.Final, 1,
-            ExactDecimal.Parse("3.275"), "USD", "MMBtu", null, null, docHash), "connector_settlement");
+            ExactDecimal.Parse("3.275"), "USD", "MMBtu", one, null, null, docHash), "connector_settlement");
         Refused(() => new CapturedSettlementPrice("CME", "NYMEX", "SYN_NG", "SYN_NG_Z40", "2040-12", ExecutionInstrumentKind.Future, null, null,
             new DateOnly(2040, 11, 15), null, ObservationRole.DailySettlement, PublicationState.Final, 1,
-            ExactDecimal.Parse("3.275"), "USD", "MMBtu", ExactDecimal.Parse("-1"), null, docHash), "connector_settlement");
+            ExactDecimal.Parse("3.275"), "USD", "MMBtu", one, ExactDecimal.Parse("-1"), null, docHash), "connector_settlement");
+        Refused(() => new CapturedSettlementPrice("ICE_EU", "IFEU", "SYN_NBP", "SYN_NBP_Z40", "2040-12", ExecutionInstrumentKind.Future, null, null,
+            new DateOnly(2040, 11, 15), null, ObservationRole.DailySettlement, PublicationState.Final, 1,
+            ExactDecimal.Parse("82.50"), "GBP", "therm_ec", ExactDecimal.Parse("0"), null, null, docHash), "connector_settlement");
+        Refused(() => new CapturedSettlementPrice("ICE_EU", "IFEU", "SYN_NBP", "SYN_NBP_Z40", "2040-12", ExecutionInstrumentKind.Future, null, null,
+            new DateOnly(2040, 11, 15), null, ObservationRole.DailySettlement, PublicationState.Final, 1,
+            ExactDecimal.Parse("82.50"), "GBP", "therm", pence, null, null, docHash), "connector_settlement");
 
         // Clearing statement reconciliation: exact position, price, VM and margin variance detection without silent substitution.
         var stmtPos1 = new ClearingStatementPosition("NYMEX", "SYN_NG", "SYN_NG_Z40", "2040-12", ExecutionInstrumentKind.Future, null, null,
@@ -191,11 +230,11 @@ internal static class ExchangeConnectorContractChecks
         var callSettle = new CapturedSettlementPrice("CME", "NYMEX", "SYN_ON", "SYN_ON_ROOT", "2040-12",
             ExecutionInstrumentKind.FuturesOption, ExecutionOptionRight.Call, ExactDecimal.Parse("3.50"),
             new DateOnly(2040, 11, 15), null, ObservationRole.DailySettlement, PublicationState.Final, 1,
-            ExactDecimal.Parse("0.220"), "USD", "MMBtu", null, null, docHash);
+            ExactDecimal.Parse("0.220"), "USD", "MMBtu", one, null, null, docHash);
         var putSettle = new CapturedSettlementPrice("CME", "NYMEX", "SYN_ON", "SYN_ON_ROOT", "2040-12",
             ExecutionInstrumentKind.FuturesOption, ExecutionOptionRight.Put, ExactDecimal.Parse("3.50"),
             new DateOnly(2040, 11, 15), null, ObservationRole.DailySettlement, PublicationState.Final, 1,
-            ExactDecimal.Parse("0.180"), "USD", "MMBtu", null, null, docHash);
+            ExactDecimal.Parse("0.180"), "USD", "MMBtu", one, null, null, docHash);
         var optSettleBatch = new SettlementPriceBatch(dummyReceipt, [callSettle, putSettle]);
         Require(optSettleBatch.Prices.Length == 2, "Finding 10: option settlements with shared root ContractCode and distinct right/strike keep distinct IdentityKeys");
 

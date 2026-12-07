@@ -133,18 +133,22 @@ internal static class ExchangeSettlementFeedClient
             var state = ParseEnum<PublicationState>(ConnectorHttpGuard.RequiredString(row, "publicationState", "connector_response"));
             var rev = ConnectorHttpGuard.RequiredPositiveInt(row, "revisionNumber", "connector_response");
             var price = ConnectorHttpGuard.RequiredDecimal(row, "price", "connector_response");
-            var currency = ConnectorHttpGuard.RequiredString(row, "currencyCode", "connector_response");
+            var rawCurrency = ConnectorHttpGuard.RequiredString(row, "currencyCode", "connector_response");
             var unit = ConnectorHttpGuard.RequiredString(row, "quoteUnitCode", "connector_response");
+            RegionalMarketIntakeParsers.RejectAmbiguousTherm(unit, "connector_response");
+            var rawMultiplier = ConnectorHttpGuard.RequiredDecimal(row, "quoteMultiplier", "connector_response");
+            var (currency, multiplier) = RegionalMarketIntakeParsers.ResolveQuoteCurrencyAndMultiplier(
+                rawCurrency, rawMultiplier, requireExplicitMultiplier: true, "connector_response");
             var volume = ConnectorHttpGuard.OptionalDecimal(row, "volume", "connector_response");
             var openInterest = ConnectorHttpGuard.OptionalDecimal(row, "openInterest", "connector_response");
 
             prices.Add(new(providerCode, exchange, product, contract, maturity, kind, right, strike,
-                bizDate, observedAtUtc, role, state, rev, price, currency, unit, volume, openInterest, sha256));
+                bizDate, observedAtUtc, role, state, rev, price, currency, unit, multiplier, volume, openInterest, sha256));
         }
         return prices.ToImmutable();
     }
 
-    private static string ComputeSettlementsOutputSha(ImmutableArray<CapturedSettlementPrice> prices) =>
+    internal static string ComputeSettlementsOutputSha(ImmutableArray<CapturedSettlementPrice> prices) =>
         ConnectorValidation.CanonicalJsonSha256(prices.Select(p => new
         {
             p.IdentityKey,
@@ -157,6 +161,7 @@ internal static class ExchangeSettlementFeedClient
             price = p.Price.ToString(),
             p.CurrencyCode,
             p.QuoteUnitCode,
+            quoteMultiplier = p.QuoteMultiplier.ToString(),
             volume = p.Volume?.ToString(),
             openInterest = p.OpenInterest?.ToString()
         }));
@@ -362,7 +367,7 @@ public sealed class SyntheticCmeSettlementProxyHandler : HttpMessageHandler
                 maturityPeriod = matPeriod, instrumentKind = "Future", businessDate = dateText,
                 role, publicationState = "Final", revisionNumber,
                 price = revisionNumber == 1 ? "3.275" : "3.295",
-                currencyCode = "USD", quoteUnitCode = "MMBtu", volume = "1420", openInterest = "38000"
+                currencyCode = "USD", quoteUnitCode = "MMBtu", quoteMultiplier = "1", volume = "1420", openInterest = "38000"
             });
         }
         if (requestedProducts is null || requestedProducts.Contains("SYN_CL"))
@@ -373,7 +378,7 @@ public sealed class SyntheticCmeSettlementProxyHandler : HttpMessageHandler
                 maturityPeriod = matPeriod, instrumentKind = "Future", businessDate = dateText,
                 role, publicationState = "Final", revisionNumber,
                 price = revisionNumber == 1 ? "71.40" : "71.85",
-                currencyCode = "USD", quoteUnitCode = "bbl", volume = "9800", openInterest = "112000"
+                currencyCode = "USD", quoteUnitCode = "bbl", quoteMultiplier = "1", volume = "9800", openInterest = "112000"
             });
         }
 
@@ -423,7 +428,126 @@ public sealed class SyntheticIceSettlementProxyHandler : HttpMessageHandler
                 maturityPeriod = matPeriod, instrumentKind = "Future", businessDate = dateText,
                 role, publicationState = "Final", revisionNumber,
                 price = revisionNumber == 1 ? "3.185" : "3.215",
-                currencyCode = "USD", quoteUnitCode = "MMBtu", volume = "610", openInterest = "14500"
+                currencyCode = "USD", quoteUnitCode = "MMBtu", quoteMultiplier = "1", volume = "610", openInterest = "14500"
+            });
+        }
+
+        var payload = JsonSerializer.Serialize(new { settlements = rows });
+        var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(payload, Encoding.UTF8, "application/json") };
+        response.Headers.Add(ConnectorHttpGuard.SyntheticProxyHeader, "true");
+        return Task.FromResult(response);
+    }
+}
+
+public sealed class RegionalSettlementPriceAdapter : IMarketSettlementConnector
+{
+    public const string ProtocolVersion = "regional_settlement_clean_room_v1";
+    private readonly HttpClient http;
+    private readonly ExchangeApiConnectionSettings settings;
+
+    public ConnectorDescriptor Descriptor { get; }
+
+    public RegionalSettlementPriceAdapter(
+        HttpClient http,
+        ExchangeApiConnectionSettings settings,
+        string providerCode,
+        string connectorId)
+    {
+        this.http = http ?? throw new MarketDataException("connector_configuration", "Supply an explicit HttpClient.");
+        this.settings = settings ?? throw new MarketDataException("connector_configuration", "Supply explicit regional settlement settings.");
+        Descriptor = new(providerCode, connectorId, ProtocolVersion, [ConnectorCapability.SettlementPrices], settings.Provenance,
+            requiresEntitlement: !settings.AllowSyntheticLoopback,
+            $"Clean-room {providerCode} regional settlement intake adapter. Grants no exchange or market-operator redistribution rights.");
+    }
+
+    public Task<SettlementPriceBatch> FetchSettlementsAsync(SettlementPriceQuery query, CancellationToken ct) =>
+        ExchangeSettlementFeedClient.FetchAsync(http, settings, Descriptor, query, ct);
+}
+
+/// <summary>
+/// Local synthetic loopback proxy for Canadian (AECO CAD/GJ) and European (UK NBP GBp/therm_ec × 0.01,
+/// Dutch TTF EUR/MWh, EEX Power EUR/MWh) settlement &amp; index testing only.
+/// </summary>
+public sealed class SyntheticRegionalSettlementProxyHandler : HttpMessageHandler
+{
+    private readonly string venue;
+    private readonly int revisionNumber;
+
+    public SyntheticRegionalSettlementProxyHandler(string venue, int revisionNumber = 1)
+    {
+        if (venue is not ("NGX_SYNTH" or "ICE_EU_SYNTH" or "EEX_SYNTH"))
+            throw new MarketDataException("connector_configuration", "Synthetic regional settlement proxy supports venue NGX_SYNTH, ICE_EU_SYNTH or EEX_SYNTH.");
+        if (revisionNumber is < 1 or > 2)
+            throw new MarketDataException("connector_configuration", "Synthetic regional settlement proxy supports revision 1 or 2.");
+        this.venue = venue;
+        this.revisionNumber = revisionNumber;
+    }
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (request.Headers.Authorization is null)
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
+
+        var q = SyntheticProxyQueryHelper.ParseQuery(request.RequestUri);
+        var bizDate = SyntheticProxyQueryHelper.ResolveDate(q, new DateOnly(2040, 11, 15));
+        if (!SyntheticProxyQueryHelper.TryNextMonth(bizDate, out var maturity))
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest));
+        var role = q.TryGetValue("role", out var r) && r is "DailySettlement" or "FinalContractSettlement" or "IndexFixing"
+            ? r : "DailySettlement";
+        var matPeriod = maturity.ToString("yyyy-MM", CultureInfo.InvariantCulture);
+        var matCode = maturity.ToString("yyyyMM", CultureInfo.InvariantCulture);
+        var dateText = bizDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var requestedProducts = q.TryGetValue("products", out var pList) && !string.IsNullOrWhiteSpace(pList)
+            ? pList.Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal)
+            : null;
+
+        var rows = new List<object>();
+        if (venue == "NGX_SYNTH" && (requestedProducts is null || requestedProducts.Contains("SYN_AECO")))
+        {
+            rows.Add(new
+            {
+                exchangeCode = "NGX_SYNTH", productCode = "SYN_AECO", contractCode = $"SYN_AECO_{matCode}",
+                maturityPeriod = matPeriod, instrumentKind = "Future", businessDate = dateText,
+                role, publicationState = "Final", revisionNumber,
+                price = revisionNumber == 1 ? "2.85" : "2.90",
+                currencyCode = "CAD", quoteUnitCode = "GJ", quoteMultiplier = "1", volume = "1850", openInterest = "24000"
+            });
+        }
+        else if (venue == "ICE_EU_SYNTH")
+        {
+            if (requestedProducts is null || requestedProducts.Contains("SYN_NBP"))
+            {
+                rows.Add(new
+                {
+                    exchangeCode = "ICE_EU_SYNTH", productCode = "SYN_NBP", contractCode = $"SYN_NBP_{matCode}",
+                    maturityPeriod = matPeriod, instrumentKind = "Future", businessDate = dateText,
+                    role, publicationState = "Final", revisionNumber,
+                    price = revisionNumber == 1 ? "82.50" : "83.25",
+                    currencyCode = "GBp", quoteUnitCode = "therm_ec", quoteMultiplier = "0.01", volume = "3200", openInterest = "45000"
+                });
+            }
+            if (requestedProducts is null || requestedProducts.Contains("SYN_TTF"))
+            {
+                rows.Add(new
+                {
+                    exchangeCode = "ICE_EU_SYNTH", productCode = "SYN_TTF", contractCode = $"SYN_TTF_{matCode}",
+                    maturityPeriod = matPeriod, instrumentKind = "Future", businessDate = dateText,
+                    role, publicationState = "Final", revisionNumber,
+                    price = revisionNumber == 1 ? "34.75" : "35.10",
+                    currencyCode = "EUR", quoteUnitCode = "MWh", quoteMultiplier = "1", volume = "5100", openInterest = "88000"
+                });
+            }
+        }
+        else if (venue == "EEX_SYNTH" && (requestedProducts is null || requestedProducts.Contains("SYN_DE_BASE")))
+        {
+            rows.Add(new
+            {
+                exchangeCode = "EEX_SYNTH", productCode = "SYN_DE_BASE", contractCode = $"SYN_DE_BASE_{matCode}",
+                maturityPeriod = matPeriod, instrumentKind = "Future", businessDate = dateText,
+                role, publicationState = "Final", revisionNumber,
+                price = revisionNumber == 1 ? "78.40" : "79.15",
+                currencyCode = "EUR", quoteUnitCode = "MWh", quoteMultiplier = "1", volume = "2400", openInterest = "41000"
             });
         }
 
