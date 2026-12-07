@@ -7,6 +7,13 @@ Describe the problem, resulting behavior and scope.
 List checks actually run and their results. State checks not run and material
 limitations; do not imply deployment or production qualification from local tests.
 
+## Feature evidence
+
+For a new or materially changed frontend business workflow, link a short
+synthetic recording and its tested revision (see docs/feature-evidence.md).
+Otherwise explain why a video is not applicable. Related actions can share one
+clip. Video supplements the checks above; it does not replace them.
+
 ## Documentation
 
 List the Markdown contracts, guides, README/plan and decision records updated.

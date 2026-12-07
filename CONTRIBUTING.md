@@ -110,6 +110,12 @@ and [delivery plan](docs/plan.md). Start new behavior and bug fixes with a
 meaningful failing behavior check, and run the relevant
 [verification checks](docs/verification.md).
 
+For new or materially changed frontend business workflows, include short
+synthetic video evidence or an applicability explanation in the PR. Reuse the
+acceptance flow and combine related actions in one recording. The
+[feature evidence guide](docs/feature-evidence.md) describes the recording pilot,
+artifact provenance and a bounded remote PR follow-up handoff.
+
 For a small, concrete operating contribution, start with the
 [Scheduling workflow roadmap](docs/scheduling-roadmap.md). It distinguishes
 working features from TBD areas, including crude parcels, pipeline movements

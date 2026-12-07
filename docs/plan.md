@@ -1,5 +1,16 @@
 # Delivery plan and acceptance criteria
 
+Feature evidence pilot (implemented on this branch, pending merge): a reusable
+viewport recorder shares the party revision acceptance flow and packages a
+captioned 30–90 second video, saved-result image and source manifest. A separate
+CI workflow retains completed artifacts without adding a required merge gate.
+Frontend business PRs include a video or explain applicability; backend-only
+changes use ordinary test evidence. Remaining qualification: Linux artifact
+generation, human readability review, and a bounded Cloud PR follow-up with
+verified repository/Actions access. Expand to further shared acceptance flows
+after the pilot; do not build duplicate commodity screens or a second demo suite.
+See [feature evidence and remote follow-up](feature-evidence.md).
+
 This revision integrates the scope of consolidation PR #531 and Desk Perspectives
 PR #532, with contiguous migrations through `0523_presentation_perspectives.sql`.
 Deployment qualification remains separate. Personal

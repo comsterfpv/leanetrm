@@ -14116,3 +14116,25 @@ favor of `assistant.prompt_panel_scopes`, multi-panel
 `assistant.turn_instruction_pins` and canonical composite `page_report`),
 composed multi-pane docks with typed selection channels, and optional
 workspace-shared read-only templates remain proposed and unimplemented.
+
+## D555 — Short synthetic feature evidence and bounded remote PR follow-up
+
+New or materially changed frontend business workflows include a short recording
+or an explicit applicability explanation in the PR. Related actions share one
+clip; backend-only changes use behavioral checks. Record actual UI operations
+against owned synthetic resources, reusing acceptance flows across assets and
+markets. Use factual captions and preserve elapsed time, saved outcomes and
+source identity. Keep generated media out of Git. Video supplements required
+tests and never proves deployment or financial qualification on its own.
+
+The first implementation on this branch, pending merge, records party name
+revisions and retained history. Its artifact workflow is supplemental while
+reliability and readability are qualified. Expansion to every supported workflow
+remains planned, not implemented. The guide defines retention and regeneration.
+
+Remote PR follow-up uses a separate Cloud checkout only after repository, branch
+and Actions access are verified. One writer owns the PR branch, with bounded
+scope, relevant checks, signed commits and ordinary pushes. Merging, deployment,
+force-pushes, weakening checks and changing branch protections are excluded.
+Cloud follow-up reduces local waiting without changing the required CI gate.
+See [the operational contract](feature-evidence.md).
