@@ -56,29 +56,52 @@ FTR/CRR/TCR/TCC booking, valuation, risk, virtuals, charge-code settlements,
 capacity/ancillary services and DA/RT physical schedules remain Slices 2–7; see
 [ISO market topology and LMPs](iso-topology-and-lmp.md).
 
-## FX reporting consumer under implementation
-
-## FX tables, reporting translation and regional foundations (D552–D553)
+## FX tables, reporting translation, regional intake and FX hedges (D552–D553, D555–D557)
 
 The [FX design](fx-reporting-design.md) extends the currency boundary with typed
 spot/forward inputs and a shared reporting valuation projection, preserving
-native Instrument/Side PV and scenario-based repricing. On local branch
-`fx-native-and-regional-foundations` (pending review; not merged or deployed),
-D552 adds persisted immutable user-supplied FX spot/forward tables and
-currency discount-default / fixing governance RPCs
-(`0518_fx_tables_and_discount_defaults.sql`), connected `fx_convert` recipes and
+native Instrument/Side PV and scenario-based repricing. Merged on `master` (PR
+#531, not yet deployed), D552 adds persisted immutable user-supplied FX
+spot/forward tables and currency discount-default / fixing governance RPCs
+(`0520_fx_tables_and_discount_defaults.sql`), connected `fx_convert` recipes and
 `GraphSession<T>.WithOverlay(...)` / `FxShift` scenario layers, exact
 base/up/down reporting FX Delta and Gamma (`FxPortfolioRisk`), Blotter / P&L /
 Portfolio Risk `reportingFx` integration, and the presentation-only
-**Markets → FX markets** workspace. D549 (`0494_regional_multipliers_dst_and_power_currencies.sql`)
-lifts `multiplier = 1` restrictions to strictly positive quote multipliers across
+**Markets → FX markets** workspace; and D553
+(`0521_regional_multipliers_dst_and_power_currencies.sql`) lifts
+`multiplier = 1` restrictions to strictly positive quote multipliers across
 regional commodity modules (HRCO, certified LNG, crude, gas storage, curve/vol
-marks, power previews and exchange intake), admits captured IANA DST gas-day
-clocks (`ref_data.clock_captures`) for physical gas and gas storage, and
-standardizes backend-owned currency labels and regional reporting clocks.
-Cross-currency `SidedInstrument` legs, quanto/compo payoffs, cross-currency
-correlation marks / `CorrelationShift`, durable background `risk.jobs` FX
-overlays and FX hedges remain future consumers.
+marks and power previews), admits captured IANA DST gas-day clocks
+(`ref_data.clock_captures`) for physical gas and gas storage, and standardizes
+backend-owned currency labels and regional reporting clocks.
+
+Implemented on local branch `fx-phase4-worker-regional-hedges` (pending review;
+not merged or deployed):
+- **D555 (`0523_fx_risk_jobs_and_custom_curve_nodes.sql`):** persists
+  `fx_convert` custom curve nodes with SQL publication/unit guards and adds
+  durable `risk.job_fx_tables` pinning (`reporting_fx_v1`, `custom_curve_fx_v1`)
+  and lease-fenced `risk.read_job_fx_tables()` for bit-for-bit `risk-worker`
+  replay.
+- **D556 (`0524_regional_exchange_intake_multipliers.sql`):** admits positive
+  `quote_multiplier` across exchange settlement and STP intake, refuses bare
+  `"therm"` in favour of exact `therm_ec`/`therm_us`, and adds clean-room
+  regional CSV/JSON settlement parsers/proxies (AECO, UK NBP, TTF, EEX) plus
+  `POST /api/interval-series/import/regional-power` for EPEX SPOT 60m/15m
+  23h/24h/25h captured-IANA DST power intervals.
+- **D557 (`0525_fx_instruments_and_cross_currency_sides.sql`):** extends
+  `SidedInstrument` for cross-currency `CurrencyCashSide` composition, adds
+  bookable scalable `FxForwardInstrument` (2 Sides) and `FxSwapInstrument`
+  (4 Sides) hedges with D417/D516 canonical cross-book unit reuse,
+  `MultiCurrencyDefaultDiscounting` (independent Base and Quote Rate Rho),
+  D542 `trading_ledger.fx_trade_revisions` + official view, `/api/fx/trades/*`,
+  Blotter `fxValuation` integration, FX-only sensitivity runs, durable
+  `instrument_fx_v1` worker pinning and presentation-only FX deal ticket /
+  inspection / native FX risk UI.
+
+Cross-currency correlation marks / `CorrelationShift`, Black-76 quanto/compo
+and cross-currency HRCO payoffs (Phase 4A), FX maturity cash-settlement
+lifecycle (`fx_delivery_due`), and live licensed vendor/exchange feed polling
+remain future consumers.
 
 ## Front-to-back product scope and proposed extensions
 

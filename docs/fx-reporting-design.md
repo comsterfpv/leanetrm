@@ -1,41 +1,61 @@
 # FX curves and reporting-currency P&L
 
-Status: selected design, 2026-11-30; extended on local branch
-`fx-native-and-regional-foundations` (2026-12-06, not yet merged or deployed).
+Status: selected design, 2026-11-30; user-supplied FX tables, connected FX
+conversion, reporting translation and symmetric FX risk
+([D552](decisions.md#d552--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace),
+migration `0520_fx_tables_and_discount_defaults.sql`) are **merged on `master`**
+(PR #531, not yet deployed); durable `risk.jobs` FX table pinning, persisted
+`fx_convert` custom curve nodes
+([D555](decisions.md#d555--durable-fx-risk-job-table-pinning-and-persisted-fx_convert-custom-curve-nodes),
+migration `0523`) and cross-currency `SidedInstrument` FX Forward / FX Swap
+hedges ([D557](decisions.md#d557--cross-currency-sidedinstrument-legs-and-bookable-fx-forward-and-fx-swap-hedges),
+migration `0525`) are **implemented on local branch
+`fx-phase4-worker-regional-hedges`** (pending review; not merged or deployed).
 [D509](decisions.md#d509--initial-fx-development-scope) records the initial
 scope; [D511](decisions.md#d511--fx-first-delivery-contracts) selects the CIP
-curve and P&L contracts; [D510](decisions.md#d510--original-and-restated-native-pnl-contexts)
-covers independent endpoint cutoffs; and
-[D552](decisions.md#d552--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace)
-adds persisted user-supplied FX spot/forward tables, connected graph FX
-conversion, symmetric FX risk and the **Markets → FX markets** workspace.
+curve and P&L contracts; and
+[D510](decisions.md#d510--original-and-restated-native-pnl-contexts) covers
+independent endpoint cutoffs.
 
-Implemented on the local branch:
+Implemented (merged on `master` via PR #531, plus local branch `fx-phase4-worker-regional-hedges`):
 - Managed same-anchor CIP FX curves, scheduled fixing selection, exact-date
   settlement, explicit direct/inverse/two-leg paths, reporting P&L over
   complete native points and recorded dated-cash conversion.
 - Immutable user-supplied FX spot/forward tables (`FxObservedTable`, migration
-  `0518_fx_tables_and_discount_defaults.sql`) with explicit interpolation
+  `0520_fx_tables_and_discount_defaults.sql`) with explicit interpolation
   (`fx_table_linear_days_v1`, `fx_table_exact_pillar_only_v1`,
   `fx_table_spot_only_v1`) and extrapolation (`none`, `flat_nearest_pillar_v1`)
   policies, CSV parsing in the managed backend, explicit triangulation path
   discovery/prompts, unit-price + multiplier conversion (`ExactUnitPrice`),
   D238 command receipts and D375 commit-certified knowledge cutoffs.
-- Connected calculation graph `ConnectedFxConvert` / `fx_convert` custom-curve
-  recipes, immutable `GraphSession<T>.WithOverlay(...)` and `FxShift`
-  scenarios preserving pre-FX curve digests.
+- Connected calculation graph `ConnectedFxConvert` / persisted `fx_convert`
+  custom-curve nodes (`0523`, D555), immutable `GraphSession<T>.WithOverlay(...)`
+  and `FxShift` scenarios preserving pre-FX curve digests.
+- Durable `risk.jobs` and `risk-worker` FX table pinning (`0523` / `0525`,
+  `risk.job_fx_tables` supporting `reporting_fx_v1`, `custom_curve_fx_v1` and
+  `instrument_fx_v1` with lease-fenced `risk.read_job_fx_tables`, D375 cutoff
+  enforcement and bit-for-bit interactive/worker parity).
+- Bookable cross-currency `FxForwardInstrument` (2 `CurrencyCashSide`s) and
+  `FxSwapInstrument` (4 `CurrencyCashSide`s) hedges (`0525`, D557) with
+  D417/D516 canonical cross-book unit reuse, D542 `trading_ledger.fx_trade_revisions`
+  + official view `trading.fx_trade_revisions`, `MultiCurrencyDefaultDiscounting`
+  (independent Base and Quote Rate Rho), explicit `fx_two_curve_spot_pv_v1` /
+  `fx_observed_forward_pv_v1` policies, `/api/fx/trades/*`, Blotter `fxValuation`
+  integration (failing closed with `fx_table_not_selected` when omitted),
+  FX-only sensitivity runs (`bumps = []`), native `fxRisk` reporting and the
+  presentation-only FX deal ticket / inspection UI (`web/src/fx-trade-view.ts`).
 - Live API and UI integration: `/api/fx/*` endpoints (`workspace`,
-  `tables/save`, `tables/convert`, `fixings/record`,
-  `currency-discount-defaults`, `dated-cash`), **Markets → FX markets**
-  workspace (`web/src/fx-workspace.ts`), Blotter `reportingFx`, Trading P&L
-  table-backed `fx` selection, and Portfolio Risk `reportingFx` + `fxBumps`
-  (`FxPortfolioRisk` base/up/down repricing producing exact FX Delta and
-  non-zero inverse-pair FX Gamma).
+  `tables/save`, `tables/convert`, `tables/paths`, `fixings/record`,
+  `currency-discount-defaults`, `dated-cash`, `trades/*`), **Markets → FX
+  markets** workspace (`web/src/fx-workspace.ts`), Blotter `reportingFx` and
+  `fxValuation`, Trading P&L table-backed `fx` selection, and Portfolio Risk
+  `reportingFx` + `fxValuation` + `fxBumps` (`FxPortfolioRisk` base/up/down
+  repricing producing exact FX Delta and non-zero inverse-pair FX Gamma).
 
-Remaining open: durable background `risk.jobs` FX reporting overlays, fee
-balance bridges, population replay, cross-currency `SidedInstrument` legs,
-cross-currency correlation marks / `CorrelationShift`, Black-76 quanto/compo
-and cross-currency HRCO payoffs, and hosted deployment qualification.
+Remaining open: fee balance bridges, population replay, cross-currency
+correlation marks / `CorrelationShift`, Black-76 quanto/compo and
+cross-currency HRCO payoffs (Phase 4A), FX maturity cash-settlement lifecycle
+(`fx_delivery_due`), and hosted deployment qualification.
 
 ## Value basis and first consumers
 

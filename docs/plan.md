@@ -358,23 +358,39 @@ financial-accounting postings remain open. The
 records their different quantity, cash and valuation boundaries.
 
 Currency-specific yield curves and discounted USD/GBP/EUR/CAD synthetic examples
-are implemented. On local branch `fx-native-and-regional-foundations` (pending
-review; not merged or deployed), [D552](decisions.md#d552--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace)
+are implemented. Merged on `master` (PR #531, not yet deployed),
+[D552](decisions.md#d552--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace)
 implements persisted user-supplied FX spot/forward tables (`0520`), managed CSV
 parsing, explicit triangulation/unit-price conversion, connected `fx_convert`
 recipes, `FxShift` scenario overlays, Blotter/P&L/Portfolio Risk reporting
 translation, exact base/up/down FX Delta/Gamma and the **Markets → FX markets**
 workspace; and [D553](decisions.md#d553--positive-quote-multipliers-across-regional-commodity-modules-captured-iana-dst-gas-day-clocks-and-multi-currency-display-hygiene)
 lifts `multiplier = 1` limits to positive quote multipliers across HRCO,
-certified LNG, crude, gas storage, curve/vol marks and power preview (exchange
-intake keeps `multiplier = 1` until staged feeds carry explicit multiplier
-metadata), admits captured IANA DST gas-day clocks (`0521`, supporting AECO,
-NAESB, UK NBP and TTF gas-day boundaries), and standardizes multi-currency UI
-labels, margin chart partitions and Calgary/European P&L clocks. Remaining open:
-cross-currency `SidedInstrument` legs, cross-currency correlation marks and
-`CorrelationShift`, Black-76 quanto/compo and cross-currency HRCO payoffs,
-durable `risk.jobs` FX overlays, bookable FX hedges and live Canadian/European
-market-data collectors. Volatility smiles, option calibration/Greeks,
+certified LNG, crude, gas storage, curve/vol marks and power preview, admits
+captured IANA DST gas-day clocks (`0521`, supporting AECO, NAESB, UK NBP and
+TTF gas-day boundaries), and standardizes multi-currency UI labels, margin
+chart partitions and Calgary/European P&L clocks. On local branch
+`fx-phase4-worker-regional-hedges` (pending review; not merged or deployed),
+[D555](decisions.md#d555--durable-fx-risk-job-table-pinning-and-persisted-fx_convert-custom-curve-nodes)
+adds durable `risk.jobs` / `risk-worker` FX table pinning (`risk.job_fx_tables`)
+and persisted `fx_convert` custom curve nodes (`0523`);
+[D556](decisions.md#d556--regional-exchange-intake-quote-multipliers-exact-therms-and-dst-power-interval-import)
+adds positive `quote_multiplier` across exchange settlement/STP intake, exact
+`therm_ec`/`therm_us` (refusing bare `"therm"`), regional CSV/JSON settlement
+parsers/proxies (AECO/NBP/TTF/EEX) and `POST /api/interval-series/import/regional-power`
+for EPEX SPOT 60m/15m 23h/24h/25h DST power intervals (`0524`); and
+[D557](decisions.md#d557--cross-currency-sidedinstrument-legs-and-bookable-fx-forward-and-fx-swap-hedges)
+adds cross-currency `SidedInstrument` legs (`CurrencyCashSide`), bookable
+`FxForwardInstrument` (2 Sides) and `FxSwapInstrument` (4 Sides) hedges with
+D417/D516 cross-book unit reuse, `MultiCurrencyDefaultDiscounting` (independent
+Base/Quote Rate Rho), D542 `trading_ledger.fx_trade_revisions` + official view,
+Blotter explicit `fxValuation`, FX-only sensitivity runs, durable
+`instrument_fx_v1` worker pinning and presentation-only FX deal ticket /
+inspection / native FX risk UI (`0525`). Remaining open: cross-currency
+correlation marks and `CorrelationShift`, Black-76 quanto/compo and
+cross-currency HRCO payoffs (Phase 4A), FX maturity settlement lifecycle
+(`fx_delivery_due`), and live licensed Canadian/European market-data feed
+credentials/polling. Volatility smiles, option calibration/Greeks,
 monthly vol/correlation marking, historical covariance and PCA are implemented
 within their separate contracts; governed volatility surface definitions with
 dated default shocks driving D408 option analytics

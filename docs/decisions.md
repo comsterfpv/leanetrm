@@ -14036,3 +14036,186 @@ F4 owns replacement freight totals and adjustment bridges; F5/F11 own consolidat
 human/assistant workflows. F7–F10 own AP/accruals, financial recognition, journals
 and close. F3 costs and evidence repair establish no book-completeness or
 production-accounting qualification.
+
+## D555 — Durable FX risk-job table pinning and persisted `fx_convert` custom curve nodes
+
+Implemented on local branch `fx-phase4-worker-regional-hedges` (pending review;
+not merged or deployed). Extends merged [D552](#d552--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace)
+so reporting-currency FX overlays, FX sensitivity bumps and `fx_convert` custom
+curves execute durably in `risk.jobs` / `risk-worker` with bit-for-bit parity
+against interactive previews.
+
+- **Schema & worker pin contract (`0523_fx_risk_jobs_and_custom_curve_nodes.sql`).**
+  - Adds `fx_convert` to `market_data.custom_curve_nodes.kind`, installs trigger
+    `fx_convert_publication` (`market_data.guard_fx_convert_publication()`)
+    enforcing exact parameter keys (`targetCurrency`, `targetQuantity`,
+    `targetMultiplier`, `fxDateBasis`, `conversionPolicy`, optional `fxSource`)
+    and strict input edges, and updates `market_data.recipe_price_units()` to
+    propagate converted price units and refuse missing `fxSource` on
+    cross-currency nodes as well as non-empty `fxSource` on same-currency nodes.
+  - Adds private immutable table `risk.job_fx_tables` (`openetrm_security_owner`,
+    forced RLS, immutability triggers, `purpose IN ('reporting_fx_v1',
+    'custom_curve_fx_v1')`, extended to `'instrument_fx_v1'` in D557).
+  - Installs deferred constraint trigger `retained_fx_tables`
+    (`risk.retain_fx_tables()`) validating `reportingFx`, `fxBumps`, explicit
+    `fxTablePins` visibility under D375 commit-certified `cut`, uniqueness of
+    unversioned `fxSource` in `market_data.fx_tables` at `cut`, and exact match
+    between job custom-curve `fx_convert` dependencies and pinned tables.
+  - Patches `risk.guard_run()` so multipart runs enforce identical `reportingFx`
+    and `fxBumps` across all parts, and adds `risk.read_job_fx_tables(job_id,
+    token)` (`SECURITY DEFINER`, granted only to `openetrm_risk_worker`) gated
+    on `risk.owned_attempt`, live permissions, `reference_access` and D375
+    `trading.knowledge_receipts.known_from <= cut.known_at`.
+- **Managed API, worker & UI.**
+  `CustomCurves.cs` / `CustomCurves.Connected.cs` / `CustomCurves.Published.cs`
+  resolve and emit `FxTablePins` (consuming pinned worker tables when present
+  rather than reading live tables). `RiskJobs.cs`, `RiskWorker.cs` and
+  `PortfolioRiskPreview.cs` admit `reportingFx`, `fxBumps` and
+  `custom_curve_fx_v1` pins on queued jobs so later FX table revisions never
+  drift a queued or replayed run. `web/src/risk-results.ts`, `risk-scenarios.ts`
+  and `risk-view.ts` retain and verify `reportingCurrencyRisk` across multipart
+  jobs and exports.
+- **Upgrade path (D541).** Migration `0523` upgrades directly from `0522` with
+  no stored business-data conversion; pre-`0523` `risk.jobs` rows remain valid
+  and replay identically. Verified on a populated disposable PostgreSQL 19
+  database via `tools/check_fx_and_regional_upgrade.py` and live worker checks
+  in `tools/check_fx_workspace.py`.
+
+Rejected. Reading live latest FX tables inside `risk-worker` without an exact
+job-level pin; allowing silent FX table inference for cross-currency
+`fx_convert` custom curves; weakening multipart run consistency checks.
+
+## D556 — Regional exchange intake quote multipliers, exact therms and DST power interval import
+
+Implemented on local branch `fx-phase4-worker-regional-hedges` (pending review;
+not merged or deployed). Extends merged [D553](#d553--positive-quote-multipliers-across-regional-commodity-modules-captured-iana-dst-gas-day-clocks-and-multi-currency-display-hygiene)
+and [D527](#d527--persisted-exchange-intake-atomic-native-observation-promotion-and-clearing-statement-reconciliation)
+for Canadian (AECO) and European (UK NBP, TTF, EEX, EPEX SPOT) market intake.
+
+- **Positive `quote_multiplier` & exact therm units (`0524_regional_exchange_intake_multipliers.sql`).**
+  - Adds `quote_multiplier ref_data.exact_number NOT NULL DEFAULT 1 CHECK (quote_multiplier > 0)`
+    to `market_data.exchange_settlement_revisions` and
+    `market_data.exchange_execution_revisions`, backfilling existing rows to `1`
+    while keeping `fact_hash` backward-compatible for `quote_multiplier = 1`
+    and detecting conflicts on multiplier changes.
+  - Refuses bare `"therm"` unconditionally in SQL (`record_exchange_settlement_batch`,
+    `record_exchange_execution_batch`), C# domain contracts and parsers; requires
+    explicit `therm_ec` (`52753/500000 GJ`, EC/UK NBP) or `therm_us`
+    (`263701/2500000 GJ`, US) with exact rational conversions.
+  - Updates native observation promotion (`promote_exchange_settlement`) and STP
+    execution booking (`ExchangeStpStore`) to verify exact `quote_multiplier`
+    parity (`422 exchange_promote_unit` / `422 exchange_book_input` on mismatch)
+    rather than hardcoding `multiplier = 1`.
+- **Clean-room regional parsers, loopback proxies and EPEX SPOT DST power intervals.**
+  - `RegionalMarketIntakeParsers`, `RegionalSettlementPriceAdapter` and
+    local-only `SyntheticRegionalSettlementProxyHandler` support bounded
+    operator-retained CSV/JSON intake for AECO (`CAD/GJ`), UK NBP
+    (`GBP/therm_ec × 0.01`), TTF (`EUR/MWh`) and EEX (`EUR/MWh`), refusing
+    duplicate JSON keys (including case variants), malformed quoted CSV cells
+    and out-of-scope records.
+  - Adds `POST /api/interval-series/import/regional-power` (4 MiB Kestrel and
+    Nginx `deploy/nginx.conf.template` limit, `ImportObservations` working
+    authority) in `IntervalSeriesStore.ImportRegionalPower` for EPEX SPOT
+    60-minute and 15-minute day-ahead power intervals, validating complete
+    23h/24h/25h operating days against captured IANA clocks (`Europe/Berlin`,
+    `Europe/Paris`, `Europe/Amsterdam`, `Europe/London`), strict UTC uniqueness
+    and gap-free contiguity, and computing exact Baseload and Peakload
+    summaries in the managed backend.
+- **Upgrade path (D541).** Migration `0524` upgrades directly from `0523` with
+  additive `quote_multiplier` columns defaulted to `1`; pre-`0524` staged
+  settlements, executions and D238 replay receipts remain untouched and
+  compatible. Verified on a populated PostgreSQL 19 cluster via
+  `tools/check_fx_and_regional_upgrade.py` and `tools/run_preview.py
+  --exchange-intake-check`.
+
+Rejected. Silent fallback from bare `"therm"` to either `therm_ec` or
+`therm_us`; inferring sub-unit `0.01` pence scaling from currency code alone;
+using host OS timezone rules instead of captured IANA clocks for European DST
+power intervals.
+
+Remaining limitations. Live licensed exchange/vendor API credentials, scheduled
+connector polling jobs and production holiday calendars remain separate
+installation/future work.
+
+## D557 — Cross-currency `SidedInstrument` legs and bookable FX Forward and FX Swap hedges
+
+Implemented on local branch `fx-phase4-worker-regional-hedges` (pending review;
+not merged or deployed). Introduces bookable cross-currency FX hedge instruments
+under the mandatory `Instrument`/`Side` boundary, D417/D516 canonical cross-book
+unit reuse, D542 official trade-ledger isolation and durable `risk-worker`
+execution.
+
+- **Domain & valuation boundary (`OpenEtrm.MarketData`, `OpenEtrm.Rates`).**
+  - Extends `SidedInstrument` with `AllowsCrossCurrencySides` (default `false`,
+    preserving strict same-currency enforcement for all existing instruments)
+    and virtual `TranslateContribution(...)`, plus `FxRateInput`,
+    `FxValuationPolicy` (`fx_two_curve_spot_pv_v1`, `fx_observed_forward_pv_v1`)
+    and `UnitPricingContract.FxInputs`.
+  - Adds immutable `[EconomicDefinition]` `CurrencyCashSide` (`1` unit of
+    `PaymentCurrency` on `ValueDate`, `ValueTimingKind.UtcPaymentDay`, refusing
+    overdue value dates with `fx_delivery_due`), scalable `FxForwardInstrument`
+    (`2` `CurrencyCashSide`s) and scalable `FxSwapInstrument` (`4`
+    `CurrencyCashSide`s with exact coprime `FarBaseRatio` for even or uneven
+    swaps). Both set `ValuationTimeDependency` to
+    `PaymentDatePolicy.OverdueBoundary(...)` so same-day settlement dates value
+    intraday cleanly while rolling past the value date is refused.
+  - Adds `MultiCurrencyDefaultDiscounting` composing one
+    `CurrencyDefaultDiscounting` per currency and exposing per-payment `Inputs`
+    evidence so `ParallelRateShift` produces exact independent Base Rate Rho
+    and Quote Rate Rho and portfolio risk reports retain full `discountInputs`
+    evidence.
+  - Extends `ConnectedScenario`, `ConnectedValuation`, `PreparedValuationEnvironment`,
+    `RiskEngine` (`WithFxShifts`, `SameFxScenario`, `SameFxInputs`) and
+    `FxPortfolioRisk` so FX hedges reprice exclusively through immutable market
+    scenarios, share unit calculations across books, invalidate caches on
+    relevant FX shifts and never silently infer an FX table, conversion path or
+    discount curve.
+- **Database schema, D542 ledger boundary and durable worker pinning (`0525_fx_instruments_and_cross_currency_sides.sql`).**
+  - Adds immutable catalog table `trading.fx_instruments` (canonical
+    `economic_hash` + `economic_terms` deduplication across books and booking
+    instants using `0001-01-01+00` matching `0443`/`0447`), private D542 ledger
+    table `trading_ledger.fx_trade_revisions` + official view
+    `trading.fx_trade_revisions WITH (security_invoker=true) WHERE official`,
+    and D238 receipt table `trading.fx_booking_requests`.
+  - Adds `SECURITY DEFINER` RPCs (`security.fx_trade_scope`, `fx_trade_owner`,
+    `fx_trade_booking_status`, `fx_trade_booking_replay`, `book_fx_trade`,
+    `fx_trade_position_scope`, `read_fx_trade_positions`) owned by
+    `openetrm_security_owner` with narrow grants (`openetrm_runtime`; worker
+    read-only scope/position grants to `openetrm_risk_worker`).
+  - Extends `risk.job_fx_tables` with `'instrument_fx_v1'`, updates
+    `risk.retain_fx_tables()`, `risk.read_job_fx_tables()`, `risk.retain_axes()`
+    and `risk.guard_run()` to support `fxValuation` pinning, currency existence
+    checks against `ref_data.currencies` and FX-only sensitivity runs
+    (`bumps = []` when `fxBumps` is non-empty).
+- **Managed API, Blotter, Portfolio Risk & UI.**
+  - Adds `/api/fx/trades/{catalog,preview,book,status,get,valuation}`
+    (`FxTradeStore`, `FxTradePositions`, `FxTradePortfolio`, `FxTradeBlotter`).
+  - Integrates FX hedges into the Trading Blotter (explicit `fxValuation`
+    values FX rows; omitted `fxValuation` explicitly reports
+    `unavailableReason = "fx_table_not_selected"`, keeping `executionPrice` and
+    `fixedPrice` null and `priceNavigation = false`), Portfolio Risk (native
+    `fxRisk` + shared FX shift cache with `reportingCurrencyRisk`, FX-only runs
+    and bit-for-bit durable `risk-worker` parity), Assistant page reporting
+    (`blotter_new_fx`, `blotter_fx_trade` leaking no unsent browser state), and
+    presentation-only UI (`web/src/fx-trade-view.ts`, `renderNativeFxRisk` in
+    `web/src/risk-report.ts`, `risk-results-view.ts`, `new-trade.ts`).
+- **Upgrade path (D541).** Migration `0525` upgrades directly from `0524` with
+  pinned predecessor SHA-256 guards and no stored business-data conversion.
+  Verified on a populated disposable PostgreSQL 19 cluster via
+  `tools/check_fx_and_regional_upgrade.py`, `tools/check_trade_ledger.py`
+  (all 16 trade tables), `tools/run_preview.py --fx-workspace-check`,
+  `OpenEtrm.Rates.Checks`, `OpenEtrm.MarketData.Checks` (including
+  `InstrumentScheduleChecks`, `UnitReuseChecks` and `SideCompositionChecks`)
+  and real headless Chrome tests (`web/tests/fx-trade-browser.test.mjs`).
+
+Rejected. Side-free FX forward/swap leaf instruments; silent fallback to latest
+FX table or inferred triangulation paths on Blotter/Risk; storing FX trades
+outside the D542 `trading_ledger` + official view boundary; bypassing
+`Instrument`/`Side` scenario repricing to estimate FX Delta from notionals.
+
+Remaining limitations. Cross-currency correlation marks / `CorrelationShift`,
+Black-76 quanto and compo options, cross-currency heat-rate call options
+(Phase 4A), FX maturity cash-settlement lifecycle (`fx_delivery_due` post-value
+date settlement), and hosted deployment qualification remain separate future
+work.
+

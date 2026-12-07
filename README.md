@@ -23,19 +23,39 @@ same retained business facts and explicit capability boundaries.
 For a worked PPA example, follow the [PPA tester guide](docs/experimental-ppa-testing.md)
 for synthetic booking, graphical break-even pricing and settlement previews.
 
-Local implementation on branch `fx-native-and-regional-foundations` (pending
-review; not merged or deployed): [P&L](docs/trading-pnl.md) supports original
-endpoint knowledge, common-cutoff restatement, table-backed FX reporting and
-North American/European reporting clocks; [D552](docs/decisions.md#d552--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace)
-adds persisted user-supplied FX spot/forward tables (`0518`), explicit
+Merged on `master` (PR #531, not yet deployed): [P&L](docs/trading-pnl.md)
+supports original endpoint knowledge, common-cutoff restatement, table-backed FX
+reporting and North American/European reporting clocks;
+[D552](docs/decisions.md#d552--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace)
+adds persisted user-supplied FX spot/forward tables (`0520`), explicit
 money/unit-price conversion, connected `fx_convert` curves, base/up/down FX
 Delta and Gamma, Blotter/P&L/Portfolio Risk reporting translation and the
-**Markets → FX markets** workspace; and [D553](docs/decisions.md#d553--positive-quote-multipliers-across-regional-commodity-modules-captured-iana-dst-gas-day-clocks-and-multi-currency-display-hygiene)
-admits positive sub-unit quote multipliers (such as UK NBP pence/therm) and
-captured IANA DST gas-day clocks (`0519`) across regional commodity modules.
-Cross-currency settlement, quanto/compo payoffs, durable `risk.jobs` FX
-overlays, full [lifecycle/population qualification](docs/pnl-lifecycle-qualification.md)
-and hosted deployment remain open. This branch is not a deployed capability
+**Markets → FX markets** workspace; and
+[D553](docs/decisions.md#d553--positive-quote-multipliers-across-regional-commodity-modules-captured-iana-dst-gas-day-clocks-and-multi-currency-display-hygiene)
+admits positive sub-unit quote multipliers (such as UK NBP pence/`therm_ec`) and
+captured IANA DST gas-day clocks (`0521`) across regional commodity modules.
+
+Local implementation on branch `fx-phase4-worker-regional-hedges` (pending
+review; not merged or deployed):
+[D555](docs/decisions.md#d555--durable-fx-risk-job-table-pinning-and-persisted-fx_convert-custom-curve-nodes)
+adds durable `risk.jobs` / `risk-worker` FX table pinning and persisted
+`fx_convert` custom curve nodes (`0523`);
+[D556](docs/decisions.md#d556--regional-exchange-intake-quote-multipliers-exact-therms-and-dst-power-interval-import)
+adds positive `quote_multiplier` exchange intake, exact `therm_ec`/`therm_us`
+(refusing bare `"therm"`), regional CSV/JSON settlement parsers/proxies
+(AECO/NBP/TTF/EEX) and EPEX SPOT 60m/15m 23h/24h/25h DST power interval import
+(`0524`); and
+[D557](docs/decisions.md#d557--cross-currency-sidedinstrument-legs-and-bookable-fx-forward-and-fx-swap-hedges)
+adds cross-currency `SidedInstrument` legs (`CurrencyCashSide`), bookable
+`FxForwardInstrument` and `FxSwapInstrument` hedges with D417/D516 cross-book
+unit reuse, D542 `trading_ledger.fx_trade_revisions` + official view,
+`MultiCurrencyDefaultDiscounting`, Blotter explicit `fxValuation`, FX-only
+sensitivity risk with durable `instrument_fx_v1` worker pinning and the
+presentation-only FX deal ticket / inspection UI (`0525`). Cross-currency
+commodity settlement, quanto/compo/cross-currency HRCO payoffs (Phase 4A), FX
+maturity cash-settlement lifecycle, full
+[lifecycle/population qualification](docs/pnl-lifecycle-qualification.md) and
+hosted deployment remain open. This branch is not a deployed capability
 statement.
 
 The mandatory [instrument contract](docs/instrument-contracts.md) requires every
