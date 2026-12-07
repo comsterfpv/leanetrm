@@ -1,0 +1,35 @@
+name: Feature evidence
+
+# Reruns in seconds when the description is edited, without repeating CI.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  # Confirms that a linked run is a recording of this pull request.
+  actions: read
+
+concurrency:
+  group: feature-evidence-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  evidence:
+    name: Recording or reason for GUI changes
+    # A closed pull request's description can still be edited.
+    if: github.event.pull_request.state == 'open'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out complete comparison history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the evidence rules
+        run: python3 -m unittest discover -s tests -p test_feature_evidence.py
+      - name: Require a recording or a stated reason
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/check_feature_evidence.py

@@ -686,7 +686,7 @@ through the evidence and acceptance criteria in the plan.
 | P45 | Improve page control and application knowledge | Scope narrowed 2026-11-28 to [page feedback and installed-release help](assistant-tools-design.md). D468 implements reporting corrections; live observations, typed action completion receipts, full physical reader composition and application-help retrieval remain proposed. Browser/Python-terminal execution is a separate in-progress workstream as of 2026-11-30; see the delivery status update above. D284's business approval, D407's configured guidance and O29's browser authority boundary remain in force. The proposal grants no runtime capability or installation enablement. |
 | P46 | Add counterparty settlement statements and documents above the native cash ledgers | [Counterparty statements design](superpowers/specs/2026-12-02-counterparty-statements-design.md), proposed 2026-12-02 and revised after independent review: effective-dated settlement terms keyed by agreement code; statements per agreement, delivery month and exact currency over existing native documents; numbered, gapless invoices, net statements and set-based adjustment documents; then a statement of account, cash application, received-invoice matching and further products. No second payable, no new rounding, no inferred netting, terms or due dates, and no FX. Gas is the first consumer. On 2026-12-02 the owner selected the maintainer's recommendation for all eight policies: all three procedures elected per agreement, due grouping by local date or instant, gapless chronological series per legal entity, a printable page with optional stored dispatch PDF, a single digest-bound reviewed issue, second-person approval of remittance changes, a full credit note with replacement, and gas first. Phase A (settlement terms, the statement read and its screens) is implemented under D515 and merged (PR #455), not deployed. Phase B's first slice (document series, billing details, issuing invoices and net statements, the Documents page) is implemented under D523 and merged (PR #463), not deployed; remittance instructions, the full credit note and dispatch remain |
 | P47 | Add one cross-product read of determined obligations and recorded cash to the Settlements group | Proposed implementation of D507 beside P46: [line contract, counting rules, source inventory, phases and acceptance cases](plan.md#settlements-view-d507). It shares P46 Phase C's typed product adapters and adds the sources that design does not list: futures variation margin, listed-option premium, commissions, owned gas and net-settlement cash. External cash and its gross applications are separate measures; superseding payment revisions count once at the knowledge cutoff; each response states its coverage. It adds no table, role or document store of its own. Validate with the plan's independent examples and a stated read workload before widening beyond the first sources |
-| P48 | Scale valuation, risk and market storage to FTR-grade nodal curve grids (20k–50k curves, 50k+ location spreads) | Proposed 2026-12-05 ([FTR-scale architecture design](ftr-scale-architecture-design.md)); Phase 0, managed P48A, Slice 1B storage and sparse graph/risk dispatch are implemented in this revision. Deployment qualification remains separate; the guide distinguishes the remaining proposed work. Four staged slices: P48A explicit `deterministic_binary64_v1` risk/option mode alongside an `Int128` exact-rational fast path; P48B packed `curve_grid_slabs` (`PARTITION BY RANGE (business_date)` + BRIN + LZ4 exact `i64e6` slabs with D282 set-based RLS, extending D258), monthly partitioned/BRIN `power_data.prices` and `interval_series_values`, statement-level triggers and typed binary reads; P48C inverted sparse CSR risk dispatch, first-class FTR obligation/option compositions with optional qualified sparse-linear/AAD accelerators validated against generic black-box repricing, and low-rank factor Monte Carlo; P48D runtime-agnostic SoA compute-kernel ABI. After Phase 0 measurement on 2026-12-05, the owner selected optimized `.NET 10` behind the P48D SoA boundary for Phase 1/2 first (keeping a lean Rust kernel as a drop-in Phase 2 option if multi-GB GC tail latency or cross-arch CORE-MATH becomes binding), starting with P48C inverted CSR risk dispatch |
+| P48 | Scale valuation, risk and market storage to FTR-grade nodal curve grids (20k–50k curves, 50k+ location spreads) | Proposed 2026-12-05 ([FTR-scale architecture design](ftr-scale-architecture-design.md)); Phase 0, managed P48A, Slice 1B storage (`0504_curve_grid_slabs_and_partitioning.sql`), and sparse graph/risk dispatch are merged on `master` via PR #531 (deployment qualification remains separate). The `.NET 10` P48D SoA curve DAG & FTR compute kernel is implemented on branch `perf/p48d-soa-ftr-kernel` (pending review and merge); the guide distinguishes the remaining proposed work. Four staged slices: P48A explicit `deterministic_binary64_v1` risk/option mode alongside an `Int128` exact-rational fast path; P48B packed `curve_grid_slabs` (`PARTITION BY RANGE (business_date)` + BRIN + LZ4 exact `i64e6` slabs with D282 set-based RLS, extending D258), monthly partitioned/BRIN `power_data.prices` and `interval_series_values`, statement-level triggers and typed binary reads; P48C inverted sparse CSR risk dispatch, first-class FTR obligation/option compositions with optional qualified sparse-linear/AAD accelerators validated against generic black-box repricing, and low-rank factor Monte Carlo; P48D runtime-agnostic SoA compute-kernel ABI. After Phase 0 measurement on 2026-12-05, the owner selected optimized `.NET 10` behind the P48D SoA boundary for Phase 1/2 first (keeping a lean Rust kernel as a drop-in Phase 2 option if multi-GB GC tail latency or cross-arch CORE-MATH becomes binding); persisted job-receipt wiring, persisted FTR `Side` booking, low-rank Monte Carlo, distributed sharding and arm64 CI remain planned |
 
 ### Local proposal — structured power products
 
@@ -14116,3 +14116,121 @@ favor of `assistant.prompt_panel_scopes`, multi-panel
 `assistant.turn_instruction_pins` and canonical composite `page_report`),
 composed multi-pane docks with typed selection channels, and optional
 workspace-shared read-only templates remain proposed and unimplemented.
+
+## D555 — Bounded optional `/_landing/scripts/` route for installation-owned static scripts
+
+Status: proposed on PR branch (2026-12-07) for review alongside the graphical
+capability and roadmap map (`docs/roadmap-data.json`, `docs/roadmap.md`,
+`docs/images/capability-roadmap.svg`).
+
+### Why
+
+Public installations may publish interactive static documentation pages (such as
+a graphical front-to-back pivot roadmap and desk-fit evaluator) under
+`pages/<slug>.html` (D520) while keeping the gateway strictly isolated from the
+authenticated application and third-party CDNs. Previously `deploy/nginx.conf.template`
+exposed only `/_landing/site.css`, `/_landing/favicon.svg` and
+`/_landing/images/<slug>.(webp|png|jpg)`, leaving no bounded route for a
+self-hosted static `.js` asset.
+
+### The decision
+
+- **Mirror `/_landing/images/` invariants exactly.** `deploy/nginx.conf.template`
+  adds `location ^~ /_landing/scripts/` backed by `${LANDING_ROOT}/scripts/`,
+  admitting only single lowercase segments `[a-z0-9][a-z0-9-]*\.js` as regular
+  files with `disable_symlinks on from=$document_root`, `log_not_found off`,
+  explicit `Content-Type: application/javascript; charset=utf-8`,
+  `${LANDING_HEADERS}`, five-minute public caching (`public, max-age=300`) and
+  `GET`/`HEAD`-only method restriction. Folders, nested paths, non-`.js` files,
+  missing names and traversals return `404` without reaching upstream; symlinks
+  and disallowed HTTP methods return `403`.
+- **Keep the repository's default policy script-free.** `site/headers.inc` and
+  `site/index.html` remain strictly zero-JS (`default-src 'none'; style-src
+  'self'; img-src 'self'`). An installation that serves interactive static pages
+  opts in explicitly via `script-src 'self'` in its own `LANDING_HEADERS` (with
+  no `'unsafe-inline'`, no inline scripts, and no third-party script origins).
+
+## D556 — Market-data vendor names where they help practitioners
+
+Status: proposed on PR branch (2026-12-07) at the product owner's request, with
+the practitioner items in the [roadmap](roadmap.md).
+
+### Why
+
+Traders, schedulers, operations staff and quants know a market-data interface by
+the vendor that supplies it. "A licensed market-data vendor feed" does not tell
+them whether the terminal or feed their desk already licenses is on the roadmap.
+The company-name rule in AGENTS.md admitted only public market, exchange and
+market-operator names and, under D150, model-provider names.
+
+### The decision
+
+- Market-data vendors, such as Bloomberg, LSEG, S&P Global Commodity Insights
+  (Platts) and Argus, may be named in documentation, the roadmap catalog and
+  commit messages where the name tells a practitioner which interface is meant.
+- Their intellectual property stays out: no field, ticker or symbol catalogs,
+  schemas, documentation text, sample or licensed data, logos, or code from
+  their software development kits. An adapter is written clean-room and tested
+  on synthetic data; each installation brings its own licensed access and
+  entitlements ([licensing boundary](exchange-connectors.md#licensing-and-clean-room-boundary)).
+- A vendor's name claims no partnership, endorsement or certification. The
+  roadmap status states what exists; an upcoming interface is not a supported
+  one.
+- Product comparisons and customer names remain excluded.
+
+## D557 — Practitioner items on the roadmap
+
+Status: proposed on PR branch (2026-12-07) at the product owner's request.
+
+### Why
+
+Operations staff, schedulers, quants, traders and accountants read the roadmap,
+not only developers. Areas they depend on daily were missing from it or appeared
+only inside other items: the move from forward value to fixed and settled cash,
+rolling prompt contracts, yield curve construction, FX hedges with quanto and
+compo payoffs, and market-data vendor interfaces.
+
+### The decision
+
+- The [roadmap catalog](roadmap-data.json) lists these as items of their own and
+  adds a view by practitioner role: traders, schedulers, settlements and
+  operations, quants and risk, and accountants and controllers. Each item's
+  status comes from the code and its owning guide, not from this decision.
+- Bootstrapping zero curves from market instruments, which the plan recorded as
+  not planned, moves onto the roadmap for the currency discount curves now
+  entered as zero rates. Quanto and compo payoffs and commodity legs paid in
+  another currency, unsupported and without a design, join bookable FX hedges
+  on the roadmap. Market-data vendor connectors, already planned separately, are
+  named under D556.
+- This decision designs and implements none of them. Each needs its design, a
+  named consumer and independent oracles before implementation.
+
+## D558 — Short synthetic feature evidence and bounded remote PR follow-up
+
+New or materially changed frontend business workflows link a short recording
+under the PR's Feature evidence heading, or state there on a line beginning
+`Not applicable:` why none applies. The Feature evidence check enforces that
+statement for changes under `web/src/` and reruns when the description is
+edited, without repeating CI. It confirms with GitHub that a linked run is a
+successful Feature video run of the PR's branch that still keeps its video.
+Related actions share one
+clip; backend-only changes use behavioral checks. Record actual UI operations
+against owned synthetic resources, reusing acceptance flows across assets and
+markets. Use factual captions and preserve elapsed time, saved outcomes and
+source identity. Keep generated media out of Git. Video supplements required
+tests and never proves deployment or financial qualification on its own.
+
+The first implementation on this branch, pending merge, records party name
+revisions and retained history. Each flow has its own recording script; the
+Feature video workflow records the flows a pull request adds or edits, and
+every flow when the GUI under `web/src/` or the recorder changes, and keeps an
+unzipped copy of each video. Recording stays supplemental, not a required
+gate. Recording existing workflows that no change touches remains planned, not
+implemented. The guide defines retention and regeneration.
+
+Remote PR follow-up uses a separate Cloud checkout only after repository, branch
+and Actions access are verified. One writer owns the PR branch, with bounded
+scope, relevant checks, signed commits and ordinary pushes. Merging, deployment,
+force-pushes, weakening checks and changing branch protections are excluded.
+Cloud follow-up reduces local waiting without changing the required CI gate.
+See [the operational contract](feature-evidence.md).
