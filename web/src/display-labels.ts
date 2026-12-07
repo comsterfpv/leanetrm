@@ -310,3 +310,25 @@ export const isoPriceUnitBasisLabel=(code:string|null|undefined)=>lookup(isoPric
 export const isoAuctionStatusLabel=(code:string|null|undefined)=>lookup(isoAuctionStatusLabels,code);
 export const isoProvenanceLabel=(code:string|null|undefined)=>lookup(isoProvenanceLabels,code);
 
+export const fxInstrumentKindLabels:Readonly<Record<string,string>>={
+ fx_forward:'FX forward',
+ fx_swap:'FX swap',
+};
+export const fxValuationPolicyLabels:Readonly<Record<string,string>>={
+ fx_two_curve_spot_pv_v1:'Two-curve spot PV',
+ fx_observed_forward_pv_v1:'Observed forward PV',
+};
+export const fxMeasureLabels:Readonly<Record<string,string>>={
+ fx_forward_present_value:'FX forward PV',
+ fx_swap_present_value:'FX swap PV',
+};
+export const fxBumpConventionLabels:Readonly<Record<string,string>>={
+ symmetric_absolute_fx_rate_bump_v1:'Absolute FX rate bump',
+ symmetric_relative_fx_rate_bump_v1:'Relative FX rate bump',
+};
+export const fxInstrumentKindLabel=(code:string|null|undefined)=>lookup(fxInstrumentKindLabels,code);
+export const fxValuationPolicyLabel=(code:string|null|undefined)=>lookup(fxValuationPolicyLabels,code);
+export const fxMeasureLabel=(code:string|null|undefined)=>lookup(fxMeasureLabels,code);
+export const fxBumpConventionLabel=(code:string|null|undefined)=>lookup(fxBumpConventionLabels,code);
+
+

@@ -102,11 +102,13 @@ const instruments:Readonly<Record<string,{measure:'presentValue'|'executionPnl';
   ppa:{measure:'presentValue',label:'Value excl. overdue',pill:'PPA',plural:'PPAs',price:'fixedPrice',priceLabel:'Side'},
   financial_swap:{measure:'presentValue',label:'PV',pill:'SWAP',plural:'Swaps',price:'fixedPrice',priceLabel:'Fixed'},
   futures_option:{measure:'presentValue',label:'PV',pill:'OPT',plural:'Futures options',price:'premium',priceLabel:'Premium'},
+  fx_forward:{measure:'presentValue',label:'PV',pill:'FX',plural:'FX forwards',price:'fixedPrice',priceLabel:'Rate'},
+  fx_swap:{measure:'presentValue',label:'PV',pill:'FX',plural:'FX swaps',price:'fixedPrice',priceLabel:'Rate'},
 };
 /** The pill and value label a position of an instrument type is shown with. */
 export const instrumentWords=(instrumentType:string)=>{const {pill,label}=instrument(instrumentType);return {pill,label};};
 /** The value cells an instrument type shows: its mark and its own value measure; a position the close cannot value says why in them. */
-export const valueFields=(instrumentType:string)=>['physical_gas_park_custody','physical_gas_transport'].includes(instrumentType)?['presentValue']:['mark',instrument(instrumentType).measure];
+export const valueFields=(instrumentType:string)=>['physical_gas_park_custody','physical_gas_transport','fx_forward','fx_swap'].includes(instrumentType)?['presentValue']:['mark',instrument(instrumentType).measure];
 function instrument(type:unknown){if(typeof type!=='string'||!Object.hasOwn(instruments,type))throw Error('The Blotter returned an unknown instrument type.');return instruments[type];}
 // Started-delivery gas reports its own value measure (D360): labelled, and totalled by the backend, apart from contractual PV.
 const gasContractualMeasure='gas_contractual_present_value',gasLifecycleMeasure='gas_lifecycle_value_v1';
@@ -427,10 +429,10 @@ export function commodityColors(codes:Iterable<string>):Map<string,string>{
 
 /** A position the close values states its value; one it cannot value states why, and has no value. */
 type Valuation={value:string;unavailable:null}|{value:null;unavailable:string};
-export type DeskRow={tradeId:string;revision:string;instrumentType:string;pill:'FUT'|'SWAP'|'HEAT'|'PPA'|'GAS'|'CRUDE'|'LNG'|'OPT'|'RIGHT'|'REC'|'TOLL'|'STOR';reference:string;
+export type DeskRow={tradeId:string;revision:string;instrumentType:string;pill:'FUT'|'SWAP'|'HEAT'|'PPA'|'GAS'|'CRUDE'|'LNG'|'OPT'|'RIGHT'|'REC'|'TOLL'|'STOR'|'FX';reference:string;
   market:string;commodity:string;commodityName:string;curve:string;delivery:string;deliveryFrom:string;deliveryTo:string;
   quantity:string|null;unit:string;quantityKey:string;side:string;exposure:'long'|'short'|'flat'|null;
-  price:string|null;priceLabel:'Executed'|'Fixed'|'Side'|'Fee'|'Premium'|'Strike';priceUnit:string|null;mark:string|null;measure:string;currency:string;
+  price:string|null;priceLabel:'Executed'|'Fixed'|'Side'|'Fee'|'Premium'|'Strike'|'Rate';priceUnit:string|null;mark:string|null;measure:string;currency:string;
   /**
    * Why the position has no single quantity, fixed price or mark the backend states, where it has none for a reason of its own: a
    * scheduled swap holds them by period, and a swap valued by its settlement lifecycle states no curve mark.
@@ -464,6 +466,7 @@ const notes:Readonly<Record<string,string>>={
   'Model value':'Valued by its option model from both forward curves and its volatility and correlation marks: no one market price is its mark.',
   'Plan value':'Valued on its injection and withdrawal plan at each gas day\'s forward price, net of charges: no one market price is its mark.',
   'No open lots':'Every lot of this option was exercised, assigned or expired, so it holds no lots to mark.',
+  'FX table':'Valued from the selected observed FX table under the instrument’s explicit valuation policy.',
 };
 /** Whether a position projects from several curves together, as a scheduled swap can (D214): it then has no one curve of its own. */
 export const projectsFromSeveralCurves=(h:Pick<Holding,'projectionCurves'>)=>(h.projectionCurves?.length??0)>1;
@@ -477,7 +480,7 @@ export function noteMeaning(note:string){if(!Object.hasOwn(notes,note))throw Err
  */
 export function quantityText(row:Pick<DeskRow,'instrumentType'|'quantity'|'quantityNote'>,format:Format){
   if(row.quantity===null){if(row.quantityNote===null)throw Error('A position without a quantity must say why.');return row.quantityNote;}
-  return row.instrumentType==='future'?signedText(row.quantity,format):minus(format(row.quantity));
+  return row.instrumentType==='future'||row.instrumentType==='fx_forward'||row.instrumentType==='fx_swap'?signedText(row.quantity,format):minus(format(row.quantity));
 }
 /** A signed whole number of lots as a position's side states it: +3 lots, −2 lots, 0 lots. */
 function lotsText(lots:string){const n=lots.replace(/^-/,''),unit=n==='1'?'lot':'lots';return signOf(lots)==='zero'?`0 ${unit}`:lots.startsWith('-')?`−${n} ${unit}`:`+${n} ${unit}`;}
@@ -537,6 +540,12 @@ export function positionRows(holdings:readonly Holding[],zone='UTC'):DeskRow[]{
     }else if(type===instruments.gas_storage){
       if(h.contractIdentityKind!=='gas_storage'||h.measure!=='gas_storage_plan_present_value'||h.quantity===null)throw Error('The storage contract must retain its capacity and value measure.');
       side='Held capacity';exposure=null;
+    }else if(type===instruments.fx_forward||type===instruments.fx_swap){
+      const expectedMeasure=type===instruments.fx_swap?'fx_swap_present_value':'fx_forward_present_value';
+      if(h.contractIdentityKind!==h.instrumentType||h.measure!==expectedMeasure||h.quantity===null||!['buy','sell'].includes(h.direction??''))
+        throw Error('The FX hedge position must retain its notional, direction and valuation measure.');
+      side=h.direction==='buy'?(type===instruments.fx_swap?'Buy/Sell base':'Buy base'):(type===instruments.fx_swap?'Sell/Buy base':'Sell base');
+      exposure=h.direction==='buy'?'long':'short';
     }else if(type===instruments.operating_right||type===instruments.rec_forward){
       if(!h.sideSchedules)throw Error('The booked product requires its registered independent Side schedules.');
       side='Independent sides';exposure=null;
@@ -562,10 +571,11 @@ export function positionRows(holdings:readonly Holding[],zone='UTC'):DeskRow[]{
     }
     // Price denominations are independent of the holding's external lot or capacity quantity.
     const sidedRight=type===instruments.operating_right||type===instruments.rec_forward;
-    const price=h[type.price]??null,unitOfPrice=(h.priceNavigation===false||sidedRight||((type===instruments.futures_option||type===instruments.heat_rate_call)&&!h.priceUnitLabel)||type===instruments.gas_storage||type===instruments.ppa||type===instruments.physical_gas||type===instruments.physical_gas_park_loan)?null:priceUnit(h),delivery=deliveryLabel(h.deliveryFrom,h.deliveryTo,zone);
+    const isFx=type===instruments.fx_forward||type===instruments.fx_swap;
+    const price=h[type.price]??null,unitOfPrice=(h.priceNavigation===false||sidedRight||isFx||((type===instruments.futures_option||type===instruments.heat_rate_call)&&!h.priceUnitLabel)||type===instruments.gas_storage||type===instruments.ppa||type===instruments.physical_gas||type===instruments.physical_gas_park_loan)?null:priceUnit(h),delivery=deliveryLabel(h.deliveryFrom,h.deliveryTo,zone);
     // A scheduled swap states a fixed price only where every fixed period shares it; two floating sides have none at all.
-    const quantityNote=h.quantity===null?(type===instruments.physical_gas?'By physical side':sidedRight?'By side':byPeriod):null,priceNote=(type===instruments.physical_gas_park_loan||type===instruments.physical_gas_park_custody)?'By contract':(sidedRight||type===instruments.ppa||type===instruments.physical_gas)?'By side':scheduledSwap&&price===null&&h.direction!=='multi_side'?byPeriod:null;
-    const markNote=valuation.unavailable!==null||mark!==null?null:type===instruments.heat_rate_call?'Model value':type===instruments.gas_storage?'Plan value':type===instruments.physical_gas_transport?'Rights and fee terms':type===instruments.physical_gas_park_custody?'Fee terms':type===instruments.physical_gas_park_loan?'Saved account mark':type===instruments.futures_option?(h.component==='premium'?'Premium cash':'No open lots'):(sidedRight||type===instruments.ppa||type===instruments.physical_gas||type===instruments.physical_crude||type===instruments.physical_lng)?'Independent side schedules':h.settlement==='Active'?'Settlement lifecycle':scheduledSwap?byPeriod:'Several marks';
+    const quantityNote=h.quantity===null?(type===instruments.physical_gas?'By physical side':sidedRight?'By side':byPeriod):null,priceNote=(type===instruments.physical_gas_park_loan||type===instruments.physical_gas_park_custody||isFx)?'By contract':(sidedRight||type===instruments.ppa||type===instruments.physical_gas)?'By side':scheduledSwap&&price===null&&h.direction!=='multi_side'?byPeriod:null;
+    const markNote=valuation.unavailable!==null||mark!==null?null:isFx?'FX table':type===instruments.heat_rate_call?'Model value':type===instruments.gas_storage?'Plan value':type===instruments.physical_gas_transport?'Rights and fee terms':type===instruments.physical_gas_park_custody?'Fee terms':type===instruments.physical_gas_park_loan?'Saved account mark':type===instruments.futures_option?(h.component==='premium'?'Premium cash':'No open lots'):(sidedRight||type===instruments.ppa||type===instruments.physical_gas||type===instruments.physical_crude||type===instruments.physical_lng)?'Independent side schedules':h.settlement==='Active'?'Settlement lifecycle':scheduledSwap?byPeriod:'Several marks';
     return {tradeId:h.tradeId,revision:h.revision,instrumentType:h.instrumentType,pill:type.pill,reference:h.tradeReference,
       market:h.marketLabel??curveName(h.curve),commodity:h.commodity.code,commodityName:h.commodity.name,curve:h.curve,delivery,deliveryFrom:h.deliveryFrom,deliveryTo:h.deliveryTo,
       quantity:h.quantity,unit:h.unit,quantityKey:referenceKey(h.quantitySpecification),side,exposure,price,priceLabel:type.priceLabel,priceUnit:unitOfPrice,mark,measure:[valueLabel(h),incompleteText(h.unassessedDays??0)].filter(Boolean).join(' · '),currency:h.currency,...valuation,

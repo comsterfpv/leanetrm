@@ -1,6 +1,6 @@
 import {validateMonteCarlo,type MonteCarloView} from './monte-carlo-risk.js';
 import type {ChartSpec} from './chart-view.js';
-import {riskDeltaLabel,riskGammaLabel,sensitivityFactors,sensitivityVolatilityFactors,validateDynamicsMeasures,volatilityDynamicsLabel,volFactorMeasureLabel,volFactorScopeLabel,type RiskFactorResult,type RiskSensitivityReport,type ExcludedPosition,type VolRiskFactorResult,type VolRiskValues,type ReportingCurrencyRisk} from './risk-report.js';
+import {riskDeltaLabel,riskGammaLabel,sensitivityFactors,sensitivityVolatilityFactors,validateDynamicsMeasures,volatilityDynamicsLabel,volFactorMeasureLabel,volFactorScopeLabel,type NativeFxRiskFactor,type RiskFactorResult,type RiskSensitivityReport,type ExcludedPosition,type VolRiskFactorResult,type VolRiskValues,type ReportingCurrencyRisk} from './risk-report.js';
 import type {RunView,RiskJob} from './risk-view.js';
 import {runExclusions,runGaps,type RunGap} from './risk-lens.js';
 import {sameRiskScope,sameTradeSelection,type RiskScope} from './risk-scope.js';
@@ -21,6 +21,7 @@ export type ReportPresentation={state:'complete'|'incomplete'|'running'|'unavail
  factors:RiskSensitivityReport['factors'];charts:{key:string;spec:ChartSpec}[];
  volatilityFactors:VolRiskFactorResult[];volatilityCharts:{key:string;spec:ChartSpec}[];
  reportingCurrencyRisk?:ReportingCurrencyRisk|null;
+ fxRisk?:NativeFxRiskFactor[]|null;
  joint?:JointReport;parametric?:ParametricView;historical?:HistoricalView;monteCarlo?:MonteCarloView};
 const canonical=(value:unknown):string=>JSON.stringify(value,(_key,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b))):v);
 
@@ -141,7 +142,10 @@ export function reportPresentation(run:RunView,metric:RiskMetric,window?:{offset
  const reportingFxSet=new Set(reports.map(r=>canonical((r as RiskSensitivityReport).reportingCurrencyRisk??null)));
  if(reportingFxSet.size!==1)
   throw Error('The report parts do not share one reporting-currency FX valuation. Their results cannot be displayed together.');
- return {state:gaps.length||excluded.length||unassessedDays>0||!run.scope?'incomplete':'complete',unassessedDays,excluded,gaps,volatilityDynamics,factors,charts,volatilityFactors,volatilityCharts,reportingCurrencyRisk:(first as RiskSensitivityReport).reportingCurrencyRisk??null};
+ const fxRiskSet=new Set(reports.map(r=>canonical((r as RiskSensitivityReport).fxRisk??null)));
+ if(fxRiskSet.size!==1)
+  throw Error('The report parts do not share one native FX sensitivity result. Their results cannot be displayed together.');
+ return {state:gaps.length||excluded.length||unassessedDays>0||!run.scope?'incomplete':'complete',unassessedDays,excluded,gaps,volatilityDynamics,factors,charts,volatilityFactors,volatilityCharts,reportingCurrencyRisk:(first as RiskSensitivityReport).reportingCurrencyRisk??null,fxRisk:(first as RiskSensitivityReport).fxRisk??null};
 }
 
 /**

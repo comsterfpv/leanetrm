@@ -87,6 +87,7 @@ public sealed partial class TradingBlotter(PreviewDatabase database,FuturesStore
        OR EXISTS(SELECT 1 FROM jsonb_array_elements(security.rec_forward_position_scope($1,ARRAY[]::uuid[],ARRAY[]::uuid[],NULL)))
        OR EXISTS(SELECT 1 FROM jsonb_array_elements(security.heat_rate_call_position_scope($1,ARRAY[]::uuid[],ARRAY[]::uuid[],NULL)))
        OR EXISTS(SELECT 1 FROM jsonb_array_elements(security.gas_storage_position_scope($1,ARRAY[]::uuid[],ARRAY[]::uuid[],NULL)))
+       OR EXISTS(SELECT 1 FROM jsonb_array_elements(security.fx_trade_position_scope($1,ARRAY[]::uuid[],ARRAY[]::uuid[],NULL)))
    """,manifest.CatalogId);
   var hasRevisions=(bool)(await command.ExecuteScalarAsync(ct)??throw new PreviewDeniedException());
   if(hasRevisions)return null;
@@ -96,10 +97,10 @@ public sealed partial class TradingBlotter(PreviewDatabase database,FuturesStore
   await MarketBundle.RequireObservationPins(connection,source,frame.ObservationIds,ct);
   return BlotterRun.Empty(view,summaries,sideSchedules);
  }
- public async Task<BlotterRead> Read(NpgsqlConnection connection,PreviewData data,InputFrame frame,FuturesBlotterView view,ImmutableArray<FuturesBlotterView> summaries,CancellationToken ct)
-  =>await (await Begin(connection,data,frame,view,summaries,ct)).Collect(ct);
+ public async Task<BlotterRead> Read(NpgsqlConnection connection,PreviewData data,InputFrame frame,FuturesBlotterView view,ImmutableArray<FuturesBlotterView> summaries,CancellationToken ct,FxValuationSelection? fxValuation=null)
+  =>await (await Begin(connection,data,frame,view,summaries,ct,fxValuation)).Collect(ct);
  // A view's valuation run: each product's positions in scope, read before any is valued.
- internal async Task<BlotterRun> Begin(NpgsqlConnection connection,PreviewData data,InputFrame frame,FuturesBlotterView view,ImmutableArray<FuturesBlotterView> summaries,CancellationToken ct)
+ internal async Task<BlotterRun> Begin(NpgsqlConnection connection,PreviewData data,InputFrame frame,FuturesBlotterView view,ImmutableArray<FuturesBlotterView> summaries,CancellationToken ct,FxValuationSelection? fxValuation=null)
  {
   ValidateView(view);ValidateSummaries(view,summaries);
   // Every product's positions are selected from the one book directory this bound read lists.
@@ -119,8 +120,9 @@ public sealed partial class TradingBlotter(PreviewDatabase database,FuturesStore
   var recRun=await RecBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
   var heatRateCallRun=await HeatRateCallBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
   var gasStorageRun=await GasStorageBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
+  var fxRun=await FxTradeBlotter.Run(connection,database,data,frame,view.BookIds,view.PortfolioIds,fxValuation,ct);
   var formats=await DealAmountFormats.All(connection,manifest.CatalogId,ct);
-  return new(view,summaries,futuresRun,swapRun,ppaRun,formats,sideSchedules,gasRun,crudeRun,optionRun,lngRun,parkLoanRun,custodyRun,transportRun,[operatingRun,recRun,heatRateCallRun,gasStorageRun]);
+  return new(view,summaries,futuresRun,swapRun,ppaRun,formats,sideSchedules,gasRun,crudeRun,optionRun,lngRun,parkLoanRun,custodyRun,transportRun,[operatingRun,recRun,heatRateCallRun,gasStorageRun,fxRun]);
  }
  // The report of a view and, grouped from the same valuation, each requested summary in request order.
  public sealed record BlotterRead(object Blotter,ImmutableArray<Summary> Summaries);

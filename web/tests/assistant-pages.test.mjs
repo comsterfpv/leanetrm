@@ -477,6 +477,6 @@ test('a selected unqualified gas service permits questions and identifies its un
 test('a trade being entered is named New trade, whichever instrument it is',()=>{
  const nameOf=page=>lookingAt({page,selection:{}},{mode:'current',frameId:null,frameLabel:null},{curve:code=>code,table:code=>code}).page;
  const entered=reportedPages.filter(page=>page.startsWith('blotter_new_'));
- assert.equal(entered.length,13);
+ assert.equal(entered.length,14);
  for(const page of entered)assert.equal(nameOf(page),'New trade',page);
 });

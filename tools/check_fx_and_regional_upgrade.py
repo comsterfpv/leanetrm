@@ -1442,6 +1442,183 @@ def qualification() -> None:
             flush=True,
         )
 
+        # 0525 (D557): FX instruments, D542 ledger/view isolation, D516 cross-book canonical reuse, D238 replay & conflict, instrument_fx_v1 pinning.
+        ledger_meta = query(
+            "SELECT c.relrowsecurity::text || '|' || c.relforcerowsecurity::text || '|' || v.relkind::text "
+            "FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
+            "JOIN pg_class v ON v.relname='fx_trade_revisions' "
+            "JOIN pg_namespace vn ON vn.oid=v.relnamespace "
+            "WHERE n.nspname='trading_ledger' AND c.relname='fx_trade_revisions' AND vn.nspname='trading';"
+        )
+        assert ledger_meta == "true|true|v", ledger_meta
+
+        owner_id = _runtime(
+            query,
+            manifest,
+            f"SELECT security.fx_trade_owner('{catalog}');",
+            actor="trader",
+        )
+        book_a = "d1000000-0000-0000-0000-000000000001"
+        book_b = "d1000000-0000-0000-0000-000000000002"
+        snap_525 = str(uuid4())
+        op_fwd1 = str(uuid4())
+        tr_fwd1 = str(uuid4())
+        inst_fwd1 = str(uuid4())
+        fwd1_terms = {
+            "instrumentKind": "fx_forward",
+            "referenceCatalogId": ref_cat,
+            "referenceRevisionId": ref_rev,
+            "baseCurrency": "eur",
+            "quoteCurrency": "usd",
+            "valuationCurrency": "usd",
+            "valuationPolicy": "fx_two_curve_spot_pv_v1",
+            "direction": "buy_base",
+            "baseNotional": "1000000",
+            "nearValueDate": "2021-06-18",
+            "nearRate": "1.2",
+            "farValueDate": None,
+            "farRate": None,
+            "farBaseNotional": None,
+            "farBaseRatioNum": None,
+            "farBaseRatioDen": None,
+            "discounting": False,
+        }
+        fwd1_req = {
+            "context": {
+                "snapshotId": snap_525,
+                "convention": "fx_trade_v1",
+                "knowledgeMode": "current",
+                "contextId": None,
+            },
+            "operationId": op_fwd1,
+            "tradeId": tr_fwd1,
+            "ownerId": owner_id,
+            "bookId": book_a,
+            "tradeDate": "2020-12-18",
+            **trade_booking(),
+            "terms": fwd1_terms,
+        }
+        fx_rec1 = json.loads(
+            _runtime(
+                query,
+                manifest,
+                f"SELECT security.book_fx_trade('{catalog}','{_sql_json(fwd1_req)}'::jsonb,"
+                f"'{_sql_json({'instrumentId': inst_fwd1})}'::jsonb,'{BOOKED_AT}')::text;",
+                actor="trader",
+            )
+        )
+        assert fx_rec1["changed"] is True and fx_rec1["instrumentId"] == inst_fwd1, (
+            fx_rec1
+        )
+
+        # D238 exact replay and conflict detection.
+        fx_replay = json.loads(
+            _runtime(
+                query,
+                manifest,
+                f"SELECT security.fx_trade_booking_replay('{catalog}','{_sql_json(fwd1_req)}'::jsonb)::text;",
+                actor="trader",
+            )
+        )
+        assert fx_replay == fx_rec1, fx_replay
+        _expect_error(
+            lambda: _runtime(
+                query,
+                manifest,
+                f"SELECT security.book_fx_trade('{catalog}','{_sql_json({**fwd1_req, 'terms': {**fwd1_terms, 'baseNotional': '2000000'}})}'::jsonb,"
+                f"'{_sql_json({'instrumentId': str(uuid4())})}'::jsonb,'{BOOKED_AT}')::text;",
+                actor="trader",
+            ),
+            "fx_trade_request_conflict",
+        )
+        _expect_error(
+            lambda: _runtime(
+                query,
+                manifest,
+                f"SELECT security.book_fx_trade('{catalog}','{_sql_json({**fwd1_req, 'operationId': str(uuid4()), 'terms': {**fwd1_terms, 'baseNotional': '2000000'}})}'::jsonb,"
+                f"'{_sql_json({'instrumentId': str(uuid4())})}'::jsonb,'{BOOKED_AT}')::text;",
+                actor="trader",
+            ),
+            "fx_trade_revision_conflict",
+        )
+
+        # D516 cross-book canonical deduplication: Book B books opposite direction & different notional on identical canonical economics.
+        fwd2_req = {
+            **fwd1_req,
+            "operationId": str(uuid4()),
+            "tradeId": str(uuid4()),
+            "bookId": book_b,
+            "terms": {
+                **fwd1_terms,
+                "direction": "sell_base",
+                "baseNotional": "400000",
+            },
+        }
+        fx_rec2 = json.loads(
+            _runtime(
+                query,
+                manifest,
+                f"SELECT security.book_fx_trade('{catalog}','{_sql_json(fwd2_req)}'::jsonb,"
+                f"'{_sql_json({'instrumentId': str(uuid4())})}'::jsonb,'{BOOKED_AT}')::text;",
+                actor="trader",
+            )
+        )
+        assert fx_rec2["changed"] is True, fx_rec2
+        assert fx_rec2["instrumentId"] == fx_rec1["instrumentId"], (fx_rec1, fx_rec2)
+        assert fx_rec2["bindingId"] != fx_rec1["bindingId"], (fx_rec1, fx_rec2)
+
+        # Uneven FX Swap (ratio 3/2) books cleanly; unauthorized viewer refused.
+        swap_req = {
+            **fwd1_req,
+            "operationId": str(uuid4()),
+            "tradeId": str(uuid4()),
+            "bookId": book_a,
+            "terms": {
+                **fwd1_terms,
+                "instrumentKind": "fx_swap",
+                "nearValueDate": "2021-02-18",
+                "nearRate": "1.24",
+                "farValueDate": "2021-06-18",
+                "farRate": "1.22",
+                "farBaseNotional": "1500000",
+                "farBaseRatioNum": "3",
+                "farBaseRatioDen": "2",
+            },
+        }
+        fx_rec3 = json.loads(
+            _runtime(
+                query,
+                manifest,
+                f"SELECT security.book_fx_trade('{catalog}','{_sql_json(swap_req)}'::jsonb,"
+                f"'{_sql_json({'instrumentId': str(uuid4())})}'::jsonb,'{BOOKED_AT}')::text;",
+                actor="trader",
+            )
+        )
+        assert fx_rec3["changed"] is True, fx_rec3
+        _expect_error(
+            lambda: _runtime(
+                query,
+                manifest,
+                f"SELECT security.book_fx_trade('{catalog}','{_sql_json({**swap_req, 'operationId': str(uuid4()), 'tradeId': str(uuid4())})}'::jsonb,"
+                f"'{_sql_json({'instrumentId': str(uuid4())})}'::jsonb,'{BOOKED_AT}')::text;",
+                actor="viewer",
+            ),
+            "fx_trade_denied",
+        )
+
+        # Verify job_fx_tables constraint admits instrument_fx_v1.
+        purpose_def = query(
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+            "WHERE conname='job_fx_tables_purpose_check' AND conrelid='risk.job_fx_tables'::regclass;"
+        )
+        assert "instrument_fx_v1" in purpose_def, purpose_def
+        print(
+            "PASS 0525 D541 populated upgrade & FX instruments SQL (D557): D542 ledger+view isolation, "
+            "D516 cross-book shared instrumentId with distinct bindingIds, uneven 3/2 FX swap, D238 replay/conflict, "
+            "unauthorized viewer refusal, and instrument_fx_v1 constraint",
+            flush=True,
+        )
+
     main(
         checks=after,
         before_migration=before_with_0523,

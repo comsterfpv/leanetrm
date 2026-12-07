@@ -41,7 +41,7 @@ static class AgentToolChecks
             instrumentType="future",bookId=Book,book="Synthetic book",unit="lots",currency="USD",deliveryFrom="2021-01-01",deliveryTo="2021-02-01",quantity="5",
             quantitySpecification=new{revision=new{catalogId=Catalog,revisionId=Catalog},code="synthetic_lots"},
             currencyReference=new{revision=new{catalogId=Catalog,revisionId=Catalog},code="usd"}}))}};
-        foreach(var page in new[]{"blotter_new_rec","blotter_operating_right","blotter_rec_forward","blotter_new_transport"})
+        foreach(var page in new[]{"blotter_new_rec","blotter_operating_right","blotter_rec_forward","blotter_new_fx","blotter_fx_trade","blotter_new_transport"})
         {
             var report=JsonSerializer.SerializeToElement(new{page,selection=new{},
                 layout=new{pane=new{details=true,charts=false},poppedOut=true},focus=new{tradeIds=new[]{Trade},pivotCell=(object?)null}});
@@ -75,9 +75,9 @@ static class AgentToolChecks
         }
         var operation=AssistantOperations.RequireRead("trading.workspace_v1");
         Require(operation.NeedsFinancialContext&&!operation.CurrentOnly&&operation.Permissions.Order().SequenceEqual(new[]{"ReadMarketData","ReadTrades"})
-            &&AssistantOperations.Catalog.All(o=>o.Page is not("blotter_new_transport" or "physical_power" or "rec_inventory" or "blotter_new_rec" or "blotter_operating_right" or "blotter_rec_forward")),
+            &&AssistantOperations.Catalog.All(o=>o.Page is not("blotter_new_transport" or "physical_power" or "rec_inventory" or "blotter_new_rec" or "blotter_operating_right" or "blotter_rec_forward" or "blotter_new_fx" or "blotter_fx_trade")),
             "Background financial overview keeps the ordinary workspace authority and explicit-context requirement, without adding product operations.");
-        foreach(var kind in new[]{"operating_right","rec_forward"})
+        foreach(var kind in new[]{"operating_right","rec_forward","fx_forward","fx_swap"})
             Require(Code(()=>AgentTools.Parse("read_trades",Json($$"""{"view":"trade",{{NoBlotter}},"tradeId":"{{Trade}}","instrumentType":"{{kind}}","revision":1}""")))=="tool_arguments_invalid",
                 "Structured-product identity reporting does not create an unsupported financial read or a swap fallback.");
         Console.WriteLine("PASS structured-product assistant identity: unsupported product reads remain closed; explicit background Blotter overview retains ordinary scope and authority");
@@ -556,7 +556,7 @@ static class AgentToolChecks
             PageReports.Require(Json(report));
             Require(PageReports.Dispatch(Json(report)) is {Call:{} dispatchedCall} read&&read.Page==page&&dispatchedCall.Operation.Id==operation,$"{report} dispatches {operation}");
         }
-        var unsupported=new[]{"physical_power","facility_definitions","facility_activity","facility_outlook","facility_trades","curve_definitions","transport_capacity","transport_route_plans","delivery_workbench_gas","delivery_workbench_crude","crude_parcels","iso_markets","iso_auctions","rec_inventory","blotter_new_rec","blotter_operating_right","blotter_rec_forward","dashboard","blotter_new_lng","blotter_new_heat_rate_call","blotter_new_gas_storage","blotter_new_ppa","blotter_new_gas","blotter_new_park_loan","blotter_new_transport","blotter_new_crude","physical_gas","physical_crude"};
+        var unsupported=new[]{"physical_power","facility_definitions","facility_activity","facility_outlook","facility_trades","curve_definitions","transport_capacity","transport_route_plans","delivery_workbench_gas","delivery_workbench_crude","crude_parcels","iso_markets","iso_auctions","rec_inventory","blotter_new_rec","blotter_operating_right","blotter_rec_forward","blotter_new_fx","blotter_fx_trade","dashboard","blotter_new_lng","blotter_new_heat_rate_call","blotter_new_gas_storage","blotter_new_ppa","blotter_new_gas","blotter_new_park_loan","blotter_new_transport","blotter_new_crude","physical_gas","physical_crude"};
         var workspace=new[]{"lifecycle","physical_operations","gas_setup","crude_setup","facility_quantities","vol_surfaces","vol_surface_definitions","options","risk_jobs","blotter_risk","blotter_risk_lens","blotter_new_trade","blotter_new_future","blotter_new_swap","blotter_new_option","delivery_prices","interval_series","interval_curves","users_access","settings_ai"};
         Require(PageReports.NotSupported.Order().SequenceEqual(unsupported.Order())&&PageReports.Supported.Order()
                 .SequenceEqual(new[]{"curves","contract_definitions","schedules","power_tous","reference_data","parties","blotter","custom_curves","jobs","ppa"}.Concat(workspace).Order()),

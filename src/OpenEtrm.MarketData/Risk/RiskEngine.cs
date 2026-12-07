@@ -35,6 +35,7 @@ public sealed record UnitPricingContract(Guid Id,string ModelVersion,ImmutableAr
     public ValuationValueBasis ValueBasis{get;init;}
     public ImmutableArray<DiscountInput> DiscountInputs {get;init;}=[];
     public ImmutableArray<VolatilityInput> Volatility {get;init;}=[];
+    public ImmutableArray<Fx.FxRateInput> FxInputs {get;init;}=[];
     // A property of the model, not an input: it identifies no repricing and assigns no exposure.
     public ImmutableArray<DeclaredPriceStep> PriceSteps {get;init;}=[];
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -42,24 +43,33 @@ public sealed record UnitPricingContract(Guid Id,string ModelVersion,ImmutableAr
     internal bool SameInputFence(UnitPricingContract other)=>Time==other.Time&&ValueBasis==other.ValueBasis&&ScheduleIdentity==other.ScheduleIdentity&&
         Dependencies.Length==other.Dependencies.Length&&Dependencies.All(other.Dependencies.Contains)&&
         Volatility.Length==other.Volatility.Length&&Volatility.All(other.Volatility.Contains)&&
+        FxInputs.Length==other.FxInputs.Length&&FxInputs.All(other.FxInputs.Contains)&&
         DiscountInputs.Length==other.DiscountInputs.Length&&DiscountInputs.All(d=>other.DiscountInputs.Any(o=>o.Payment==d.Payment&&ReferenceEquals(o.Provider,d.Provider)&&d.SameSource(o)));
     internal int InputFenceHash()
     {
         var hash=HashCode.Combine(Time,ValueBasis,ScheduleIdentity);
         foreach(var price in Dependencies)hash^=price.GetHashCode();
         foreach(var vol in Volatility)hash^=vol.GetHashCode();
+        foreach(var fx in FxInputs)hash^=fx.GetHashCode();
         foreach(var discount in DiscountInputs)hash^=HashCode.Combine(discount.Payment,System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(discount.Provider),discount.SourceHash());
-        return HashCode.Combine(hash,Dependencies.Length,Volatility.Length,DiscountInputs.Length);
+        return HashCode.Combine(hash,Dependencies.Length,Volatility.Length,FxInputs.Length,DiscountInputs.Length);
     }
     internal void RequireInputs()
     {
         if(!Enum.IsDefined(ValueBasis)||Time is null||Dependencies.IsDefault||Dependencies.Distinct().Count()!=Dependencies.Length||Volatility.IsDefault||
             Volatility.Any(v=>v is null)||Volatility.Select(v=>v.Id).Distinct().Count()!=Volatility.Length||DiscountInputs.IsDefault||
             DiscountInputs.Any(d=>d is null||d.Provider is null)||DiscountInputs.Select(d=>d.Payment).Distinct().Count()!=DiscountInputs.Length||
+            FxInputs.IsDefault||FxInputs.Any(f=>f is null)||FxInputs.Distinct().Count()!=FxInputs.Length||
             Time.Use==ValuationTimeDependency.TimeUse.Independent&&!DiscountInputs.IsEmpty||PriceSteps.IsDefault||
             PriceSteps.Any(s=>s is null||!Dependencies.Contains(s.Dependency)||s.Size.CompareTo(default)<=0)||
             PriceSteps.Select(s=>s.Dependency).Distinct().Count()!=PriceSteps.Length||StaticDerivatives is {} restriction&&!restriction.Valid)
-            throw new MarketDataException("risk_contract","Declare complete distinct price, clock, discount and volatility inputs, and a positive price step only for a declared price input.");
+            throw new MarketDataException("risk_contract","Declare complete distinct price, clock, discount, FX and volatility inputs, and a positive price step only for a declared price input.");
+        foreach(var fx in FxInputs)
+        {
+            fx.Validate();
+            if(fx.FromCurrency.Revision!=Currency.Revision||fx.ToCurrency.Revision!=Currency.Revision)
+                throw new MarketDataException("risk_contract","Every declared FX input must match the instrument's exact reference revision.");
+        }
     }
     public string? ScheduleIdentity { get; init; }
     public ImmutableArray<SettlementProjection> SettlementProjections { get; init; }=[];
@@ -82,9 +92,16 @@ public sealed class PricingInputs
     public DateTimeOffset MarketCutoff{get;}
     public string ScenarioId{get;}
     public string NumericalPolicy=>market.NumericalPolicy;
+    public ImmutableArray<Fx.FxRateInput> FxInputs=>contract.FxInputs;
     internal PricingInputs(PreparedValuationEnvironment market,UnitPricingContract contract,CancellationToken cancellation)
     {this.contract=contract;SnapshotId=market.Snapshot.Id;MarketCutoff=market.Snapshot.MarketCutoff;ScenarioId=market.ScenarioId;
         this.market=market;this.cancellation=cancellation;permitted=contract.Dependencies.ToImmutableHashSet();}
+    public SignedRatio FxRate(Fx.FxRateInput input)
+    {
+        if(input is null||!contract.FxInputs.Contains(input))
+            throw new MarketDataException("risk_dependency","An FX rate read requires its exact declared FX input.");
+        return market.FxRate(input);
+    }
     public SignedRatio Volatility(Guid input)
     {
         var declared=contract.Volatility.SingleOrDefault(v=>v.Id==input)??

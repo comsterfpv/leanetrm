@@ -138,7 +138,9 @@ internal sealed class TradePositionFacts(PreviewDatabase database)
             facts.Add((transport.Agreement.GetProperty("tradeReference").GetInt32(),transport.Fact()));
         foreach(var option in await FuturesOptionPositions.Read(connection,manifest,bookIds,portfolioIds,ct))
             facts.AddRange(option.Facts().Select(fact=>(Integer(option.Head,"trade_reference"),fact)));
-        await RequireHeads(connection,scopeBooks,[..facts.Where(f=>f.Position.InstrumentType is OperatingPositions.Type or RecPositions.Type or HeatRateCallPositions.Type or GasStoragePositions.Type).Select(f=>f.Position.TradeId).Distinct()],ct);
+        foreach(var fx in await FxTradePositions.Read(connection,manifest,bookIds,portfolioIds,ct))
+            facts.Add((Integer(fx.Head,"trade_reference"),fx.Fact()));
+        await RequireHeads(connection,scopeBooks,[..facts.Where(f=>f.Position.InstrumentType is OperatingPositions.Type or RecPositions.Type or HeatRateCallPositions.Type or GasStoragePositions.Type or FxTradePositions.ForwardType or FxTradePositions.SwapType).Select(f=>f.Position.TradeId).Distinct()],ct);
         if(facts.GroupBy(p=>(p.Position.TradeId,p.Position.BindingId)).Any(g=>g.Count()!=1)||
             facts.GroupBy(p=>p.Position.TradeId).Any(g=>g.Select(p=>p.Position.InstrumentType).Distinct().Count()!=1))throw Missing();
         return Page(facts.ToImmutable(),offset,limit);

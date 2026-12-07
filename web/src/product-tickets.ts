@@ -1,7 +1,7 @@
 // Product editors share the desk's panel without duplicating their forms,
 // native requests or recovery state. Each editor owns its product rules.
-export type TicketProduct='ppa'|'gas'|'gas-locations'|'transport'|'park-loan'|'crude'|'lng'|'options'|'rec'|'toll'|'storage';
-const products=['ppa','gas','gas-locations','transport','park-loan','crude','lng','options','rec','toll','storage'] as const;
+export type TicketProduct='fx'|'ppa'|'gas'|'gas-locations'|'transport'|'park-loan'|'crude'|'lng'|'options'|'rec'|'toll'|'storage';
+const products=['fx','ppa','gas','gas-locations','transport','park-loan','crude','lng','options','rec','toll','storage'] as const;
 /** An unsaved ticket's adapter for the assistant's walkthrough: the control a field's fill is shown on, the fill itself, and a count that
  *  changes whenever the ticket does. A fill sets what the person could set; it sends no request and commits nothing. */
 export type TicketFills={presentationField:(key:string)=>HTMLElement;presentationFill:(key:string,value:string)=>HTMLElement;presentationRevision:()=>number};

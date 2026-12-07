@@ -8,6 +8,7 @@ import {setupSettlementDocuments} from './settlement-documents.js';
 import {setupExchangeIntake} from './exchange-intake.js';
 import {setupIsoAuctions,setupIsoMarkets} from './iso-markets-view.js';
 import {setupFxWorkspace} from './fx-workspace.js';
+import {setupFxTradeTicket} from './fx-trade-view.js';
 import {setupMarginWorkbench} from './margin-workbench.js';
 import {recContext} from './rec-inventory-model.js';
 import {setupStructuredPower} from './structured-power-view.js';
@@ -1746,8 +1747,12 @@ $('physical-power-page').addEventListener('input',()=>syncUnloadQuestion());$('p
 const unitConverter=setupUnitConverter({api,act,busy:()=>busy});
 // The knowledge the Blotter is read at: working data at current knowledge, the selected historical view, or live corrections.
 const knowledgeView=()=>navigation?.live?'live' as const:historicalContext()?'historical' as const:'working' as const;
+const fxHost=document.createElement('div');fxHost.id='fx-trade-ticket';fxHost.hidden=true;document.body.append(fxHost);
+const fxTradeTicket=setupFxTradeTicket(fxHost,{api,act,busy:()=>busy,identity:()=>administrationScope+':'+exampleId+':'+currentProfile,zone:()=>prefs.timeZone,changed:()=>syncUnloadQuestion(),booked:ticketBooked,
+ context:()=>{if(contextDirty)throw Error('Apply the changed header context before reading FX trade choices.');const retained=historicalContext();return {snapshotId:frame().id,convention:'fx_trade_v1',knowledgeMode:retained?'retained':'current',...(retained?retainedKnowledge(retained):{})};}});
 const recForward=recInventory.forward!;
 const tickets=productTickets({
+ fx:fxTradeTicket,
  rec:{root:recForward.root,begin:()=>recForward.begin(frame().id),inspect:async(id,selection)=>{if(!selection)throw Error('Select the exact REC trade revision.');await recForward.inspect(frame().id,id,selection.revision);},reset:recForward.reset,unsaved:recForward.unsaved,pending:recForward.unconfirmed,sync:recForward.sync},
  lng:{root:$('lng-page'),begin:lng.load,inspect:lng.inspect,reset:lng.reset,unsaved:lng.unsaved,pending:lng.pending,sync:lng.sync},
  crude:{root:$('crude-page'),begin:crude.load,inspect:crude.inspect,reset:crude.reset,unsaved:crude.unsaved,pending:crude.pending,sync:crude.sync},

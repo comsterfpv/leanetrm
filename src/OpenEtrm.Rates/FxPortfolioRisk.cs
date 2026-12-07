@@ -95,29 +95,7 @@ public static class FxPortfolioRisk
         if (positions.Any(p => p is null || p.BaseNativeValue is null))
             throw new MarketDataException("fx_risk_input", "Every portfolio position input must supply a native monetary value.");
 
-        var one = ExactDecimal.Parse("1");
-        var seenBumps = new Dictionary<(ReferenceKey First, ReferenceKey Second), List<FxBumpSpecification>>();
-        foreach (var bump in fxBumps)
-        {
-            if (bump is null || bump.Size.CompareTo(default) <= 0 ||
-                bump.Convention is not (FxBumpSpecification.AbsoluteConvention or FxBumpSpecification.RelativeConvention) ||
-                bump.Convention == FxBumpSpecification.RelativeConvention && bump.Size.CompareTo(one) >= 0 ||
-                bump.BaseCurrency.Revision != table.ReferenceRevision || bump.QuoteCurrency.Revision != table.ReferenceRevision ||
-                string.IsNullOrWhiteSpace(bump.BaseCurrency.Code) || bump.BaseCurrency.Code.Trim() != bump.BaseCurrency.Code ||
-                string.IsNullOrWhiteSpace(bump.QuoteCurrency.Code) || bump.QuoteCurrency.Code.Trim() != bump.QuoteCurrency.Code ||
-                string.Equals(bump.BaseCurrency.Code, bump.QuoteCurrency.Code, StringComparison.OrdinalIgnoreCase) ||
-                bump.SourceCode is not null && (string.IsNullOrWhiteSpace(bump.SourceCode) || bump.SourceCode.Trim() != bump.SourceCode))
-                throw new MarketDataException("fx_bump", "Supply distinct exact currency pairs in the table's reference revision with a positive FX bump size (< 1 for relative bumps) and explicit symmetric convention.");
-            var pair = string.CompareOrdinal(bump.BaseCurrency.Code, bump.QuoteCurrency.Code) < 0
-                ? (bump.BaseCurrency, bump.QuoteCurrency)
-                : (bump.QuoteCurrency, bump.BaseCurrency);
-            if (!seenBumps.TryGetValue(pair, out var existing)) seenBumps.Add(pair, existing = []);
-            if (existing.Any(other =>
-                (other.ValueDate is null || bump.ValueDate is null || other.ValueDate == bump.ValueDate) &&
-                (other.SourceCode is null || bump.SourceCode is null || string.Equals(other.SourceCode, bump.SourceCode, StringComparison.Ordinal))))
-                throw new MarketDataException("fx_bump", "Duplicate or overlapping FX bumps for the same currency pair are not allowed in one report.");
-            existing.Add(bump);
-        }
+        ValidateBumps(fxBumps, table.ReferenceRevision);
 
         (SignedRatio? Factor, string? Error) ResolveFactor(ReferenceKey nativeCurrency, ConnectedScenario? scenario)
         {
@@ -211,25 +189,6 @@ public static class FxPortfolioRisk
                 }
             }
 
-            // Compute step h for derivative scaling:
-            //   - Absolute bump h (in quote/base rate units): Delta = (V_up - V_down) / (2h), Gamma = (V_up - 2*V_base + V_down) / h^2
-            //   - Relative bump h (dimensionless fraction, e.g. 0.01 = 1%): Delta = (V_up - V_down) / (2h), Gamma = (V_up - 2*V_base + V_down) / h^2
-            var h = DecimalToRatio(bump.Size);
-            var twoH = h * new SignedRatio(2, 1);
-            var hSquared = h * h;
-
-            FxSensitivityValues BuildValues(ExactMoney baseSum, ExactMoney upSum, ExactMoney downSum)
-            {
-                var upPnl = upSum.Subtract(baseSum);
-                var downPnl = downSum.Subtract(baseSum);
-                var bRatio = MoneyToRatio(baseSum);
-                var uRatio = MoneyToRatio(upSum);
-                var dRatio = MoneyToRatio(downSum);
-                var deltaRatio = FxReportingNumerics.Divide(uRatio - dRatio, twoH);
-                var gammaRatio = FxReportingNumerics.Divide(uRatio - (bRatio * new SignedRatio(2, 1)) + dRatio, hSquared);
-                return new(baseSum, upSum, downSum, upPnl, downPnl, RoundExactDecimal(deltaRatio), RoundExactDecimal(gammaRatio));
-            }
-
             var bookSens = ImmutableArray.CreateBuilder<(Guid BookId, FxSensitivityValues? Values, string? UnavailableReason)>(byBook.Count);
             var allUp = new List<ExactMoney>();
             var allDown = new List<ExactMoney>();
@@ -275,7 +234,7 @@ public static class FxPortfolioRisk
                     var bSum = FxReportingNumerics.Sum(baseList, reportingCurrency, numericalPolicy);
                     var uSum = FxReportingNumerics.Sum(upList, reportingCurrency, numericalPolicy);
                     var dSum = FxReportingNumerics.Sum(downList, reportingCurrency, numericalPolicy);
-                    bookSens.Add((bookId, BuildValues(bSum, uSum, dSum), null));
+                    bookSens.Add((bookId, EvaluateSensitivity(bSum, uSum, dSum, bump), null));
                 }
             }
 
@@ -284,12 +243,56 @@ public static class FxPortfolioRisk
             {
                 var uTotal = FxReportingNumerics.Sum(allUp, reportingCurrency, numericalPolicy);
                 var dTotal = FxReportingNumerics.Sum(allDown, reportingCurrency, numericalPolicy);
-                portValues = BuildValues(portfolioTotal, uTotal, dTotal);
+                portValues = EvaluateSensitivity(portfolioTotal, uTotal, dTotal, bump);
             }
             sensitivities.Add(new(bump, reportingCurrency, portValues, bookSens.ToImmutable(), portSensErr));
         }
 
         return new(reportingCurrency, numericalPolicy, portfolioTotal, portfolioError, bookTotals.ToImmutable(), posResults.ToImmutable(), sensitivities.ToImmutable());
+    }
+
+    public static void ValidateBumps(ImmutableArray<FxBumpSpecification> fxBumps, ReferenceRevision referenceRevision)
+    {
+        if (fxBumps.IsDefault)
+            throw new MarketDataException("fx_bump", "Supply an explicit FX bump list.");
+        var one = ExactDecimal.Parse("1");
+        var seenBumps = new Dictionary<(ReferenceKey First, ReferenceKey Second), List<FxBumpSpecification>>();
+        foreach (var bump in fxBumps)
+        {
+            if (bump is null || bump.Size.CompareTo(default) <= 0 ||
+                bump.Convention is not (FxBumpSpecification.AbsoluteConvention or FxBumpSpecification.RelativeConvention) ||
+                bump.Convention == FxBumpSpecification.RelativeConvention && bump.Size.CompareTo(one) >= 0 ||
+                bump.BaseCurrency.Revision != referenceRevision || bump.QuoteCurrency.Revision != referenceRevision ||
+                string.IsNullOrWhiteSpace(bump.BaseCurrency.Code) || bump.BaseCurrency.Code.Trim() != bump.BaseCurrency.Code ||
+                string.IsNullOrWhiteSpace(bump.QuoteCurrency.Code) || bump.QuoteCurrency.Code.Trim() != bump.QuoteCurrency.Code ||
+                string.Equals(bump.BaseCurrency.Code, bump.QuoteCurrency.Code, StringComparison.OrdinalIgnoreCase) ||
+                bump.SourceCode is not null && (string.IsNullOrWhiteSpace(bump.SourceCode) || bump.SourceCode.Trim() != bump.SourceCode))
+                throw new MarketDataException("fx_bump", "Supply distinct exact currency pairs in the table's reference revision with a positive FX bump size (< 1 for relative bumps) and explicit symmetric convention.");
+            var pair = string.CompareOrdinal(bump.BaseCurrency.Code, bump.QuoteCurrency.Code) < 0
+                ? (bump.BaseCurrency, bump.QuoteCurrency)
+                : (bump.QuoteCurrency, bump.BaseCurrency);
+            if (!seenBumps.TryGetValue(pair, out var existing)) seenBumps.Add(pair, existing = []);
+            if (existing.Any(other =>
+                (other.ValueDate is null || bump.ValueDate is null || other.ValueDate == bump.ValueDate) &&
+                (other.SourceCode is null || bump.SourceCode is null || string.Equals(other.SourceCode, bump.SourceCode, StringComparison.Ordinal))))
+                throw new MarketDataException("fx_bump", "Duplicate or overlapping FX bumps for the same currency pair are not allowed in one report.");
+            existing.Add(bump);
+        }
+    }
+
+    public static FxSensitivityValues EvaluateSensitivity(ExactMoney baseValue, ExactMoney upValue, ExactMoney downValue, FxBumpSpecification bump)
+    {
+        var h = DecimalToRatio(bump.Size);
+        var twoH = h * new SignedRatio(2, 1);
+        var hSquared = h * h;
+        var upPnl = upValue.Subtract(baseValue);
+        var downPnl = downValue.Subtract(baseValue);
+        var bRatio = MoneyToRatio(baseValue);
+        var uRatio = MoneyToRatio(upValue);
+        var dRatio = MoneyToRatio(downValue);
+        var deltaRatio = FxReportingNumerics.Divide(uRatio - dRatio, twoH);
+        var gammaRatio = FxReportingNumerics.Divide(uRatio - (bRatio * new SignedRatio(2, 1)) + dRatio, hSquared);
+        return new(baseValue, upValue, downValue, upPnl, downPnl, RoundExactDecimal(deltaRatio), RoundExactDecimal(gammaRatio));
     }
 
     private static SignedRatio ApplySingleShift(FxShift shift, ReferenceKey baseCurrency, ReferenceKey quoteCurrency, SignedRatio baseRate, DateOnly valueDate, string sourceCode)

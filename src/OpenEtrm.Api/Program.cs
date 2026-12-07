@@ -146,6 +146,12 @@ const string malformed="The request is incomplete or malformed.";
     PostgresException p when FxWorkspaceStore.RefusalCode(p.MessageText)
         =>(p.SqlState=="42501"?403:p.MessageText is "fx_table_request_conflict" or "fx_table_stale" or "fx_fixing_request_conflict" or "fx_fixing_conflict" or "currency_discount_request_conflict"?409:422,
             p.MessageText,FxWorkspaceStore.Refusal(p.MessageText)),
+    PostgresException p when FxTradeStore.RefusalCode(p.MessageText)
+        =>(p.SqlState=="42501"||p.MessageText is "fx_trade_denied" or "fx_trade_source" or "fx_trade_unavailable"?403:
+            p.MessageText is "fx_trade_request_conflict" or "fx_trade_revision_conflict" or "fx_trade_owner_changed"?409:422,
+            p.MessageText,FxTradeStore.Refusal(p.MessageText)),
+    MarketDataException m when m.Code is "fx_trade_denied" or "fx_trade_source" or "fx_trade_unavailable" => (403,m.Code,m.Message),
+    MarketDataException m when m.Code is "fx_trade_request_conflict" or "fx_trade_revision_conflict" or "fx_trade_owner_changed" => (409,m.Code,m.Message),
     MarketDataException m when m.Code is "curve_mark_request_conflict" or "curve_shock_default_request_conflict" or "vol_surface_shock_default_request_conflict" or "curve_vol_shock_default_request_conflict" or "vol_surface_definition_conflict" or "vol_surface_binding_stale" or "vol_surface_binding_request_conflict" or "curve_vol_surface_binding_stale" or "curve_vol_surface_binding_request_conflict" or "risk_job_conflict" => (409,m.Code,m.Message),
     MarketDataException m when m.Code=="curve_mark_receipt" => (503,m.Code,m.Message),
     PostgresException p when p.MessageText.StartsWith("curve_mark_",StringComparison.Ordinal)
@@ -2285,7 +2291,7 @@ void RequireConvention(FuturesReadRequest body,string? expected)
 {
     if(expected==PhysicalLngStore.Convention){if(body.Convention!=expected)throw new MarketDataException("lng_context","Select the explicit supported LNG cargo valuation convention.");}
     else if(expected==PhysicalCrudeStore.Convention){if(body.Convention!=expected)throw new MarketDataException("crude_context","Select the explicit supported physical crude valuation convention.");}
-    else if(expected is SwapStore.Convention or PhysicalGasStore.Convention or TradingBlotter.Convention or RecForwardStore.Convention or HeatRateCallStore.Convention or GasStorageStore.Convention){if(body.Convention!=expected)throw new MarketDataException("valuation_convention","Select the read's explicit supported valuation convention.");}
+    else if(expected is SwapStore.Convention or PhysicalGasStore.Convention or TradingBlotter.Convention or RecForwardStore.Convention or HeatRateCallStore.Convention or GasStorageStore.Convention or FxTradeStore.Convention){if(body.Convention!=expected)throw new MarketDataException("valuation_convention","Select the read's explicit supported valuation convention.");}
     else if(expected==FuturesOptionStore.Convention)FuturesOptionStore.RequireConvention(body.Convention);
     else FuturesStore.Convention(body.Convention);
 }
@@ -2425,6 +2431,56 @@ api.MapPost("/rec/trades/book",(HttpContext c,RecForwardBookRequest body)=>Locke
             throw new MarketDataException("rec_forward_schedule","Publish the exact independently retained certificate Side schedules.");
         return Results.Ok(receipt);
     },c.RequestAborted);
+}));
+
+var fxTrades=new FxTradeStore(database);
+Task<IResult> FxTradeRead(HttpContext c,FuturesReadRequest body,
+    Func<NpgsqlConnection,PreviewData,InputFrame,ScheduleContext,bool,CancellationToken,Task<object>> work)=>TradingRead(c,
+    body??throw new MarketDataException("fx_trade_input","Select the shared financial context."),async(connection,view,ct)=>
+    {
+        using var visibility=new AsyncReadVisibility();
+        var result=await tradeReads.Read(connection,view,data=>work(connection,data,view.CalculationFrame,view.Context,view.Working,ct),ct,
+            referenceScope:ReferenceReadScope.AllVisible,observationScope:ObservationReadScope.ExactPins);
+        await visibility.Seal().Require(connection,ct);return result;
+    },expectedConvention:FxTradeStore.Convention);
+api.MapPost("/fx/trades/catalog",(HttpContext c,FxTradeCatalogRequest body)=>FxTradeRead(c,body.Context,
+    (connection,data,frame,context,current,ct)=>fxTrades.CatalogRead(connection,data,frame,context.KnownAt!,current,ct)));
+api.MapPost("/fx/trades/preview",(HttpContext c,FxTradePreviewRequest body)=>FxTradeRead(c,body.Context,
+    async(connection,data,frame,context,_,ct)=>await fxTrades.Preview(connection,data,frame,SchedulePreview.ParseAt(context.KnownAt),body,ct)));
+api.MapPost("/fx/trades/get",(HttpContext c,FxTradeReadRequest body)=>FxTradeRead(c,body.Context,
+    (connection,_,_,_,_,ct)=>fxTrades.Read(connection,body,ct)));
+api.MapPost("/fx/trades/valuation",(HttpContext c,FxTradeValuationRequest body)=>FxTradeRead(c,body.Context,
+    async(connection,data,frame,context,_,ct)=>await fxTrades.Valuation(connection,data,frame,SchedulePreview.ParseAt(context.KnownAt),body,ct)));
+api.MapPost("/fx/trades/status",(HttpContext c,FxTradeStatusRequest body)=>Locked(c,session=>
+    database.WithIdentity(Profile(session),"ReadTrades",async(connection,ct)=>
+    {
+        if(Pin(session).Context is not null)throw new MarketDataException("historical_read_only","Recover FX trade outcomes from current working data.");
+        return Results.Ok(await fxTrades.Status(connection,body,ct));
+    },c.RequestAborted)));
+api.MapPost("/fx/trades/book",(HttpContext c,FxTradeBookRequest body)=>Locked(c,async session=>
+{
+    if(Pin(session).Context is not null)throw new MarketDataException("historical_read_only","Return to working data before booking an FX trade.");
+    var profile=Profile(session);
+    var selected=await database.WithIdentity(profile,"BookTrade",async(connection,ct)=>
+    {
+        var receipt=await fxTrades.RequestStatus(connection,body,ct);
+        if(receipt is not null)return (Receipt:receipt,Prepared:(FxTradeStore.PreparedBooking?)null,Frame:(InputFrame?)null);
+        if(body.Context is null||body.Context.KnowledgeMode!="current")throw new MarketDataException("historical_read_only","Book from an explicitly selected working financial snapshot.");
+        var pin=Pin(session,body.Context.SnapshotId);
+        if(pin.Context is not null)throw new MarketDataException("historical_read_only","Book from the selected working financial snapshot.");
+        var hydrated=await Hydrate(connection,session,pin.RequireFrame(),ct);
+        var view=await TradingView.Capture(connection,new KnowledgeResolver(database.Manifest.CatalogId),hydrated,ct);
+        await view.Bind(connection,database.Manifest.CatalogId,ct);
+        var frame=view.CalculationFrame;await TradingContext.Bind(connection,database.Manifest.CatalogId,frame,view.Context,ct);
+        using var visibility=new AsyncReadVisibility();
+        var data=await MarketInputSelection.Root(database,connection,frame,ct,referenceScope:ReferenceReadScope.AllVisible,includeCalendarDays:true);
+        var prepared=await fxTrades.PrepareBook(connection,data,frame,body,ct);
+        await visibility.Seal().Require(connection,ct);
+        return (Receipt:(FxTradeBookingReceipt?)null,Prepared:(FxTradeStore.PreparedBooking?)prepared,Frame:(InputFrame?)frame);
+    },c.RequestAborted);
+    if(selected.Receipt is not null)return Results.Ok(selected.Receipt);
+    return await database.WithIdentity(profile,"BookTrade",async(connection,ct)=>
+        Results.Ok(await fxTrades.Save(connection,selected.Frame!,selected.Prepared!,ct)),c.RequestAborted);
 }));
 
 var heatRateCalls=new HeatRateCallStore(database,touStore);
@@ -3939,8 +3995,8 @@ ReadPlan Plan(PreviewSession session,ReadInput input)
             FuturesReadRequest=>tradeReads.Directory,
             TradingPositionsRequest body=>(connection,view,ct)=>tradeReads.Positions(connection,view,body.BookIds,body.PortfolioIds,body.Offset,body.Limit,ct),
             TradingWorkspaceRequest body=>(connection,view,ct)=>tradeReads.Workspace(connection,view,body.View,
-                body.Summaries.IsDefault?[]:body.Summaries,directory,ct,body.ReportingFx),
-            FuturesBlotterRequest body=>(connection,view,ct)=>tradeReads.Blotter(connection,view,body.View,ct,body.ReportingFx),
+                body.Summaries.IsDefault?[]:body.Summaries,directory,ct,body.ReportingFx,body.FxValuation),
+            FuturesBlotterRequest body=>(connection,view,ct)=>tradeReads.Blotter(connection,view,body.View,ct,body.ReportingFx,body.FxValuation),
             FuturesEditorRequest body=>(connection,view,ct)=>tradeReads.FuturesTrade(connection,view,body.TradeId,body.Revision,ct),
             SwapEditorRequest body=>(connection,view,ct)=>tradeReads.SwapTrade(connection,view,body.TradeId,body.Revision,ct),
             RiskScopeRequest body=>(connection,view,ct)=>tradeReads.ReadBound(connection,view,()=>RiskTradeScope.Directory(connection,database.Manifest.CatalogId,view.CalculationFrame,body,ct),ct),
@@ -4032,7 +4088,7 @@ api.MapPost("/trading/workspace",(HttpContext c,TradingWorkspaceRequest body)=>
  if(body.Context is null)throw new MarketDataException("blotter_view","Supply the selected context.");
  if(!body.Progressive)return ServeRead(c,"trading.workspace.v1",body);
  return TradingRead(c,body.Context,
-  (connection,view,ct)=>tradeReads.Workspace(connection,view,body.View,body.Summaries.IsDefault?[]:body.Summaries,directory,ct,body.ReportingFx),
+  (connection,view,ct)=>tradeReads.Workspace(connection,view,body.View,body.Summaries.IsDefault?[]:body.Summaries,directory,ct,body.ReportingFx,body.FxValuation),
   expectedConvention:TradingBlotter.Convention,combinedWorkspace:true,concurrent:true);
 });
 api.MapPost("/trading/blotter",(HttpContext c,FuturesBlotterRequest body)=>ServeRead(c,"trading.blotter.v1",

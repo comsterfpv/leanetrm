@@ -2342,7 +2342,9 @@ def main():
             elif args.fx_workspace_check:
                 from check_fx_workspace import run_checks as check_fx_workspace
 
-                check_fx_workspace(url, query, manifest, run_worker=risk_worker_runner())
+                check_fx_workspace(
+                    url, query, manifest, run_worker=risk_worker_runner()
+                )
             elif args.execution_commissions_check:
                 from check_execution_brokers import run_checks as check_execution_brokers
                 check_execution_brokers(url,query,manifest)

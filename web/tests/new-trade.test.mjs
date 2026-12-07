@@ -59,7 +59,7 @@ const shape=groups=>groups.map(g=>[g.id,g.name,g.entries.map(e=>e.kind==='produc
 
 test('the instruments are grouped in the chooser\'s order',()=>{
  assert.deepEqual(shape(chooserGroups(main)),[
-  ['financial','Financial',['futures','options','swaps']],
+  ['financial','Financial',['futures','options','swaps','fx']],
   ['power','Power',['ppa','rec']],
   ['gas-lng','Gas & LNG',['gas','park-loan','lng','gas-locations']],
   ['oil-liquids','Oil & liquids',['crude']],
@@ -67,7 +67,7 @@ test('the instruments are grouped in the chooser\'s order',()=>{
 });
 
 test('every product is listed once and has a name',()=>{
- assert.equal(new Set(newProducts).size,newProducts.length);assert.equal(newProducts.length,13);
+ assert.equal(new Set(newProducts).size,newProducts.length);assert.equal(newProducts.length,14);
  assert.equal(productName('park-loan'),'Park and loan');assert.equal(productName('gas'),'Physical gas');assert.equal(productName('gas-locations'),'Two-location gas');
  assert.equal(productAbout('futures'),'An exchange contract with a defined expiry.');
 });

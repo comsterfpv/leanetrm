@@ -83,6 +83,23 @@ public sealed class ConnectedScenario
     }
     // Applies all matching FX shifts sequentially from root to leaf in exact rational arithmetic.
     // Shifts on an inverse pair (Quote/Base) invert before and after shifting so S_{B/A}' = 1 / S_{A/B}' remains arbitrage-free.
+    internal bool SameFxScenario(ConnectedScenario other)
+    {
+        if(ReferenceEquals(this,other))return true;
+        if(!hasFxShifts&&!other.hasFxShifts)return true;
+        var a=CollectFxShifts();
+        var b=other.CollectFxShifts();
+        return a.Count==b.Count&&a.SequenceEqual(b);
+    }
+    private List<FxShift> CollectFxShifts()
+    {
+        var chain=new List<ConnectedScenario>();
+        for(var current=this;current is not null&&current.hasFxShifts;current=current.Parent)
+            if(!current.FxShifts.IsEmpty)chain.Add(current);
+        var flat=new List<FxShift>();
+        for(var i=chain.Count-1;i>=0;i--)flat.AddRange(chain[i].FxShifts);
+        return flat;
+    }
     public SignedRatio ApplyFxRate(ReferenceKey baseCurrency,ReferenceKey quoteCurrency,SignedRatio baseRate,DateOnly? valueDate=null,string? sourceCode=null)
     {
         if(baseRate.Numerator<=0||baseRate.Denominator<=0)

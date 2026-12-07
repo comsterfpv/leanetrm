@@ -115,6 +115,7 @@ public static class RiskJobs
     {
         var pins=ImmutableArray.CreateBuilder<FxWorkspaceStore.RetainedFxTablePin>();
         if(prepared.ReportingFx is {} rfx)pins.Add(rfx.Pin);
+        if(prepared.Portfolio.InstrumentFxTablePin is {} ifx)pins.Add(ifx);
         pins.AddRange(prepared.Portfolio.CustomCurveFxTablePins);
         return [..pins.ToImmutable().Distinct().OrderBy(p=>p.Purpose,StringComparer.Ordinal).ThenBy(p=>p.Code,StringComparer.Ordinal).ThenBy(p=>p.Revision).ThenBy(p=>p.TableId)];
     }
@@ -311,6 +312,7 @@ public static class RiskJobs
             string c when CurveVolSurfaceBindingStore.RefusalCode(c)=>CurveVolSurfaceBindingStore.Refusal(c),
             string c when c.StartsWith("curve_vol_shock_default",StringComparison.Ordinal)||c=="curve_vol_shock_owner"=>CurveVolShockDefaultStore.Refusal(c),
             string c when FxWorkspaceStore.RefusalCode(c)=>FxWorkspaceStore.Refusal(c),
+            string c when FxTradeStore.RefusalCode(c)=>FxTradeStore.Refusal(c),
             _=>"The risk job could not complete under its retained inputs and current authority."
         };
         value["error"]=code is null?null:JsonSerializer.SerializeToNode(new {code,message},Json);

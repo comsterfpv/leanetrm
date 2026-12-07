@@ -132,8 +132,41 @@ export type ReportingCurrencyRisk={
    unavailableReason:string|null}[];
  }[];
 };
-export type RiskSensitivityReport=ReportBase&{monteCarlo?:undefined;joint?:undefined;parametric?:undefined;historical?:undefined;factors:RiskFactorResult[];volatilityFactors?:VolRiskFactorResult[];reportingCurrencyRisk?:ReportingCurrencyRisk|null};
-export type RiskReport=RiskSensitivityReport|(ReportBase&{monteCarlo?:undefined;joint:JointReport;parametric?:undefined;historical?:undefined;factors?:never;volatilityFactors?:never;reportingCurrencyRisk?:never})|(ReportBase&{monteCarlo?:undefined;parametric:ParametricView;joint?:undefined;historical?:undefined;factors?:never;volatilityFactors?:never;reportingCurrencyRisk?:never})|(ReportBase&{monteCarlo?:undefined;historical:HistoricalView;parametric?:undefined;joint?:undefined;factors?:never;volatilityFactors?:never;reportingCurrencyRisk?:never})|(ReportBase&{monteCarlo:MonteCarloView;historical?:undefined;parametric?:undefined;joint?:undefined;factors?:never;volatilityFactors?:never;reportingCurrencyRisk?:never});
+export type NativeFxRiskTotal={unassessedDays:number;incomplete:boolean;measure:string;measureLabel:string;bookId:string;book:string;currency:string;
+ currencyReference:{code:string;revision:{catalogId:string;revisionId:string}};
+ values:ReportingCurrencyFxSensValues};
+export type NativeFxRiskFactor={baseCurrency:string;quoteCurrency:string;pair:string;bump:string;convention:string;
+ valueDate?:string|null;sourceCode?:string|null;unavailableReason:string|null;totals:NativeFxRiskTotal[]};
+export type RiskSensitivityReport=ReportBase&{monteCarlo?:undefined;joint?:undefined;parametric?:undefined;historical?:undefined;factors:RiskFactorResult[];volatilityFactors?:VolRiskFactorResult[];reportingCurrencyRisk?:ReportingCurrencyRisk|null;fxRisk?:NativeFxRiskFactor[]|null};
+export type RiskReport=RiskSensitivityReport|(ReportBase&{monteCarlo?:undefined;joint:JointReport;parametric?:undefined;historical?:undefined;factors?:never;volatilityFactors?:never;reportingCurrencyRisk?:never;fxRisk?:never})|(ReportBase&{monteCarlo?:undefined;parametric:ParametricView;joint?:undefined;historical?:undefined;factors?:never;volatilityFactors?:never;reportingCurrencyRisk?:never;fxRisk?:never})|(ReportBase&{monteCarlo?:undefined;historical:HistoricalView;parametric?:undefined;joint?:undefined;factors?:never;volatilityFactors?:never;reportingCurrencyRisk?:never;fxRisk?:never})|(ReportBase&{monteCarlo:MonteCarloView;historical?:undefined;parametric?:undefined;joint?:undefined;factors?:never;volatilityFactors?:never;reportingCurrencyRisk?:never;fxRisk?:never});
+export function renderNativeFxRisk(factors:readonly NativeFxRiskFactor[]){
+ const mk=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string,cls?:string)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
+ const makeTable=(headers:string[],rows:string[][])=>{
+  const t=mk('table'),thead=mk('thead'),hr=mk('tr'),tbody=mk('tbody');
+  for(const h of headers)hr.append(mk('th',h));thead.append(hr);
+  for(const row of rows){const tr=mk('tr');for(const cell of row)tr.append(mk('td',cell));tbody.append(tr);}
+  t.append(thead,tbody);return t;
+ };
+ const section=mk('section',undefined,'risk-native-fx card');
+ section.append(mk('h3','FX rate sensitivity (native currency)'),
+  mk('p','Symmetric up/down FX scenario repricing in each book’s native valuation currency.'));
+ for(const f of factors){
+  const basis=f.convention==='symmetric_relative_fx_rate_bump_v1'?'relative':'absolute';
+  const scope=[f.valueDate?`value date ${f.valueDate}`:null,f.sourceCode?`table ${f.sourceCode}`:null].filter(Boolean).join(' · ');
+  section.append(mk('h4',`${f.pair} · ±${f.bump} (${basis})${scope?` · ${scope}`:''}`));
+  if(f.unavailableReason){
+   section.append(mk('p',`Unavailable: ${f.unavailableReason}`));
+   continue;
+  }
+  if(!f.totals.length){
+   section.append(mk('p','This FX shock moves no book measure.'));
+   continue;
+  }
+  section.append(makeTable(['Book','Measure','Currency','Base PV','Up P&L','Down P&L','FX Delta','FX Gamma'],
+   f.totals.map(t=>[t.book,t.measureLabel,t.currency,t.values.display.base,t.values.display.upPnl,t.values.display.downPnl,t.values.display.delta,t.values.display.gamma])));
+ }
+ return section;
+}
 export function renderReportingCurrencyRisk(fx:ReportingCurrencyRisk){
  const mk=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string,cls?:string)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
  const makeTable=(headers:string[],rows:string[][])=>{
