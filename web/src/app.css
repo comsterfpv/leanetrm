@@ -3222,6 +3222,23 @@ header>div:first-child{flex:1 1 160px}
 .vol-arbitrage{grid-column:1/-1}
 .vol-arbitrage-summary,.vol-arbitrage-clean{margin:8px 0 0;font-size:13px;color:var(--text-2)}
 .vol-arbitrage-table{margin-top:12px}
+.vol-otc-card{grid-column:1/-1}
+.vol-otc-card .vol-card-head{flex-wrap:wrap;justify-content:flex-start;gap:8px 12px}
+.vol-otc-form{margin-top:12px}
+.vol-otc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;align-items:start}
+.vol-otc-field{display:block;font-size:12px;color:var(--text-2)}
+.vol-otc-field label,.vol-otc-field [data-user-time-zone]{display:inline;font-size:12px;color:var(--text-2)}
+.vol-otc-field input,.vol-otc-field select{display:block;width:100%;margin-top:4px}
+.vol-otc-listed-expiries{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:4px}
+.vol-otc-expiry-chip{font-size:12px;padding:2px 6px}
+.vol-otc-actions{display:flex;align-items:flex-start;padding-top:20px}
+.vol-otc-result{margin-top:14px;display:flex;flex-direction:column;gap:14px}
+.vol-otc-section h4,.vol-otc-section h5{margin:0 0 8px;font-size:13px;color:var(--text)}
+.vol-otc-dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px 18px;margin:0}
+.vol-otc-kv{display:flex;flex-direction:column;gap:2px;min-width:0}
+.vol-otc-dl dt{font-size:11px;color:var(--text-3);text-transform:uppercase;letter-spacing:.04em}
+.vol-otc-dl dd{margin:0;font-size:13px;color:var(--text);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.vol-otc-table{margin-top:6px}
 .vol-model-select{font-size:12px;border-radius:999px;padding:4px 10px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);min-width:0;max-width:100%}
 
 .vol-axis-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0}

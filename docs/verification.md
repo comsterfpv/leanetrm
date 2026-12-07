@@ -14329,3 +14329,106 @@ Not run: full `tools/check_all.py`, GitHub Actions Feature video workflow under
 Node `v24.22.0`, Docker release qualification, hosted Linux CI and production
 deployment. F6 cost-phase qualification and F7–F11 back-office accounting and
 financial close remain subsequent work.
+
+### Off-anchor / OTC volatility surface coordinates (D575)
+
+Verified locally on branch `vol-surface-otc-coordinates` rebased onto `master`
+(`5afc6b2a`, migration `0539`, PostgreSQL 19, .NET 10, Node 22, headless Chrome)
+after resolving all findings from two independent adversarial reviews (Numerics
+& Scenario; SQL, API & UI):
+
+- **Managed domain & API unit checks (`OpenEtrm.MarketData.Checks` and
+  `OpenEtrm.Api.Checks`, built with 0 warnings / 0 errors):**
+  - `OpenEtrm.MarketData.Checks --vol-surface-otc-coordinates`: 9/9 passed —
+    definition policy validation (`strikeInterpolationPolicy`,
+    `strikeExtrapolationPolicy`, `timeInterpolationPolicy`, `arbitragePolicy = refuse`,
+    and pre-0539 null preservation), exact OTM anchor extraction (`Put` for
+    `K < F`, `Call` for `K >= F`, zero ATM averaging, zero ITM substitution),
+    `total_variance_linear_v1` strike interpolation matching independent
+    $w = \sigma^2 T$ oracle, `residual_cubic_spline_v1` matching independent
+    $C^2$ natural cubic spline matrix oracle with exact node reproduction and
+    $C^1/C^2$ continuity, `refuse` / `flat_variance_v1` / `model_continuation_v1`
+    wing extrapolation with edge continuity and positivity checks,
+    same-underlying `total_variance_linear_v1` time interpolation with
+    cross-underlying / time-extrapolation / calendar-arbitrage refusals,
+    refuse-arbitrage guardrail blocking unconfigured/report/violated surfaces,
+    shared `ConnectedScenario` time-bracketed OTC valuation with slice-additive
+    vegas, SVI parameter vegas and smooth sticky-moneyness gamma, plus
+    adversarial regressions (direct + surface scenario layering, time-bracket
+    `SmileSlide` / P&L explain, unfitted / single-anchor `flat_variance_v1`
+    refusal, `InputsRevised` / `YearFraction` / `ModelId` / `DayCount` guards,
+    Base PV `transportWingRule = refuse` enforcement, cross-slice mixed
+    derivatives, and lazy quadratic collinear shifts).
+  - `OpenEtrm.Api.Checks --vol-surface-otc-coordinates`: 3/3 passed —
+    `VolSurfaceDefinitionStore.NormalizeSave` OTC policy validation & pre-0539
+    D238 JSON byte-identity, `SurfaceDefinitionRef` canonical omission of absent
+    optional policies with round-trip of explicit OTC policies, and
+    `VolSurfaceCoordinateRead` validation & plain-language refusal mapping (zero
+    raw `_v1` wire enums).
+  - Regression suites: `--vol-surface-svi-arbitrage` (8/8 domain, 3/3 API),
+    `--vol-surface-model-slice-vegas` (8/8 domain, 3/3 API),
+    `--vol-surface-sticky-moneyness` (8/8 domain, 17/17 API),
+    `--vol-surface` (22/22 domain), `--curve-vol-term-structures` (7/7 domain),
+    `--vol-surface-definitions` (4/4 API), and `--vol-surface-bindings` (5/5 API).
+- **Native PostgreSQL 19 migration & SQL checks:**
+  - `tools/check_vol_surface_otc_coordinates.py --pg-bin /usr/lib/postgresql/19/bin`:
+    13/13 passed — predecessor SHA-256 drift guard, clean `0539` upgrade over
+    populated pre-0539 definitions, `openetrm_security_owner` ownership across
+    all 9 updated functions, zero synthetic backfill (null OTC columns),
+    D238 save replay canonical digest parity (omitted and explicit-null keys)
+    and mutation conflict refusal, `save_vol_surface_definition` validation &
+    `arbitrage = refuse` / time-requires-strike guardrails, direct-DML table
+    `CHECK` constraint enforcement across all SQL 3VL `NULL` cases (`23514`),
+    and policy echoing across `read_vol_surface_definitions`,
+    `risk.read_vol_surface_fit_definition`, `read_vol_surface`,
+    `vol_surface_library`, `record_vol_surface_binding`,
+    `read_vol_surface_bindings`, `read_bound_vol_surface`, and
+    `risk.read_job_vol_surfaces`.
+  - Regression: `tools/check_vol_surface_svi_arbitrage.py --pg-bin /usr/lib/postgresql/19/bin`
+    (19/19 passed).
+- **Live HTTP + PostgreSQL 19 + risk worker qualification
+  (`tools/run_preview.py --no-build --vol-surface-otc-check`):** 8/8 passed —
+  HTTP authoring guardrails (`422 vol_strike_extrapolation_required`,
+  `vol_arbitrage_policy_required`, `vol_surface_definition`) and null parity on
+  pre-0539 definitions, real risk worker calibration of Quadratic and Raw SVI
+  surfaces on a clean recorded close, `POST /api/vol-surfaces/coordinate`
+  unconfigured/`none` refusals, exact OTM anchor reproduction,
+  `total_variance_linear_v1` and `residual_cubic_spline_v1` interior strike
+  oracles, `refuse` / `flat_variance_v1` / `model_continuation_v1` wings,
+  live American CRR OTC Call valuation with `calibrationTreePrices == 0`,
+  sticky-strike vs sticky-moneyness base PV parity & delta skew-slide
+  separation, HTTP 403 `ReadTrades` enforcement for `editor`, and 2-slice
+  same-underlying time interpolation matching the exact total-variance oracle,
+  refusing early/late time extrapolation (`vol_surface_time_extrapolation_refused`),
+  and decomposing both whole-surface `vega` and `relativeVega` additively into
+  Slice 1 + Slice 2 bracketing vegas.
+- **Workbench UI (`npm --prefix web run build` + unit & headless Chrome browser
+  tests):** 78/78 passed across `vol-surface-browser.test.mjs`,
+  `vol-surface-definitions.test.mjs`, `vol-surface-sweep-browser.test.mjs`,
+  `vol-term-structure.test.mjs`, `vol-surface.test.mjs`,
+  `risk-scenarios.test.mjs`, and `risk-results.test.mjs`, including test #19
+  verifying `zonedField` expiry entry, live `volSurfaces.refreshDisplay()` +
+  `refreshUserTimes` timezone updates preserving OTC results with zero extra
+  API calls, `Wing status`, and zero raw wire enums or internal identifiers.
+- **Repository Python checks, Stage 0 boundaries (D570) & static hygiene:**
+  `tests/test_check_all.py`, `tests/test_migration_identity.py`,
+  `tests/test_module_boundaries.py`, `tools/check_module_boundaries.py --summary`,
+  and `tools/check_deployment.py` passed; pinned `uv run --locked ruff check`,
+  `ruff format --check` and `ty check` passed with zero diagnostics on all new
+  Python files and all changed lines in existing Python files.
+
+Two independent adversarial reviews identified 24 findings across direct+surface
+scenario layering, time-bracket `SmileSlide` / P&L explain, single-anchor /
+unfitted `flat_variance_v1` ordering, `InputsRevised` / `YearFraction` /
+`ModelId` / `DayCount` parity, Base PV wing refusal, cross-slice mixed
+derivatives, lazy quadratic collinear shifts, SQL 3VL `NULL` `CHECK` bypasses,
+`outright_tick_size` lookup, Euler-additive `sliceVegas` & `relativeVega`,
+pre-read coordinate resolution, stale async panel state, plain-language UI
+labels, and `volSurfaces.refreshDisplay()` timezone preservation; all 24 were
+fixed with dedicated regression checks before final verification.
+
+Not run: full `tools/check_all.py`, Docker release qualification, hosted Linux
+CI and production deployment. Booked OTC option trade lifecycle & portfolio
+booking on off-anchor coordinates, Increment 8 Slices 8B–8C and production
+activation remain future work.
+

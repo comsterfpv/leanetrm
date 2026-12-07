@@ -29,6 +29,7 @@ CHECK_PROJECTS = (
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--vol-surface-sticky-moneyness',)),
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--vol-surface-model-slice-vegas',)),
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--vol-surface-svi-arbitrage',)),
+    ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--vol-surface-otc-coordinates',)),
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--curve-vol-term-structures',)),
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--calendar-policy',)),
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--payment-date-policy',)),
@@ -74,6 +75,7 @@ CHECK_PROJECTS = (
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--vol-surface-sticky-moneyness',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--vol-surface-model-slice-vegas',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--vol-surface-svi-arbitrage',)),
+    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--vol-surface-otc-coordinates',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--curve-vol-term-structures',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--programmatic-api',)),
     (
@@ -404,6 +406,16 @@ def run_checks(
         [
             sys.executable,
             "tools/check_vol_surface_svi_arbitrage.py",
+            "--pg-bin",
+            str(pg_bin),
+        ],
+        suite="database",
+    )
+    check(
+        "native off-anchor / OTC volatility surface coordinate policies (0539)",
+        [
+            sys.executable,
+            "tools/check_vol_surface_otc_coordinates.py",
             "--pg-bin",
             str(pg_bin),
         ],

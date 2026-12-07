@@ -3908,9 +3908,21 @@ curves that have none. Related increments and remaining scope:
      Gatheral `g(k)` / Roger Lee wing bounds (European only), and strictly
      same-underlying calendar monotonicity across fit, persistence, bound
      pricing reads, worker replay and Workbench UI.
-   - **Increment 7 & Increment 8 Slices 8B–8C (planned):**
-     - **Increment 7:** over-the-counter off-anchor strike interpolation and
-       same-underlying time interpolation.
+   - **Increment 7 (implemented on branch `vol-surface-otc-coordinates`,
+     [D575](decisions.md#d575--off-anchor--otc-volatility-surface-coordinates-increment-7),
+     migration `0539_vol_surface_otc_coordinates.sql`; pending review, merge
+     and deployment):** explicit nullable off-anchor strike interpolation
+     (`none`, `total_variance_linear_v1`, `residual_cubic_spline_v1`),
+     strike extrapolation (`refuse`, `flat_variance_v1`,
+     `model_continuation_v1`) and strictly same-underlying time interpolation
+     (`none`, `total_variance_linear_v1`) policies requiring
+     `arbitrage_policy = 'refuse'` (zero backfill on pre-0539 rows), pure
+     `LatticeDecimal` `VolSurfaceCoordinates` resolver, shared
+     `ConnectedScenario` / `VolSurfaceTransport` / `SensitivityInputs`
+     time-bracketed transport and slice-additive vega / model-parameter risk,
+     authorized `POST /api/vol-surfaces/coordinate` inspection and synthetic
+     OTC option pricing, and presentation-only Workbench controls.
+   - **Increment 8 Slices 8B–8C (planned):**
      - **Increment 8, Slice 8B — Extrinsic commercial gas storage (deferred
        until Slice 8A review):** three explicit versioned stochastic models
        selectable with zero silent default: `gas_storage_1f_trinomial_dp_v1`,

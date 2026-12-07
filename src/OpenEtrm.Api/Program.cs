@@ -131,7 +131,7 @@ const string malformed="The request is incomplete or malformed.";
     PostgresException p when p.MessageText.StartsWith("vol_surface_shock_default",StringComparison.Ordinal)||p.MessageText=="vol_surface_shock_owner"
         =>(p.SqlState=="42501"?403:p.MessageText is "vol_surface_shock_default_stale" or "vol_surface_shock_default_request_conflict" or "vol_surface_shock_default_publication"?409:422,
             p.MessageText,VolSurfaceShockDefaultStore.Refusal(p.MessageText)),
-    PostgresException p when p.MessageText.StartsWith("vol_surface_definition",StringComparison.Ordinal)
+    PostgresException p when p.MessageText.StartsWith("vol_surface_definition",StringComparison.Ordinal)||p.MessageText is "vol_arbitrage_policy_required" or "vol_strike_extrapolation_required"
         =>(p.SqlState=="42501"?403:p.MessageText is "vol_surface_definition_conflict"?409:422,
             p.MessageText,VolSurfaceDefinitionStore.Refusal(p.MessageText)),
     PostgresException p when VolSurfaceBindingStore.RefusalCode(p.MessageText)
@@ -3719,6 +3719,8 @@ api.MapPost("/vol-surfaces/axes",(HttpContext c,VolSurfaceAxesRequest body)=>Tra
     (connection,view,ct)=>tradeReads.ReadBound(connection,view,()=>VolSurfaceStore.Axes(connection,database,view,body,ct),ct),expectedConvention:FuturesOptionStore.Convention));
 api.MapPost("/vol-surfaces/library",(HttpContext c,VolSurfaceLibraryRequest body)=>TradingRead(c,body.Context??throw new MarketDataException("vol_surface_context","Supply the selected context."),
     (connection,view,ct)=>tradeReads.ReadBound(connection,view,()=>VolSurfaceStore.Library(connection,database,view,body,ct),ct),expectedConvention:FuturesOptionStore.Convention));
+api.MapPost("/vol-surfaces/coordinate",(HttpContext c,VolSurfaceCoordinateRequest body)=>TradingRead(c,body.Context??throw new MarketDataException("vol_surface_context","Supply the selected context."),
+    (connection,view,ct)=>tradeReads.ReadBound(connection,view,()=>VolSurfaceCoordinateRead.Read(connection,database,view,body,ct),ct),expectedConvention:FuturesOptionStore.Convention));
 api.MapGet("/jobs",(HttpContext c,int? page,int? collectionPage)=>Locked(c,session=>database.WithIdentity(Profile(session),null,
     async(connection,ct)=>Results.Ok(await CollectionJobs.Directory(connection,ct,page??0,collectionPage??0)),c.RequestAborted)));
 api.MapPost("/jobs/end-of-day",(HttpContext c,EndOfDayRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),"ReadJobs",
