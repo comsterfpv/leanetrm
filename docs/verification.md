@@ -373,6 +373,201 @@ run after the rebase.
   introduction and the execution broker entry now correct. The other checks
   named in this section were not run again after the rebase.
 
+## Proposal P48A — `Int128` exact fast path and opt-in `deterministic_binary64_v1` mode (`perf/p48a-int128-binary64`, local branch)
+
+Verified on 6 December 2026 on branch `perf/p48a-int128-binary64` (branched from
+`origin/master` `805268d`, pending review and merge; not deployed or qualified;
+architecture proposal [P48A](ftr-scale-architecture-design.md#2-proposal-p48a--versioned-numerical-modes-int128-exact-path--deterministic_binary64_v1)),
+in a Linux x86-64 virtual machine with 2 vCPUs and .NET 10.0.15 (host SDK
+`10.0.115` used via an external scratch `global.json`; repository `global.json`
+remains untouched at `10.0.402`). All checks below ran after resolving every
+finding from the independent adversarial code review (`0 Critical`, `4 High`,
+`3 Medium`, `4 Low`).
+
+| Check | Result |
+| --- | --- |
+| Release builds (`OpenEtrm.Shared.Checks`, `OpenEtrm.MarketData.Checks`, `OpenEtrm.Rates.Checks`, `OpenEtrm.Api.Checks`, including `OpenEtrm.Shared`, `OpenEtrm.Security`, `OpenEtrm.MarketData`, `OpenEtrm.Rates`, `OpenEtrm.Automation`, `OpenEtrm.Api`) | Passed, 0 warnings, 0 errors |
+| `OpenEtrm.Shared.Checks` (including expanded `IntegerRoundingChecks` `Int128` parity across `Int128.MinValue`/`Int128.MaxValue` and `SignedRatioChecks` `Int128` boundary promotion/demotion, canonical `Equals`/`GetHashCode`, `TryScaleToInt128`, and 0-byte allocation assertion) | 61/61 passed |
+| `OpenEtrm.MarketData.Checks --p48a-numerics` (`ExactDecimalInt128Checks` 5/5 + `DeterministicBinary64Checks` 9/9) | 14/14 passed: exhaustive 25×25 `BigInteger` oracle parity across `0`, `±1e-18`, `±Int128.MaxValue`, `Int128.MinValue`, promotion to `10^24 - 1e-18` and canonical demotion, `Parse`/`TryParse`/`ToString`/`TryFormat`, `ExactMoney`/`ExactUnitPrice`/`ExactQuantity` interop (`ExactMoney.FromRatio(default)` refusal), 0-byte heap allocation (`GC.GetAllocatedBytesForCurrentThread() == 0`); 0.5-ULP `FromExact`/`FromRatio` boundary conversions & overflow refusals, pure-IEEE-754 `Exp`/`Log`/`NormalPdf`/`NormalCdf` (`< 1e-15` abs error across 461 points in `[-11.5, +11.5]` vs 30-digit `LatticeDecimal` oracle, strict `BitDecrement`/`BitIncrement` monotonicity across all 13 branch boundaries), Bachelier spread options (negative, zero/ATM, positive, deep-ITM/OTM, intrinsic limit, put-call parity, overflow refusals), Black-76 and Kirk kernel & portfolio oracles (including extreme `LogRatio` fallback, `IntrinsicFallback`, `StickyMoneynessModel` + `WithLayer`), multilevel Hub→Zone→PNode basis swap portfolio oracle (`bin.GraphWork == exact.GraphWork`), bit-for-bit identical parallel (`1, 2, 4, 8` threads) and 5× position-permutation reductions, explicit `unsupported_numerical_policy` / `side_market_inputs` / `side_payment_factors` / `option_inputs` / `option_context` refusals, `CancellationToken` threading + multi-fault lowest-index exception determinism, and overflow-free finite-difference cancellation diagnostics including affected-book total cancellation |
+| `OpenEtrm.MarketData.Checks` full default suite + targeted regression suites (`--p48c-csr-dispatch`, `--phase0-performance`, `--unit-reuse`, `--vol-surface-shocks`, `--vol-surface-sticky-moneyness`, `--vol-surface-model-slice-vegas`, `--curve-vol-term-structures`) | **853/853** default managed core checks passed; all 7 targeted regression suites passed |
+| `OpenEtrm.Rates.Checks` | 94/94 passed |
+| `OpenEtrm.Api.Checks` (`--economic-risk-contract`, `--option-sensitivity-request`, `--currency-contracts`, `--instrument-side-presentation`, `--vol-surface-shocks`, `--vol-surface-sticky-moneyness`, `--vol-surface-model-slice-vegas`, `--curve-vol-term-structures`, `--option-position-analytics`) | All 9 suites passed |
+| `python3 tools/check_standalone.py` | Passed (13 managed projects; dependency boundary intact) |
+| Uncontended Release benchmarks (`--risk-benchmark` and external 250-node × 12m FTR / option harness on 2-vCPU X64 `.NET 10.0.15`) | All 8 `--risk-benchmark` workloads passed with 100% identical `optimizedWork` counters (e.g., `multi_strike_shared_floating_swaps` `20.39 MiB` vs `22.45 MiB`, `24m basis` `80.63 MiB` vs `84.38 MiB`); `ExactDecimal` inline `Int128` addition measured `16.79 ns/op, 0 B/op` (vs `178.24 ns/op, 40 B/op` on `master`, 10.6× faster); on 250 nodes × 12m (2,497 unique FTR swaps, 2,000 real connected bumps = 4,001 scenarios), `RiskEngine.CalculateBinary64` completed in `506.8 ms` (1 thread, `0.253 ms / 0.122 MiB` per bump) and `400.9 ms` (2 threads, `0.200 ms/bump`), bit-identical `1T == 2T`, max delta difference vs `CalculateExact` `1.182e-11`, exact `GraphWork` parity (`EvaluatedNodes = 12,848`); pure IEEE-754 `DeterministicBinary64.BachelierOptionPrice` `0.292 µs/eval` and `KirkSpreadCallPrice` `0.240 µs/eval` (`0 B` over 1M evals, ~520× faster than `LatticeDecimal` Kirk) |
+
+Independent adversarial review inspected all modified and new files and surfaced
+`0 Critical`, `4 High` (`H1`–`H4`), `3 Medium` (`M1`–`M3`) and `4 Low`
+(`L1`–`L4`) findings (verifying `ExactDecimal`, `SignedRatio`,
+`IntegerRounding`, `FromExact`/`FromRatio`, `CanonicalSum`, `Exp`, `Log` and
+`NormalPdf` solid), all resolved and regression-tested above:
+
+- `H1` (`DeterministicBinary64Risk.cs`): sampled `upScenario.Work` and
+  `downScenario.Work` after evaluating all portfolio groups on
+  `upMarket`/`downMarket` so `GraphWork` and per-factor `UpWork.Graph` /
+  `DownWork.Graph` match `CalculateExact` identically.
+- `H2` (`FinancialSwaps.cs`, `PaymentSchedules.cs`): refused `authority is null`
+  on floating swap terms with `side_market_inputs` (never bypassing
+  `PeriodPriceSelector.Admit`), shared full `SidePaymentSchedule.ResolveFactors`
+  validation (duplicate/missing keys, enum/payment-day checks, `Undiscounted`
+  unit factor, `CurrencyDefault` `RateDefinition`), and enforced
+  `contract.Dependencies.Contains` + `contract.Time.Require`.
+- `H3` (`FuturesOptions.cs`): reused `Binding(unitContext)` (`Series` and
+  `DiscountToExpiry` parity), enforced explicit `DayCount == ActualOver365FixedInstant`,
+  enforced `futures > 0 && discount > 0` across all calibration modes including
+  `IntrinsicFallback`, wrapped residual parsing in `RequireFinite`, enforced
+  runtime `DiscountToExpiry` parity, and switched exhaustively over
+  `binding.Calibration`.
+- `H4` (`DeterministicBinary64.cs`): guarded intermediates (`signedMoneyness`,
+  `stdDev`, `floor`, `shortShare`, `offset`, `variance`, `deviation`) with
+  `RequireFinite`, and added overflow/underflow-safe `LogRatio(a, b)` fallback
+  (`Log(a) - Log(b)`) in `Black76Price` and `KirkSpreadCallPrice`.
+- `M1` (`FinancialSwaps.cs`, `FuturesOptions.cs`, `HeatRateCallOption.cs`,
+  `DeterministicBinary64Risk.cs`): delegated `CompileBinary64` onto owning
+  instrument/side types, verified declaration length/ID/discount-key alignment,
+  and reconciled `.ToUnitPriceExact()` on option and HRCO underlyings.
+- `M2` (`DeterministicBinary64.cs`, `DeterministicBinary64Risk.cs`): threaded
+  `CancellationToken` through `CanonicalSumParallel`, `ReduceBooks` and
+  `CollectAffectedScopes`, and added `RunParallelDeterministic` so multi-fault
+  parallel runs deterministically rethrow the lowest-index exception matching
+  sequential execution.
+- `M3` (`DeterministicBinary64.cs`, `DeterministicBinary64Risk.cs`): computed
+  `DeltaDigitsLost`/`GammaDigitsLost` via overflow-free
+  `(Log(magnitude) - Log(absDiff)) * InvLn10` and passed per-book
+  `inputsChanged` to surface affected-book total cancellation (`>= 16` digits)
+  while keeping unaffected books warning-free.
+- `L1`–`L4` (`DeterministicBinary64.cs`, `ExactMoney.cs`,
+  `ExactDecimalInt128Checks.cs`, `DeterministicBinary64Checks.cs`): replaced
+  `NormalCdf` central/tail split with clean-room `[0,1]`/`[1,2]`/`[2,4]`/`[4,8]`
+  exact-affine Chebyshev intervals (strictly bit-adjacent monotone across all 13
+  boundaries), guarded `ExactMoney.FromRatio` against non-positive denominators,
+  cleaned minor test comments/dead variables, and added full regression tests.
+
+Remaining limits noted explicitly: uncontended `--risk-benchmark` runs were
+deferred to sequential coordinator measurement; database, live HTTP API, worker,
+browser, pinned SDK `10.0.402` CI, and cross-architecture arm64 hardware checks
+were not run locally for this managed-numerics branch; persisted job-receipt
+wiring for `deterministic_binary64_v1` and first-class FTR `Side` definitions
+remain planned work.
+
+## Curves, graph overlays and parallel multi-bump risk optimizations (`perf/curves-graph-opt`, PR branch)
+
+Verified on 6 December 2026 on PR branch `perf/curves-graph-opt` (branched from
+`origin/master` `805268d`, pending review and merge; not deployed or qualified;
+architecture proposal [P48](decisions.md#proposed-architecture-p-records) /
+[ftr-scale-architecture-design.md](ftr-scale-architecture-design.md)), in a
+Linux x86-64 virtual machine with 2 vCPUs and .NET 10.0.15 (host SDK `10.0.115`
+used via an external scratch `global.json`; repository `global.json` remains
+untouched at `10.0.402`). All checks below ran after resolving every finding
+from the independent adversarial code review (0 Critical, 0 High, 3 Medium,
+5 Low).
+
+| Check | Result |
+| --- | --- |
+| Release builds (`OpenEtrm.Shared.Checks`, `OpenEtrm.MarketData.Checks`, `OpenEtrm.Rates.Checks`, `OpenEtrm.Api`, `OpenEtrm.Api.Checks`) | Passed, 0 warnings, 0 errors |
+| `OpenEtrm.Shared.Checks` (including **24/24** `DependencyPlanChecks`: compact inline sparse overlay `<= 2,000 B` / single-node `WithOffset <= 600 B` on 1,000,000-node plan, 64-node multi-offset bit-0..63 `PopCount` indexing and 65-node multi-seed mid-BFS promotion, nested sparse-on-broad / broad-on-sparse layers and `O(k)` sparse-on-broad shift setup, concurrent cold reads and cancellation/validation rollback; plus 11 user time, 1 retained timezone, 1 connection budgets, 4 bitemporal, and 61 shared temporal checks) | Passed |
+| `OpenEtrm.MarketData.Checks` full default suite | Passed (**845/845** managed core checks, including 6/6 `CurvesAndGraphOptimizationChecks`, 6/6 `Phase0PerformanceChecks`, and 6/6 `InvertedCsrRiskDispatchChecks`) |
+| `OpenEtrm.MarketData.Checks` targeted suites (`--curves-graph-opt`, `--p48c-csr-dispatch`, `--phase0-performance`, `--connected-curves`, `--connected-scenarios`, `--connected-recipes`, `--connected-portfolios`, `--unit-reuse` 7/7, `--vol-surface-shocks` 8/8, `--vol-surface-sticky-moneyness` 8/8, `--vol-surface-model-slice-vegas` 8/8, `--curve-vol-term-structures` 6/6, `--joint-scenario-risk` 19/19, `--temporal-bindings` 10/10, `--curve-engine-cutover`, `--interval-parallel`) | All 16 suites passed (`--curves-graph-opt` verified byte-for-byte UTF-8 JSON and SHA-256 parity across all 8 `ManifestId` expression kinds including `ConnectedRecipeProjection` with `PointDate != null` and `ConnectedRecipeSchedulePin`, Unicode/apostrophe escaping, `ConnectedScenario.Id` across all shift/clock/vol modes, `CurveModel.Compile` `CurvePointKey`, `ConnectedIdentity.Digest`/`Id` independent serializer oracle, `StreamingSha256Json` re-entrancy/exception/buffer-discard cleanup, `ConnectedCurvePlan.TargetIndex` caching + `Prepare`/`EvaluateNode`/`ValidateNode` refusals, 100-node × 12-month multi-currency FTR spread oracle + `Books`/`Holdings` parity, single-shift multi-point `ParallelCurveTarget`, and 1-thread vs 4-thread `CalculateExactCore` bit-identity across FTRs, stressed depth-1 parent, sticky-moneyness options + curve/vol bumps, mid-run parallel cancellation, mismatched-token OCE propagation, and deterministic first-exception ordering across 8 trials) |
+| `OpenEtrm.Rates.Checks` | 94/94 passed |
+| `OpenEtrm.Api.Checks` (`--economic-risk-contract`, `--option-sensitivity-request`, `--currency-contracts`, `--instrument-side-presentation`, `--vol-surface-shocks`, `--vol-surface-sticky-moneyness`, `--vol-surface-model-slice-vegas`, `--curve-vol-term-structures`, `--option-position-analytics`) | All 9 suites passed |
+| Standalone boundary (`python3 tools/check_standalone.py`) | Passed (`13 managed projects; public database driver, pinned TypeScript/browser bundler and presentation components`) |
+| Uncontended Release benchmarks (`--risk-benchmark`, `--connected-graph-benchmark`, and external 250-node × 12m FTR scaling harness on 2-vCPU X64 `.NET 10.0.15`) | All 8 `--risk-benchmark` workloads passed with 100% identical `optimizedWork` counters (`distinct` 10,001-node graph `2,426.77 ms` / `551.84 MiB` vs `683.03 MiB` on `master`, −19.2% alloc; 24m basis `297.20 ms` / `75.28 MiB` vs `84.38 MiB`, −10.8% alloc); 1,000,001-node `--connected-graph-benchmark` reduced `sparse_overlay` `3,280 B -> 584 B` (5.6×), `sparse_evaluation` `2,160 B -> 32 B` (67.5×), and `nested_evaluation` `4,232 B -> 40 B` (105.8×); external 250-node × 12m (4,848-node, 2,497 unique FTR swaps, 2,000 real connected bumps = 4,001 scenarios) harness reduced `CurveModel.Compile` `161.8 ms / 16.6 MiB -> 92.2 ms / 5.6 MiB`, `ConnectedCurves.Compile` (SHA-256 manifest) `521.3 ms / 111.1 MiB -> 377.5 ms / 15.3 MiB` (7.26× less alloc), and 2,000-bump `CalculateExact` `2,433.4 ms (0.96 ms / 0.31 MiB/bump) -> 1,761.8 ms (0.59 ms / 0.15 MiB/bump)` |
+
+Independent adversarial code review findings resolved on this branch:
+
+- `M1` (`ConnectedCurves.cs`): added `Volatile.Read` acquire fences on lazy `TargetIndex` and `InputEvidence` publication in `ConnectedCurvePlan` for weak-memory-model (ARM64) safety.
+- `M2` (`ConnectedPortfolioRisk.cs`): replaced bare `throw;` with `cancellation.ThrowIfCancellationRequested();` in the `Parallel.For` `OperationCanceledException` handler so an inner OCE carrying `CancellationToken.None` or another token is never wrapped into `AggregateException`.
+- `M3` (`PaymentSchedules.cs`, `OpenEtrm.Api/PpaReads.cs`): documented the concurrent-read thread-safety contract on `ISideDiscounting` (`Resolve` / `ResolveForValuation` may be invoked concurrently across sibling risk bumps) and changed `PpaDiscounting.Inputs` to `ConcurrentDictionary` as defense-in-depth.
+- `L1` (`ConnectedScenarios.cs`): reused the `ResolveTarget` result when `shifts.Length == 1` resolves to multiple points (`ParallelCurveTarget` / `DeliveryBucketCurveTarget`) instead of resolving twice.
+- `L4` (`CurvesAndGraphOptimizationChecks.cs`): replaced placeholder `ConnectedIdentity.Digest` assertion with a full independent `JsonSerializer.SerializeToUtf8Bytes` oracle; upgraded parallel cancellation checks to trigger mid-run strictly inside `Parallel.For` (both normal cancellation and M2 mismatched-token OCE); added `StreamingSha256Json` re-entrancy, mid-write exception and `> 64 KiB` buffer-discard checks, Unicode/apostrophe escaping parity, and `ConnectedRecipeProjection` with `PointDate != null` and `ConnectedRecipeSchedulePin`.
+- `L5` (`docs/ftr-scale-architecture-design.md`, `docs/plan.md`, `docs/verification.md`): recorded PR branch scope, verification evidence, and uncontended Release benchmark numbers without overclaiming qualification.
+
+Remaining limits noted explicitly: database, live HTTP API, worker, browser, and pinned SDK `10.0.402` CI checks were not run on this branch; interval-backed portfolios (`prepared.IntervalBasis is not null`) remain sequential because `IntervalPriceResolver` shares mutable base caches.
+
+## Deterministic relation grants (0517, branch verification)
+
+Verified on 6 December 2026 on macOS with unmodified PostgreSQL 19.0. The new
+`tools/check_relation_grant_order.py` first failed on the existing unordered
+`market_data.fx_curves` grants. With migration 0517, two independently created
+clusters whose role identities differ produce identical complete schema
+fingerprints. Across the correction, every application relation retains its
+owner, privilege/grantor/grant-option set, row-security settings and exact column
+ACLs. Repeating the migration produces the same schema dump. Non-owner grant
+options, PUBLIC grants and column ACLs refuse atomically, including retention of
+a preceding relation's deliberately different grant order.
+
+`tools/check_trade_ledger.py` also passed: booked futures and their official
+views retain the same rows, owners and privileges; unofficial copies remain
+excluded, and a subsequent booking takes the next reference. Both checks used
+owned disposable clusters which the harness removed. All 348 repository Python
+unit tests, the pinned Ruff lint/format checks and the type check passed.
+CI, merge, attested release qualification and deployment remain separate evidence
+gates.
+
+## Native FX workspace, FX tables, reporting-currency translation and regional foundations (`fx-native-and-regional-foundations`, PR branch)
+
+Verified on 6 December 2026 on branch `fx-native-and-regional-foundations`
+(rebased cleanly onto `origin/master` `9ceaf52`, pending review and merge; not
+deployed; decisions
+[D552](decisions.md#d552--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace)
+and
+[D553](decisions.md#d553--positive-quote-multipliers-across-regional-commodity-modules-captured-iana-dst-gas-day-clocks-and-multi-currency-display-hygiene)),
+in a Linux x86-64 virtual machine with .NET SDK `10.0.402`, Node.js `v22.23.5`,
+Python `3.12.16`, PostgreSQL `19.0`, and headless Google Chrome `158.0.8127.36`.
+All database, live HTTP API, and browser checks ran against isolated disposable
+PostgreSQL 19 clusters and synthetic fixtures after resolving every finding from
+the independent adversarial review.
+
+| Check | Result |
+| --- | --- |
+| Locked restores & builds (`dotnet restore --locked-mode` across all 7 managed projects; `dotnet build` for `src/OpenEtrm.Api`, `src/OpenEtrm.Worker`, `tools/OpenEtrm.Seed`; `npm --prefix web run build` — re-verified after rebase onto `9ceaf52`) | Passed, 0 warnings, 0 errors |
+| Managed core & domain suites (`OpenEtrm.Shared.Checks`, `OpenEtrm.Rates.Checks`, `OpenEtrm.MarketData.Checks` default suite + `--fx-reporting` + `--regional` + `--spread-options` + `--unit-reuse`) | Passed: `OpenEtrm.Shared.Checks` (`61` checks); `OpenEtrm.Rates.Checks` (`98` checks including `FxTablePortfolioChecks` live `ConnectedScenario` `RepriceInScenario` and guard checks); `OpenEtrm.MarketData.Checks` full default suite + `7` FX table/scenario/recipe/SpotRate/overlap/canceling-leg checks + `3` FX reporting checks + `6` regional checks (including `GasChargeSides.LumpSumDay` parity with SQL `0519` across AECO/NAESB/NBP/TTF clocks) + `21` spread-option checks + `7` unit-reuse checks |
+| Managed API suites (`OpenEtrm.Api.Checks` `--schedules`, `--currency-contracts`, `--fx-reporting-selection`, `--pnl-time`, `--structured-power`, `--power-hedge`, `--instrument-side-presentation`, `--economic-risk-contract`, `--exchange-connectors`, `--lng-certified-commands`) | All 10 suites passed (including `239` gas ticket checks, `16` curve definition checks, `RetainedSideCompositionChecks` verifying LNG `multiplier = 0.01` `FixedPerCargo` cancellation, and explicit CIP/FX-table reporting selection checks) |
+| Live PostgreSQL 19 populated D541 upgrade check (`python3 tools/check_fx_and_regional_upgrade.py --pg-bin /usr/lib/postgresql/19/bin` — re-verified after renumbering over `0492` on `9ceaf52`) | Passed (exit 0): zero-drift `0492 -> 0493 -> 0494` populated upgrade; RLS storage refusal on all 6 new tables; FX table RBAC, immutability, D238 replay/conflict, and D375 cutoff visibility; currency discount defaults + sealed draft-revision refusals; captured IANA gas-day DST clocks (`gas_day_boundary`, `gas_lump_sum_end_day`, and 5 patched SQL functions including 16-arg `trading.require_gas_program_shape`); sub-unit `0.01` `uk_nbp_pence` refused pre-`0519` and accepted post-`0519`; disposable cluster removed |
+| Adjacent PostgreSQL 19 SQL regression suites (`check_heat_rate_call_storage.py`, `check_gas_storage_contract_storage.py`, `check_spread_mark_storage.py`, `check_curve_marks.py`, `check_gas_pricing.py`, `check_lng_certified_cash.py`, `check_indexed_crude.py`, `check_exchange_intake.py`, `check_reference_schema.py --market --security`) | All 9 suites passed (exit 0), including `173` combined reference/market/security schema checks |
+| Live HTTP API + PostgreSQL 19 FX workspace end-to-end check (`python3 tools/run_preview.py --pg-bin /usr/lib/postgresql/19/bin --dotnet /home/antigravity/.dotnet/dotnet --no-build --fx-workspace-check` — re-verified over `0001..0494` on `9ceaf52`) | Passed (exit 0): full `0001..0494` upgrade-guard matrix + all 7 live HTTP check groups (viewer 403 RBAC; JSON & CSV save, D238 replay/409 conflict/409 stale, 422 inverse guard, D375 cutoff isolation; exact money, forward `valueDate`, `/api/fx/tables/paths`, triangulation prompt + explicit legs, AECO `CAD/GJ -> USD/MMBtu`, UK NBP `p/therm -> EUR/MWh`; dated cash forward nominal `1220` vs spot `1250` + fail-closed missing path; currency discount defaults RBAC/D238/revert; Blotter pivot refusal + native `10 USD` execution P&L translated via FX table Rev 2 to `8 EUR`; Portfolio Risk `fx_risk_job_unsupported` refusal + `tableName='Synthetic desk FX table'` + exact central-diff EUR/USD Delta `-128008192524321557/20000000000000000` and Gamma `+1024065540194573/100000000000000`); disposable cluster removed |
+| Full frontend unit suite & targeted headless Google Chrome browser checks (`npm --prefix web test`; `CHROME_BIN=/usr/bin/google-chrome node --test ...`) | Passed: `1,916/1,916` full Node frontend unit tests (`0` failed); plus `252/252` real headless Chrome browser checks across all modified views (`156` across `fx-workspace-browser`, `pnl-view-browser`, `account-read-refresh`, `navigation-groups`, `readable-labels*`, `risk-report*`, `risk-results*`, `exchange-intake*`; `72` post-final-edit re-run across `gas-billing-browser`, `structured-power-browser`, `fx-workspace-browser`, `pnl-view-browser`; and `24` across `rec-forward-browser`, `gas-storage-view-browser`, `crude-indexed-browser`, `risk-results-view-browser` — `0` failed, `0` skipped) |
+| Full repository Python unit suite, decision-number uniqueness, settlement specs, deployment/standalone/browser-harness checks & pinned ruff/ty | Passed: `347/347` `tests/test_*.py` (`OK`), `specs/settlement`, `tools/check_standalone.py` (`13` managed projects), `tools/check_deployment.py`, `tests/browser/*.test.mjs` (`66` pass, `0` fail); post-rebase `test_decision_numbers`, `test_check_all`, `test_migration_identity`, `test_ci_impact`, `test_public_routes` (`OK`); and `0` `uv run --locked ruff check`, `ruff format --check`, and `ty check` findings on `tools/check_fx_and_regional_upgrade.py`, `tools/check_fx_workspace.py`, and modified blocks of `tools/check_all.py` and `tools/run_preview.py` |
+
+An independent adversarial review (`C1`–`C3`, `H1`–`H5`, `M1`–`M4`, `L1`) inspected
+all SQL migrations, managed domain/API/risk changes, TypeScript presentation, and
+documentation, and verified all 13 findings closed across two verification passes:
+
+- `C1` (`0519_regional_multipliers_dst_and_power_currencies.sql`): switched `0519`
+  from the 15-argument wrapper to the live 16-argument post-`0405`
+  `trading.require_gas_program_shape` overload and fixed the `gas_running_amendment_refusal`
+  clause so captured DST clocks govern schedule generation and amendments.
+- `C2` (`CustomCurves.Published.cs`, `CustomCurves.cs`): passed `publishedVersions`
+  on all four `Inputs(...)` call sites (`CollectObservations`, `ValidateRoot`,
+  `Topology`, `Definition`) and gated FX table loading on `collectObservations is null`.
+- `C3` (`FxWorkspaceStore.cs`, `TradeReads.cs`): hydrated `InputFrame` via
+  `MarketCloses.Hydrate` with `ContextId` bound before `MarketInputSelection.Root`,
+  replaced unsafe JSON/column lookups, and enforced `blotter_reporting_fx_pivot`
+  before `blotter.Read`.
+- `H1`–`H5`: guarded overlapping/canceling `FxShift` legs (`ConnectedScenarios.cs`,
+  `ConnectedCurves.cs`); reverted `ExchangeIntakeStore.cs` and SQL exchange-intake
+  multiplier policy to `q_multiplier IS DISTINCT FROM 1` with unambiguous `gj`/`gigajoule`
+  alias only; required explicit positive `quoteMultiplier` on `LngCertifiedCashContract.Ratio`
+  so `FixedPerCargo` cancels sub-unit multipliers without scaling `CertifiedEnergy`;
+  enforced sealed reference-revision guards (`0518`); and enforced direct D375 `cut`
+  visibility filters on FX table/fixing/discount-default reads (`0518`).
+- `M1`–`M4`, `L1`: permitted mixed T+1/T+2 spot dates under `fx_table_spot_only_v1`
+  while rejecting non-spot rows (`0518`, `FxObservedTable.cs`); separated `SpotRate`
+  and empty-`fxSource` same-currency unit-only `fx_convert` (`RecipeEngine.cs`);
+  aligned `GasChargeSides.LumpSumDay` with SQL `0519` `ref_data.gas_lump_sum_end_day`
+  at `coverage_to`; sent explicit `knowledgeMode: 'at'` on all `knownAt`-pinned UI
+  requests (`fx-workspace.ts`, `pnl-view.ts`) and rendered backend `displayCode` on
+  ambiguous-path errors; and hardened post-lock deadline and `source_event_id` checks
+  in `0518`.
+
+Not run locally / remaining scope: direct `tools/check_all.py` wrapper invocation
+across all 20 CI groups (local VM runs Node `v22.23.5` while `.node-version` pins
+`v24.22.0`; GitHub Actions CI executes the full 20-group matrix on PR), unrelated
+live preview/browser checks, hosted deployment, and deferred Phase 4 work
+(cross-currency `SidedInstrument` legs, cross-currency correlation marks and
+`CorrelationShift`, Black-76 quanto/compo/cross-currency HRCO, durable `risk.jobs`
+FX overlays, bookable FX hedges, and live Canadian/European market-data feed
+collectors).
+
 ## Decision number uniqueness (local)
 
 Verified on 6 December 2026 over `master` `b832d871`, local and unpublished, with
@@ -385,6 +580,90 @@ decision of each pair became D546 and D547, both of its tests passed, as did all
 versions `uv.lock` pins, passed on the new file. Each link the renumbering
 changed resolves to a heading of its target document. The check has not yet run
 on hosted runners.
+
+## P48B packed FTR curve-grid slabs, partitioned/BRIN interval storage, statement-level triggers and typed binary reads (`perf/p48b-curve-grid-slabs`, PR branch)
+
+Verified on 6 December 2026 on PR branch `perf/p48b-curve-grid-slabs` (pending
+review and merge; not deployed or qualified for production; architecture
+proposal [P48](decisions.md#proposed-architecture-p-records) /
+[ftr-scale-architecture-design.md](ftr-scale-architecture-design.md)), in a
+Linux x86-64 virtual machine with 2 vCPUs, stock PostgreSQL `19.0` (`--with-lz4`),
+Python `3.12`, and .NET 10 (host SDK `10.0.115` used via an external scratch
+`global.json`; repository `global.json` remains untouched at `10.0.402`). All
+checks below ran after resolving every Critical, High, Medium and Low finding
+from independent adversarial security/SQL/codec review against isolated
+disposable PostgreSQL 19 clusters with synthetic data.
+
+| Check | Result |
+| --- | --- |
+| Release builds (`OpenEtrm.MarketData`, `OpenEtrm.MarketData.Checks`, `OpenEtrm.Api`, `OpenEtrm.Api.Checks`) | Passed, 0 warnings, 0 errors |
+| `OpenEtrm.MarketData.Checks` default suite + `--p48b-slab-codec` | **844** managed core checks passed (including 5/5 `CurveGridSlabCodecChecks`: exact 64-byte `OETRMG01` header offsets, immutable `EncodedCurveGridSlab.Payload`, expected-dimension & transposed `2×3` into `3×2` refusals, LSB-first validity bitmask & row-major `int64 * 10^-6` layout, quoted-zero vs. explicit `missing_grid_mark` absence refusal, `ExactDecimal` parity / `precision_loss` / `numeric_range` guards, corruption guards, and 20,000 × 24 = 480,000-point `3,900,064 B` slab encode `19.39 ms` / decode+SHA-256 `18.18 ms`) |
+| `OpenEtrm.Api.Checks` (`--p48b-slab-store`, `--preview-data`, `--read-references`, `--curve-mark-editor`, `--async-reads`) | All 5 suites passed (including typed binary `PreviewDatabase.FormatObservationRowJson` exact wire parity against `ReferenceJson.PreserveNumericLexemes`, `CurveGridSlabStore` null guards, and 46/46 `--preview-data` checks) |
+| Native PostgreSQL 19 + live C# `CurveGridSlabStore` suite (`python3 tools/check_curve_grid_slabs.py --pg-bin /usr/lib/postgresql/19/bin --dotnet /usr/lib/dotnet/dotnet --api-checks-dll .../OpenEtrm.Api.Checks.dll`) | **34/34** checks passed (exit 0): D541 predecessor drift & missing-helper refusals on all 10 guarded helpers; clean `0491 -> 0492` upgrade on populated multi-month + Dec-9999 `power_data.prices` and `market_data.interval_series_values` with 100% row preservation, `*_p_default` routing & default-occupied refusals, monthly RANGE partitioning + `BRIN(pages_per_range=32)`, surviving incoming FK on `settlement_data.meter_finality_heads`, forced RLS across every table/partition, and single-partition pruning; `curve_grids` / `curve_grid_slabs` / `curve_grid_slab_publications` / `curve_grid_slab_knowledge_receipts` `READ COMMITTED` guard, concurrent cross-date catalog-global `publication_order` journal, `openetrm_risk_worker` service-revocation & attempt-lease fences (`risk_worker_service` + `risk.require_worker_attempt()`), D282 set-based RLS, D375 commit-certified cutoffs + hidden-revision + same-xact publish/read safety, installation-operator-only (`automation.operator('ManageInfrastructure')`) DDL + `vol_surface_close_sweep_v1` scope triggers, full SQL binary header/LE-dimension/trailing-mask validation (incl. `2×3` into `3×2`), preliminary-after-final refusal, `read_curve_grid_slab_headers` immediate certification & `openetrm_runtime` partition pruning, and 120k-pt LZ4 storage (`raw=975,064 B`, `stored=31,378 B`, `31.07x`); statement-level `guard_definition`, `guard_observation`, and `z_record_market_observation` (invalid rows rejected without blocking on `730849102`); D469 `postgresql_upgrade_data_digest()` (`relkind IN ('r','p')`) & `prepare_postgresql_upgrade` `xid8` inventory classification; and live C# `CurveGridSlabStore` + typed binary `PreviewDatabase.ReadObservationRows` end-to-end wire parity |
+| Native PostgreSQL 19 existing storage suites (`check_power_actual_storage`, `check_interval_curves_storage`, `check_ppa_storage`, `check_interval_series_storage`) | **203/203** checks passed on PG19 (`check_power_actual_storage` **19/19**, `check_interval_curves_storage` **84/84**, `check_ppa_storage` **80/80**, `check_interval_series_storage` **20/20**) |
+| Native PostgreSQL 19 schema & window regressions (`tools/check_reference_schema.py --pg-bin /usr/lib/postgresql/19/bin --market --security`, `tools/check_observation_window_reads.py --pg-bin /usr/lib/postgresql/19/bin`) | Passed (exit 0): **173/173** combined-schema checks and full `0481` observation-window + 34,768-row bulk-insert suite passed |
+| Python verification & lint/type checks (`python3 -m unittest tests/test_migration_identity.py tests/test_check_all.py`, `python3 tools/check_standalone.py`, `uv run --locked ruff check` / `ruff format --check` / `ty check`) | **73/73** unit tests passed; `check_standalone.py` passed; `tools/check_curve_grid_slabs.py` passed `ruff check`, `ruff format --check` and `ty check` in full with 0 diagnostics; 0 diagnostics on touched lines in modified existing Python files |
+
+Remaining limits noted explicitly: live HTTP preview (`run_preview.py`),
+worker/browser suites, Docker PG18→19 copy upgrade (`check_postgresql_upgrade.py`),
+and pinned SDK `10.0.402` CI checks were not executed in this worktree run;
+`PreviewDatabase.ReadFrameObservations` still uses `to_jsonb`; sealed
+`CurveModel` revision caching, `COPY TO STDOUT (FORMAT BINARY)` streaming,
+P48A, remaining P48C items and P48D remain proposed.
+
+## Slice 1 ISO market topology, versioned pricing nodes, multi-component LMPs and auction clearing prices (D548, local branch)
+
+Verified on 6 December 2026 on local branch `iso-slice-1-topology-lmp` (rebased
+onto `origin/master` `b832d87`, migration `0503_iso_topology_and_lmp_components.sql`,
+pending review, merge and deployment; see
+[docs/iso-topology-and-lmp.md](iso-topology-and-lmp.md)), in a Linux x86-64
+virtual machine with .NET SDK `10.0.402`, PostgreSQL `19.0`, Node `v24.22.0`,
+and Google Chrome `158`. All database and browser checks used isolated
+disposable PostgreSQL 19 clusters and synthetic data, and ran after resolving
+every finding from independent adversarial code review.
+
+| Check | Result |
+| --- | --- |
+| Managed builds (`OpenEtrm.Shared`, `OpenEtrm.MarketData`, `OpenEtrm.Api`, `OpenEtrm.MarketData.Checks`, `OpenEtrm.Api.Checks`) | Passed, 0 warnings, 0 errors |
+| `OpenEtrm.MarketData.Checks --iso-topology`, `--power-flat`, `--power-interval-quantities`, `--calendar-policy`, `--unit-reuse` and `OpenEtrm.Shared.Checks` | Passed: 7-ISO contract invariants, multi-year >400-holiday chunked TOU counting, DST 23h/25h + lone 2nd fall-back hour aggregation, 5m/15m cadence alignment, memoized $O(V + E)$ 32-layer diamond DAG & depth-33 remap checks, NYISO `-1` congestion sign, unit multiplier `1` gate, canonical wire enums, 61/61 shared checks, and related power/calendar/unit-reuse regressions |
+| `OpenEtrm.Api.Checks --iso-topology`, `--assistant-prompts`, `--read-references`, `--preview-data` | Passed: `PjmComponents` (`60m` DA, `5m`/`60m` RT), `ErcotSppComponents` (explicit `providerRevision`), 1 MB UTF-8 CSV/JSON parsers with closed column/key allowlists, duplicate-key/extra-root/offset-less/misaligned-cell/ambiguous-node refusals, `PageReports` classification, assistant prompts, read references, and 46/46 preview data checks |
+| PostgreSQL 19 `0502 -> 0503` upgrade (`tools/check_iso_topology.py --pg-bin /usr/lib/postgresql/19/bin`) | Passed: `security.reference_display_tables()` inclusion (`iso_markets` after `incoterms_rules`, display-editor fields `[]`), `ref_data.iso_markets` ownership + `openetrm_risk_worker` `SELECT` grant + mirrored `clock_rules` `SELECT` RLS policies (`risk_worker_service` included), 11 `private_storage` + `immutable_record` operational tables, 12 runtime-callable + 1 owner-only (`iso_topology_visible`) `SECURITY DEFINER` functions with `search_path=pg_catalog` & `TimeZone=UTC`, 7 sealed North American ISO contracts + published `ref_data.clock_captures`, and SI dimension trigger refusal |
+| Live PostgreSQL 19 + HTTP API (`tools/run_preview.py --no-build --iso-topology-check`) | Passed all 8 groups: sealed 7-ISO contracts & draft isolation, RBAC (`403` for viewer writes) & closed GET query allowlists (`422` on unknown params), TOU bindings & cross-clock refusal, paged nodes & parent-window check, GCD-reduced remap deduplication (`2/6 + 4/6` = `1/3 + 2/3`), cycle/weight refusals & node-existence resolution (`404` on missing/cross-ISO node), multi-component LMP imports (`PJM +1`, `NYISO -1`, `ERCOT 4x15m` hourly mean via `PublishedClocks.Read`), cross-role spread refusal, upfront D238 conflict (`409`) & duplicate-batch provenance validation, scheduled/duplicate-row/NYISO-option/ambiguous-node-code auction refusals + `networkModelId` disambiguation, exact rational PJM `per_mw_period` (`30000/11`) & ERCOT `per_mw_hour` MTA normalization, 11-table `private_storage` RLS & append-only immutability, and D375 commit-certified historical cutoff isolation (`12.5` pre-cutoff vs `10.5` post-cutoff, historical writes refused with `iso_historical`) |
+| Reference editing & browser regression (`tools/check_reference_editing.py`, `tools/run_preview.py --no-build --reference-check --browser-check`) | Passed: reference integrity across 10 editable types, 2,000-contract display rename, and 44/44 Chrome browser checks |
+| Web build & tests (`npm run build --prefix web && npm test --prefix web`) | Passed: 1,919 passed, 0 failed (including `web/tests/iso-markets.test.mjs`, console menu, reference sections, navigation groups, and account read refresh) |
+| Python repository, standalone & lint/type checks (`unittest` across 8 test modules including `test_check_all`, `test_ci_impact`, `test_migration_identity`, `test_public_routes`, `test_public_site`; `tools/check_standalone.py`; `uv run --locked ruff` & `ty`) | Passed: 140/140 unit tests, standalone boundary check, full `ruff check`/`ruff format --check`/`ty check` on `tools/check_iso_topology.py`, and zero findings on touched blocks in `tools/check_all.py`, `tools/run_preview.py`, and `tests/test_check_all.py` |
+
+Independent adversarial review inspected the SQL migration, managed domain,
+HTTP API, nginx template, web UI, test harness, and documentation. All findings
+were resolved and regression-tested above:
+
+- Replaced `ContextVersions.CatalogueSnapshot` on all three ISO `GET` routes
+  with `ContextVersions.SnapshotId` plus explicit per-route query-parameter
+  allowlists (fixing `422 catalogue_query` on filtered reads).
+- Added `openetrm_risk_worker` `SELECT` admission and mirrored `clock_rules`
+  `SELECT` RLS policies on `ref_data.iso_markets`; enforced `rv.state = 'sealed'`
+  and `security.reference_access` / `security.reference_version_visible` across
+  every reader; made `market_data.iso_topology_visible` owner-only.
+- Scoped `power_data.component_batches` `request_id` uniqueness per actor,
+  moved `iso_topology_requests` conflict detection ahead of target lookups,
+  validated provenance/SHA-256 upfront, reduced remap fractions by exact GCD,
+  and enforced combined DAG depth `<= 32` in SQL and memoized $O(V + E)$ C#.
+- Switched runtime clock loading in `IsoTopologyStore` to `PublishedClocks.Read`
+  (with `ref_data.clock_captures` published in fixtures), eliminated silent
+  5,000-row / 500-row truncation in spread and MTA endpoints, required explicit
+  `providerRevision` / `mwQuantity` / UTC offsets / closed CSV & JSON schemas,
+  added `networkModelId` disambiguation for shared node codes, synchronized
+  4 MB body limits across `Program.cs` (including `/examples/exchange/api/iso/`)
+  and `deploy/nginx.conf.template`, and hardened the web UI (pending `requestId`
+  retry recovery, 1 MB pre-read file guard, `clockLabel` / `publicText` domain
+  formatting, option hiding on obligation-only ISOs, and in-place timezone
+  refresh without wiping active forms).
+
+Remaining limits: full `tools/check_all.py` across all 20 CI partitions and
+hosted deployment were not run locally; Slices 2–7 (FTR/CRR/TCR/TCC booking,
+valuation, risk, options/ARRs, virtuals, ISO charge-code statements, capacity/
+ancillary products, DA/RT physical schedules/IBTs) and AI assistant tools for
+the two ISO pages remain future work.
 
 ## Phase 0 managed hot-path optimizations and P48C Slice 1A inverted CSR risk dispatch (`perf/phase0-quick-wins`, PR branch)
 
@@ -12617,3 +12896,77 @@ selected advisory close and priced board cards before their unchanged assertions
 All 74 market-date browser checks and the 71 focused market/delivery/lazy-read
 checks pass, together with their HTTP suites. Independent review found no
 remaining fixture issues; application behavior was not changed by this follow-up.
+
+## Assistant settings and the surface and option pages (D549, D550, 6 December 2026, local)
+
+On branch `claude/peaceful-keller-9wnid5` from `master` at `b6a1565`, then merged with `master` at `805268d`, which took migration 0491 and D543: this work's migrations are 0504 and 0505 and its decisions D549 and D550. Passed: the .NET
+checks (`tests/OpenEtrm.Api.Checks`, all suites, and `--assistant-workspace`, which
+adds settings precedence and validation and a walkthrough refused on a closed page);
+the assistant workspace integration check (132 checks: settings saved, retried,
+refused when stale or malformed, a page, an operation and a tool denied on a real turn
+and pinned at their versions, cleared settings inherited again, Vol surfaces and
+Surface definitions read, Options' booking proposal offered and its retired event
+routes not, navigation to Options, option positions read at a retained context
+exactly as the page reads them, and a page's proposals closed while its reads stay);
+the provider administration check, whose inventory of assistant tables and definer
+functions covers the new ones; the assistant runtime check (359 checks over real turn
+starts); the browser check; the Python unit tests (346); and the assistant web tests.
+The full web suite has ten deal-ticket browser tests that fail identically on
+`master` at `b6a1565` without this change.
+
+Independent adversarial review found no blocking defect. Its five should-fix findings
+and two of its nits were corrected and the corrected change passed the .NET checks,
+the integration check, the runtime check and the web tests again; the browser check
+ran on the first version. After the merge with `master` at `805268d`, every migration applied in order to a fresh database, and the .NET checks, the Python unit tests, the assistant web tests and the 132-check integration run passed again.
+
+Not run: `tools/check_all.py`, the Docker release qualification, Linux CI and a hosted
+deployment. The volatility film has not been recorded.
+
+### F3 parcel cost sources and statements — 2026-12-06
+
+Implemented on this branch, pending integration. Checks use isolated disposable
+stock PostgreSQL 19.0, .NET SDK 10.0.402 and Chrome with synthetic sources only.
+The API and frontend builds pass; the API build reports no warnings or errors.
+
+- Managed and API `--crude-parcel-costs` checks pass exact allocation, completeness,
+  explicit source schemas, culture-independent instants and whole-response limits.
+- `tools/check_crude_parcel_costs.py --no-build` passes real session/API adoption,
+  movement and immutable statements. The S1 100,000-barrel receipt costs 7,100,000:
+  40,000/35,000 barrels dispatched cost 2,840,000/2,485,000, with 1,775,000 on the
+  remaining 25,000 barrels. Separate checks preserve known zero versus missing,
+  including a rounded-zero acquisition invoice, void and explicit evidence repair.
+- The same suite passes native invoice confirmation, paid-void refusal, payment
+  reversal, successive equal reissue/void/receipt repairs, pre-enrollment invoice
+  participation and six independent-session invoice/adoption races. Both legal
+  serialization orders were observed across qualification runs. Earlier statements
+  and original retry outcomes remain unchanged.
+- Direct native admission refuses conserving but incorrect cells, omitted freight,
+  duplicate component/revision identities, stale sources/plans/heads and unauthorized
+  recovery. Refusals leave no financial facts or receipts. Current grants, exact
+  delegation, forced RLS, typed native source membership, same-transaction historical
+  cutoff isolation and policy-withdrawal preview admission pass.
+- Rollback-only relational history fixtures qualify the last public preview/record
+  at 20,000 determinations, 10,000 acquisition revisions and 10,000 statements, then
+  refuse the next preview and record. These exercise admission over generated valid
+  histories, not thousands of separate client requests. Pure native calculation
+  separately passes 100,000 allocation cells, 10,000 dispatches and 101 components,
+  with one-over refusals; this is not maximum-size persistence qualification.
+- `tools/check_crude_parcel_costs.py --upgrade --no-build` passes populated
+  0519-to-0520 preservation and predecessor definition/authority drift refusal.
+  Existing native rows, receipts, generations and dispatch ordinals stay exact;
+  no cost determination or principal writing grant is inferred.
+- Existing `tools/check_crude_parcels.py`, 54 native operating-facility checks,
+  native REC inventory and installed-role administration HTTP checks pass.
+  All 348 repository Python tests pass. Pinned Ruff/ty pass for new files and the
+  changed scope of existing Python helpers. `git diff --check` passes.
+- All 18 focused gateway envelope checks pass, including trusted forwarding and
+  256 KiB maximum/one-over behavior on both F3 write routes. The full gateway suite
+  encounters its existing case-sensitive `/Upper` assertion on this Mac's
+  case-insensitive filesystem; the full suite remains a hosted Linux CI gate.
+
+Independent adversarial review covered numerical/native parity, source identity,
+authorization, retained cutoffs, atomicity, replay, upgrade and race boundaries.
+Reported findings were fixed and regression checks pass. Hosted CI and the full
+multi-partition suite remain integration gates. F4 freight replacements, F5 human
+workflows, F7–F10 accounting/close and F11 assistant equivalence remain future work;
+these checks do not qualify production accounting or financial close.

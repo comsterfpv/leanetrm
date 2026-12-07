@@ -440,8 +440,8 @@ def main() -> None:
             True,
         )
 
-        # Approver records rev 1 (absolute 0.01, effective from start), tests D238 replay/conflict/same-fact/stale/bounds.
-        ctx_a1 = capture("approver")
+        # Curve editor (WriteMarketDefinitions per D551) records rev 1 (absolute 0.01, effective from start), tests D238 replay/conflict/same-fact/stale/bounds.
+        ctx_a1 = capture("editor")
         req1_id = str(uuid4())
         rec1_body = {
             "requestId": req1_id,
@@ -453,7 +453,7 @@ def main() -> None:
         }
         rec1 = json.loads(
             as_user(
-                "approver",
+                "editor",
                 f"SELECT security.record_curve_vol_shock_default('{catalog}','{ctx_a1}','{frame_at}'::timestamptz,{jlit(rec1_body)})::text;",
             )
         )
@@ -466,7 +466,7 @@ def main() -> None:
         # Same requestId replay -> exact same outcome.
         rec1_replay = json.loads(
             as_user(
-                "approver",
+                "editor",
                 f"SELECT security.record_curve_vol_shock_default('{catalog}','{ctx_a1}','{frame_at}'::timestamptz,{jlit(rec1_body)})::text;",
             )
         )
@@ -478,7 +478,7 @@ def main() -> None:
 
         # Same requestId with different payload -> conflict.
         as_user(
-            "approver",
+            "editor",
             rejection(
                 f"PERFORM security.record_curve_vol_shock_default('{catalog}','{ctx_a1}','{frame_at}'::timestamptz,{jlit({**rec1_body, 'default': {'basis': 'absolute', 'amount': '0.02'}})})",
                 "curve_vol_shock_default_request_conflict",
@@ -489,7 +489,7 @@ def main() -> None:
         # Same fact with new requestId -> changed = False, rev 1.
         same_fact = json.loads(
             as_user(
-                "approver",
+                "editor",
                 f"SELECT security.record_curve_vol_shock_default('{catalog}','{ctx_a1}','{frame_at}'::timestamptz,{jlit({**rec1_body, 'requestId': str(uuid4()), 'expectedRevision': 1})})::text;",
             )
         )
@@ -502,7 +502,7 @@ def main() -> None:
         # Status lookup returns recorded outcome.
         status1 = json.loads(
             as_user(
-                "approver",
+                "editor",
                 f"SELECT security.curve_vol_shock_default_status('{catalog}','{req1_id}')::text;",
             )
         )
@@ -519,7 +519,7 @@ def main() -> None:
             {"basis": "absolute", "amount": "1"},
         ):
             as_user(
-                "approver",
+                "editor",
                 rejection(
                     f"PERFORM security.record_curve_vol_shock_default('{catalog}','{ctx_a1}','{frame_at}'::timestamptz,{jlit({**rec1_body, 'requestId': str(uuid4()), 'expectedRevision': 1, 'default': bad_def})})",
                     "curve_vol_shock_default_input",
@@ -527,7 +527,7 @@ def main() -> None:
                 end="ROLLBACK",
             )
         as_user(
-            "approver",
+            "editor",
             rejection(
                 f"PERFORM security.record_curve_vol_shock_default('{catalog}','{ctx_a1}','{frame_at}'::timestamptz,{jlit({**rec1_body, 'requestId': str(uuid4()), 'expectedRevision': 0, 'default': {'basis': 'relative', 'amount': '0.05'}})})",
                 "curve_vol_shock_default_stale",
@@ -536,7 +536,7 @@ def main() -> None:
         )
         if basis_curve:
             as_user(
-                "approver",
+                "editor",
                 rejection(
                     f"PERFORM security.record_curve_vol_shock_default('{catalog}','{ctx_a1}','{frame_at}'::timestamptz,{jlit({**rec1_body, 'requestId': str(uuid4()), 'owner': {'catalogId': catalog, 'definitionRevisionId': rev_id, 'curveCode': basis_curve}})})",
                     "curve_vol_shock_default_source",
@@ -553,10 +553,10 @@ def main() -> None:
         ctx_before_rev2 = capture("market_only_0489")
         t_rev2 = (at_dt + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
         t_before = (at_dt + timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        ctx_a2 = capture("approver")
+        ctx_a2 = capture("editor")
         rec2 = json.loads(
             as_user(
-                "approver",
+                "editor",
                 f"SELECT security.record_curve_vol_shock_default('{catalog}','{ctx_a2}','{frame_at}'::timestamptz,"
                 f"{jlit({'requestId': str(uuid4()), 'owner': gas_owner, 'expectedRevision': 1, 'default': {'basis': 'relative', 'amount': '0.05'}, 'effectiveAt': t_rev2, 'reason': 'Switch to 5% relative'})})::text;",
             )
@@ -569,7 +569,7 @@ def main() -> None:
 
         # Non-monotonic effectiveAt refused with curve_vol_shock_default_time.
         as_user(
-            "approver",
+            "editor",
             rejection(
                 f"PERFORM security.record_curve_vol_shock_default('{catalog}','{ctx_a2}','{frame_at}'::timestamptz,"
                 f"{jlit({'requestId': str(uuid4()), 'owner': gas_owner, 'expectedRevision': 2, 'default': {'basis': 'absolute', 'amount': '0.02'}, 'effectiveAt': t_before, 'reason': 'Backdated'})})",
@@ -1745,9 +1745,10 @@ def main() -> None:
 
         # D238: a repeated historical fact is a no-op even when it is not the head.
         ctx_h2 = capture("approver")
+        ctx_h2_ed = capture("editor")
         publication_before = query_text(f"SELECT count(*)::text||','||coalesce(max(publication_order),0)::text FROM trading.publications WHERE catalog_id='{catalog}';")
         duplicate_shock_body = {**rec1_body, "requestId": str(uuid4()), "expectedRevision": 0, "reason": "Repeat original default"}
-        duplicate_shock = json.loads(as_user("approver", f"SELECT security.record_curve_vol_shock_default('{catalog}','{ctx_h2}','{frame_at}'::timestamptz,{jlit(duplicate_shock_body)})::text;"))
+        duplicate_shock = json.loads(as_user("editor", f"SELECT security.record_curve_vol_shock_default('{catalog}','{ctx_h2_ed}','{frame_at}'::timestamptz,{jlit(duplicate_shock_body)})::text;"))
         check("historical shock fact returns original revision without changing head", duplicate_shock["id"] == rec1["id"] and duplicate_shock["revision"] == 1 and duplicate_shock["changed"] is False, duplicate_shock)
         duplicate_binding_body = {**cb1_body, "requestId": str(uuid4()), "expectedRevision": 0, "reason": "Repeat original binding"}
         duplicate_binding = json.loads(as_user("approver", f"SELECT security.record_curve_vol_surface_binding('{catalog}','{ctx_h2}','{frame_at}'::timestamptz,{jlit(duplicate_binding_body)})::text;"))
@@ -1755,11 +1756,11 @@ def main() -> None:
         assert query_text(f"SELECT count(*)::text||','||coalesce(max(publication_order),0)::text FROM trading.publications WHERE catalog_id='{catalog}';") == publication_before
         # Two distinct facts at one effective time followed by the earlier one must not reactivate it.
         shock3_body = {**rec1_body, "requestId": str(uuid4()), "expectedRevision": 2, "default": {"basis": "absolute", "amount": "0.02"}, "effectiveAt": t_rev2, "reason": "Same-time correction"}
-        shock3 = json.loads(as_user("approver", f"SELECT security.record_curve_vol_shock_default('{catalog}','{ctx_h2}','{frame_at}'::timestamptz,{jlit(shock3_body)})::text;"))
+        shock3 = json.loads(as_user("editor", f"SELECT security.record_curve_vol_shock_default('{catalog}','{ctx_h2_ed}','{frame_at}'::timestamptz,{jlit(shock3_body)})::text;"))
         assert shock3["revision"] == 3 and shock3["changed"] is True
         publication_after_correction = query_text(f"SELECT count(*)::text||','||coalesce(max(publication_order),0)::text FROM trading.publications WHERE catalog_id='{catalog}';")
         same_time_shock_body = {**shock3_body, "requestId": str(uuid4()), "expectedRevision": 3, "default": {"basis": "relative", "amount": "0.05"}}
-        same_time_shock = json.loads(as_user("approver", f"SELECT security.record_curve_vol_shock_default('{catalog}','{ctx_h2}','{frame_at}'::timestamptz,{jlit(same_time_shock_body)})::text;"))
+        same_time_shock = json.loads(as_user("editor", f"SELECT security.record_curve_vol_shock_default('{catalog}','{ctx_h2_ed}','{frame_at}'::timestamptz,{jlit(same_time_shock_body)})::text;"))
         check("same-time superseded shock fact does not reactivate", same_time_shock["id"] == rec2["id"] and same_time_shock["revision"] == 2 and same_time_shock["changed"] is False, same_time_shock)
         same_time_binding_body = {**cb1_body, "requestId": str(uuid4()), "expectedRevision": 3, "sourceMode": "direct_curve_marks_v1", "product": None, "coordinateRule": None, "sliceMatchingRule": None, "effectiveAt": frame_at, "reason": "Repeat same-time direct mode"}
         same_time_binding = json.loads(as_user("approver", f"SELECT security.record_curve_vol_surface_binding('{catalog}','{ctx_h2}','{frame_at}'::timestamptz,{jlit(same_time_binding_body)})::text;"))
@@ -1775,14 +1776,16 @@ def main() -> None:
         counts = query_text(f"SELECT (SELECT count(*) FROM market_data.curve_vol_shock_defaults WHERE catalog_id='{catalog}' AND definition_revision_id='{rev_id}' AND curve_code='{gas_curve}')::text || ',' || (SELECT count(*) FROM market_data.curve_vol_surface_bindings WHERE catalog_id='{catalog}' AND definition_revision_id='{rev_id}' AND curve_code='{gas_curve}')::text;")
         check("duplicate facts add no shock or binding revisions", counts == "3,3", counts)
         for body, outcome, status_fn in [(duplicate_shock_body, duplicate_shock, "curve_vol_shock_default_status"), (duplicate_binding_body, duplicate_binding, "curve_vol_surface_binding_status"), (same_time_shock_body, same_time_shock, "curve_vol_shock_default_status"), (same_time_binding_body, same_time_binding, "curve_vol_surface_binding_status")]:
-            status = json.loads(as_user("approver", f"SELECT security.{status_fn}('{catalog}','{body['requestId']}')::text;"))
+            actor = "editor" if status_fn == "curve_vol_shock_default_status" else "approver"
+            actor_ctx = ctx_h2_ed if actor == "editor" else ctx_h2
+            status = json.loads(as_user(actor, f"SELECT security.{status_fn}('{catalog}','{body['requestId']}')::text;"))
             assert status["state"] == "recorded" and status["outcome"] == outcome
             writer = "record_curve_vol_shock_default" if status_fn == "curve_vol_shock_default_status" else "record_curve_vol_surface_binding"
-            replay = json.loads(as_user("approver", f"SELECT security.{writer}('{catalog}','{ctx_h2}','{frame_at}'::timestamptz,{jlit(body)})::text;"))
+            replay = json.loads(as_user(actor, f"SELECT security.{writer}('{catalog}','{actor_ctx}','{frame_at}'::timestamptz,{jlit(body)})::text;"))
             assert replay == outcome, (replay,outcome)
             changed_body = {**body, "reason": "Changed replay payload"}
             conflict = "curve_vol_shock_default_request_conflict" if status_fn == "curve_vol_shock_default_status" else "curve_vol_surface_binding_request_conflict"
-            as_user("approver", rejection(f"PERFORM security.{writer}('{catalog}','{ctx_h2}','{frame_at}'::timestamptz,{jlit(changed_body)})",conflict),end="ROLLBACK")
+            as_user(actor, rejection(f"PERFORM security.{writer}('{catalog}','{actor_ctx}','{frame_at}'::timestamptz,{jlit(changed_body)})",conflict),end="ROLLBACK")
         check("duplicate commands retain their original outcomes for retry", True)
 
         print("Curve volatility term structure SQL checks passed.")

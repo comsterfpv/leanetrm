@@ -39,17 +39,17 @@ export type PageState=(
   |({page:'futures';risk:boolean;trade:TradeShown|null;entry:EntryShown|null;lens:'values'|'risk';view:BlotterSelection}&BlotterLayoutShown)
   |{page:'jobs';job:string|null}|({page:'ppa'}&PpaShown)|{page:'custom-curves';curve:string|null;unsaved:boolean}
   |{page:'physical-operations';physical?:PhysicalShown;desk?:PhysicalDesk}|{page:'lifecycle'}|{page:'risk';view:RiskView}
-  |{page:'rec-inventory'|'physical-power'|'facilities'|'dashboard'|'crude-setup'|'gas-setup'|'gas'|'crude'|'delivery'|'interval-series'|'interval-curves'|'curve-definitions'|'vol-surface-definitions'|'curve-marks'|'vol-surfaces'|'options'|'admin'|'ai'})&{assistant?:WorkspaceSelection;digestView?:BlotterDigestView;focus?:PageFocus;businessDate?:string;facilityLedger?:string|null;facilitySection?:FacilitySection};
+  |{page:'rec-inventory'|'physical-power'|'facilities'|'dashboard'|'crude-setup'|'gas-setup'|'iso-markets'|'iso-auctions'|'gas'|'crude'|'delivery'|'interval-series'|'interval-curves'|'curve-definitions'|'vol-surface-definitions'|'curve-marks'|'vol-surfaces'|'options'|'admin'|'ai'})&{assistant?:WorkspaceSelection;digestView?:BlotterDigestView;focus?:PageFocus;businessDate?:string;facilityLedger?:string|null;facilitySection?:FacilitySection};
 // The knowledge a page shows: working data, with its As of frame once one is chosen; the selected historical view; or a
 // historical selection not yet applied, which pins nothing.
 export type PageContext={mode:'current';frameId:string|null;frameLabel:string|null;businessDate?:string}
   |{mode:'retained';contextId:string;effectiveOn:string;knownAtLabel:string;frameId:string|null;frameLabel:string|null}|{mode:'unapplied'};
 
 export const inconsistent=()=>Error('The assistant’s page is inconsistent. Reload it.');
-const unsupported:Record<string,string>={'rec-inventory':'rec_inventory','physical-power':'physical_power',facilities:'facility_quantities',dashboard:'dashboard','crude-setup':'crude_setup','gas-setup':'gas_setup',gas:'physical_gas',crude:'physical_crude',delivery:'delivery_prices','interval-series':'interval_series',
+const unsupported:Record<string,string>={'rec-inventory':'rec_inventory','physical-power':'physical_power',facilities:'facility_quantities',dashboard:'dashboard','crude-setup':'crude_setup','gas-setup':'gas_setup','iso-markets':'iso_markets','iso-auctions':'iso_auctions',gas:'physical_gas',crude:'physical_crude',delivery:'delivery_prices','interval-series':'interval_series',
   'interval-curves':'interval_curves','curve-marks':'curve_marks','vol-surfaces':'vol_surfaces',options:'options',admin:'users_access',ai:'settings_ai'};
 // Pages the assistant reads but Navigate does not open (D250).
-const unopened:readonly string[]=['ppa'];
+const unopened:readonly string[]=['ppa','vol_surface_definitions'];
 const noBlotter={mode:null,portfolioIds:null,groupBy:null,measures:null};
 const facilityPages:Record<Exclude<FacilitySection,'quantities'>,string>={outlook:'facility_outlook',trades:'facility_trades',definitions:'facility_definitions',activity:'facility_activity',transport:'transport_capacity',route:'transport_route_plans','gas-delivery':'delivery_workbench_gas','crude-delivery':'delivery_workbench_crude','crude-parcels':'crude_parcels'};
 export const facilityReportSection=(page:string)=>(Object.keys(facilityPages) as (keyof typeof facilityPages)[]).find(section=>facilityPages[section]===page);
@@ -115,7 +115,7 @@ const pageNames:Record<string,string>={lifecycle:'Lifecycle',physical_operations
   reference_data:'Reference data',parties:'Entities & counterparties',blotter:'Blotter',blotter_operating_right:'Blotter',blotter_rec_forward:'Blotter',blotter_risk:'Blotter',blotter_risk_lens:'Blotter',blotter_new_rec:'New trade',blotter_new_trade:'New trade',blotter_new_future:'New trade',blotter_new_swap:'New trade',blotter_new_ppa:'New trade',blotter_new_gas:'New trade',blotter_new_transport:'New trade',blotter_new_park_loan:'New trade',blotter_new_option:'New trade',blotter_new_crude:'New trade',blotter_new_lng:'New trade',blotter_new_heat_rate_call:'New trade',blotter_new_gas_storage:'New trade',delivery_prices:'Delivery prices',
   custom_curves:'Curve builder',interval_series:'Interval data',interval_curves:'Curves & prices · Hourly / sub-hourly',jobs:'Jobs',users_access:'Users & access',
   rec_inventory:'REC inventory',physical_power:'Operating facilities',risk_jobs:'Risk',settings_ai:'AI',dashboard:'Dashboard',physical_gas:'Physical gas bookings',physical_crude:'Physical crude bookings',ppa:'PPA bookings',vol_surfaces:'Vol surfaces',options:'Options',
-  facility_outlook:'Gas day position',facility_trades:'Trades and volumes',curve_definitions:'Curve definitions',vol_surface_definitions:'Surface definitions'};
+  facility_outlook:'Gas day position',facility_trades:'Trades and volumes',curve_definitions:'Curve definitions',vol_surface_definitions:'Surface definitions',iso_markets:'ISO markets & nodes',iso_auctions:'ISO LMPs & auctions'};
 // The label catalog is checked against server admission by the owned browser fixture.
 export const reportedPages:readonly string[]=Object.freeze(Object.keys(pageNames));
 const dimensions:Record<string,string>={portfolio:'portfolio',book:'book',market:'market',contract:'contract',instrumentType:'instrument type',commodity:'commodity'};
@@ -170,6 +170,7 @@ function shows(report:PageReport,names:Names,trade?:string){
       const tab=physicalTabs(String(s.instrumentType)).find(([id])=>id===s.tab)?.[1];if(!tab)throw inconsistent();
       return desk+`Selected physical instrument, revision ${s.revision} · ${tab}${s.day?` · Gas day ${s.day} · ${gasStages[Number(s.stage)]} stage`:''}. Unsaved edits are not sent.`;
     }
+    case 'vol_surface_definitions':return 'Surface definitions and their default shocks in the header context. Unsaved edits are not sent.';
     case 'gas_setup':case 'crude_setup':return 'Published delivery setup and field definitions in the header context. Unsaved edits are not sent.';
     case 'facility_quantities':return 'Facility quantities and allocations at the header operating date and knowledge cutoff. Unsaved edits are not sent.';
     case 'risk_jobs':return (s.operation?s.view==='pnl_explain'?'The saved P&L report open here · ':'The retained report open here · ':'')+'Authorized page operations, reads and previews. Changes require your authorization.';
@@ -215,7 +216,7 @@ export const targetAction=(target:{live:boolean;changesContext:boolean;unsaved:b
 
 const webPages:Record<string,string>={lifecycle:'lifecycle',physical_operations:'physical-operations',facility_quantities:'facilities',gas_setup:'gas-setup',crude_setup:'crude-setup',curves:'market',contract_definitions:'schedules',schedules:'schedules',power_tous:'power',reference_data:'reference',
   parties:'parties',blotter:'futures',custom_curves:'custom-curves',jobs:'jobs',risk_jobs:'risk',delivery_prices:'delivery',interval_series:'interval-series',
-  interval_curves:'interval-curves',users_access:'admin',settings_ai:'ai',blotter_risk:'futures',blotter_risk_lens:'futures',blotter_new_trade:'futures',blotter_new_future:'futures',blotter_new_swap:'futures',blotter_new_option:'futures'};
+  interval_curves:'interval-curves',users_access:'admin',settings_ai:'ai',blotter_risk:'futures',blotter_risk_lens:'futures',blotter_new_trade:'futures',blotter_new_future:'futures',blotter_new_swap:'futures',blotter_new_option:'futures',vol_surfaces:'vol-surfaces',options:'options'};
 // The web page a target opens: only one the assistant reads.
 export function webPage(page:string){if(!Object.hasOwn(webPages,page))throw inconsistent();return webPages[page];}
 

@@ -85,6 +85,68 @@ public readonly partial record struct LatticeDecimal : IComparable<LatticeDecima
         return result;
     }
 
+    private static readonly BigInteger Scale70 = BigInteger.Pow(10, 70);
+    private static readonly BigInteger Guard40 = BigInteger.Pow(10, 40);
+    private static readonly BigInteger Bit223 = BigInteger.One << 223;
+    private static readonly BigInteger Bit224 = BigInteger.One << 224;
+    private const ulong HalfU64 = 1UL << 63;
+    // Maximum relative discrepancy between accumulated 224-bit powers (up to 10,000 steps) and
+    // Exp() before final rounding is < 1.1e-56; for Shift <= 50 (exp(x) < 2^50), the absolute
+    // error in 10^-30 ULPs is < 2.5e-11 << 2^-22 = 2.38e-7 (TieGuardU64 / 2^64).
+    private const ulong TieGuardU64 = 1UL << 42;
+
+    internal static bool CanUseExpBinary(LatticeDecimal step) =>
+        step.CompareTo(ExpMaximum) <= 0 && step.CompareTo(ExpMinimum) >= 0;
+
+    internal static (BigInteger Mantissa, int Shift) ExpBinary(LatticeDecimal value)
+    {
+        var fine = value.scaled * Guard40;
+        var k = Round(fine, Ln2Fine);
+        var r = fine - k * Ln2Fine;
+        var sum = Scale70;
+        var term = Scale70;
+        for (var n = 1; n <= 70 && !term.IsZero; n++)
+        {
+            term = Round(term * r, Scale70) / n;
+            sum += term;
+        }
+        var raw = Round(sum << 224, Scale70);
+        var shift = (int)k;
+        while (raw >= Bit224) { raw >>= 1; shift++; }
+        while (raw < Bit223) { raw <<= 1; shift--; }
+        return (raw, shift);
+    }
+
+    internal static (BigInteger Mantissa, int Shift) MultiplyBinary((BigInteger Mantissa, int Shift) a, (BigInteger Mantissa, int Shift) b)
+    {
+        var mantissa = (a.Mantissa * b.Mantissa) >> 224;
+        var shift = a.Shift + b.Shift;
+        if (mantissa < Bit223) { mantissa <<= 1; shift--; }
+        else if (mantissa >= Bit224) { mantissa >>= 1; shift++; }
+        return (mantissa, shift);
+    }
+
+    // Converts a 224-bit binary approximation of exp(argument) into the exact 30-digit
+    // LatticeDecimal when mathematically guaranteed to round identically to argument.Exp().
+    // Returns false near a rounding tie, above 2^50, or out of range so the caller falls back to Exp().
+    internal static bool TryExpFromBinary((BigInteger Mantissa, int Shift) approx, LatticeDecimal argument, out LatticeDecimal value)
+    {
+        value = default;
+        if (argument.CompareTo(ExpMaximum) > 0) return false;
+        if (argument.CompareTo(ExpMinimum) < 0) return true;
+        if (approx.Shift > 50) return false;
+        var sShift = 224 - approx.Shift;
+        var scaledExact = approx.Mantissa * Scale;
+        var q = scaledExact >> sShift;
+        var frac = (ulong)((scaledExact >> (sShift - 64)) & ulong.MaxValue);
+        var distFromHalf = frac >= HalfU64 ? frac - HalfU64 : HalfU64 - frac;
+        if (distFromHalf <= TieGuardU64) return false;
+        var rounded = frac > HalfU64 ? q + 1 : q;
+        if (rounded >= Limit) return false;
+        value = new(rounded);
+        return true;
+    }
+
     // Reduce x = k*ln2 + r with |r| <= ln2/2, then exp(x) = 2^k * exp(r).
     // |r| <= 0.35, so the Taylor term r^n/n! falls below 10^-60 by n = 45; the loop
     // stops at the first zero term and is bounded at 60 terms. Relative error is

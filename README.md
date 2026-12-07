@@ -23,11 +23,20 @@ same retained business facts and explicit capability boundaries.
 For a worked PPA example, follow the [PPA tester guide](docs/experimental-ppa-testing.md)
 for synthetic booking, graphical break-even pricing and settlement previews.
 
-Local implementation in progress: [P&L](docs/trading-pnl.md) supports original
-endpoint knowledge and common-cutoff restatement; the [FX baseline](docs/fx-reporting-design.md)
-has managed curve, cash and reporting consumers. FX report integration and full
-[lifecycle/population qualification](docs/pnl-lifecycle-qualification.md) remain
-open. This branch is not a deployed capability statement.
+Local implementation on branch `fx-native-and-regional-foundations` (pending
+review; not merged or deployed): [P&L](docs/trading-pnl.md) supports original
+endpoint knowledge, common-cutoff restatement, table-backed FX reporting and
+North American/European reporting clocks; [D552](docs/decisions.md#d552--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace)
+adds persisted user-supplied FX spot/forward tables (`0518`), explicit
+money/unit-price conversion, connected `fx_convert` curves, base/up/down FX
+Delta and Gamma, Blotter/P&L/Portfolio Risk reporting translation and the
+**Markets → FX markets** workspace; and [D553](docs/decisions.md#d553--positive-quote-multipliers-across-regional-commodity-modules-captured-iana-dst-gas-day-clocks-and-multi-currency-display-hygiene)
+admits positive sub-unit quote multipliers (such as UK NBP pence/therm) and
+captured IANA DST gas-day clocks (`0519`) across regional commodity modules.
+Cross-currency settlement, quanto/compo payoffs, durable `risk.jobs` FX
+overlays, full [lifecycle/population qualification](docs/pnl-lifecycle-qualification.md)
+and hosted deployment remain open. This branch is not a deployed capability
+statement.
 
 The mandatory [instrument contract](docs/instrument-contracts.md) requires every
 financial product to derive from `Instrument`. Futures and exchange-traded options
@@ -346,10 +355,12 @@ are included in the implemented inventory.
   movements**; see [crude parcels and measurement](docs/crude-parcels-and-measurement.md).
   See [the contract](docs/physical-crude.md) and [operations](docs/physical-crude-operations.md).
   Marine voyages/laytime/demurrage, pipeline apportionment/linefill, tank
-  blending, COGS and cost-based realised margins remain open. This branch adds an
+  blending, COGS and cost-based realised margins remain open. F1–F2 provide an
   exact landed-cost/correction calculator and explicit receipt enrollment with
-  pending native dispatch participation; [source adoption and retained cost
-  statements](docs/crude-parcel-cost.md) remain subsequent work.
+  pending native dispatch participation. F3 on this branch adds reviewed acquisition
+  and incurred freight adoption, sale/stock allocations, invoice-void evidence repair
+  and [retained operational cost statements](docs/crude-parcel-cost.md).
+  Late freight replacements, financial UI, journals and close remain subsequent work.
 - **Physical LNG:** future cargo booking with separate loading/discharge terms,
   explicit discharge-energy quantity or retained mass-to-energy conversion,
   Incoterms and fixed consideration. Retained trading views and interactive/queued
@@ -473,6 +484,22 @@ statement reconciliation and financial-accounting work for each.
   persisted margin calls/collateral and live exchange/clearing qualification
   remain planned. See [exchange connectors](docs/exchange-connectors.md) and
   [margin adapters](docs/margin-adapters.md).
+- **ISO market topology, pricing nodes, multi-component LMPs and auction clearing marks (D548, local branch `iso-slice-1-topology-lmp`, migration `0503_iso_topology_and_lmp_components.sql`, pending review and merge):**
+  sealed 7-ISO market contracts (`ref_data.iso_markets` covering PJM, ERCOT,
+  MISO, CAISO, NYISO, ISO-NE and SPP with explicit clocks including MISO
+  non-DST fixed EST, 5m/15m/60m cadences, NYISO `-1` congestion sign and SI
+  energy/power dimension guards), five-mode ISO TOU class bindings (including
+  ERCOT's three-way `PeakWD`/`PeakWE`/`OffPeak` split), bitemporal versioned
+  network models and server-paged pricing nodes, exact-rational acyclic node
+  remaps ($\sum w_i = 1$), multi-component LMP interval storage parallel to
+  untouched `power_data.prices` with atomic four-component identity checks and
+  signed path-spread / subhourly-to-hourly aggregation, hosted-safe CSV/JSON
+  retained-file import, unit-basis-aware auction clearing normalization
+  (`per_mw_hour`, `per_mw_period`, `per_mw_calendar_day`), and two
+  presentation-only workspaces (**Reference Data → ISO markets & nodes** and
+  **Markets → ISO LMPs & auctions**). FTR/CRR/TCR/TCC trading, virtuals, ISO
+  charge-code statements, capacity/ancillary products and DA/RT physical
+  schedules remain Slices 2–7. See [ISO market topology and LMPs](docs/iso-topology-and-lmp.md).
 
 ### P&L, scenarios and portfolio risk
 
@@ -486,9 +513,9 @@ statement reconciliation and financial-accounting work for each.
   supported PPA, gas, crude and LNG bindings; generated gas, crude and LNG closes refuse.
   A delta ladder shows each shocked contract's totals by book and measure, see
   [the delta ladder](docs/delta-ladder.md). P&L explain currently attributes price
-  delta/gamma and supported mixed effects with explicit time diagnostics; separate
-  volatility-level, skew/smile, correlation and rate contributions are incomplete
-  and remain in the residual. Listed-option price shocks hold each series' calibrated
+  delta/gamma, supported volatility and mixed effects, and explicit parallel-rate
+  rho, with time diagnostics. Unsupported smile, correlation, nonparallel-rate and
+  rate-convexity effects remain in the residual. Listed-option price shocks hold each series' calibrated
   volatility: up/down PV does not resample the fitted smile or recalibrate to a
   shocked settlement. Explicit volatility scenarios exist only for supported
   consumers. See [attribution limits](docs/trading-pnl.md#current-explain-and-volatility-policy).
@@ -496,15 +523,12 @@ statement reconciliation and financial-accounting work for each.
   trade-specific reports remain available. Cross-clock Transport and custody
   comparisons also require continuations that are not yet supported. See
   [physical P&L limits](docs/trading-pnl.md#physical-gas-and-accounting-boundaries).
-- **Curve shock defaults:** a curve owns the default size of its price shock, an
-  amount in its price unit or a number of trading ticks. Futures and forward curve
-  definitions and custom curves are published with one; seeded curves receive one
-  by dated revision. The risk catalog states each target's default or why it has
-  none, and the Risk view's presets can run with them while every request still
-  states its sizes. Existing-close risk can size each factor by its curves' default and
-  refuses a job with a factor that has none (D506). Generated pilot closes, volatility
-  and rate defaults are not yet covered. See
-  [curve shock defaults](docs/risk-engine.md#curve-shock-defaults-d502).
+- **Curve shock defaults:** exact curves own dated price policies; supported
+  volatility sources retain their distinct dated shock defaults. The local D551
+  increment adds model-step policies, ordinary curve-edit authority, configured
+  backend resolution and retained receipts, plus parallel yield rho in P&L explain.
+  Local qualification is complete; this branch is not merged or deployed. See
+  [curve risk settings and the IR delta/FX plan](docs/curve-risk-settings.md).
 - **Joint stresses and cross-gamma:** named scenarios move multiple factors
   together, with book/holding P&L and loss. Selected finite differences calculate
   delta, gamma and mixed-factor gamma at half, nominal and double steps, retaining
@@ -755,14 +779,18 @@ implemented inventory above and do not establish deployed capabilities.
 
 ## What's not built yet
 
-**ISO power products:** FTR trading is not implemented as a complete product.
-Current LMP components, market calendars and power curves do not establish FTR
-booking, valuation, risk or settlement support. INC/DEC bids, ISO virtual
-supply/demand trades and point-to-point (P2P) transmission/congestion products
-also remain outside current product coverage. Virtual PPAs are a separate,
-supported contract type. Transmission scheduling is explicitly TBD in the
-[Scheduling roadmap](docs/scheduling-roadmap.md). The implementation records do
-not establish performance as the sole remaining FTR blocker.
+**ISO power products:** Slice 1 ISO market topology, versioned pricing nodes,
+exact-rational node remaps, multi-component LMP validation/spreads and
+unit-basis-aware auction clearing marks are implemented on local branch
+`iso-slice-1-topology-lmp` (D548, pending review and merge; see
+[ISO market topology and LMPs](docs/iso-topology-and-lmp.md)). FTR/CRR/TCR/TCC
+booking, valuation, risk and settlement (Slices 2–3), INC/DEC bids and ISO
+virtual supply/demand trades (Slice 4), capacity/ancillary products (Slice 6)
+and DA/RT physical schedules/IBTs (Slice 7) remain outside current product
+coverage. Virtual PPAs are a separate, supported contract type. Transmission
+scheduling is explicitly TBD in the [Scheduling roadmap](docs/scheduling-roadmap.md).
+The implementation records do not establish performance as the sole remaining
+FTR blocker.
 
 **ISO settlement charges are planned front-to-back scope.** Energy/deviation,
 ancillary-service, uplift/make-whole, transmission/congestion, capacity/performance
@@ -938,6 +966,7 @@ automatically enrolled or ready to net.
 
 - [Front-to-back workflow and commodity coverage](docs/front-to-back-coverage.md)
 - [Crude parcel, LNG cargo and NGL accounting](docs/parcel-cargo-accounting.md)
+- [ISO market topology, pricing nodes, multi-component LMPs and auction clearing marks](docs/iso-topology-and-lmp.md)
 - [ISO/RTO settlement charges and reconciliation](docs/iso-settlement-charges.md)
 - [Accounting coverage and policy boundary](docs/accounting-policy-boundary.md)
 - [Netting, margin methodologies and collateral design](docs/cross-trade-netting-margin-design.md)

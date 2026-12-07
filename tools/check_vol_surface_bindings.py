@@ -435,7 +435,8 @@ try:
     ctx_post = capture('approver')
     as_user('approver', f"SELECT security.record_vol_surface_binding('{catalog}','{ctx_post}','{frame_at}'::timestamptz,"
                         f"{jlit({'requestId': str(uuid4()), 'product': product_lo, 'expectedRevision': 1, 'definition': {'id': def_lo_2['id'], 'version': 1}, 'effectiveAt': frame_at, 'reason': 'Post-submit binding change'})})::text;")
-    s2_shock = json.loads(as_user('approver', f"SELECT security.record_vol_surface_shock_default('{catalog}','{ctx_post}','{frame_at}'::timestamptz,"
+    ctx_post_editor = capture('editor')
+    s2_shock = json.loads(as_user('editor', f"SELECT security.record_vol_surface_shock_default('{catalog}','{ctx_post_editor}','{frame_at}'::timestamptz,"
                                               f"{jlit({'requestId': str(uuid4()), 'owner': {'catalogId': catalog, 'definitionId': def_lo_1['id'], 'version': 1}, 'expectedRevision': 1, 'default': {'basis': 'absolute', 'amount': '0.02'}, 'effectiveAt': frame_at, 'reason': 'Post-submit shock change'})})::text;"))
     s2_payload = {**s1_payload, 'sensitivities': {'policy': 'option_sensitivities_layers_v1', 'volatilityBump': '0.02'},
                   'shockDefault': {'revisionId': s2_shock['id'], 'revision': 2, 'basis': 'absolute', 'amount': '0.02'}}

@@ -18,11 +18,12 @@ export type Factor={unit:{currency:Currency;quantity:Currency;multiplier:string}
 export type Contribution={formula:string;measure?:string;label:string;axes:string[];amount:Money|null;unavailableReason:string|null};
 export type VolatilityFactor={axis:string;label:string;seriesCode:string;productCode:string;basis:string;measure:string;dynamics:string;
  opening:{volatility:string;futures:string};closing:{volatility:string;futures?:string}|null;smileSlide:string|null;change:{volatility:string}|null;unavailableReason:string|null};
+export type RateFactor={axis:string;label:string;bump:{basisPoints:string;size:string};change:string|null;unavailableReason:string|null};
 export type MissingAssessment={sourceSlot:number;day:string;owner:string;ownerOrdinal:number;reason:string};
 export type Position={position:{tradeId:string;bindingId:string;bookId:string};tradeReference:string|null;instrumentReference:string|null;state:string;values:Values;
  openingMissingAssessments?:MissingAssessment[];closingMissingAssessments?:MissingAssessment[];contributions:Contribution[]};
 export type Total={currency:Currency;currencyLabel:string;values:Values;bridge:Step[];factorEffects:{axis:string;delta:GreekEffect;gamma:GreekEffect}[];
- volatilityFactorEffects?:{axis:string;vega:GreekEffect}[];greekCoverage:string};
+ volatilityFactorEffects?:{axis:string;vega:GreekEffect}[];rateFactorEffects?:{axis:string;rho:GreekEffect;rhoPerBasisPoint:GreekEffect}[];greekCoverage:string};
 // A date a report compares. A recorded close states its convention and the business day it closes; a working snapshot, and a
 // report saved before closes were stated, states neither.
 export type Endpoint={at:string;context:{knownAt:string};close?:{session:string;name:string;businessDate:string}|null};
@@ -31,11 +32,22 @@ export type Endpoint={at:string;context:{knownAt:string};close?:{session:string;
 export type CalendarClock={source:string;name:string|null;rule:{code:string};zone:string};
 export type CommissionAssessment={tradeId:string;bookId:string;revision:number;state:{kind:string;status:string;reason:string|null}};
 export type CommissionBridge={openingComplete:boolean;closingComplete:boolean;openingAssessments:CommissionAssessment[];closingAssessments:CommissionAssessment[];
- rows:{bookId:string;currency:Currency;openingUnpaid:Money;restatedOpeningUnpaid:Money;priorKnowledgeAdjustment:Money;periodDeterminations:Money;periodReversals:Money;
+ rows:{bookId:string;currency:Currency;currencyLabel?:string;openingUnpaid:Money;restatedOpeningUnpaid:Money;priorKnowledgeAdjustment:Money;periodDeterminations:Money;periodReversals:Money;
   periodPayments:Money;closingUnpaid:Money;openingPaid:Money;restatedOpeningPaid:Money;closingPaid:Money}[]};
+export type ReportingCurrencyAmounts={openingValue:Money;closingValue:Money;valueMovement:Money;cash:Money;priorCash:Money;transfers:Money;economicPnl:Money};
+export type ReportingCurrencyCommissionRow={bookId:string;nativeCurrency:Currency;nativeCurrencyLabel?:string;errorCode:string|null;detail:string|null;
+ values:{openingUnpaid:Money;restatedOpeningUnpaid:Money;priorKnowledgeAdjustment:Money;periodDeterminations:Money;periodReversals:Money;periodPayments:Money;fxRemeasurement:Money;closingUnpaid:Money;openingPaid:Money;restatedOpeningPaid:Money;closingPaid:Money}|null};
+export type ReportingCurrencyPnl={currency:Currency;currencyLabel?:string;numericalPolicy:string;totalError:string|null;total:ReportingCurrencyAmounts|null;
+ commissions:{amount:Money|null;errorCode:string|null;detail:string|null};
+ commissionBridge?:{policy:string;currency:Currency;currencyLabel?:string;openingComplete:boolean;closingComplete:boolean;rows:ReportingCurrencyCommissionRow[]}|null;
+ positions:{position:{tradeId:string;bindingId:string;bookId:string};values:ReportingCurrencyAmounts|null;errorCode:string|null;detail:string|null}[];
+ diagnostics:{query?:unknown;code:string;detail:string}[];
+ rates:{query:{currency:Currency;at:string;knownAt:string;use:string};queryCurrencyLabel?:string;numerator:string;denominator:string;legs:{kind?:string;inverse:boolean;tableId?:string;revision?:number;baseCurrency?:Currency;baseCurrencyLabel?:string;quoteCurrency?:Currency;quoteCurrencyLabel?:string;valueDate?:string}[]}[]};
 export type Report={id:string;version:string;scope:{books:{id:string;name:string}[];tradeSelection:string};
+ rateFactors?:RateFactor[];
  volatilityDynamics?:string|null;deltaMeasure?:string|null;gammaMeasure?:string|null;mixedGammaMeasure?:string|null;vegaMeasure?:string|null;
  commissions?:CommissionBridge;
+ reportingCurrency?:ReportingCurrencyPnl|null;
  opening:Endpoint;closing:Endpoint;
  time:{mode:string;status:string;clock?:CalendarClock|null;totals:{currency:Currency;value:Money}[]|null;partitions:{status:string;detail?:string;clock:{at:string;calendar?:{zone:string}}}[]};
  policies:{coverage:string;volatilityDynamics?:string|null;timeModes:{id:string;label:string}[]};factors:Factor[];volatilityFactors?:VolatilityFactor[];totals:Total[];positions:Position[]};

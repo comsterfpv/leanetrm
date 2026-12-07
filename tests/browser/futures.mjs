@@ -267,6 +267,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   await check('the draft reads its market\'s curve once on New trade\'s page, where the desk draws no rows and reads no curves',`${shapeRequests}===${shapesBefore+1}`,`[${shapeRequests},${shapesBefore}]`);
   await click('#futures-draft-price');
   await check('pricing the same draft again reads its curve no more',`${shapeRequests}===${shapesBefore+1}&&document.querySelectorAll('#futures-draft-curves .chart').length===1`,`[${shapeRequests},${shapesBefore}]`);
+  await set('#futures-draft-risk-settings','legacy');
   await click('#futures-draft-risk');await check('unbooked futures risk displays its contract exposure without booking',"document.querySelector('#futures-draft-exposure').textContent.includes('Exposure')&&window.__futuresResponses.filter(r=>r.path==='/api/futures/draft-risk').at(-1).data.factors.length===1&&window.__futuresRequests.length===0");
   await evaluate("for(const id of ['futures-legal-entity','futures-counterparty','futures-clearing-broker']){const s=document.getElementById(id);s.selectedIndex=1;s.dispatchEvent(new Event('input',{bubbles:true}));}");await submit('#futures-form');
   await check('booking adds a holding with its independent execution price',`window.__tradingReports(window.__futuresResponses).at(-1).data.holdings.length===${before+1}&&document.querySelector('#desk-positions').textContent.includes('2.9')&&document.querySelector('#error').hidden`);

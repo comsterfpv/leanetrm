@@ -22,6 +22,8 @@ internal static partial class FuturesOptionChecks
         Check("backward induction rejects invalid contracts with structured errors", InductionContractErrors);
         Check("american futures options at a unit discount equal Black-76 within the relative discretisation bound", ZeroRateCallEqualsBlack76);
         Check("american futures option two-step hand tree exercises at an interior node", TwoStepAmericanPut);
+        Check("fast binomial rollback matches reference backward induction bit-for-bit", FastRollbackMatchesReference);
+        Check("per-call lattice cache reproduces uncached calibration bit-for-bit and reuses shared lattices", PerCallLatticeCacheMatchesUncached);
         Check("american futures options respect no-arbitrage bounds", Bounds);
         Check("american futures options rise with volatility and time and move with the futures price", Monotonic);
         Check("american futures options converge at the pinned step count", Convergence);
@@ -215,6 +217,129 @@ internal static partial class FuturesOptionChecks
         Equal(result.Chosen.Code(0, 0, FuturesOptionState.Alive), "hold");
         Equal(AmericanFuturesOptionModel.UnitPrice(terms, L("100"), L("0.446287102628419511532590180620"), L("0.81"),
             ValuationAt, Policy with { Steps = 2 }, CancellationToken.None).ToString(), result.Root.ToString());
+    }
+
+    private static void FastRollbackMatchesReference()
+    {
+        const ulong base15 = 1_000_000_000_000_000UL;
+        var scale = System.Numerics.BigInteger.Pow(10, LatticeDecimal.FractionDigits);
+        var scale128 = (UInt128)base15 * base15;
+        // Exact half-to-even rounding ties, boundary values and high magnitudes near 2 * SmallBound.
+        var aCases = new UInt128[]
+        {
+            0, 1, 2, 3, base15 - 1, base15, base15 + 1,
+            scale128, scale128 + 1,
+            (UInt128)60_500_000 * scale128 / 1_000_000,
+            (UInt128)19_999_999 * scale128 + (scale128 - 1),
+        };
+        var bCases = new UInt128[]
+        {
+            0, 1, 2, 5, base15 / 2, base15, scale128 / 2,
+            scale128 / 2 - 1, scale128 / 2 + 1, scale128 - 1, scale128,
+            (UInt128)444_444_444_444_444UL * base15 + 444_444_444_444_445UL,
+        };
+        foreach (var a in aCases)
+        foreach (var b in bCases)
+        {
+            var (b1, b0) = UInt128.DivRem(b, base15);
+            var actual = AmericanFuturesOptionModel.MultiplyUnit(a, b1, b0);
+            var expected = OpenEtrm.Shared.Numerics.IntegerRounding.RoundQuotient(
+                (System.Numerics.BigInteger)a * b, scale, MidpointRounding.ToEven);
+            Equal(((System.Numerics.BigInteger)actual).ToString(CultureInfo.InvariantCulture),
+                expected.ToString(CultureInfo.InvariantCulture));
+        }
+        // Bit-for-bit equality against BackwardInduction.Solve across CRR, Leisen-Reimer, calls/puts,
+        // unit and non-unit discounts, and prices above the UInt128 SmallBound fallback threshold.
+        var centred = OptionNumericalPolicies.Require(OptionNumericalPolicies.LeisenReimer) with { Steps = 25 };
+        var crr = Policy with { Steps = 24 };
+        foreach (var policy in new[] { crr, centred })
+        foreach (var right in new[] { OptionRight.Call, OptionRight.Put })
+        foreach (var (futures, strike, vol, discount) in new[]
+        {
+            ("60.50", "60.50", "0.36", "0.985"),
+            ("60.50", "50.00", "0.42", "0.97"),
+            ("60.50", "72.00", "0.31", "1"),
+            ("3.25", "3.25", "0.55", "0.99"),
+            ("60.50", "60.50", "2.50", "0.985"), // upper nodes exceed SmallBound: PUT uses clamped UInt128 fast path, CALL falls back to BigInteger
+            ("15000000", "15000000", "0.30", "0.95"), // exceeds UInt128 SmallBound -> BigInteger fallback
+        })
+        {
+            var terms = new FuturesOptionTerms(right, ExactDecimal.Parse(strike), ExpiryAfter("0.25"), "american", "exercise_into_future");
+            var fast = AmericanFuturesOptionModel.UnitPrice(terms, L(futures), L(vol), L(discount), ValuationAt, policy, CancellationToken.None);
+            var reference = AmericanFuturesOptionModel.Solve(terms, L(futures), L(vol), L(discount), ValuationAt, policy, recordDecisions: true, CancellationToken.None).Root;
+            Equal(fast.ToString(), reference.ToString());
+        }
+        // Exhaustive level-by-level bit-for-bit verification of 400-step CRR lattice levels against direct Exp().
+        foreach (var (futures, vol, years, discount) in new[]
+        {
+            ("3.25", "0.4990869140625", "0.25", "0.99"),
+            ("60.50", "0.36", "0.5", "0.985"),
+            ("60.50", "2.80", "0.5", "0.97"),
+            ("3.00", "0.01", "0.01", "1"),
+            ("70.00", "1.90", "1.0", "0.95"),
+        })
+        {
+            var terms = new FuturesOptionTerms(OptionRight.Call, ExactDecimal.Parse(futures), ExpiryAfter(years), "american", "exercise_into_future");
+            var lattice = AmericanFuturesOptionModel.CreateLattice(terms, L(futures), L(vol), L(discount), ValuationAt, Policy);
+            var y = AmericanFuturesOptionModel.YearFraction(ValuationAt, terms.ExpiryAt, Policy);
+            var spread = L(vol) * (y / LatticeDecimal.Parse("400")).Sqrt();
+            var f = L(futures);
+            for (var node = 0; node <= Policy.Steps; node++)
+            {
+                var j = Policy.Steps - 2 * node;
+                var expected = j == 0 ? f : f * (LatticeDecimal.Parse(j.ToString(CultureInfo.InvariantCulture)) * spread).Exp();
+                Equal(lattice.Underlying(Policy.Steps, node).ToString(), expected.ToString());
+            }
+            for (var node = 0; node <= Policy.Steps - 1; node++)
+            {
+                var j = (Policy.Steps - 1) - 2 * node;
+                var expected = j == 0 ? f : f * (LatticeDecimal.Parse(j.ToString(CultureInfo.InvariantCulture)) * spread).Exp();
+                Equal(lattice.Underlying(Policy.Steps - 1, node).ToString(), expected.ToString());
+            }
+        }
+    }
+
+    private static void PerCallLatticeCacheMatchesUncached()
+    {
+        var crr = Policy with { Steps = 60 };
+        var futures = L("60.50");
+        var discount = L("0.985");
+        var increment = L("0.01");
+        var expiry = ExpiryAfter("0.25");
+        var series = new (OptionRight Right, string Strike, string TrueVol)[]
+        {
+            (OptionRight.Call, "55", "0.41"), (OptionRight.Put, "55", "0.41"),
+            (OptionRight.Call, "58", "0.38"), (OptionRight.Put, "58", "0.38"),
+            (OptionRight.Call, "60.50", "0.35"), (OptionRight.Put, "60.50", "0.35"),
+            (OptionRight.Call, "63", "0.34"), (OptionRight.Put, "63", "0.34"),
+            (OptionRight.Call, "66", "0.36"), (OptionRight.Put, "66", "0.36"),
+        }.Select(s =>
+        {
+            var terms = new FuturesOptionTerms(s.Right, ExactDecimal.Parse(s.Strike), expiry, "american", "exercise_into_future");
+            var raw = AmericanFuturesOptionModel.UnitPrice(terms, futures, L(s.TrueVol), discount, ValuationAt, crr, CancellationToken.None);
+            var settlement = L(Math.Round(decimal.Parse(raw.ToExact().ToString(), CultureInfo.InvariantCulture), 2, MidpointRounding.ToEven)
+                .ToString(CultureInfo.InvariantCulture));
+            return (Terms: terms, Settlement: settlement);
+        }).ToArray();
+
+        var uncached = series.Select(s =>
+            ImpliedVolatility.Solve(s.Terms, s.Settlement, futures, discount, increment, ValuationAt, crr, fallbackDeclared: true, CancellationToken.None)).ToArray();
+
+        var cache = new OptionLatticeCache();
+        var cached = series.AsParallel().AsOrdered().Select(s =>
+            ImpliedVolatility.Solve(s.Terms, s.Settlement, futures, discount, increment, ValuationAt, crr, fallbackDeclared: true, CancellationToken.None, cache)).ToArray();
+
+        var totalEvaluations = 0;
+        for (var i = 0; i < series.Length; i++)
+        {
+            Equal(cached[i].ToString()!, uncached[i].ToString()!);
+            if (cached[i] is SolvedVolatility solved) totalEvaluations += 2 + solved.Iterations;
+        }
+        if (cache.Count <= 0 || cache.Count >= totalEvaluations / 2)
+            throw new Exception($"Expected per-call lattice cache to reuse at least half of {totalEvaluations} lattice evaluations across 10 shared-expiry series; built {cache.Count}.");
+        var fresh = new OptionLatticeCache();
+        if (fresh.Count != 0)
+            throw new Exception("A fresh per-call lattice cache must start empty with no global state.");
     }
 
     private static void Bounds()

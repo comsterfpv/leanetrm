@@ -8,10 +8,11 @@ import {renderChart,clearChart} from './chart-view.js';
 import {signOf} from './desk-model.js';
 import {moved,movedTotals,movedVolTotals,optionValuation,reportPresentation,riskMetricLabelsFor,volFactorShockText,volMoved,volRiskMetricLabels,type RiskMetric,type VolRiskMetric} from './risk-results.js';
 import type {RunView} from './risk-view.js';
-import {volFactorKindLabel,volFactorMeasureLabel,volFactorScopeLabel,type RiskFactorResult,type RiskValues,type VolRiskFactorResult,type VolRiskValues} from './risk-report.js';
+import {renderReportingCurrencyRisk,volFactorKindLabel,volFactorMeasureLabel,volFactorScopeLabel,type RiskFactorResult,type RiskValues,type VolRiskFactorResult,type VolRiskValues} from './risk-report.js';
 import {publicText,displayInstant} from './market-view.js';
 import {amountText} from './amount-display.js';
 import {valuationReason} from './valuation-status.js';
+import {riskSettingsReceipts} from './risk-settings-receipts.js';
 
 /** The same report widget is used in Risk and the Blotter. All financial amounts and their display strings come from the report. */
 /** A risk amount at the selected display precision: sensitivities as factors, values and P&L as money. */
@@ -77,6 +78,8 @@ export function setupRiskResults(host:HTMLElement,zone:()=>string,reportUrl:(id:
   head.append(node('h3',view.state==='complete'?title:view.state==='incomplete'?title+' · incomplete coverage':view.state==='running'?'Risk run in progress':'Risk results unavailable'));
   const context=node('p');context.className='field-help';context.textContent=publicText(`${current.asOf?displayInstant(current.asOf,zone()):'Market time not recorded'}${current.context?.knownAt?` · known at ${displayInstant(current.context.knownAt,zone())}`:''} · ${current.parts.length} part${current.parts.length===1?'':'s'}`);head.append(context,node('p',current.setupText));host.append(head);
   const retained=current.parts.find(p=>p.job?.id)?.job?.id;
+  const prices=current.parts.flatMap(p=>p.report?.priceSettings?.factors??[]),volatility=current.parts.flatMap(p=>p.report?.volatilitySettings?.factors??[]);
+  if(prices.length||volatility.length)host.append(riskSettingsReceipts(prices,volatility,String(current.key)));
   if(retained){const link=node('a','Open retained report in Risk');link.href=reportUrl(retained);link.className='risk-report-link';head.append(link);}
   const status=node('div');status.className='risk-coverage';status.dataset.state=view.state;status.setAttribute('role','status');
   const pathLabel=view.monteCarlo?.hybrid?.approximate?'paths valued by the model':view.monteCarlo?.hybrid?.fallbackApplied?'full-PV paths · consented fallback':view.monteCarlo?.request.hybrid?'simulated paths':'full-PV paths';
@@ -150,6 +153,7 @@ export function setupRiskResults(host:HTMLElement,zone:()=>string,reportUrl:(id:
    const chosenVol=view.volatilityFactors.find(f=>f.id===selectedVol)??view.volatilityFactors[0];selectedVol=chosenVol.id;detailVol(selectedVolHost,chosenVol);
    host.append(section);
   }
+  if(view.reportingCurrencyRisk)host.append(renderReportingCurrencyRisk(view.reportingCurrencyRisk));
  }
  return {show(run:RunView|undefined){if(current?.key!==run?.key){factorPage=0;bookPage=0;volFactorPage=0;volBookPage=0;jointState=newJointView();parametricState=newParametricView();historicalState=newHistoricalView();monteCarloState=newMonteCarloView();}current=run;draw();},reset(){current=undefined;selected=undefined;selectedVol=undefined;factorPage=0;bookPage=0;volFactorPage=0;volBookPage=0;jointState=newJointView();parametricState=newParametricView();historicalState=newHistoricalView();monteCarloState=newMonteCarloView();clear();},refresh:draw};
 }

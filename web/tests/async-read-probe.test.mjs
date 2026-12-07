@@ -133,3 +133,14 @@ test('malformed native SSE remains visible to the production validator',async()=
  h.native[0].dispatchEvent(new MessageEvent('response',{data:'null'}));
  assert.deepEqual(raw,['null']);
 });
+
+test('option risk settings reads route through the browser probe under the exchange API root',async()=>{
+ const h=harness(),send=h.window.fetch,seen=[];
+ h.window.fetch=async(input,init)=>{const response=await send(input,init);if(String(input).includes('/vol-surfaces/risk-settings'))seen.push({input,method:init.method,data:await response.clone().json()});return response;};
+ const request={channelId:channel,requestId:'opt-settings',operation:'options.risk.settings.v1',body:{context:{snapshotId:'s'},product:'nymex_lo'}};
+ const result={snapshotId:'s',definitionRevisionId:'d',context:{contextId:'c'},groups:['nymex_cl_20261201'],receipts:[]};
+ await h.window.fetch('/examples/exchange/api/async-reads',{method:'POST',body:JSON.stringify(request)});
+ h.native[0].dispatchEvent(new MessageEvent('response',{data:JSON.stringify({...request,protocol:'async_reads_v1',snapshotId:'s',state:'completed',result})}));await h.tick();
+ assert.deepEqual(seen,[{input:'/examples/exchange/api/vol-surfaces/risk-settings',method:'POST',data:result}]);
+ assert.equal(h.received[0].state,'completed');assert.deepEqual(h.received[0].result,result);
+});

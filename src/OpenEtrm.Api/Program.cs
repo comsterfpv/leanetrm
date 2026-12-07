@@ -201,6 +201,8 @@ const string malformed="The request is incomplete or malformed.";
         =>(409,p.MessageText,"The workspace operating policy must be explicitly provisioned before this operation."),
     PostgresException p when p.SqlState=="P0001"&&p.MessageText=="page_prompt_required"=>(409,p.MessageText,"Configure the provider-test question in Settings → AI → Prompts before running a test."),
     PostgresException p when p.SqlState=="P0001"&&p.MessageText.StartsWith("page_prompt_",StringComparison.Ordinal)=>(409,p.MessageText,"The prompt or request changed. Reload its current version or retry the same request."),
+    PostgresException p when p.SqlState=="P0001"&&p.MessageText=="page_setting_input"=>(422,p.MessageText,"Choose the application or a page, and give each setting as allow or deny."),
+    PostgresException p when p.SqlState=="P0001"&&p.MessageText.StartsWith("page_setting_",StringComparison.Ordinal)=>(409,p.MessageText,"The settings or request changed. Reload their current version or retry the same request."),
     PostgresException p when p.SqlState=="P0001"&&p.MessageText=="proposal_not_ready"=>(409,p.MessageText,"Wait for the assistant answer to complete before reviewing this proposal."),
     // A missing or ended session is session_ended on the assistant's routes, which offer a reload; pages keep access_denied (§8).
     PreviewSessionEnded when apiPath.StartsWithSegments("/api/assistant") => (403,"session_ended",TurnStream.Refusal("session_ended")),
@@ -253,6 +255,27 @@ const string malformed="The request is incomplete or malformed.";
         => (409,p.MessageText.StartsWith("exchange_",StringComparison.Ordinal)?p.MessageText:"exchange_conflict",ExchangeIntakeStore.Refusal(p.MessageText)),
     PostgresException p when apiPath.StartsWithSegments("/api/exchange-intake") && p.SqlState is "22023" or "23514" or "23503" or "23502" or "22P02" or "22P05" or "22003" or "22007" or "22008" or "55000"
         => (422,p.MessageText.StartsWith("exchange_",StringComparison.Ordinal)?p.MessageText:"exchange_input",ExchangeIntakeStore.Refusal(p.MessageText)),
+    Exception when context.Items.ContainsKey("iso_write_attempted") && e is (NpgsqlException and not PostgresException) or OperationCanceledException
+        => (503,"iso_outcome_unknown","The ISO market data operation outcome is unknown. Retry the unchanged original request ID or reload the workspace to reconcile."),
+    MarketDataException m when m.Code.StartsWith("iso_",StringComparison.Ordinal)
+        => (m.Code=="iso_denied"?403:m.Code is "iso_source_missing" or "iso_auction_missing" or "iso_market_missing" or "iso_node_missing"?404:m.Code.Contains("conflict",StringComparison.Ordinal)?409:422,m.Code,m.Message),
+    PostgresException p when apiPath.StartsWithSegments("/api/iso") && p.SqlState=="42501"
+        => (403,p.MessageText.StartsWith("iso_",StringComparison.Ordinal)?p.MessageText:"iso_denied",IsoTopologyStore.Refusal("iso_denied")),
+    PostgresException p when apiPath.StartsWithSegments("/api/iso") && p.SqlState=="P0002"
+        => (404,p.MessageText.StartsWith("iso_",StringComparison.Ordinal)?p.MessageText:"iso_missing",IsoTopologyStore.Refusal(p.MessageText)),
+    PostgresException p when apiPath.StartsWithSegments("/api/iso") && p.SqlState is "40001" or "23505"
+        => (409,p.MessageText.StartsWith("iso_",StringComparison.Ordinal)?p.MessageText:"iso_conflict",IsoTopologyStore.Refusal(p.MessageText)),
+    PostgresException p when apiPath.StartsWithSegments("/api/iso") && p.SqlState is "22023" or "23514" or "23503" or "23502" or "22P02" or "22P05" or "22003" or "22007" or "22008" or "55000"
+        => (422,p.MessageText.StartsWith("iso_",StringComparison.Ordinal)?p.MessageText:"iso_input",IsoTopologyStore.Refusal(p.MessageText)),
+    Exception when context.Items.ContainsKey("fx_write_attempted") && e is (NpgsqlException and not PostgresException) or OperationCanceledException
+        => (503,"fx_outcome_unknown","The FX operation outcome is unknown. Retry the unchanged original request identity or reload the workspace to reconcile."),
+    PostgresException p when apiPath.StartsWithSegments("/api/fx") && p.SqlState=="42501"
+        => (403,p.MessageText is "fx_denied" or "fx_fixing_source" or "currency_discount_source"?p.MessageText:"fx_denied",FxWorkspaceStore.Refusal(p.MessageText)),
+    PostgresException p when apiPath.StartsWithSegments("/api/fx") && (p.SqlState is "40001" or "23505"
+        || (p.SqlState=="P0001" && p.MessageText is "fx_table_request_conflict" or "fx_table_stale" or "fx_fixing_request_conflict" or "fx_fixing_conflict" or "currency_discount_request_conflict"))
+        => (409,p.MessageText.StartsWith("fx_",StringComparison.Ordinal)||p.MessageText.StartsWith("currency_discount_",StringComparison.Ordinal)?p.MessageText:"fx_conflict",FxWorkspaceStore.Refusal(p.MessageText)),
+    PostgresException p when apiPath.StartsWithSegments("/api/fx") && (p.SqlState is "P0001" or "22023" or "23514" or "23503" or "23502" or "22P02" or "22P05" or "22003" or "22007" or "22008" or "55000")
+        => (422,p.MessageText.StartsWith("fx_",StringComparison.Ordinal)||p.MessageText.StartsWith("currency_discount_",StringComparison.Ordinal)?p.MessageText:"fx_input",FxWorkspaceStore.Refusal(p.MessageText)),
     PostgresException p when p.SqlState=="P0001" && p.MessageText.StartsWith("side_schedule_",StringComparison.Ordinal) && p.MessageText.Contains("conflict",StringComparison.Ordinal)
         => (409,p.MessageText,"The request, retained content or trade revision changed. Reconcile the original operation or reload its current revision."),
     PostgresException p when p.SqlState=="P0001" && p.MessageText.StartsWith("side_schedule_",StringComparison.Ordinal)
@@ -623,13 +646,23 @@ app.Use((context,next)=>
     if(size is {IsReadOnly:false}&&context.Request.Path.Equals("/api/interval-series/revise",StringComparison.Ordinal))size.MaxRequestBodySize=processLimits.IntervalRevisionBytes;
     if(size is {IsReadOnly:false}&&context.Request.Path.Equals("/api/gas/swing/record",StringComparison.Ordinal))size.MaxRequestBodySize=GasSwingStore.ElectionCommandBytes;
     if(size is {IsReadOnly:false}&&context.Request.Path.Equals("/api/desk/agreement",StringComparison.Ordinal))size.MaxRequestBodySize=12*1024*1024;
+    if(size is {IsReadOnly:false}&&(path=="/api/crude/parcels/cost-scope/preview"||path=="/api/crude/parcels/cost-scope/record"))
+        size.MaxRequestBodySize=CrudeParcelCostSources.MaximumRequestBytes;
+    if(size is {IsReadOnly:false}&&PortfolioRiskBatch.UsesBatchBodyLimit(path))
+        size.MaxRequestBodySize=PortfolioRiskBatch.MaximumRequestBytes;
     if(size is {IsReadOnly:false}&&(
         path.Equals("/api/exchange-intake/import/settlements",StringComparison.Ordinal)||
         path.Equals("/api/exchange-intake/import/clearing-statements",StringComparison.Ordinal)||
         path.Equals("/api/exchange-intake/import/executions",StringComparison.Ordinal)||
         path.Equals("/examples/exchange/api/exchange-intake/import/settlements",StringComparison.Ordinal)||
         path.Equals("/examples/exchange/api/exchange-intake/import/clearing-statements",StringComparison.Ordinal)||
-        path.Equals("/examples/exchange/api/exchange-intake/import/executions",StringComparison.Ordinal)))
+        path.Equals("/examples/exchange/api/exchange-intake/import/executions",StringComparison.Ordinal)||
+        path.Equals("/api/iso/lmp/import",StringComparison.Ordinal)||
+        path.Equals("/api/iso/auctions/clearing-prices/import",StringComparison.Ordinal)||
+        path.Equals("/api/iso/nodes/save",StringComparison.Ordinal)||
+        path.Equals("/examples/exchange/api/iso/lmp/import",StringComparison.Ordinal)||
+        path.Equals("/examples/exchange/api/iso/auctions/clearing-prices/import",StringComparison.Ordinal)||
+        path.Equals("/examples/exchange/api/iso/nodes/save",StringComparison.Ordinal)))
         size.MaxRequestBodySize=4*1024*1024;
     return next(context);
 });
@@ -891,6 +924,7 @@ VolSurfaceShockDefaultStore.Map(api,database,Locked,Profile,HeaderFrame);
 VolSurfaceBindingStore.Map(api,database,Locked,Profile,HeaderFrame);
 CurveVolShockDefaultStore.Map(api,database,Locked,Profile,HeaderFrame);
 CurveVolSurfaceBindingStore.Map(api,database,Locked,Profile,HeaderFrame);
+FxWorkspaceStore.Map(api,database,Locked,Profile,HeaderFrame);
 async Task<SessionFramePlan> DiscoverFrames(NpgsqlConnection connection,PreviewSession session,CancellationToken ct,bool reuseRecordedInputs=false,bool loadParts=true)
 {
     if(session.Live is not null)return new([],session.FrameCatalog);
@@ -2086,6 +2120,7 @@ MarginTradingOperation marginTradingOp=(c,readReq,run,requireScenario)=>TradingR
     (connection,view,ct)=>tradeReads.Read(connection,view,data=>run(connection,data,view.CalculationFrame,view,ct),ct),
     scenario:requireScenario);
 api.MapExchangeIntake(database,futuresStore,CurrentMarketOperation("exchange_intake_historical","Return to working data to import exchange data, save mappings, promote observations, or book or amend STP executions."),sessionFuturesOp,hosted is null && database.Manifest.Mode=="local-synthetic-preview");
+api.MapIsoTopology(database,CurrentMarketOperation("iso_historical","Return to working data to record ISO market topology, pricing nodes, remaps, multi-component LMPs, or auction clearing marks."));
 api.MapMarginAnalytics(database,futuresStore,marginTradingOp);
 api.MapPost("/physical/power-trades/get",(HttpContext c,StructuredPowerTradeReadRequest body)=>
 {
@@ -2782,6 +2817,10 @@ api.MapPost("/crude/parcels/record",(HttpContext c,CrudeParcelWriteRequest body)
 api.MapPost("/crude/parcels/status",(HttpContext c,FacilityStatusRequest body)=>Locked(c,session=>
  database.WithIdentity(Profile(session),"ReadTrades",async(connection,ct)=>Results.Ok(await crudeParcels.Status(connection,body,ct)),c.RequestAborted)));
 var parcelCosts=new CrudeParcelCostStore(database);
+api.MapPost("/crude/parcels/cost-scope/assessment",(HttpContext c,CrudeParcelReadRequest body)=>Locked(c,session=>
+ database.WithIdentity(Profile(session),"ReadParcelCosts",async(connection,ct)=>Results.Ok(await parcelCosts.Assessment(connection,body,session.MarketContext,ct)),c.RequestAborted)));
+api.MapPost("/crude/parcels/cost-scope/statement",(HttpContext c,CrudeParcelCostStatementRequest body)=>Locked(c,session=>
+ database.WithIdentity(Profile(session),"ReadParcelCosts",async(connection,ct)=>Results.Ok(await parcelCosts.Statement(connection,body,session.MarketContext,ct)),c.RequestAborted)));
 api.MapPost("/crude/parcels/cost-scope/coverage",(HttpContext c,CrudeParcelCostCoverageRequest body)=>Locked(c,session=>
  database.WithIdentity(Profile(session),"ReadParcelCosts",async(connection,ct)=>Results.Ok(await parcelCosts.Coverage(connection,body,session.MarketContext,ct)),c.RequestAborted)));
 api.MapPost("/crude/parcels/cost-scope/read",(HttpContext c,CrudeParcelReadRequest body)=>Locked(c,session=>
@@ -3439,6 +3478,16 @@ api.MapPost("/portfolio/risk/parametric/jobs",(HttpContext c,SubmitParametricRis
     return QueuePortfolioRisk(c,new(body.RequestId,request));
 });
 api.MapPost("/portfolio/risk/jobs",(HttpContext c,SubmitPortfolioRiskJob body)=>QueuePortfolioRisk(c,body));
+api.MapPost("/portfolio/risk/jobs/batch",async(HttpContext c,SubmitPortfolioRiskJob body)=>
+{
+    var prior=await WithSession(c,session=>database.WithIdentity(Profile(session),"RunScenario",
+        (connection,ct)=>PortfolioRiskBatch.Replay(connection,database.Manifest.CatalogId,body,ct),c.RequestAborted));
+    if(prior is not null)return Results.Ok(prior);
+    return await PortfolioRead(c,body.Request?.Context??throw new MarketDataException("risk_job_context","Supply the exact input selection."),
+        (connection,data,frame,ct)=>{c.Items["risk_job_attempted"]=true;return PortfolioRiskBatch.Submit(connection,database.Manifest,portfolioRisk,data,frame,body,ct);});
+});
+api.MapPost("/portfolio/risk/batch",(HttpContext c,PortfolioRiskRequest body)=>PortfolioRead(c,body.Context,
+    (connection,data,frame,ct)=>portfolioRisk.CalculateBatch(connection,data,frame,body,ct)));
 api.MapPost("/portfolio/risk/jobs/{id:guid}/cancel",(HttpContext c,Guid id)=>Locked(c,session=>
     database.WithIdentity(Profile(session),"RunScenario",async(connection,ct)=>Results.Ok(await RiskJobs.Read(connection,database.Manifest.CatalogId,id,ct,cancel:true,expectedConvention:PortfolioRiskPreview.Convention)),c.RequestAborted)));
 api.MapGet("/risk/definitions",(Func<HttpContext,Task<IResult>>)(c=>Locked(c,session=>
@@ -3496,8 +3545,8 @@ api.MapPost("/commissions/schedule/save",(HttpContext c,CommissionRowCommand bod
     return database.WithIdentity(Profile(session),"ManageAgreements",async(connection,ct)=>Results.Ok(await LifecycleNative.Read(connection,
         "SELECT security.save_execution_commission_row($1,$2,$3::jsonb)::text",ct,database.Manifest.CatalogId,body.OperationId,row)),c.RequestAborted);
 }));
-// Option bookings, written by a human under the booking authority; no agent tool writes them. Exercise, assignment and expiry are
-// Lifecycle actions.
+// Option bookings, written by a human under the booking authority. Exercise, assignment and expiry are Lifecycle actions.
+// The assistant may prepare a booking for the person to approve, which then runs here under the person's own authority (D550).
 Task<IResult> OptionWrite(HttpContext c,Guid snapshot,Func<NpgsqlConnection,InputFrame,CancellationToken,Task<JsonElement>> write)=>Locked(c,async session=>
 {
     if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Return to working data before booking an option trade.");
@@ -3523,7 +3572,7 @@ api.MapPost("/options/strategy/setup",(HttpContext c,OptionStrategySetupRequest 
     (connection,view,ct)=>tradeReads.ReadBound(connection,view,()=>OptionStrategyRead.Setup(connection,database,view,body,ct),ct),expectedConvention:FuturesOptionStore.Convention));
 // Volatility surfaces: a fit is a job on the retained risk queue, admitted over working data by those who may publish market data
 // and read trades; the read returns the stored revision fitted at the selected close and known at the selected context, and the
-// library lists the stored surfaces with the close each belongs to. No agent tool fits.
+// library lists the stored surfaces with the close each belongs to. The assistant may prepare a fit for the person to approve (D550).
 api.MapPost("/vol-surfaces/fit",(HttpContext c,VolSurfaceFitRequest body)=>Locked(c,async session=>
 {
     if(session.MarketContext is not null)throw new MarketDataException("historical_read_only","Return to working data to fit a volatility surface.");
@@ -3531,7 +3580,14 @@ api.MapPost("/vol-surfaces/fit",(HttpContext c,VolSurfaceFitRequest body)=>Locke
     return await database.WithIdentity(Profile(session),"PublishMarketData",async(connection,ct)=>
     {
         if(!await PreviewDatabase.HasPermission(connection,"ReadTrades",ct))throw new PreviewDeniedException();
-        var view=await TradingView.Capture(connection,knowledgeStore,await HydrateFrame(connection,session,body.SnapshotId,ct),ct);
+        if(await VolSurfaceStore.ReplayCommand(connection,database.Manifest.CatalogId,body,ct) is {} prior)
+            return Results.Ok(new{jobId=prior.JobId,state=prior.State});
+        var frame=await HydrateFrame(connection,session,body.SnapshotId,ct);
+        if((body.Sensitivities?.PriceSettings is null)!=(body.PreparedContext is null))
+            throw new MarketDataException("option_risk_settings_required","Configured fits require their prepared read context; legacy fits retain their original context contract.");
+        var view=body.PreparedContext is {} prepared?
+            TradingView.Reread(frame,await knowledgeStore.Retained(connection,prepared,ct)):
+            await TradingView.Capture(connection,knowledgeStore,frame,ct);
         return Results.Ok(await tradeReads.ReadBound(connection,view,()=>VolSurfaceStore.Submit(connection,database,view,body,ct),ct));
     },c.RequestAborted);
 }));
@@ -3685,6 +3741,10 @@ api.MapGet("/settings/ai/page-prompts",(Func<HttpContext,Task<IResult>>)(c=>Lock
     database.WithIdentity(Profile(session),"ManageAssistantPrompts",async(connection,ct)=>Results.Ok(await AssistantPagePrompts.Directory(connection,ct)),c.RequestAborted))));
 api.MapPost("/settings/ai/page-prompts/save",(HttpContext c,SavePagePromptRequest body)=>Locked(c,session=>
     database.WithIdentity(Profile(session),"ManageAssistantPrompts",async(connection,ct)=>Results.Ok(await AssistantPagePrompts.Save(connection,body,ct)),c.RequestAborted)));
+api.MapGet("/settings/ai/page-settings",(Func<HttpContext,Task<IResult>>)(c=>Locked(c,session=>
+    database.WithIdentity(Profile(session),"ManageAssistantPrompts",async(connection,ct)=>Results.Ok(await AssistantPageSettings.Directory(connection,ct)),c.RequestAborted))));
+api.MapPost("/settings/ai/page-settings/save",(HttpContext c,SavePageSettingRequest body)=>Locked(c,session=>
+    database.WithIdentity(Profile(session),"ManageAssistantPrompts",async(connection,ct)=>Results.Ok(await AssistantPageSettings.Save(connection,body,ct)),c.RequestAborted)));
 api.MapPost("/settings/ai/agents/create",(HttpContext c,CreateAgentRequest body)=>AgentCommand(c,(connection,ct)=>AgentAdministration.Create(connection,body,ct),control:true));
 api.MapPost("/settings/ai/agents/save-operating-role",(HttpContext c,SaveAgentOperatingRoleRequest body)=>AgentCommand(c,(connection,ct)=>AgentAdministration.SaveOperatingRole(connection,body,ct)));
 api.MapPost("/settings/ai/agents/publish",(HttpContext c,AgentCommandRequest body)=>AgentCommand(c,(connection,ct)=>AgentAdministration.Publish(connection,body,ct),control:true));
@@ -3866,19 +3926,20 @@ ReadPlan Plan(PreviewSession session,ReadInput input)
         // The booking catalog is resolved as the plan is made: a read that names none is refused before it captures anything.
         var directory=input.Body is TradingWorkspaceRequest catalogued&&TradingBlotter.IsDirectoryCatalog(catalogued.BookingCatalog);
         var convention=input.Body is FuturesEditorRequest?null:input.Body is SwapEditorRequest?SwapStore.Convention:
-            input.Body is OptionStrategyAnalyzeRequest?FuturesOptionStore.Convention:TradingBlotter.Convention;
+            input.Body is OptionStrategyAnalyzeRequest or OptionRiskSettingsReadRequest?FuturesOptionStore.Convention:TradingBlotter.Convention;
         Guid? head=input.Body switch{FuturesEditorRequest body=>body.TradeId,SwapEditorRequest body=>body.TradeId,_=>null};
         Func<NpgsqlConnection,TradingView,CancellationToken,Task<object>> operation=input.Body switch
         {
             FuturesReadRequest=>tradeReads.Directory,
             TradingPositionsRequest body=>(connection,view,ct)=>tradeReads.Positions(connection,view,body.BookIds,body.PortfolioIds,body.Offset,body.Limit,ct),
             TradingWorkspaceRequest body=>(connection,view,ct)=>tradeReads.Workspace(connection,view,body.View,
-                body.Summaries.IsDefault?[]:body.Summaries,directory,ct),
-            FuturesBlotterRequest body=>(connection,view,ct)=>tradeReads.Blotter(connection,view,body.View,ct),
+                body.Summaries.IsDefault?[]:body.Summaries,directory,ct,body.ReportingFx),
+            FuturesBlotterRequest body=>(connection,view,ct)=>tradeReads.Blotter(connection,view,body.View,ct,body.ReportingFx),
             FuturesEditorRequest body=>(connection,view,ct)=>tradeReads.FuturesTrade(connection,view,body.TradeId,body.Revision,ct),
             SwapEditorRequest body=>(connection,view,ct)=>tradeReads.SwapTrade(connection,view,body.TradeId,body.Revision,ct),
             RiskScopeRequest body=>(connection,view,ct)=>tradeReads.ReadBound(connection,view,()=>RiskTradeScope.Directory(connection,database.Manifest.CatalogId,view.CalculationFrame,body,ct),ct),
             OptionStrategyAnalyzeRequest body=>(connection,view,ct)=>OptionStrategyRead.Read(tradeReads,connection,database,view,body,ct),
+            OptionRiskSettingsReadRequest body=>(connection,view,ct)=>tradeReads.ReadBound(connection,view,()=>VolSurfaceStore.PriceSettings(connection,database,view,body,ct),ct),
             _=>(connection,view,ct)=>tradeReads.Read(connection,view,data=>AsyncPortfolioRead(input,connection,data,view.CalculationFrame,ct),ct,
                 referenceScope:ReferenceReadScope.TradeValuation,observationScope:ObservationReadScope.ExactPins)
         };
@@ -3944,6 +4005,7 @@ async Task<IResult> ServeRead(HttpContext c,string operation,object body,Func<Pr
 // Each route keeps its own refusal of a missing selection; PrepareRead is the one definition of the read itself.
 T Selected<T>(T body,FuturesReadRequest? context,string code,string message)=>context is null?throw new MarketDataException(code,message):body;
 api.MapPost("/evaluate",(HttpContext c,BuildRequest body)=>ServeRead(c,"curve.evaluate.v1",body));
+api.MapPost("/vol-surfaces/risk-settings",(HttpContext c,OptionRiskSettingsReadRequest body)=>ServeRead(c,"options.risk.settings.v1",body));
 // The same pin, identity and permission as /evaluate, for the contract prices of several curves in one read; a selected context is stated as there.
 api.MapPost("/market/curve-shapes",(HttpContext c,CurveShapesRequest body)=>ServeRead(c,"curve.shapes.v1",body));
 // Frame discovery assigns session state, so this route does it under the gate that captures the read: a live update
@@ -3964,7 +4026,7 @@ api.MapPost("/trading/workspace",(HttpContext c,TradingWorkspaceRequest body)=>
  if(body.Context is null)throw new MarketDataException("blotter_view","Supply the selected context.");
  if(!body.Progressive)return ServeRead(c,"trading.workspace.v1",body);
  return TradingRead(c,body.Context,
-  (connection,view,ct)=>tradeReads.Workspace(connection,view,body.View,body.Summaries.IsDefault?[]:body.Summaries,directory,ct),
+  (connection,view,ct)=>tradeReads.Workspace(connection,view,body.View,body.Summaries.IsDefault?[]:body.Summaries,directory,ct,body.ReportingFx),
   expectedConvention:TradingBlotter.Convention,combinedWorkspace:true,concurrent:true);
 });
 api.MapPost("/trading/blotter",(HttpContext c,FuturesBlotterRequest body)=>ServeRead(c,"trading.blotter.v1",

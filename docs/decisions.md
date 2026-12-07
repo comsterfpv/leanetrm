@@ -29,7 +29,8 @@ in the merged text. This follow-up resolves those contracts before implementatio
 
 The synthetic F0 scope and 56 acceptance cases are retained with explicit edge
 cases. This design correction is merged and grants no live financial authority.
-D544 below records subsequent F1–F2 implementation; F3–F11 remain planned.
+D544 records merged F1–F2; D554 records F3 implemented on this branch, pending
+integration. F4–F11 remain planned.
 The older F0 record below remains history where this correction supersedes it.
 
 ## Parcel and shared accounting F0 — selections approved, 2026-12-05
@@ -8545,6 +8546,17 @@ can be part of an object's definition. The earlier function removed every line
 that began with `\restrict` or `\unrestrict`, so such a line in a function body
 could change without changing the fingerprint; it no longer can.
 
+Migration `0519_deterministic_relation_grants.sql` preserves this fingerprint
+contract. PostgreSQL dumps ACL entries in grant order. The unordered role
+aggregate in migration 0490
+and the existing grants on `market_data.fx_curves` can therefore yield different
+fingerprints for identical permissions under different role OIDs. The corrective
+migration retains each owner ACL entry and reissues plain owner-issued grants
+to other roles in role-name order under the C collation. It covers the sixteen
+official trade views and that FX table, verifies unchanged privilege semantics,
+and refuses non-owner grant options, non-owner grantors, PUBLIC grants or column
+ACLs in this correction scope. Prior published migrations retain their exact bytes.
+
 A dump in any other form is refused with a release error: an empty or
 truncated dump, text before the header or after the closing key, a missing
 line, or another key at the end. This applies when the fingerprint is recorded
@@ -10856,6 +10868,9 @@ Decided and implemented:
   shock and subsequent dated default revisions require `SealMarketDefinitions`;
   reading published definitions and shock defaults requires `ReadMarketData`.
   None of these operations requires `ReadTrades`.
+  D551 subsequently changes dated shock-default revision authority to
+  `WriteMarketDefinitions`; financial-definition publication keeps the authority
+  recorded here.
 - **Populated upgrade continuity without fabricated definitions.** Migration
   `0465_vol_surface_definitions.sql` adds nullable
   `(surface_definition_id, surface_definition_version, shock_default_id)` columns
@@ -13554,7 +13569,7 @@ not refused. Only futures executions are covered, as for booking.
 
 ## D544 — Exact parcel costs and opt-in native source participation
 
-Implemented on this branch, pending integration. `CrudeParcelCosts` uses explicit
+Merged in PR #518. `CrudeParcelCosts` uses explicit
 quantity/currency/numerical policy, per-component cumulative ties-to-even rounding,
 and predecessor differences on one manifest. Completeness is conditional on the
 caller supplying every pinned source; F3 owns that admission proof. Versioned count
@@ -13586,3 +13601,438 @@ See [the implementation contract](crude-parcel-cost.md#f1f2-implementation-bound
 for limits, API capabilities and remaining qualifications. The implementation
 preserves the financial choices in F0; it selects only these bounded engineering
 contracts and no live accounting policy.
+
+## D548 — ISO market topology, versioned pricing nodes, multi-component LMPs and auction clearing prices
+
+Implemented on local branch `iso-slice-1-topology-lmp` (migration
+`0505_iso_topology_and_lmp_components.sql`, pending review, merge and
+deployment). Realizes Slice 1 of the owner-approved seven-slice
+[FTR and ISO products design](superpowers/specs/2026-12-05-ftr-and-iso-products-design.md)
+(PR #500, merged on `master`). Owning contract:
+[ISO market topology and LMPs](iso-topology-and-lmp.md).
+
+Context. North American ISO/RTO markets differ in clock rules (including MISO's
+non-DST fixed EST `-18000` clock), DA/RT settlement cadences (`60m`, `15m`,
+`5m`), LMP decomposition (`energy + sign * congestion + loss` with NYISO
+`congestion_payoff_sign = -1` vs. ERCOT single nodal/hub/LZ SPP), TOU
+partitions (including ERCOT's three-way disjoint `PeakWD`/`PeakWE`/`OffPeak`
+split and CAISO's WECC 6x16 peak), option eligibility, and auction clearing
+price unit bases (`per_mw_hour` in ERCOT vs. `per_mw_period` /
+`per_mw_calendar_day`). Existing `power_data.prices` stores one scalar price per
+interval for PPA settlement and stays untouched.
+
+Decided.
+
+- **Hybrid reference + bitemporal topology registry.** Stable market-level
+  contracts live in sealed `ref_data.iso_markets` with exact-version foreign
+  keys to clocks, currencies, SI energy/power quantity specifications (verified
+  by `ref_data.require_iso_market_dimensions`) and holiday calendars, participate
+  in `security.reference_display_tables()` while keeping reference
+  display-editor fields closed (`[]`), grant `SELECT` to `openetrm_runtime` and
+  `openetrm_risk_worker`, and mirror `ref_data.clock_rules` `SELECT` RLS
+  policies so durable risk workers read sealed references cleanly. Versioned ISO
+  network models, pricing nodes, exact-rational node remaps, optional location
+  links, ISO TOU class bindings, and auction definitions/clearing prices live in
+  immutable, RLS-enforced operational tables (`market_data.iso_*`) decoupled
+  from global `ref_data` revision seals.
+- **Exact-rational acyclic node remaps.** Predecessor-to-successor remap groups
+  store GCD-reduced positive integer `weight_numerator / weight_denominator`
+  ratios and require exact conservation ($\sum w_i = 1$), DAG acyclicity, and
+  maximum chain depth `32` in both the PostgreSQL write boundary
+  (`market_data.iso_record_node_remap_group`) and the memoized $O(V + E)$
+  managed resolver (`IsoNodeRemapResolver`).
+- **Explicit multi-component LMP storage alongside `power_data.prices`.**
+  `power_data.component_sources`, `component_batches` and `component_prices`
+  record explicit typed measures (`total_lmp`, `energy_component`,
+  `congestion_component`, `loss_component`, `settlement_point_price`,
+  `ancillary_clearing_price`) with explicit `provider_revision` (never
+  defaulted), UTC offset and native-cadence alignment validation against the
+  sealed ISO contract, and atomic four-component identity validation within
+  `lmp_sum_tolerance` under the ISO's declared `congestion_payoff_sign`.
+- **Unit-basis-aware auction clearing normalization.** Every auction clearing
+  record retains an explicit `price_unit_basis` (`per_mw_hour`,
+  `per_mw_period`, `per_mw_calendar_day`) and `currency_code`, admits clearing
+  imports only on `cleared` or `finalized` auctions, refuses options when
+  `ftr_supports_options = false` (MISO, CAISO, NYISO, ISO-NE, SPP), and
+  normalizes to exact hourly rates (`USD/MWh`) and remaining-period values in
+  the managed backend using published clock captures (`PublishedClocks.Read`)
+  and sealed holiday calendars.
+- **Security, D375 temporal cutoffs and D238 idempotency.** All 11 operational
+  tables enable and force RLS with `private_storage` deny-direct-read policies
+  and `immutable_record` append-only triggers; the 12 public reader/writer
+  `SECURITY DEFINER` functions pin `search_path = pg_catalog`,
+  `TimeZone = 'UTC'`, `openetrm_security_owner` ownership, and
+  `openetrm_runtime`-only `EXECUTE`, while the internal visibility helper
+  `market_data.iso_topology_visible` is owner-only (`EXECUTE` revoked from
+  `PUBLIC` and `openetrm_runtime`); reads enforce `ReadMarketData`,
+  `security.reference_access`, `security.reference_version_visible`, sealed
+  `ref_data.iso_markets` state, and commit-certified knowledge cutoffs;
+  definition writes require `WriteMarketDefinitions` and mark imports require
+  `ImportObservations`, both refusing historical contexts (`iso_historical`)
+  and enforcing upfront first-outcome `request_id` idempotency
+  (`market_data.iso_topology_requests`).
+- **Presentation-only UI.** **Reference Data → Locations & delivery → ISO
+  markets & nodes** (`iso-markets`) and **Markets → ISO LMPs & auctions**
+  (`iso-auctions`) expose shared filterable tables, user-timezone timestamps,
+  plain domain labels, pending `requestId` retry recovery, 1 MB pre-read file
+  bounds, and collapsible audit disclosures with zero browser math. Both pages
+  remain classified as unsupported by the AI assistant.
+
+Rejected. Storing tens of thousands of monthly-changing ISO pricing nodes in
+`ref_data.locations` (which would force global reference catalog seals on every
+ISO network model update); modifying existing `power_data.prices` for existing
+PPA consumers; inferring congestion from total LMP or defaulting
+`provider_revision`, `currency_code`, `price_unit_basis`, or `congestion_payoff_sign`.
+
+Remaining limitations. Slice 1 does not implement FTR/CRR/TCR/TCC booking,
+valuation, risk or funding proration (Slices 2–3), virtual/convergence bids
+(Slice 4), ISO settlement statements/charge codes/disputes (Slice 5), capacity
+or ancillary-service products (Slice 6), DA/RT physical energy schedules/IBTs
+(Slice 7), live hosted ISO portal scraping, or AI assistant tools for the two
+new screens.
+
+## D549 — The installation decides what the assistant may do, for all pages and page by page
+
+Date: 2026-12-06. Status: implemented on branch `claude/peaceful-keller-9wnid5`
+(pending review; not merged or deployed).
+
+Context. The owner has directed that the repository stays a blank slate an
+installation shapes for itself, prompts included, with nothing hard-coded for
+the assistant beyond limiting its tools. Page prompts already let an
+installation guide the assistant on each page. What the assistant may do there
+was fixed in code: the operation catalog and the agent version's tools. An
+installation that wanted the assistant to read a page but not propose changes on
+it, or to keep one tool off one page, had no way to say so.
+
+Decision.
+- **Settings are versioned installation configuration.** Migration
+  `0506_assistant_page_settings.sql` stores settings for the scope `application`
+  (shown as All pages) and for each page, as immutable versions saved with an
+  expected version and an idempotent request id, exactly as page prompts are.
+  Saving and reading them needs `ManageAssistantPrompts`.
+- **Each setting is allow, deny or absent.** A scope may set `page` (open and
+  read the page), `reads` (reads and previews), `proposals` (commands prepared
+  for approval), `tools` (one choice per agent tool) and `operations` (one
+  choice per operation id). The database accepts only these names and values; the
+  application accepts only tools it implements and operations of its catalog, a
+  page naming only operations it owns.
+- **A page's own choice comes first, then All pages, then allow.** An operation
+  follows the page that owns it, wherever an entry page also shows it, so one
+  choice governs it. A tool choice applies on the page the question was asked
+  from: a denied tool is not offered to the model on that turn.
+- **Settings only narrow.** The agent version's tools, the person's permissions,
+  the catalog and the person's approval of every proposal still apply. A denied
+  page is not read, discovered, opened, or shown in a walkthrough step; a denied operation is not
+  discovered, read or proposed. Each refusal is `page_setting_denied`.
+- **A turn keeps the settings it was asked under.** Every scope's version
+  current at ask is pinned to the turn and added to the worker's start answer.
+- **The assistant never changes its own settings.** It may read the settings
+  directory on AI settings; saving them is not in its catalog.
+- **Nothing is seeded.** With no settings an installation behaves exactly as
+  before this decision.
+
+Consequences. Opening a page in code (D550) no longer forces it on every
+installation: each may close it, or any of its operations, without a code
+change. The private codebase search tool registers as an agent tool, so these
+settings govern it page by page with no wiring of its own.
+
+Verification. The .NET checks cover precedence and validation; the assistant
+workspace integration check saves, retries and conflicts settings, denies a page,
+an operation and a tool on a real turn, checks the pinned versions, clears them
+and checks that the next turn inherits again, and closes a page's proposals while
+its reads stay. The provider check's inventory of tables and definer functions is
+updated. The web test covers the saved request.
+
+Independent adversarial review found that a walkthrough could still go to, or show
+steps on, a page the settings close, through a target a typed read had issued; the
+walkthrough now refuses such a page. A missing settings pin at start now fails the
+turn instead of reading as no settings. The editor names tools and operations in
+words, keeping their identities as the saved values.
+
+Remaining limitations. A proposal prepared while allowed can still be approved
+after a later save denies it: approval is the person's own act under their own
+authority. Read tools tied to one data source (`read_market_data`,
+`read_trades` and the like) are governed by their `tools` choice, not by the
+page they read. The runtime set version is unchanged.
+
+## D550 — Vol surfaces, Surface definitions and Options are open to the assistant
+
+Date: 2026-12-06. Status: implemented on branch `claude/peaceful-keller-9wnid5`
+(pending review; not merged or deployed).
+
+Context. The three pages were identity-only: a question could be asked from
+them, but the assistant read nothing there, so the volatility film could not be
+led by the assistant. With D549 each installation may close what code opens.
+
+Decision.
+- **Vol surfaces** reads its stored surface, axes and library at the turn's
+  context through the page's own handlers, and the close sweep choices as
+  current data. A fit is a proposal the person approves. Enrolling a close sweep
+  stays the person's own control.
+- **Surface definitions** reads its definitions at the turn's context. Saving a
+  draft definition is a proposal. Publishing stays the person's: it names a draft,
+  and the read at the turn's context shows only published definitions. The page is
+  read where it is shown and
+  issues no navigation target: a person opens it from Vol surfaces, as the page
+  does. Shock defaults and bindings are not catalogued: their handlers read their
+  request body themselves, so the catalog cannot describe it.
+- **Options** reads listings, positions, a holding, strategy setup and analysis
+  at the turn's context, and an operation's status as current data. Booking is a
+  proposal the person approves; this replaces the earlier rule that an option
+  booking is never proposed (D535). Exercise, assignment, instructions and expiry
+  run through Lifecycle, whose actions are already proposals; the Options page's
+  own event routes are retired and are not catalogued.
+- Migration `0507_assistant_surface_option_pages.sql` adds Vol surfaces and
+  Options to the navigation targets. No permission, grant or command is added:
+  each operation keeps its handler's permissions, temporal checks and request
+  identity.
+
+Verification. The integration check reads Vol surfaces and Surface definitions,
+discovers Options' booking proposal and that the retired event routes are not
+offered, navigates to Options, reads option positions at a
+retained context exactly as the page reads them, and closes the Options page's
+proposals through settings while its reads stay.
+
+Independent adversarial review found that `options/status` reads current data and
+was classed as a pinned read, that the Options event routes always refuse, and that
+publishing could not be prepared from the pinned read; each is corrected as above.
+
+Remaining limitations. The remaining identity-only pages (physical power, REC
+inventory, the facility views, the gas and crude workbenches and bookings, curve
+definitions, dashboard and the physical entry tickets) are not opened by this
+decision.
+
+
+## D551 — Curve-edit authority, retained risk settings and parallel yield attribution
+
+Risk-default revisions use the existing `WriteMarketDefinitions` permission.
+This supersedes the separate publication-authority requirement for editing shock
+defaults in D502/D513; actual definition publication and binding certification keep
+their existing authority. No additional risk-settings role is introduced.
+
+A versioned configured request resolves exact curve policies in the managed
+backend and retains immutable revision references and native bump values at
+admission. Explicit factor overrides precede configuration. Legacy explicit-size
+requests and saved definitions retain their original meaning. A model-price-step
+policy states two or four steps and a fallback tick count explicitly. Fixed bumps
+are not silently enlarged. Curve and volatility revisions may own relative
+first/second derivative stability tolerances; absolute tolerances remain with
+calculation owners. Native statistical finite differences use the same resolver,
+while statistical assumptions and PCA direction policies retain their owners.
+An identical owner/policy/effective-time fact returns its existing revision even
+after a later correction; a restoration needs a new effective instant.
+
+Yield scenarios are parallel additive annual-zero-rate shifts only. P&L rho uses
+ordinary scenario PV, preserves rate conventions and reports signed currency per
+positive basis point independently of numerical bump size. Only an evidenced
+common change across exact tenor series is attributed; nonparallel changes stay
+in residual with a diagnostic. IR delta interfaces, curve-owned rate defaults,
+projection-rate consumers and FX risk are subsequent explicit contracts, described
+in [the delivery plan](curve-risk-settings.md#interest-rate-and-fx-delivery-plan).
+
+Implementation and qualification status are recorded in [the plan](plan.md#curve-owned-shock-defaults-d502).
+
+
+## D552 — First-class user-supplied FX tables, connected FX conversion, symmetric FX risk and the FX Markets workspace
+
+Date: 2026-12-06. Status: implemented on local branch
+`fx-native-and-regional-foundations` (pending review; not merged or deployed).
+
+Context. D509 and D511 established managed zero-basis covered-interest-parity
+(CIP) FX curves, dated-cash translation and reporting-currency P&L, but no
+persisted table storage, workspace authoring, scenario-level FX conversion or
+FX sensitivity reporting existed. Traders and risk managers need to supply an
+observed spot/forward FX table explicitly (typed entries or CSV), convert
+money amounts and commodity unit prices (including regional energy units and
+sub-unit quote multipliers such as AECO `CAD/GJ` and UK NBP `GBP/therm × 0.01`)
+under explicit path and interpolation/extrapolation contracts, apply FX shocks
+inside immutable scenarios without mutating trades or pre-FX digests, and
+govern currency discount defaults and FX fixing releases through authorized
+operations.
+
+Decision.
+- **Immutable user-supplied FX tables (`FxObservedTable`, migration
+  `0520_fx_tables_and_discount_defaults.sql`).** Six private tables owned by
+  `openetrm_security_owner` with forced row-level security, immutability
+  triggers, deferred commit-authority triggers and zero new `xid8` columns
+  (`trading.publications` / `trading.knowledge_receipts`) store table
+  identities, immutable revisions, typed positive rate rows and D238 command
+  receipts. Each revision pins an exact `(reference_catalog_id,
+  reference_revision_id)`, `spot_date`, explicit `interpolation_policy`
+  (`fx_table_linear_days_v1`, `fx_table_exact_pillar_only_v1`,
+  `fx_table_spot_only_v1`) and `extrapolation_policy` (`none`,
+  `flat_nearest_pillar_v1`). Contradictory direct and inverse pairs in the same
+  table, duplicate pillars, duplicate spot rows per pair, non-spot rows under
+  `fx_table_spot_only_v1` and unreferenced currencies are refused in both
+  managed validation and SQL.
+- **Explicit paths, never silent routing.** `FxObservedTable.SuggestPaths`
+  discovers direct, inverse and 2-leg triangulated paths; when more than one
+  path exists, the calculator returns `status: "path_selection_required"` with
+  exact candidate legs rather than guessing a route. Converting unit prices
+  combines exact FX ratios, exact `UnitConverter` ratios and exact
+  `PriceUnit.Multiplier` scaling (`ExactUnitPrice`).
+- **Connected graph FX conversion and immutable scenario overlays.**
+  `GraphSession<T>.WithOverlay(...)` constructs an isolated child session
+  without mutating parent caches or pre-FX curve digests. `ConnectedFxConvert`
+  and `fx_convert` custom-curve recipe nodes convert curves across currencies
+  and units; `FxShift` (`fx_bump_absolute_symmetric_v1`,
+  `fx_bump_relative_symmetric_v1`) shifts FX table rates inside scenarios.
+- **Reporting-currency Blotter, P&L and exact base/up/down FX risk.**
+  `FxReportingSelection` accepts either CIP curve paths or one pinned observed
+  FX table revision (`Table`). `FxReportingRate.FromTableQuote` and
+  `FxDatedCash.ProjectFromTable` feed `FxReportingMarket`, Blotter
+  `reportingFx` (`reportingTotals`), Trading P&L `fx`, and Portfolio Risk
+  `reportingFx` + `fxBumps` (`reportingCurrencyRisk`). `FxPortfolioRisk`
+  evaluates base, up (`+h`) and down (`-h`) reporting PV through repricing to
+  produce exact FX Delta and non-zero inverse-pair FX Gamma rather than
+  multiplying native risk by spot FX. Dated cash keeps future forward-converted
+  nominal cash strictly separate from spot-translated current value.
+- **Authorized governance RPCs and presentation-only FX Markets workspace.**
+  Six `SECURITY DEFINER` RPCs (`save_fx_table`, `read_fx_tables`,
+  `read_fx_curves`, `record_fx_fixing`, `read_currency_discount_defaults`,
+  `set_currency_discount_default`) enforce `ReadMarketData`,
+  `WriteMarketDefinitions`, `ImportObservations` and `SealMarketDefinitions`,
+  D238 command-receipt replay/conflict/head-only no-op (allowing genuine
+  reverts to earlier rates or curves to write a new revision), and D375
+  commit-certified historical cutoffs. `/api/fx/*` maps SQL errors to
+  `403`/`409`/`422` and transport failures on write paths to `503
+  fx_outcome_unknown`. `web/src/fx-workspace.ts` renders the four-tab
+  **Markets → FX markets** workspace using shared grids, `zonedField`,
+  `refreshUserTimes` and backend-owned CSV/math.
+- **Upgrade path (D541).** Migration `0520_fx_tables_and_discount_defaults.sql`
+  is purely additive from migration `0519`. It alters no existing trade, curve
+  or default rows and requires no data conversion or rebooking. Apply under the
+  standard write-admission/drain schema window with matching API/UI release;
+  verified on a populated disposable PostgreSQL 19 database via
+  `tools/check_fx_and_regional_upgrade.py`.
+
+Rejected. Inferring triangulation paths when multiple routes exist;
+extrapolating beyond table pillars by default; parsing CSV or computing FX
+rates in TypeScript; multiplying completed native risk sensitivities by base FX
+instead of repricing under `FxShift`; silently swallowing reverts under D238
+duplicate-fact matching; adding new `xid8` columns outside
+`trading.publications`.
+
+Remaining limitations. Cross-currency `SidedInstrument` legs, cross-currency
+correlation marks, `CorrelationShift`, and Black-76 quanto/compo/cross-currency
+heat-rate call options remain unimplemented future work. Durable background
+risk jobs (`risk.jobs`) do not yet carry `reportingFx` / `fxBumps` overlays
+(currently supported on live `POST /api/portfolio/risk` preview). Hosted
+deployment remains a separate gate.
+
+
+## D553 — Positive quote multipliers across regional commodity modules, captured IANA DST gas-day clocks and multi-currency display hygiene
+
+Date: 2026-12-06. Status: implemented on local branch
+`fx-native-and-regional-foundations` (pending review; not merged or deployed).
+
+Context. Several commodity modules previously required `quote.multiplier = 1`
+(blocking sub-unit regional quotes such as UK NBP pence/therm with
+`multiplier = 0.01`), physical gas and gas storage bookings admitted only
+`fixed_offset` gas-day clocks (blocking DST-following markets such as AECO
+`America/Edmonton`, NAESB `America/Chicago`, UK NBP `Europe/London` and TTF
+`Europe/Amsterdam`), and multiple UI editors and reports leaked raw lowercase
+currency codes, inverted multiplier display, combined multi-currency clearing
+margin charts, or lacked Calgary/European P&L reporting clocks.
+
+Decision.
+- **Positive quote multipliers across regional commodity consumers.**
+  `HeatRateCallOption` scales strike, power forward and fuel forward into major
+  currency via `ScaleByMultiplier` before `KirkSpreadCall` (bit-identical when
+  `multiplier = 1`). `LngCargoCash`, `CertifiedLngInstrument`,
+  `LngCertifiedBooking`, `LngCargoCashStore` and SQL `trading.lng_cash_candidate`
+  scale `CertifiedEnergy` legs by `quote.multiplier` while keeping
+  `FixedPerCargo` freight in major currency. Crude (`CrudeIndexedCash`,
+  `CrudeAssessmentSide`, `CrudePhysicalCashRules`, `CrudeReceiptFeeCash`,
+  `CrudeLifecycleStore`), `GasStorageStore`/`GasStorageDraft` (scaling
+  optimizer `GasStorageDayPrice` by `quote.multiplier`), `PowerPreview`
+  (requiring matching index/quote multipliers and scaling fixing prices into
+  major currency before `PowerSettlement.Calculate`), `HeatRateCallStore`,
+  `CurveVolShockDefaultStore` and the corresponding SQL admission functions in
+  migration `0521_regional_multipliers_dst_and_power_currencies.sql` lift
+  `multiplier = 1` to strictly positive multipliers (`> 0`).
+- **Intentional invariants preserved.** `GasTransportDirectRightsValuation`
+  keeps `multiplier = 1` because whole-rights package valuations are lump-sum
+  currency amounts rather than per-unit commodity quotes. `power_data.sources`
+  keeps its US PJM/ERCOT USD/`multiplier = 1` collector contract; European
+  power uses curves, swaps, futures, PPAs, HRCOs, interval series and
+  `PowerPreview`. `ExchangeIntakeStore` and its SQL settlement/STP admission
+  functions keep `quote_multiplier = 1` until staged exchange feeds carry
+  explicit `quote_multiplier` metadata (adding only the unambiguous
+  `gj`/`gigajoule` unit alias without conflating `therm_ec` and `therm_us`),
+  and keep `SyntheticMarginProxy` USD-only while directing non-USD clearing
+  statements to `ExplicitInputs`.
+- **Captured IANA DST gas-day clocks.** `GasDayClock` restores published
+  `captured_power_grid_clock_v1` JSON via `PowerClock.Restore` alongside
+  existing serialized `TimeZoneInfo`, computing exact 23-hour spring-forward,
+  24-hour standard and 25-hour fall-back gas-day boundaries without host TZDB
+  substitution. Migration `0521` installs `ref_data.gas_clock_rules`,
+  `ref_data.gas_day_boundary`, `ref_data.gas_day_boundary_if_covered` and
+  `ref_data.gas_lump_sum_end_day` backed by `ref_data.clock_captures`, updates
+  physical gas, gas setup, gas charges, facility profile/activity and gas
+  storage admission functions to admit both `fixed_offset` and captured `iana`
+  clocks, and patches gas program shape, cash payment and amendment cutoffs to
+  use actual DST-aware gas-day boundaries rather than fixed 24-hour arithmetic.
+- **Multi-currency UI, dropdown and clock hygiene.** Curve definition editors
+  present human currency dropdowns and non-inverted quote multiplier displays
+  (`CurveCurrencyTerms` / `CurrencyDetails` / `UnitSymbols`); trading, billing,
+  REC, crude, structured power and commission views consume backend
+  `currencyLabel`; clearing statement margin charts partition by currency;
+  `market-view.ts` recognizes ISO currency codes (`USD`, `EUR`, `GBP`, `CAD`,
+  `JPY`, `CHF`, `AUD`, `NOK`, `SEK`, `DKK`), `FX`, `GJ` and regional hubs
+  (`AECO`, `TTF`, `NBP`, `EUA`, `UKA`, `JKM`, `EEX`, `EPEX`); and
+  `TradingPnlReport.Clocks()` includes `UTC`, `America/New_York`,
+  `America/Chicago`, `America/Edmonton`, `Europe/London`, `Europe/Amsterdam`
+  and `Europe/Berlin`.
+- **Upgrade path (D541).** Migration
+  `0521_regional_multipliers_dst_and_power_currencies.sql` upgrades directly
+  from `0520` by installing four `ref_data` gas-clock helper functions and
+  patching existing function definitions deterministically via single-match
+  `pg_get_functiondef` replacements. Pre-existing `fixed_offset` trades and
+  `multiplier = 1` contracts require no conversion and remain bit-identical;
+  verified on a populated disposable PostgreSQL 19 database via
+  `tools/check_fx_and_regional_upgrade.py`.
+
+Rejected. Reading host OS TZDB inside SQL or managed gas-day boundary
+calculation; relaxing `GasTransportDirectRightsValuation` lump-sum package
+multipliers; loosening US PJM/ERCOT `power_data.sources` collector invariants;
+combining different currencies on one clearing margin chart axis.
+
+Remaining limitations. Dedicated market-data feed collectors for European power
+exchanges (EPEX/EEX) or Canadian/European gas hubs (AECO/NBP/TTF), cross-currency
+instrument payoffs (quanto/compo) and production holiday calendars remain
+separate future work.
+
+## D554 — Reviewed parcel cost sources and immutable operational statements
+
+Implemented on this branch, pending integration. Migration 0522 implements F3
+under the settled F0 financial policies. Acquisition adoption pins full goods-only
+receipt/terms or the exact active equal-total native invoice as evidence for one
+component. Initial incurred freight lines require explicit supplier, service,
+liability and documentary coverage, or an explicit no-freight election.
+
+Native admission reconstructs the complete source manifest and independently
+checks exact cumulative minor-unit allocations. It commits source membership,
+determination, allocations and request outcome atomically. A saved statement
+references a determination, preserving incomplete results without clearing pending
+work. Source knowledge, accepted-source publication and statement publication are
+distinct pins. Original-manifest authorization and current grants govern retained
+reads and recovery; request replay never reactivates superseded evidence.
+
+Native acquisition issue/void participates in book population without acquiring
+financial permissions or consulting hidden approval/cost state. Existing payment
+and order rules still govern void. Explicit equal-total evidence repair replaces
+one component's evidence; a payment reversal does not erase acquisition cost.
+Fresh enrollment discovers earlier invoice/void occurrences exactly as the
+populated upgrade does.
+
+`RecordParcelCosts` is a new opt-in capability, with unassigned human and delegated
+agent role templates. Existing F2 holders gain no financial writing rights.
+F3 extends the session operations and adds no separate human screen. Count, work,
+canonical-input and whole-wire limits are explicit refusals, never truncation or
+native physical/cash admission rules. See the [F3 contract](crude-parcel-cost.md#f3-source-adoption-and-statements-d548).
+
+F4 owns replacement freight totals and adjustment bridges; F5/F11 own consolidated
+human/assistant workflows. F7–F10 own AP/accruals, financial recognition, journals
+and close. F3 costs and evidence repair establish no book-completeness or
+production-accounting qualification.

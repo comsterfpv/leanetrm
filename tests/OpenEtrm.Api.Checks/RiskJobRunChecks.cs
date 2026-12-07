@@ -40,6 +40,11 @@ static class RiskJobRunChecks
                 &&RiskRunDefinitions.Parts([..Enumerable.Range(0,PortfolioRiskPreview.MaxHoldingsBumps+1)]).Select(p=>p.Length).SequenceEqual([PortfolioRiskPreview.MaxHoldingsBumps,1]),
             "A definition's shocks are split in order into parts of at most a holdings request's shocks.");
         Require(Code(()=>RiskRunDefinitions.Parts(largest.Add(0)))=="risk_definition_targets","A definition shocking more than one run takes is refused.");
+        Require(PortfolioRiskBatch.MaximumRequestBytes==4*1024*1024,"Configured portfolio risk batch routes allow up to 4 MiB for complete multi-part factor universes.");
+        foreach(var path in new[]{"/api/portfolio/risk/batch","/api/portfolio/risk/jobs/batch","/examples/exchange/api/portfolio/risk/batch","/examples/exchange/api/portfolio/risk/jobs/batch"})
+            Require(PortfolioRiskBatch.UsesBatchBodyLimit(path),$"Configured batch route {path} must use the dedicated batch body limit.");
+        foreach(var path in new[]{"/api/portfolio/risk","/api/portfolio/risk/jobs","/examples/exchange/api/portfolio/risk","/api/portfolio/risk/batch/extra"})
+            Require(!PortfolioRiskBatch.UsesBatchBodyLimit(path),$"Ordinary route {path} must keep the ordinary request body limit.");
         Console.WriteLine("PASS risk job runs: a queued part states its run, its part and the run's part count, each checked before it is retained, and every job its books and portfolios; a definition's run is split into parts and refused over the part limit");
         DefinitionSaveDigest();
     }

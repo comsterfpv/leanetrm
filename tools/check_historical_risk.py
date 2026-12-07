@@ -144,6 +144,38 @@ def run_checks(url,manifest,query,run_worker):
     assert query(f"SELECT count(*) FROM risk.job_scenario_axes WHERE job_id='{zj['jobId']}';")=='1'
     assert c.call('portfolio/risk/jobs/'+job['jobId'])['result']['historical']['result']==result
     print('PASS zero historical column: complete native factor declaration survives SQL retention and actual worker replay; all sample probability mass remains and prior report is unchanged',flush=True)
+    configured_comparison={
+        'policy':{**normal['profile'],'confidence':'0.99','drift':normal['drifts']['sample']},
+        'finiteDifference':{'convention':normal['configuredFiniteDifference'],'tradingTicks':None,'deltaTolerance':{'absolute':'0','relative':'0.0001'}},
+        'priceSettings':{'version':normal['priceSettingsVersion'],'overrides':[]},
+    }
+    assert c.call('portfolio/risk/historical',{**request,'comparison':configured_comparison},expected=422)['code']=='risk_settings_missing'
+    from curve_shock_backfill import missing_owners
+    all_catalog=c.call('portfolio/risk/catalog',{'context':current,'bookIds':[],'portfolioIds':[]})
+    owners=missing_owners(all_catalog)
+    assert owners
+    c.call('profile',{'profile':'editor'})
+    try:
+        edit_frame=initial_frame(c.call('workspace'),'2020-12-18')
+        backfilled=c.call('curve-shock-defaults/record-first',{
+            'requestId':str(uuid4()),'snapshotId':edit_frame['id'],'owners':owners,'ticks':1,
+            'reason':'Synthetic historical comparison settings','record':True})
+        assert backfilled['recorded']
+    finally:
+        c.call('profile',{'profile':'risk'})
+    fresh_frame=initial_frame(c.call('workspace'),'2020-12-18')
+    fresh_scope={**scope,'context':{'snapshotId':fresh_frame['id'],'convention':'trading_workspace_v1','knowledgeMode':'current'}}
+    fresh_history=c.call('portfolio/risk/history',{'scope':fresh_scope,'pricingPolicy':catalog['pricingPolicy'],
+        'policy':{**catalog['history']['profile'],'minimumSamples':2},
+        'calendar':{'revision':{'catalogId':manifest['referenceCatalogId'],'revisionId':manifest['referenceRevisionId']},'code':'weekdays_utc'},
+        'from':'2020-12-15','to':'2020-12-19','closeTime':'16:00:00','ambiguousTime':'reject','invalidTime':'reject'})
+    configured_reply=c.call('portfolio/risk/historical',{
+        'history':fresh_history['request'],'policy':request['policy'],'comparison':configured_comparison})
+    configured_paired=configured_reply['historical']
+    assert configured_paired['comparison']['studyId']==configured_paired['studyId']
+    assert configured_paired['comparison']['report']['result']['available']
+    assert configured_reply['priceSettings']['factors'][0]['selection']=='configured'
+    print('PASS historical configured comparison: missing curve defaults refuse; configured defaults bind the matching parametric comparison',flush=True)
     return dict(client=c,scope=scope,request=request,direct=direct,job=stored,catalog=catalog)
 
 

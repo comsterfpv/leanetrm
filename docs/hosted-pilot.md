@@ -715,6 +715,23 @@ current public readiness, so restart the timer only once the current application
 serving again; its next poll then admits that head. A head quarantined before its
 schema upgrade can deploy only through a newer head with the same migrations.
 
+### Deterministic relation grants (0519)
+
+Migration 0519 reissues the existing plain grants on the sixteen official trade
+views and `market_data.fx_curves` in role-name order. Ownership and privileges remain
+identical; non-owner grant options, non-owner grantors, PUBLIC grants or column
+ACLs in that scope raise `relation_grant_order_unsupported` before the correction.
+Resolve such an installation explicitly before its schema window.
+
+Run `tools/check_relation_grant_order.py` on disposable PostgreSQL to verify
+unchanged relation/column permissions, atomic refusal and identical complete
+schema fingerprints across synthetic role identities. Rehearse the whole pending
+migration inventory and retain the migrated schema dump before comparing its
+fingerprint. A mismatch leaves new writers stopped and triggers recovery using
+the verified final backup. A retry after reopening writes needs a new backup of
+the current database and distinct evidence paths. Retain the prior failed attempt
+and verify capacity for another copy; preserve the established free-space reserve.
+
 ### Retained gas risk schema release
 
 Migration 0165 enrolls the fixed contractual gas profiles in the common portfolio
@@ -738,6 +755,26 @@ updater. Preserve the quarantine list; a head already quarantined for the missin
 migration requires a newer verified release rather than an edited deployment
 receipt. Existing retained jobs keep their admitted engine fingerprints and
 must not be rewritten to match a new binary.
+
+### FX tables and regional foundations schema release (0520–0521, D552–D553)
+
+Migrations `0520_fx_tables_and_discount_defaults.sql` and
+`0521_regional_multipliers_dst_and_power_currencies.sql` upgrade directly from
+migration `0519` with no intermediate stop and no stored business-data
+conversion. Migration `0520` adds six private `openetrm_security_owner` tables
+(forced RLS, immutability triggers, zero new `xid8` columns) and six `SECURITY
+DEFINER` FX/discount-default RPCs. Migration `0521` installs four `ref_data`
+gas-clock helpers backed by `ref_data.clock_captures` and deterministically
+updates existing admission functions to admit captured IANA DST gas-day clocks
+and positive (`> 0`) quote multipliers. Existing booked trades, `fixed_offset`
+schedules, `multiplier = 1` curves, currency discount defaults and retained
+results remain untouched and bit-identical. Rehearse against an isolated
+restored backup (or verify via `tools/check_fx_and_regional_upgrade.py`), stop
+the updater, drain and stop API/workers, retain a verified final backup, apply
+`0520` and `0521`, promote the matching API/UI release image and schema
+fingerprint together, and reopen writes. If an installation must revert before
+accepting post-upgrade writes, restore the pre-upgrade backup rather than
+editing schema rows in place.
 
 Before promotion, a disposable candidate uses the same private configuration and
 database with a separate explicit loopback proxy admission. Anonymous sign-in and
