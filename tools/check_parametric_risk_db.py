@@ -69,7 +69,7 @@ def run_checks(query, manifest, job_id, run_worker, method="parametric"):
     # bound actor/tenant/workspace/catalog/context/valuation transaction.
     queued = submit(frame);jid=queued['jobId']
     worker = lambda sql: query('SET SESSION AUTHORIZATION preview_risk_worker;' + sql + ';')
-    claim=json.loads(worker(f"SELECT risk.claim(30,'{request['engineVersion']}')"));assert claim['jobId']==jid
+    claim=json.loads(worker(f"SELECT risk.claim(120,'{request['engineVersion']}')"));assert claim['jobId']==jid
     lease=claim['leaseToken']
     read=lambda target=jid,token=lease: f"SELECT count(*) FROM risk.history_inputs('{target}','{token}')"
     reject(lambda: worker(read()), 'risk_job_denied')
@@ -92,7 +92,7 @@ def run_checks(query, manifest, job_id, run_worker, method="parametric"):
     if method in ('historical','monteCarlo'):
         plain_request['bumps']=[{'factor':request[method]['factors'][0],'size':'0.01','convention':'absolute_curve_coordinate_symmetric_v1'}]
     plain=submit(plain_frame,plain_request);pid=plain['jobId']
-    ordinary=json.loads(worker(f"SELECT risk.claim(30,'{request['engineVersion']}')"));assert ordinary['jobId']==pid
+    ordinary=json.loads(worker(f"SELECT risk.claim(120,'{request['engineVersion']}')"));assert ordinary['jobId']==pid
     ordinary_visible=worker(f"BEGIN;SELECT risk.bind('{pid}','{ordinary['leaseToken']}');SELECT coalesce(jsonb_agg(id ORDER BY id),'[]'::jsonb) FROM market_data.observations WHERE catalog_id='{catalog}';COMMIT")
     assert ordinary_visible.splitlines()[-1]==baseline_ids, 'Statistical pins must not widen the existing bound observation RLS'
     worker(f"SELECT risk.finish('{pid}','{ordinary['leaseToken']}',NULL,'qualification_complete')")

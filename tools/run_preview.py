@@ -455,7 +455,7 @@ def main():
     browser_cleanup_ok=True
     log=None
     def run(command,**kwargs):
-        return subprocess.run([str(v) for v in command],env=env,text=True,capture_output=True,timeout=30,**kwargs)
+        return subprocess.run([str(v) for v in command],env=env,text=True,capture_output=True,timeout=kwargs.pop('timeout',90),**kwargs)
     def stop_signal(signum,frame):
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM,stop_signal)

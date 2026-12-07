@@ -301,9 +301,6 @@ def run_checks(
     )
     assert F(overridden["factors"][0]["upPnl"]) == expected_delta * F("0.05")
     assert overridden["priceSettings"]["factors"][0]["selection"] == "override"
-    editor = PreviewClient(url)
-    editor.bootstrap()
-    editor.call("profile", {"profile": "editor"})
     swap_legacy = c.call("swaps/draft-risk", request)
     owners = {}
     for row in fr["factors"] + swap_legacy["factors"]:
@@ -317,31 +314,49 @@ def run_checks(
             }
             owners[curve] = owner
     recorded = []
-    for owner in owners.values():
-        setup = editor.call(
-            "curve-shock-defaults/setup", {"snapshotId": frame["id"], "owners": [owner]}
+    # Reuse the shared preview session rather than opening another under the preview session cap.
+    c.call("profile", {"profile": "editor"})
+    try:
+        edit_frame = next(
+            f for f in c.call("workspace")["frames"] if f["at"].startswith("2020-12-18")
         )
-        recorded.append(
-            editor.call(
-                "curve-shock-defaults/record",
-                {
-                    "context": setup["context"],
-                    "asOf": setup["asOf"],
-                    "command": {
-                        "requestId": str(uuid4()),
-                        "owner": owner,
-                        "expectedRevision": setup["states"][0]["headRevision"],
-                        "default": {
-                            "basis": "absolute",
-                            "amount": "0.04",
-                            "ticks": None,
+        for owner in owners.values():
+            setup = c.call(
+                "curve-shock-defaults/setup",
+                {"snapshotId": edit_frame["id"], "owners": [owner]},
+            )
+            recorded.append(
+                c.call(
+                    "curve-shock-defaults/record",
+                    {
+                        "context": setup["context"],
+                        "asOf": setup["asOf"],
+                        "command": {
+                            "requestId": str(uuid4()),
+                            "owner": owner,
+                            "expectedRevision": setup["states"][0]["headRevision"],
+                            "default": {
+                                "basis": "absolute",
+                                "amount": "0.04",
+                                "ticks": None,
+                            },
+                            "effectiveAt": None,
+                            "reason": "Synthetic draft settings",
                         },
-                        "effectiveAt": None,
-                        "reason": "Synthetic draft settings",
                     },
-                },
-            )["id"]
+                )["id"]
+            )
+    finally:
+        c.call("profile", {"profile": "trader"})
+        trader_frame = next(
+            f for f in c.call("workspace")["frames"] if f["at"].startswith("2020-12-18")
         )
+        context["snapshotId"] = trader_frame["id"]
+        futures_context["snapshotId"] = trader_frame["id"]
+        if isinstance(request.get("draft"), dict) and isinstance(
+            request["draft"].get("context"), dict
+        ):
+            request["draft"]["context"]["snapshotId"] = trader_frame["id"]
     before = query(
         "SELECT count(*)::text||':'||(SELECT count(*) FROM trading.publications)::text FROM trading.trades;"
     )
