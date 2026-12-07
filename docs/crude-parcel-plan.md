@@ -1,12 +1,15 @@
 # Crude parcel delivery through shared back office and financial close
 
 Status: F0 selections and review corrections merged through PR #514; F1–F2 merged
-in PR #518. F3 is implemented in this revision; deployment qualification remains separate; F4–F11 remain planned.
+in PR #518 (D544, migration 0492); F3 merged in PR #531 (D554, migration 0522;
+deployment qualification remains separate).
+F4 late freight revisions and adjustment bridges (D559, migration 0524) are
+implemented on branch `crude-parcel-cost-f4`, pending integration; F5–F11 remain planned.
 PR #511 merged the F0 design from PR #499; both #499 and the earlier #493 are
 closed as superseded. PR #514 resolved the five #499 review gaps.
 PR #492 integrated the design from #493; D533 physical identity, measurement and
 fulfillment were merged through PR #490 (migration 0485). PR #485 is superseded.
-The F1–F2 implementation boundary and explicit limits are in the
+The F1–F4 implementation boundaries and explicit limits are in the
 [cost contract](crude-parcel-cost.md#f1f2-implementation-boundary-d544). This plan does not
 publish a runtime policy, grant access or approve a production accounting book.
 The [cost contract](crude-parcel-cost.md) and
@@ -155,9 +158,10 @@ benchmarks are implementation gates, not missing financial policy choices. A
 finance budget cannot reject an otherwise valid native dispatch/void: its bounded
 source participation still commits and financial completeness stays pending.
 
-F0 is complete as a design selection. This branch implements the F1 oracle and
-F2 enrollment/native participation boundary. Source adoption and retained cost
-statements start at F3; full financial qualification continues through F11.
+F0 is complete as a design selection. F1–F2 merged in PR #518 and F3 merged in
+PR #531; branch `crude-parcel-cost-f4` implements F4 late freight revisions and
+adjustment bridges, pending integration. Full financial qualification continues
+through F11.
 Runtime qualification, production-book applicability/onboarding and activation
 remain mandatory and are not implied by this approval or a merged design PR.
 
@@ -232,7 +236,8 @@ cost enrollment. Existing physical parcel IDs, rows and command outcomes are unc
 
 ### F3 — Adopt acquisition and freight and retain statements
 
-Implemented in this revision; deployment qualification remains separate (D554, migration 0522). The
+Merged in PR #531; deployment qualification remains separate (D554, migration
+`0522_crude_parcel_cost_sources.sql`). The
 [source-adoption contract](crude-parcel-cost.md#f3-source-adoption-and-statements-d554)
 documents commands, authority, immutable statements and bounded scope. Native and
 HTTP regression checks accompany the implementation; this is not financial-close
@@ -267,6 +272,13 @@ Exit: the operator can retain statement S1 from the design's two-sale example;
 all component totals reconcile exactly and estimate/actual status is visible.
 
 ### F4 — Apply and explain late freight
+
+Implemented on branch `crude-parcel-cost-f4`, pending integration (D559,
+migration `0524_crude_parcel_freight_corrections.sql`). The
+[late-freight contract](crude-parcel-cost.md#f4-late-freight-revisions-and-adjustment-bridges-d559)
+documents `revise_freight`, relational adjustment bridges, statement history,
+lifetime multi-claim revision limits and wire bounds. This is not financial-close
+qualification or delivery of the F5 human workspace.
 
 - Replace the same claim total with an explicit predecessor and documentary cause.
 - Recompute predecessor and replacement costs against one complete current

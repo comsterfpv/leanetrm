@@ -13263,3 +13263,75 @@ clone with original-row and sequence preservation. All 34 disposable PostgreSQL
 19/LZ4 storage and typed C# hydration checks passed locally; the full default
 preview check also passed. A fresh complete rehearsal and exact-release
 qualification remain required before activation.
+
+### F4 parcel late freight revisions and adjustment bridges (D559) — 2026-12-07
+
+Implemented on branch `crude-parcel-cost-f4`, pending integration. Checks ran on
+Ubuntu 24.04 (2-vCPU VM) using isolated disposable stock PostgreSQL 19.0, stock
+PostgreSQL 18.7 (`postgres:18.7-bookworm`), .NET SDK 10.0.402, Chrome and
+synthetic fixtures only.
+
+- `dotnet build --no-restore` passes with 0 warnings and 0 errors for
+  `OpenEtrm.Api`, `OpenEtrm.MarketData.Checks` and `OpenEtrm.Api.Checks`.
+  All 865 managed core checks plus `--crude-parcel-costs`, and API
+  `--crude-parcel-costs` and `--crude-parcels`, pass `ExplainFreightCorrection` /
+  `CorrectFreight`, closed `revise_freight` schemas, culture-invariant
+  `YYYY-MM-DD` `documentDate`, `(cause, state)` transitions, strict `freightClaims`
+  reads and preview/record bridge parity.
+- Full F3–F4 live/SQL/budget suite (`tools/check_crude_parcel_costs.py --no-build`):
+  - Live HTTP and browser checks (`crude-parcel-costs.mjs` and
+    `crude_parcel_cost_freight_live.py`) pass CP03–CP08, CP10, CP12, CP13 and
+    CP23: S0–S4 statement immutability, multi-claim revisions (estimate revision,
+    zero-amount finalization, initially-actual rev-1 `actual_correction`, full
+    reduction to zero and CP05 unchanged-amount actualization stale invalidation),
+    CP08 mixed-sign penny-rounding deltas (`0.01 -> 0.02` yielding
+    `+0.01 / -0.01 / +0.01`), incomplete-parcel freight adjustments with `null`
+    aggregate cost, earlier-effective CP23 dispatch bridging, cross-parcel
+    statement `403 crude_cost_source`, 13 refusal probes and concurrent live HTTP
+    races (exact retry, semantic no-op, two `revise_freight` vs native `dispatch`
+    cycles, same-claim conflict and cross-parcel duplicate actual invoice).
+  - Direct SQL, security, temporal and CP26 checks
+    (`crude_parcel_cost_freight_checks.py`) pass FORCE RLS, zero `openetrm_runtime`
+    table/helper grants (including `accounting.require_crude_cost_parcel_access`),
+    immutability triggers, relational adjustment reconciliation, independent SQL
+    oracle and closed command normalization, direct-SQL forgery/wrapper-tampering/
+    ID-aliasing atomic refusals, policy withdrawal, same-transaction and D375
+    knowledge-cutoff isolation, blind-user privacy, pre-cutoff `operation_id`
+    conflict non-disclosure, revoked rights, delegated `parcel_cost_recorder_agent`
+    recovery, rollback-only multi-claim lifetime 10,000-revision admission plus
+    10,001 preview/record refusal (~19.8–20.9s) and >16 MiB statement pre-commit
+    atomic refusal (~15.9–17.1s).
+  - Existing F3 checks (`check_source_regressions`, `check_cost_history` [20,000
+    determinations in 18.96s, 10,000 acquisitions in 13.94s, 10,000 statements in
+    0.80s], `check_source_admission` and `check_cost_budgets` [100,000 cells in
+    0.82s, 10,000 dispatches in 0.66s, 101 components in 0.04s]) all pass
+    end-to-end. On this 2-vCPU VM with burstable disk I/O, the unmodified F3
+    20,000-determination fixture (~420,000 rows in one `psql` invocation)
+    intermittently exceeded `check_reference_editing.py`'s 30-second outer
+    subprocess timeout and passed in 18.96s under a 90s outer wrapper with
+    PostgreSQL's `statement_timeout='25s'` and every assertion enforced.
+- `tools/check_crude_parcel_costs.py --upgrade --no-build` passes populated
+  F2→F3 (`0492`→`0522`) and F3→F4 (`0522`→`0524`) upgrades after rebasing onto
+  `master` (`efc2bd9`): all 10 replaced `0522` helper identity/privilege/
+  search-path drift guards (`preserve_identity`, locale-independent `COLLATE "C"`
+  ACL sorting), zero invented estimate/actual rev-1 metadata (D541), exact S1
+  statement preservation and post-upgrade F4 actualization + `actual_correction`
+  bridges.
+- Stock PostgreSQL 18.7 (`postgres:18.7-bookworm`) applies `db/bootstrap.sql`
+  and all 524 migrations through `0524_crude_parcel_freight_corrections.sql`.
+- `tools/check_crude_parcel_cost_upgrade.py`, `tools/check_trade_ledger.py`,
+  `tools/check_standalone.py`, all repository Python unit tests, pinned
+  `uv run --locked` Ruff check/format and ty check on all added/edited Python
+  files, and `git diff --check` pass.
+
+Independent adversarial review examined SQL/managed numerical parity, HTTP and
+database concurrency, >16 MiB statement wire bounds, authorization/commit-time
+ordering, `operation_id` conflict non-disclosure, cross-parcel statement error
+mapping, strict API store parsing and upgrade identity; all findings were
+resolved and re-verified (including adding `accounting.require_crude_cost_parcel_access`
+to eliminate repeated unrelated-trade catalog scans under concurrent write
+serialization and `COLLATE "C"` locale-independent ACL/key sorting). Hosted
+Linux CI (`tools/check_all.py` multi-partition suite and full gateway suite)
+remains an integration gate. F5 human workflows, F6 broader CP26/CI
+qualification, F7–F10 accounting/close and F11 assistant equivalence remain
+future work; no production accounting or live-book activation is claimed.

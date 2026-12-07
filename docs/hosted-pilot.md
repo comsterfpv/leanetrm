@@ -776,6 +776,27 @@ fingerprint together, and reopen writes. If an installation must revert before
 accepting post-upgrade writes, restore the pre-upgrade backup rather than
 editing schema rows in place.
 
+### Crude parcel late freight corrections schema release (0524, D559)
+
+Migration `0524_crude_parcel_freight_corrections.sql` upgrades directly from
+migration `0523` (with `0522` already applied) with no intermediate stop and no
+stored business-data conversion. It guards all ten replaced `0522` helper and
+security functions by exact signature, body digest, volatility, defaults,
+argument names and locale-independent `COLLATE "C"` ACLs before extending
+`accounting.crude_freight_revisions` with nullable revision metadata (`cause`,
+`reason`, `document_date`) and linear chain constraints, adding immutable
+FORCE-RLS tables `accounting.crude_freight_adjustments` and
+`accounting.crude_freight_adjustment_allocations` (zero `openetrm_runtime`
+table grants), and adding the `crude_cost_fact_catalog` index. Existing F3
+revision-1 freight rows, determinations, retained statements, native rows,
+receipts and dispatch ordinals remain untouched with no invented revision-1
+metadata and no automatic role grants. Rehearse against an isolated restored
+backup (or verify via `tools/check_crude_parcel_costs.py --upgrade`), stop the
+updater, drain and stop API/workers, retain a verified final backup, apply
+`0524`, promote the matching API release image and schema fingerprint together,
+and reopen writes. If an installation must revert before accepting post-upgrade
+writes, restore the pre-upgrade backup rather than editing schema rows in place.
+
 Before promotion, a disposable candidate uses the same private configuration and
 database with a separate explicit loopback proxy admission. Anonymous sign-in and
 protected-API checks perform no booking or account claim. A failed candidate leaves

@@ -112,9 +112,11 @@ allocation, back office and accounting close. The [cost contract](crude-parcel-c
 [delivery plan](crude-parcel-plan.md) specify staged delivery. PR #514 merged the
 F0 review corrections. PR #518 merged F1–F2: exact
 cost allocation, accepted accounting-book coverage, enrollment and native dispatch
-participation. F3 source adoption and retained cost statements are implemented in
-this revision; deployment qualification remains separate. Freight corrections, shared financial UI,
-journals and close remain F4–F11 work. The named synthetic book, account map, authority and exception
+participation. PR #531 merged F3: source adoption, invoice/void participation,
+equal evidence repair and retained cost statements (deployment qualification
+remains separate). F4 late freight revisions and adjustment bridges (D559,
+migration 0524) are implemented on branch `crude-parcel-cost-f4`, pending
+integration. Shared financial UI, journals and close remain F5–F11 work. The named synthetic book, account map, authority and exception
 boundaries are approved design selections; production-book applicability and
 activation remain separate gates. PR #511 merged #499's F0 design, and PR #492
 integrated the earlier #493 design.
@@ -242,11 +244,19 @@ pending participation. Exact trade/book FKs include the official trade class,
 while reads continue through the official views. Native structural constraints
 are visible in existing parcel details and never depend on hidden finance state.
 This phase supplies no financial recognition, journals or close.
-D554 (**implemented in this revision; deployment qualification remains separate**; migration 0522) adds
+D554 (**merged in PR #531**, deployment qualification remains separate;
+migration 0522) adds
 reviewed acquisition/freight adoption, independent native cost validation,
 immutable determinations/statements and invoice/void participation with explicit
 equal-total evidence repair. Native facts remain governed by native authority.
-See the [F3 boundary](crude-parcel-cost.md#f3-source-adoption-and-statements-d554)
+D559 (**implemented on branch `crude-parcel-cost-f4`, pending integration**;
+migration 0524) adds closed `revise_freight` replacement totals, relational
+adjustment bridges over one current dispatch manifest, immutable cumulative
+statement adjustment history, 10,000 lifetime multi-claim revision bounds and
+pre-commit 16 MiB statement wire enforcement, without inventing F3 revision-1
+metadata or changing earlier retained statements.
+See the [F3 boundary](crude-parcel-cost.md#f3-source-adoption-and-statements-d554),
+[F4 boundary](crude-parcel-cost.md#f4-late-freight-revisions-and-adjustment-bridges-d559)
 and [remaining phases](crude-parcel-plan.md).
 
 D531 (**merged on master in PR #484**, deployment qualification is separate;

@@ -152,13 +152,16 @@ remain unimplemented.
 - Partial native-event fulfillment, cross-parcel receipt splitting/reassignment, release or retargeting of fulfilled sources, and correction of adopted receipts.
 - Automatic generation of cash invoices from parcel allocations (cash continues through native trade cash contracts).
 
-## Cost-scope integration (D544 merged; D554 pending integration)
+## Cost-scope integration (D544 and D554 merged; D559 pending integration)
 
 The [F1–F2 cost scope](crude-parcel-cost.md#f1f2-implementation-boundary-d544)
 reuses this parcel, plan and native fulfillment. It creates no second physical
 receipt or balance. Opted-in whole receipts expose retained structural constraints
 inside the existing detail; native partial dispatches append pending financial
 participation under native authority. Unenrolled parcels retain this document's
-existing behavior. D554 on this branch adds reviewed cost adoption, retained
-statements and typed acquisition invoice/void participation. Accounting remains
-later work. Financial policy approval and withdrawal cannot change native outcomes.
+existing behavior. D554 (merged in PR #531) adds reviewed cost adoption, retained
+statements and typed acquisition invoice/void participation; D559 on branch
+`crude-parcel-cost-f4` adds reviewed replacement freight revisions and relational
+adjustment bridges without changing earlier statements or native dispatch rules.
+Accounting remains later work. Financial policy approval and withdrawal cannot
+change native outcomes.

@@ -365,12 +365,14 @@ are included in the implemented inventory.
   movements**; see [crude parcels and measurement](docs/crude-parcels-and-measurement.md).
   See [the contract](docs/physical-crude.md) and [operations](docs/physical-crude-operations.md).
   Marine voyages/laytime/demurrage, pipeline apportionment/linefill, tank
-  blending, COGS and cost-based realised margins remain open. F1–F2 provide an
-  exact landed-cost/correction calculator and explicit receipt enrollment with
-  pending native dispatch participation. F3 on this branch adds reviewed acquisition
-  and incurred freight adoption, sale/stock allocations, invoice-void evidence repair
-  and [retained operational cost statements](docs/crude-parcel-cost.md).
-  Late freight replacements, financial UI, journals and close remain subsequent work.
+  blending, COGS and cost-based realised margins remain open. F1–F3 provide an
+  exact landed-cost/correction calculator, explicit receipt enrollment with
+  pending native dispatch participation, reviewed acquisition and incurred
+  freight adoption, sale/stock allocations, invoice-void evidence repair and
+  [retained operational cost statements](docs/crude-parcel-cost.md). F4 on
+  branch `crude-parcel-cost-f4` (pending integration) adds reviewed replacement
+  freight revisions and relational adjustment bridges while preserving earlier
+  statements; financial UI, journals and close remain subsequent work.
 - **Physical LNG:** future cargo booking with separate loading/discharge terms,
   explicit discharge-energy quantity or retained mass-to-energy conversion,
   Incoterms and fixed consideration. Retained trading views and interactive/queued
