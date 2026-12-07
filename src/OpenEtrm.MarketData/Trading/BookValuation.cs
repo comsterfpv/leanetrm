@@ -125,6 +125,21 @@ internal sealed class SideValuationContexts
         var discounts=side is FixedSide or FloatingSide?ImmutableArray<DiscountInput>.Empty:declaration.DiscountInputs;
         sharedSides.TryAdd(key,new(value,side.DependenciesAt(caller.Snapshot),vol,discounts,declaration.Time));
     }
+    internal bool TryGetPaymentValuation(Side side,ISideDiscounting provider,DateTimeOffset calculationAt,out PaymentSideValuation valuation)
+    {
+        if(side.TryEconomicIdentity(out var economics))
+        {
+            var key=new SharedKey(side.Id,economics,side.PricingBindingIdentity,side.RetainedSchedule?.Manifest,
+                provider,calculationAt,false,ValuationMeasure.PresentValue,null,null);
+            if(sharedSides.TryGetValue(key,out var entry)&&entry.Value is PaymentSideValuation pv)
+            {
+                valuation=pv;
+                return true;
+            }
+        }
+        valuation=null!;
+        return false;
+    }
     private static SharedKey MakeKey(SideValuationContext caller,Side side,DefinitionIdentity economics)=>
         new(side.Id,economics,side.PricingBindingIdentity,side.RetainedSchedule?.Manifest,
             caller.DiscountingOrNull,caller.UnitEvaluation.CalculationAt,caller.UnitEvaluation.IsLifecycleProjection,
@@ -154,6 +169,7 @@ public sealed class UnitValuationContext
     // A unit valuation inside a prepared market, as risk and portfolio reads run it; the direct read route has none.
     internal bool Priced=>pricing is not null&&declaration is not null;
     private readonly SideValuationContexts sideContexts;
+    internal SideValuationContexts SideContexts=>sideContexts;
     public IBindingValuationState? BindingState{get;}
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public MeasureBinding? PricingBinding{get;}
@@ -322,6 +338,9 @@ public sealed class PortfolioValue
     public int UnitValuations{get;}
     public int QuantityApplications{get;}
     public int SideCalculations{get;}
+    public int SkippedCancellations{get;init;}
+    public int IndexedSideHits{get;init;}
+    internal SideValuationContexts? BaseSideContexts{get;init;}
     public IntervalValuationSession? IntervalSession{get;}
     internal ValuationPortfolio Owner{get;}
     internal PreparedValuationEnvironment Market{get;}
@@ -639,49 +658,207 @@ public sealed class ValuationPortfolio
         })];
     }
     internal readonly record struct SparseBookValuation(ImmutableArray<BookCurrencyValue> Totals,int UnitValuations,int QuantityApplications,
-        int SideCalculations,IntervalValuationSession? IntervalSession);
+        int SideCalculations,IntervalValuationSession? IntervalSession,int SkippedCancellations=0,int IndexedSideHits=0);
 
     // Strictly owned by one sequential caller or worker thread at a time; never shared concurrently.
-    internal sealed class ScopeFilterScratch(int scopeCount)
+    internal sealed class ScopeFilterScratch(int scopeCount,int sideCount=0,int nodeCount=0)
     {
         internal List<int> AffectedNodes { get; } = [];
+        internal List<int> AffectedSides { get; } = [];
         internal List<int> CandidateScopes { get; } = [];
         internal int[] ScopeEpoch { get; } = new int[scopeCount];
+        internal int[] SideEpoch { get; } = new int[sideCount];
+        internal int[] NodeEpoch { get; } = new int[nodeCount];
         internal int Epoch;
         internal int NextEpoch()
         {
-            if(Epoch==int.MaxValue){Array.Clear(ScopeEpoch);Epoch=1;}
+            if(Epoch==int.MaxValue){Array.Clear(ScopeEpoch);Array.Clear(SideEpoch);Array.Clear(NodeEpoch);Epoch=1;}
             else Epoch++;
             return Epoch;
         }
     }
 
     // Immutable inverted CSR index compiled once per (portfolio, declarations, baseMarket, baseValue):
-    //   curveNode -> affected unit scopes -> affected book-currency net holdings.
+    //   curveNode -> affected immutable Sides -> affected unit scopes -> affected book-currency net holdings,
+    //   alongside a residual curveNode -> direct unit scopes CSR for leaf instruments and instrument-level inputs,
+    //   plus a compile-time qualified linear spread table for exact zero-net-shift cancellation skipping.
     internal sealed class PortfolioRiskIndex
     {
-        private readonly int[] nodeScopeOffsets;
-        private readonly int[] nodeScopes;
+        internal readonly record struct LinearSpreadPair(
+            CurveRequest Left,CurveRequest Right,int LeftNode,int RightNode,
+            OpenEtrm.Shared.Numerics.SignedRatio BaseLeftRatio,OpenEtrm.Shared.Numerics.SignedRatio BaseRightRatio,
+            PriceUnit ExpectedUnit);
+        private sealed record QualifiedLinearSpread(LinearSpreadPair[] Pairs);
+
+        private readonly record struct IndexedSideKey(Guid SideId,DefinitionIdentity? Economics,DefinitionIdentity? PricingBinding,string? RetainedManifest,Side? FallbackRef);
+        private sealed class IndexedSideKeys : IEqualityComparer<IndexedSideKey>
+        {
+            public bool Equals(IndexedSideKey a,IndexedSideKey b)=>
+                a.SideId==b.SideId&&a.Economics==b.Economics&&a.PricingBinding==b.PricingBinding&&
+                string.Equals(a.RetainedManifest,b.RetainedManifest,StringComparison.Ordinal)&&
+                ReferenceEquals(a.FallbackRef,b.FallbackRef);
+            public int GetHashCode(IndexedSideKey key)
+            {
+                var h=new HashCode();
+                h.Add(key.SideId);h.Add(key.Economics);h.Add(key.PricingBinding);
+                h.Add(key.RetainedManifest,StringComparer.Ordinal);
+                h.Add(key.FallbackRef is null?0:System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(key.FallbackRef));
+                return h.ToHashCode();
+            }
+        }
+
+        private readonly int[] nodeSideOffsets;
+        private readonly int[] nodeSides;
+        private readonly int[] sideScopeOffsets;
+        private readonly int[] sideScopes;
+        private readonly Guid[] sideIds;
+        private readonly int[] nodeDirectScopeOffsets;
+        private readonly int[] nodeDirectScopes;
         private readonly int[] scopeHoldingOffsets;
         private readonly Book.BookHoldingTarget[] scopeHoldings;
         private readonly Dictionary<Guid,int[]>? volInputToScopes;
         private readonly Dictionary<Guid,int[]>? volSurfaceToScopes;
         private readonly int[] timeDependentScopes;
+        private readonly QualifiedLinearSpread?[]? qualifiedCancellations;
         internal ValuationPortfolio Portfolio { get; }
         internal object BaseMarketIdentity { get; }
         internal PortfolioValue BaseValue { get; }
+        internal int IndexedSideCount => sideIds.Length;
+        internal int IndexedSideScopeLinks => sideScopes.Length;
+        internal int DirectNodeScopeLinks => nodeDirectScopes.Length;
+        internal int QualifiedCancellationScopeCount { get; }
+
         private PortfolioRiskIndex(ValuationPortfolio portfolio,object baseMarketIdentity,PortfolioValue baseValue,
-            int[] nodeScopeOffsets,int[] nodeScopes,int[] scopeHoldingOffsets,Book.BookHoldingTarget[] scopeHoldings,
-            Dictionary<Guid,int[]>? volInputToScopes,Dictionary<Guid,int[]>? volSurfaceToScopes,int[] timeDependentScopes)
+            int[] nodeSideOffsets,int[] nodeSides,int[] sideScopeOffsets,int[] sideScopes,Guid[] sideIds,
+            int[] nodeDirectScopeOffsets,int[] nodeDirectScopes,int[] scopeHoldingOffsets,Book.BookHoldingTarget[] scopeHoldings,
+            Dictionary<Guid,int[]>? volInputToScopes,Dictionary<Guid,int[]>? volSurfaceToScopes,int[] timeDependentScopes,
+            QualifiedLinearSpread?[]? qualifiedCancellations,int qualifiedCancellationCount)
         {
             Portfolio=portfolio;BaseMarketIdentity=baseMarketIdentity;BaseValue=baseValue;
-            this.nodeScopeOffsets=nodeScopeOffsets;this.nodeScopes=nodeScopes;
+            this.nodeSideOffsets=nodeSideOffsets;this.nodeSides=nodeSides;
+            this.sideScopeOffsets=sideScopeOffsets;this.sideScopes=sideScopes;this.sideIds=sideIds;
+            this.nodeDirectScopeOffsets=nodeDirectScopeOffsets;this.nodeDirectScopes=nodeDirectScopes;
             this.scopeHoldingOffsets=scopeHoldingOffsets;this.scopeHoldings=scopeHoldings;
             this.volInputToScopes=volInputToScopes;this.volSurfaceToScopes=volSurfaceToScopes;
             this.timeDependentScopes=timeDependentScopes;
+            this.qualifiedCancellations=qualifiedCancellations;
+            QualifiedCancellationScopeCount=qualifiedCancellationCount;
         }
+
+        internal ScopeFilterScratch CreateScratch()=>new(Portfolio.Scopes.Length,sideIds.Length,nodeSideOffsets.Length-1);
+        internal Guid SideId(int sideIndex)=>sideIds[sideIndex];
+        internal ReadOnlySpan<int> ScopesForSide(int sideIndex)
+            =>sideScopes.AsSpan(sideScopeOffsets[sideIndex],sideScopeOffsets[sideIndex+1]-sideScopeOffsets[sideIndex]);
         internal ReadOnlySpan<Book.BookHoldingTarget> HoldingsForScope(int scope)
             =>scopeHoldings.AsSpan(scopeHoldingOffsets[scope],scopeHoldingOffsets[scope+1]-scopeHoldingOffsets[scope]);
+
+        private static bool IsIntervalSide(Side side)=>
+            side is IntervalPhysicalSide||side is FixedSide{IntervalDefinition:not null}||side is FloatingSide{IntervalDefinition:not null};
+
+        private static IndexedSideKey MakeSideKey(Side side)=>
+            side.TryEconomicIdentity(out var economics)
+                ?new(side.Id,economics,side.PricingBindingIdentity,side.RetainedSchedule?.Manifest,null)
+                :new(side.Id,null,side.PricingBindingIdentity,side.RetainedSchedule?.Manifest,side);
+
+        // Compile-time qualification for strictly proven linear-additive two-floating-leg spreads.
+        // Refuses any ambiguity, asymmetry, unit/discount mismatch, volatility, or non-linear instrument.
+        private static QualifiedLinearSpread? TryQualifyLinearSpreadCancellation(
+            ValuationPortfolio portfolio,UnitValuationScope scope,UnitPricingContract contract,
+            PreparedValuationEnvironment baseMarket,PortfolioValue baseValue,int scopeIndex)
+        {
+            if(portfolio.Setup.Measure!=ValuationMeasure.PresentValue||portfolio.Setup.Interval is not null||
+                baseMarket.IsLifecycleProjection||baseMarket.CalculationAt!=baseMarket.LifecycleAt||
+                scope.Coverage is not null||scope.BindingState is not null||scope.PricingBinding is not null||
+                !contract.Volatility.IsEmpty||contract.Dependencies.IsEmpty||baseMarket.Authority is not {} authority||
+                baseValue.UnitUnassessedDays[scopeIndex]!=0||
+                !baseValue.UnitEntries[scopeIndex].IsEmpty||!baseValue.UnitComponents[scopeIndex].IsEmpty||
+                !baseValue.UnitExerciseGroups[scopeIndex].IsEmpty||baseValue.ScopeQuantitySwings[scopeIndex] is not null||
+                !baseValue.ScopeGroupValues[scopeIndex].IsEmpty)
+                return null;
+            if(scope.Instrument is not (FinancialSwapInstrument or ScheduledFinancialSwap))return null;
+            var sided=(SidedInstrument)scope.Instrument;
+            if(sided.Sides.Length!=2)return null;
+            var m0=sided.Sides[0];var m1=sided.Sides[1];
+            if(m0.Side is not FloatingSide{IntervalDefinition:null,OperatingDefinition:null,RetainedSchedule:null,RetainedPlan:null} s0||
+                m1.Side is not FloatingSide{IntervalDefinition:null,OperatingDefinition:null,RetainedSchedule:null,RetainedPlan:null} s1)
+                return null;
+            var qr0=m0.QuantityRatio??OpenEtrm.Shared.Numerics.ExactRatio.One;
+            var qr1=m1.QuantityRatio??OpenEtrm.Shared.Numerics.ExactRatio.One;
+            var eff0=new OpenEtrm.Shared.Numerics.SignedRatio(m0.Coefficient.ScaledValue,ExactDecimal.WorkingScale)*
+                     new OpenEtrm.Shared.Numerics.SignedRatio(qr0.Numerator,qr0.Denominator);
+            var eff1=new OpenEtrm.Shared.Numerics.SignedRatio(m1.Coefficient.ScaledValue,ExactDecimal.WorkingScale)*
+                     new OpenEtrm.Shared.Numerics.SignedRatio(qr1.Numerator,qr1.Denominator);
+            if(eff0.Numerator.IsZero||(eff0+eff1)!=OpenEtrm.Shared.Numerics.SignedRatio.Zero)return null;
+            if(s0.Currency!=s1.Currency||s0.UnitQuantity!=s1.UnitQuantity)return null;
+            var unit0=PriceUnit.FromQuote(s0.Quote);
+            var unit1=PriceUnit.FromQuote(s1.Quote);
+            if(unit0!=unit1)return null;
+            if(s0.GenerateSchedule() is not SidePaymentSchedule sched0||s1.GenerateSchedule() is not SidePaymentSchedule sched1)
+                return null;
+            if(sched0.Payments.Length==0||sched0.Payments.Length!=sched1.Payments.Length)return null;
+            var discounting=portfolio.Setup.Discounting??portfolio.Setup.InstrumentDiscounting.GetValueOrDefault(sided.Id);
+            if(discounting is null||!baseMarket.ShiftedRateCurves.IsEmpty||baseValue.BaseSideContexts is not {} baseSides)return null;
+            if(!baseSides.TryGetPaymentValuation(s0,discounting,baseMarket.CalculationAt,out var pv0)||
+                !baseSides.TryGetPaymentValuation(s1,discounting,baseMarket.CalculationAt,out var pv1)||
+                pv0.Payments.Length!=sched0.Payments.Length||pv1.Payments.Length!=sched1.Payments.Length)
+                return null;
+            var declaredSet=contract.Dependencies.ToHashSet();
+            var coveredDeps=new HashSet<CurveRequest>();
+            var pairs=new List<LinearSpreadPair>();
+            var seenPairs=new HashSet<(CurveRequest Left,CurveRequest Right)>();
+            for(var k=0;k<sched0.Payments.Length;k++)
+            {
+                var r0=sched0.Payments[k];var r1=sched1.Payments[k];
+                if(r0.Currency!=r1.Currency||r0.PaymentAt!=r1.PaymentAt||r0.Key.Timing!=r1.Key.Timing||
+                    r0.UnitQuantity!=r1.UnitQuantity||r0.AllocatedQuantity!=r1.AllocatedQuantity)
+                    return null;
+                if(pv0.Payments[k].Discount is not {} f0||pv1.Payments[k].Discount is not {} f1)return null;
+                if(f0.DiscountFactor!=f1.DiscountFactor||f0.Source!=f1.Source||f0.RateDefinition!=f1.RateDefinition)
+                    return null;
+                if(r0.Prices.Length!=r1.Prices.Length||r0.Applications.Length!=r1.Applications.Length||
+                    pv0.Payments[k].PriceComponents.Length!=r0.Prices.Length||pv1.Payments[k].PriceComponents.Length!=r1.Prices.Length)
+                    return null;
+                for(var a=0;a<r0.Applications.Length;a++)
+                {
+                    if(r0.Applications[a].PriceOrdinal!=r1.Applications[a].PriceOrdinal||
+                        r0.Applications[a].Weight!=r1.Applications[a].Weight)
+                        return null;
+                }
+                for(var j=0;j<r0.Prices.Length;j++)
+                {
+                    var p0=r0.Prices[j];var p1=r1.Prices[j];
+                    if(p0.Weight!=p1.Weight||p0.Lookup is null||p1.Lookup is null||
+                        p0.ContractObservation is not null||p1.ContractObservation is not null||
+                        p0.Assessment is not null||p1.Assessment is not null)
+                        return null;
+                    var adm0=PeriodPriceSelector.Admit(authority,p0.Lookup);
+                    var adm1=PeriodPriceSelector.Admit(authority,p1.Lookup);
+                    if((adm0.Projection is null)!=(adm1.Projection is null))return null;
+                    if(adm0.Projection is not {} req0||adm1.Projection is not {} req1)continue;
+                    var pUnit0=PriceUnit.FromQuote(p0.Lookup.Quote);
+                    var pUnit1=PriceUnit.FromQuote(p1.Lookup.Quote);
+                    if(pUnit0!=unit0||pUnit1!=unit0||!declaredSet.Contains(req0)||!declaredSet.Contains(req1))
+                        return null;
+                    if(!baseMarket.TryGetDependencyNode(req0,out var leftNode)||!baseMarket.TryGetDependencyNode(req1,out var rightNode))
+                        return null;
+                    var comp0=pv0.Payments[k].PriceComponents[j];
+                    var comp1=pv1.Payments[k].PriceComponents[j];
+                    if(comp0.State!=RowPriceState.Projected||comp1.State!=RowPriceState.Projected||
+                        comp0.Price.Unit!=pUnit0||comp1.Price.Unit!=pUnit0)
+                        return null;
+                    var baseLeftRatio=comp0.Adder is {} adder0
+                        ? comp0.Price.Ratio-ExactUnitPrice.FromPrice(adder0).Ratio
+                        : comp0.Price.Ratio;
+                    var baseRightRatio=comp1.Adder is {} adder1
+                        ? comp1.Price.Ratio-ExactUnitPrice.FromPrice(adder1).Ratio
+                        : comp1.Price.Ratio;
+                    coveredDeps.Add(req0);coveredDeps.Add(req1);
+                    if(seenPairs.Add((req0,req1)))pairs.Add(new(req0,req1,leftNode,rightNode,baseLeftRatio,baseRightRatio,pUnit0));
+                }
+            }
+            if(pairs.Count==0||coveredDeps.Count!=declaredSet.Count)return null;
+            return new([..pairs]);
+        }
 
         internal static PortfolioRiskIndex? TryBuild(ValuationPortfolio portfolio,ImmutableArray<UnitPricingContract> declarations,
             PreparedValuationEnvironment baseMarket,PortfolioValue baseValue)
@@ -689,14 +866,24 @@ public sealed class ValuationPortfolio
             var nodeCount=baseMarket.GraphNodeCount;
             var scopeCount=portfolio.Scopes.Length;
             if(nodeCount<=0||declarations.Length!=scopeCount)return null;
-            var nodeDegrees=new int[nodeCount];
-            var scopeNodes=new int[scopeCount][];
+            var directNodeDegrees=new int[nodeCount];
+            var directScopeNodes=new int[scopeCount][];
+            var sideMap=new Dictionary<IndexedSideKey,int>(new IndexedSideKeys());
+            var sideIdList=new List<Guid>();
+            var sideNodeSets=new List<HashSet<int>>();
+            var sideScopeLists=new List<List<int>>();
             Dictionary<Guid,List<int>>? volInputs=null;
             Dictionary<Guid,List<int>>? volSurfaces=null;
             var timeScopes=new List<int>();
             var uniqueNodes=new HashSet<int>();
+            var coveredNodes=new HashSet<int>();
+            var sideLocalNodes=new HashSet<int>();
+            QualifiedLinearSpread?[]? cancellations=null;
+            var cancellationCount=0;
+
             for(var s=0;s<scopeCount;s++)
             {
+                var scope=portfolio.Scopes[s];
                 var contract=declarations[s];
                 uniqueNodes.Clear();
                 foreach(var dep in contract.Dependencies)
@@ -728,20 +915,99 @@ public sealed class ValuationPortfolio
                     }
                 }
                 if(contract.Time.Use!=ValuationTimeDependency.TimeUse.Independent)timeScopes.Add(s);
-                if(uniqueNodes.Count==0){scopeNodes[s]=[];continue;}
-                var arr=new int[uniqueNodes.Count];
-                var k=0;
-                foreach(var node in uniqueNodes){arr[k++]=node;nodeDegrees[node]++;}
-                scopeNodes[s]=arr;
+
+                coveredNodes.Clear();
+                if(portfolio.Setup.Interval is null&&scope.Coverage is null&&scope.BindingState is null&&
+                    scope.Instrument is SidedInstrument sided&&!contract.Dependencies.IsEmpty)
+                {
+                    HashSet<CurveRequest>? depSet=contract.Dependencies.Length>4?contract.Dependencies.ToHashSet():null;
+                    foreach(var membership in sided.Sides)
+                    {
+                        var side=membership.Side;
+                        if(IsIntervalSide(side))continue;
+                        var sideDeps=side.DependenciesAt(baseMarket.Snapshot);
+                        if(sideDeps.IsDefaultOrEmpty)continue;
+                        sideLocalNodes.Clear();
+                        foreach(var dep in sideDeps)
+                        {
+                            var inContract=depSet is not null?depSet.Contains(dep):contract.Dependencies.Contains(dep);
+                            if(!inContract)continue;
+                            if(baseMarket.TryGetDependencyNode(dep,out var node)&&(uint)node<(uint)nodeCount)
+                                sideLocalNodes.Add(node);
+                        }
+                        if(sideLocalNodes.Count==0)continue;
+                        var key=MakeSideKey(side);
+                        if(!sideMap.TryGetValue(key,out var sideIdx))
+                        {
+                            sideIdx=sideIdList.Count;
+                            sideMap.Add(key,sideIdx);
+                            sideIdList.Add(side.Id);
+                            sideNodeSets.Add([]);
+                            sideScopeLists.Add([]);
+                        }
+                        var sScopes=sideScopeLists[sideIdx];
+                        if(sScopes.Count==0||sScopes[^1]!=s)sScopes.Add(s);
+                        var sNodes=sideNodeSets[sideIdx];
+                        foreach(var node in sideLocalNodes)
+                        {
+                            sNodes.Add(node);
+                            coveredNodes.Add(node);
+                        }
+                    }
+                }
+
+                var directCount=uniqueNodes.Count-coveredNodes.Count;
+                if(directCount<=0){directScopeNodes[s]=[];}
+                else
+                {
+                    var arr=new int[directCount];
+                    var k=0;
+                    foreach(var node in uniqueNodes)
+                    {
+                        if(coveredNodes.Contains(node))continue;
+                        arr[k++]=node;
+                        directNodeDegrees[node]++;
+                    }
+                    directScopeNodes[s]=k==directCount?arr:arr[..k];
+                }
+
+                if(TryQualifyLinearSpreadCancellation(portfolio,scope,contract,baseMarket,baseValue,s) is {} qualified)
+                {
+                    cancellations??=new QualifiedLinearSpread?[scopeCount];
+                    cancellations[s]=qualified;
+                    cancellationCount++;
+                }
             }
-            var offsets=new int[nodeCount+1];
-            for(var n=0;n<nodeCount;n++)offsets[n+1]=offsets[n]+nodeDegrees[n];
-            var csrScopes=new int[offsets[nodeCount]];
-            var cursor=new int[nodeCount];
-            Array.Copy(offsets,cursor,nodeCount);
+
+            // Build curveNode -> indexedSide CSR
+            var sideCount=sideIdList.Count;
+            var nodeSideDegrees=new int[nodeCount];
+            for(var si=0;si<sideCount;si++)
+                foreach(var node in sideNodeSets[si])nodeSideDegrees[node]++;
+            var nodeSideOffsets=new int[nodeCount+1];
+            for(var n=0;n<nodeCount;n++)nodeSideOffsets[n+1]=nodeSideOffsets[n]+nodeSideDegrees[n];
+            var nodeSides=new int[nodeSideOffsets[nodeCount]];
+            var nodeSideCursor=new int[nodeCount];
+            Array.Copy(nodeSideOffsets,nodeSideCursor,nodeCount);
+            for(var si=0;si<sideCount;si++)
+                foreach(var node in sideNodeSets[si])
+                    nodeSides[nodeSideCursor[node]++]=si;
+
+            // Build indexedSide -> unitScope CSR
+            var sideScopeOffsets=new int[sideCount+1];
+            for(var si=0;si<sideCount;si++)sideScopeOffsets[si+1]=sideScopeOffsets[si]+sideScopeLists[si].Count;
+            var sideScopes=new int[sideScopeOffsets[sideCount]];
+            for(var si=0;si<sideCount;si++)sideScopeLists[si].CopyTo(sideScopes,sideScopeOffsets[si]);
+
+            // Build residual curveNode -> direct unitScope CSR
+            var directOffsets=new int[nodeCount+1];
+            for(var n=0;n<nodeCount;n++)directOffsets[n+1]=directOffsets[n]+directNodeDegrees[n];
+            var directCsrScopes=new int[directOffsets[nodeCount]];
+            var directCursor=new int[nodeCount];
+            Array.Copy(directOffsets,directCursor,nodeCount);
             for(var s=0;s<scopeCount;s++)
-                foreach(var node in scopeNodes[s])
-                    csrScopes[cursor[node]++]=s;
+                foreach(var node in directScopeNodes[s])
+                    directCsrScopes[directCursor[node]++]=s;
 
             var totalIndexes=new Dictionary<(Guid,ReferenceKey),int>(baseValue.Totals.Length);
             for(var i=0;i<baseValue.Totals.Length;i++)
@@ -755,16 +1021,50 @@ public sealed class ValuationPortfolio
             for(var s=0;s<scopeCount;s++)
                 perScope[s].CopyTo(holdings,holdingOffsets[s]);
 
-            return new(portfolio,baseMarket.Identity,baseValue,offsets,csrScopes,holdingOffsets,holdings,
+            return new(portfolio,baseMarket.Identity,baseValue,
+                nodeSideOffsets,nodeSides,sideScopeOffsets,sideScopes,[..sideIdList],
+                directOffsets,directCsrScopes,holdingOffsets,holdings,
                 volInputs?.ToDictionary(p=>p.Key,p=>p.Value.ToArray()),
                 volSurfaces?.ToDictionary(p=>p.Key,p=>p.Value.ToArray()),
-                timeScopes.ToArray());
+                timeScopes.ToArray(),cancellations,cancellationCount);
+        }
+
+        internal bool TrySkipCancelledScope(int scope,PreparedValuationEnvironment market,PreparedValuationEnvironment baseMarket,ScopeFilterScratch scratch,CancellationToken ct)
+        {
+            var qualified=qualifiedCancellations?[scope];
+            if(qualified is null||market.CalculationAt!=baseMarket.CalculationAt)return false;
+            var pairs=qualified.Pairs;
+            var nodeEpoch=scratch.NodeEpoch;
+            var epoch=scratch.Epoch;
+            // Fast O(pairs) graph pre-filter: if any pair has exactly one affected leg, net shift
+            // cannot cancel; return immediately without reading unaffected parent nodes or adding ReusedReads.
+            for(var i=0;i<pairs.Length;i++)
+            {
+                var pair=pairs[i];
+                if((nodeEpoch[pair.LeftNode]==epoch)!=(nodeEpoch[pair.RightNode]==epoch))
+                    return false;
+            }
+            for(var i=0;i<pairs.Length;i++)
+            {
+                var pair=pairs[i];
+                if(nodeEpoch[pair.LeftNode]!=epoch)continue;
+                var curLeft=market.Price(pair.Left,ct);
+                var curRight=market.Price(pair.Right,ct);
+                if(curLeft.Unit!=pair.ExpectedUnit||curRight.Unit!=pair.ExpectedUnit)
+                    return false;
+                if(curLeft.Ratio-pair.BaseLeftRatio!=curRight.Ratio-pair.BaseRightRatio)
+                    return false;
+            }
+            return true;
         }
 
         internal bool TryCollectCandidateScopes(PreparedValuationEnvironment market,PreparedValuationEnvironment baseMarket,ScopeFilterScratch scratch)
         {
             scratch.AffectedNodes.Clear();
+            scratch.AffectedSides.Clear();
             scratch.CandidateScopes.Clear();
+            var nodeCount=nodeSideOffsets.Length-1;
+            if(scratch.ScopeEpoch.Length<Portfolio.Scopes.Length||scratch.SideEpoch.Length<sideIds.Length||scratch.NodeEpoch.Length<nodeCount)return false;
             if(market.LifecycleAt!=baseMarket.LifecycleAt||!market.SameRateScenario(baseMarket))return false;
             if(!market.TryGetAffectedGraphNodes(baseMarket,scratch.AffectedNodes))return false;
             HashSet<Guid>? changedVolInputs=null;
@@ -774,14 +1074,36 @@ public sealed class ValuationPortfolio
             if(!market.TryGetChangedVolatilitySince(baseMarket,ref changedVolInputs,ref changedVolSurfaces,ref changedVolSlices,ref changedVolBuckets))return false;
             var epoch=scratch.NextEpoch();
             var scopeEpoch=scratch.ScopeEpoch;
+            var sideEpoch=scratch.SideEpoch;
+            var nodeEpoch=scratch.NodeEpoch;
+            var affectedSides=scratch.AffectedSides;
             var candidates=scratch.CandidateScopes;
             foreach(var node in scratch.AffectedNodes)
             {
-                var start=nodeScopeOffsets[node];
-                var end=nodeScopeOffsets[node+1];
-                for(var i=start;i<end;i++)
+                nodeEpoch[node]=epoch;
+                var sideStart=nodeSideOffsets[node];
+                var sideEnd=nodeSideOffsets[node+1];
+                for(var i=sideStart;i<sideEnd;i++)
                 {
-                    var s=nodeScopes[i];
+                    var sideIdx=nodeSides[i];
+                    if(sideEpoch[sideIdx]!=epoch)
+                    {
+                        sideEpoch[sideIdx]=epoch;
+                        affectedSides.Add(sideIdx);
+                        var scopeStart=sideScopeOffsets[sideIdx];
+                        var scopeEnd=sideScopeOffsets[sideIdx+1];
+                        for(var j=scopeStart;j<scopeEnd;j++)
+                        {
+                            var s=sideScopes[j];
+                            if(scopeEpoch[s]!=epoch){scopeEpoch[s]=epoch;candidates.Add(s);}
+                        }
+                    }
+                }
+                var directStart=nodeDirectScopeOffsets[node];
+                var directEnd=nodeDirectScopeOffsets[node+1];
+                for(var i=directStart;i<directEnd;i++)
+                {
+                    var s=nodeDirectScopes[i];
                     if(scopeEpoch[s]!=epoch){scopeEpoch[s]=epoch;candidates.Add(s);}
                 }
             }
@@ -841,7 +1163,8 @@ public sealed class ValuationPortfolio
     }
 
     internal SparseBookValuation PVSparseBooks(PreparedValuationEnvironment market,ImmutableArray<UnitPricingContract> declarations,
-        PreparedValuationEnvironment baseMarket,PortfolioValue baseValue,PortfolioRiskIndex index,ScopeFilterScratch scratch,CancellationToken ct=default)
+        PreparedValuationEnvironment baseMarket,PortfolioValue baseValue,PortfolioRiskIndex index,ScopeFilterScratch scratch,
+        CancellationToken ct=default,bool enableCancellationSkipping=true)
     {
         ct.ThrowIfCancellationRequested();
         if(declarations.Length!=Scopes.Length||!market.Compatible(baseMarket)||
@@ -852,29 +1175,37 @@ public sealed class ValuationPortfolio
             !ReferenceEquals(index.BaseValue,baseValue)||!index.TryCollectCandidateScopes(market,baseMarket,scratch))
         {
             var full=PV(market,declarations,baseMarket,baseValue,ct,RiskDetail.Books);
-            return new(full.Totals,full.UnitValuations,full.QuantityApplications,full.SideCalculations,full.IntervalSession);
+            return new(full.Totals,full.UnitValuations,full.QuantityApplications,full.SideCalculations,full.IntervalSession,full.SkippedCancellations,full.IndexedSideHits);
         }
         if(Setup.Interval is not null&&market.NativeIntervalScenario is null)
             throw Error("ppa_context","This interval consumer requires its exact native quote scenario; connected output overlays are unsupported.");
         var session=Setup.Interval?.Session(market.NativeIntervalScenario??throw Error("ppa_context","Interval valuation requires an exact native market scenario."),baseValue.IntervalSession);
+        var indexedSideHits=scratch.AffectedSides.Count;
         var candidates=scratch.CandidateScopes;
-        if(candidates.Count==0)return new(baseValue.Totals,0,0,0,session);
+        if(candidates.Count==0)return new(baseValue.Totals,0,0,0,session,0,indexedSideHits);
         var context=new UnitValuationContext(market.Snapshot,Setup,market,cancellation:ct,intervalSession:session);
         ExactMoney[]? nextTotals=null;
         int[]? nextUnknown=null;
         var calls=0;
         var applications=0;
+        var skippedCancellations=0;
         foreach(var s in candidates)
         {
             ct.ThrowIfCancellationRequested();
             var contract=declarations[s];
             if(contract.Id!=Scopes[s].Instrument.Id)throw Error("risk_contract","Declaration ordering must match exact instrument identities.");
             contract.Time.Require(market.LifecycleAt,market.CalculationAt);
-            var affected=contract.Time.Use!=ValuationTimeDependency.TimeUse.Independent&&market.CalculationAt!=baseMarket.CalculationAt||
-                !market.SameDiscounts(baseMarket,contract.DiscountInputs)||
-                contract.Volatility.Any(v=>market.Volatility(v)!=baseMarket.Volatility(v))||
-                !market.Unchanged(baseMarket,contract.Dependencies,ct);
+            var timeChanged=contract.Time.Use!=ValuationTimeDependency.TimeUse.Independent&&market.CalculationAt!=baseMarket.CalculationAt;
+            var discountChanged=!market.SameDiscounts(baseMarket,contract.DiscountInputs);
+            var volChanged=!contract.Volatility.IsEmpty&&contract.Volatility.Any(v=>market.Volatility(v)!=baseMarket.Volatility(v));
+            var affected=timeChanged||discountChanged||volChanged||!market.Unchanged(baseMarket,contract.Dependencies,ct);
             if(!affected)continue;
+            if(enableCancellationSkipping&&!timeChanged&&!discountChanged&&!volChanged&&
+                index.TrySkipCancelledScope(s,market,baseMarket,scratch,ct))
+            {
+                skippedCancellations++;
+                continue;
+            }
             var value=EvaluateUnitScope(s,contract,context,false,null,out _,out _,out _,out _,out _,out var unknown);
             calls++;
             var oldUnit=baseValue.UnitValues[s];
@@ -909,7 +1240,7 @@ public sealed class ValuationPortfolio
             }
         }
         if(nextTotals is null&&nextUnknown is null)
-            return new(baseValue.Totals,calls,applications,context.SideCalculations,session);
+            return new(baseValue.Totals,calls,applications,context.SideCalculations,session,skippedCancellations,indexedSideHits);
         var updated=new BookCurrencyValue[baseValue.Totals.Length];
         for(var i=0;i<updated.Length;i++)
         {
@@ -918,7 +1249,7 @@ public sealed class ValuationPortfolio
             var unk=nextUnknown is null?prior.UnassessedDays:nextUnknown[i];
             updated[i]=ReferenceEquals(val,prior.Value)&&unk==prior.UnassessedDays?prior:new BookCurrencyValue(prior.BookId,prior.Currency,val){UnassessedDays=unk};
         }
-        return new(System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(updated),calls,applications,context.SideCalculations,session);
+        return new(System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(updated),calls,applications,context.SideCalculations,session,skippedCancellations,indexedSideHits);
     }
 
     internal PortfolioValue PV(CurveBuild market,ImmutableArray<UnitPricingContract> declarations,CurveBuild? baseMarket=null,
@@ -926,7 +1257,7 @@ public sealed class ValuationPortfolio
         =>PV(market.Pricing,declarations,baseMarket is null?null:baseMarket.Pricing,baseValue,ct,detail);
     internal PortfolioValue PV(PreparedValuationEnvironment market,ImmutableArray<UnitPricingContract> declarations,PreparedValuationEnvironment? baseMarket=null,
         PortfolioValue? baseValue=null,CancellationToken ct=default,RiskDetail detail=RiskDetail.Holdings,
-        PortfolioRiskIndex? index=null,ScopeFilterScratch? scratch=null)
+        PortfolioRiskIndex? index=null,ScopeFilterScratch? scratch=null,bool enableCancellationSkipping=true)
     {
         if(declarations.Length!=Scopes.Length||(baseMarket is null)!=(baseValue is null)||
             baseMarket is not null&&(!market.Compatible(baseMarket)||
@@ -939,6 +1270,8 @@ public sealed class ValuationPortfolio
         var context=new UnitValuationContext(market.Snapshot,Setup,market,cancellation:ct,intervalSession:session);
         ImmutableArray<ExactMoney> units;
         var calls=0;
+        var skippedCancellations=0;
+        var indexedSideHits=0;
         var parts=new ImmutableArray<ValueComponent>[Scopes.Length];
         var entries=new ImmutableArray<InstrumentEntryValue>[Scopes.Length];
         var unknown=new int[Scopes.Length];
@@ -953,12 +1286,14 @@ public sealed class ValuationPortfolio
         if(sparseActive)
         {
             evaluatedEpoch=scratch!.Epoch;
+            indexedSideHits=scratch.AffectedSides.Count;
             var candidates=scratch.CandidateScopes;
             if(candidates.Count==0&&(detail==RiskDetail.Books||!baseValue!.Positions.IsEmpty))
             {
                 var emptyPositions=detail==RiskDetail.Books;
                 return new(this,market,declarations,emptyPositions?[]:baseValue!.Positions,baseValue!.Totals,baseValue.UnitValues,0,0,session,baseValue.BaseMeasures,0)
                 {
+                    SkippedCancellations=0,IndexedSideHits=indexedSideHits,
                     UnitUnassessedDays=baseValue.UnitUnassessedDays,PositionUnassessedDays=emptyPositions?[]:baseValue.PositionUnassessedDays,
                     TotalUnassessedDays=baseValue.UnassessedDays,UnitComponents=baseValue.UnitComponents,PositionComponents=emptyPositions?[]:baseValue.PositionComponents,
                     UnitEntries=baseValue.UnitEntries,PositionEntries=emptyPositions?[]:baseValue.PositionEntries,
@@ -980,11 +1315,18 @@ public sealed class ValuationPortfolio
                 ct.ThrowIfCancellationRequested();var contract=declarations[n];
                 if(contract.Id!=Scopes[n].Instrument.Id)throw Error("risk_contract","Declaration ordering must match exact instrument identities.");
                 contract.Time.Require(market.LifecycleAt,market.CalculationAt);
-                var affected=contract.Time.Use!=ValuationTimeDependency.TimeUse.Independent&&market.CalculationAt!=baseMarket!.CalculationAt||
-                    !market.SameDiscounts(baseMarket!,contract.DiscountInputs)||
-                    contract.Volatility.Any(v=>market.Volatility(v)!=baseMarket!.Volatility(v))||
-                    !market.Unchanged(baseMarket!,contract.Dependencies,ct);
-                if(!affected)continue;
+                var timeChanged=contract.Time.Use!=ValuationTimeDependency.TimeUse.Independent&&market.CalculationAt!=baseMarket!.CalculationAt;
+                var discountChanged=!market.SameDiscounts(baseMarket!,contract.DiscountInputs);
+                var volChanged=!contract.Volatility.IsEmpty&&contract.Volatility.Any(v=>market.Volatility(v)!=baseMarket!.Volatility(v));
+                var affected=timeChanged||discountChanged||volChanged||!market.Unchanged(baseMarket!,contract.Dependencies,ct);
+                if(!affected){scratch.ScopeEpoch[n]=0;continue;}
+                if(enableCancellationSkipping&&!timeChanged&&!discountChanged&&!volChanged&&
+                    index!.TrySkipCancelledScope(n,market,baseMarket!,scratch,ct))
+                {
+                    skippedCancellations++;
+                    scratch.ScopeEpoch[n]=0;
+                    continue;
+                }
                 unitArr[n]=EvaluateUnitScope(n,contract,context,false,null,out parts[n],out entries[n],out groups[n],out quantitySwings[n],out reports[n],out unknown[n]);
                 calls++;
             }
@@ -1094,7 +1436,9 @@ public sealed class ValuationPortfolio
         return new(this,market,declarations,System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(results),
             totals.OrderBy(p=>p.Key.Item1).ThenBy(p=>p.Key.Item2.Code,StringComparer.Ordinal)
             .Select(p=>new BookCurrencyValue(p.Key.Item1,p.Key.Item2,p.Value){UnassessedDays=bookUnknown[p.Key]}).ToImmutableArray(),units,calls,applications,session,baseMeasures,context.SideCalculations)
-            {UnitUnassessedDays=System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(unknown),
+            {SkippedCancellations=skippedCancellations,IndexedSideHits=indexedSideHits,
+                BaseSideContexts=baseValue is null?context.SideContexts:null,
+                UnitUnassessedDays=System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(unknown),
                 PositionUnassessedDays=positionUnknown,TotalUnassessedDays=totalUnassessed,
                 UnitComponents=System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsImmutableArray(parts),
                 PositionComponents=positionParts,
