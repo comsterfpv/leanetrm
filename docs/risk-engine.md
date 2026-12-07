@@ -667,16 +667,53 @@ qualified coordinated procedure.
 The interactive and retained consumers include futures, financial and heat-rate
 swaps, qualified PPAs, fixed-volume crude holdings, gas compositions with fixed or
 qualified indexed consideration, the bounded
-[LNG cargo](physical-lng.md), and [listed American futures options](futures-options.md)
+[LNG cargo](physical-lng.md), [listed American and European futures options](futures-options.md),
+and bookable FX Forward / FX Swap hedges (`FxForwardInstrument`,
+`FxSwapInstrument`, D557 on local branch `fx-phase4-worker-regional-hedges`)
 across exact primary and supplemental market revisions. They preserve the distinct native
-valuation measures, including futures execution P&L/open sensitivity and swap PV
-under fixed rate inputs. Options require the explicit tree, calibration and
+valuation measures, including futures execution P&L/open sensitivity, swap PV
+under fixed rate inputs and cross-currency FX hedge PV under independent Base
+and Quote discounting (`MultiCurrencyDefaultDiscounting`, retaining `discountInputs`
+evidence). Options require the explicit tree, calibration and
 held-volatility policies described in their contract. Full futures settlement PV,
-variation-margin transitions and broader option products remain work.
+variation-margin transitions, FX maturity cash settlement and broader option products remain work.
 The generic valuation contract does not imply that every
 instrument type has an implemented pricer or persisted booking adapter. Managed
 checks exercise common instrument PV, nonlinear scenarios and independent
 repricing oracles; these do not establish production capacity.
+
+### FX scenarios, reporting translation and durable FX pinning (D552, D555, D557)
+
+- **Symmetric FX scenarios and reporting translation (D552, merged on `master`, PR #531):**
+  `ConnectedScenario.WithFxShifts` applies immutable `FxShift` perturbations to
+  declared user-supplied FX table rates without mutating the parent scenario.
+  Repricing through the ordinary instrument PV boundary (including
+  `ConnectedFxConvert` curves and `FxForwardInstrument`/`FxSwapInstrument`
+  `FxRateInput` dependencies) yields base/up/down FX Delta and Gamma (`fxRisk`)
+  and optional reporting-currency translation (`reportingFx` /
+  `reportingCurrencyRisk`) with explicit direct or triangulated path receipts.
+  An all-in FX mark has no inferred upstream interest-rate or spot exposure.
+- **Durable `risk.job_fx_tables` worker pinning (D555, local branch `fx-phase4-worker-regional-hedges`, migration `0523`):**
+  Queued portfolio risk jobs pin every D375-visible FX table revision required
+  at admission into private immutable table `risk.job_fx_tables` (owned by
+  `openetrm_security_owner`, forced RLS, zero direct grants to runtime or worker
+  roles) under typed purposes (`reporting_fx_v1`, `custom_curve_fx_v1`, and
+  `instrument_fx_v1` added in `0525`). Admission validates table visibility,
+  currency compatibility, duplicate-path rejection, unversioned `fxSource`
+  uniqueness and `fx_convert` custom-curve coverage via `risk.retain_fx_tables()`,
+  and `risk.guard_run()` enforces multipart equality across parts for
+  `reportingFx`, `fxBumps` and `fxValuation`. Workers load pinned FX tables
+  exclusively through lease-fenced `risk.read_job_fx_tables(job_id, attempt_id, lease_token)`
+  and reproduce interactive results bit-for-bit even after later FX table
+  revisions.
+- **FX Forward/Swap holdings and FX-only sensitivity runs (D557, local branch, migration `0525`):**
+  Scopes containing booked FX hedges require an explicit `fxValuation` table
+  selection (refusing with `fx_table_not_selected` when omitted) and pin that
+  table under `instrument_fx_v1`. Sensitivity requests and durable jobs accept
+  `bumps = []` when `fxBumps` is nonempty (`risk.retain_axes()`), supporting
+  FX-only sensitivity runs without requiring dummy commodity bumps; unknown
+  `fxBumps` currencies fail explicitly with `422`. See
+  [FX curves and reporting-currency P&L](fx-reporting-design.md).
 
 The isolated verification entry point is:
 

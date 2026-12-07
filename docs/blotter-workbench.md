@@ -499,3 +499,25 @@ Side schedules keep their widget while the position/context is unchanged. Rows
 read on beneath the rows already shown, which keep their place. Paging
 calculation inputs leaves the previous page visible and inert until its
 validated replacement arrives, retaining the table’s scroll position.
+
+## Multi-currency reporting and FX hedges (D552, D557)
+
+- **Reporting-currency translation (D552, merged on `master`, PR #531):**
+  `POST /api/trading/workspace` and `POST /api/trading/blotter` accept an
+  optional explicit `reportingFx` selection naming the reporting currency,
+  user-supplied FX table revision and exact direct or triangulated path. Native
+  currency totals stay exact and separate; translated totals appear alongside
+  them with full FX table/path provenance. Pivot aggregation refuses requests
+  that would blend incompatible FX table/path contexts
+  (`blotter_reporting_fx_pivot`), including upfront on an empty workspace.
+- **FX Forward and FX Swap holdings (D557, local branch `fx-phase4-worker-regional-hedges`):**
+  Booked FX hedges appear in the shared Blotter grid and position directory with
+  their base/quote pair, value date(s), signed notional and measure. Valuing FX
+  holdings requires an explicit `fxValuation` FX table selection; when a scope
+  contains FX hedges without `fxValuation`, the backend marks those rows
+  explicitly unavailable (`fx_table_not_selected`) rather than substituting a
+  table. Selecting an FX row opens the read-only FX trade inspector
+  (`web/src/fx-trade-view.ts`, `POST /api/fx/trades/get` / `valuation`) in the
+  Details pane showing each `CurrencyCashSide` leg, independent Base/Quote
+  discounting inputs and collapsed technical audit metadata. See
+  [FX curves and reporting-currency P&L](fx-reporting-design.md).

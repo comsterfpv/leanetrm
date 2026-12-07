@@ -311,7 +311,7 @@ version and relationship tables. Their bounded uses are:
 | Tables in `ref_data` | Current consumer or executable baseline case |
 | --- | --- |
 | `catalogs`, `revisions` | Every exact reference key, draft/seal checks and scoped catalog ownership/sharing |
-| `currencies` | Quote and interest currency links; managed Money rejects cross-currency addition; page-assistant price revisions bind an exact row of a sealed revision |
+| `currencies` | Quote, interest, user-supplied FX table (`market_data.fx_tables`, D552), currency discount default and cross-currency FX hedge (`FxForwardInstrument` / `FxSwapInstrument`, D557) links; managed Money rejects cross-currency addition; page-assistant price revisions bind an exact row of a sealed revision |
 | `dimensions`, `units`, `commodities`, `commodity_units` | Futures lot/quote validation and compatible commodity-unit foreign keys |
 | `unit_conversions` | Capture an explicit multiplicative conversion; write checks reject mismatched endpoint dimensions. Quantity/price conversion consumer validates exact ratios, versions, commodities and bases |
 | `measurement_bases`, `quantity_specifications` | Typed quantity/price multiplication and explicit ratio orientation in scaling curves |
@@ -331,6 +331,8 @@ populated legacy tables or external dependent objects; it never discards retaine
 data. The original published migration stays unchanged. Selected day count,
 compounding and implementation identifiers now live directly on the used
 interest-rate specification, with no default and no imported convention catalog.
+User-supplied FX spot/forward tables were later introduced as market-data objects
+under `market_data.fx_tables` (migration `0520`, D552).
 
 The rate module implements Actual/365 Fixed and simple compounding directly,
 with exact integer-ratio intermediates. The [implementation notes](implementation.md#interest-rate-curves-and-numerical-policy)
@@ -349,7 +351,8 @@ bases and provenance remain mandatory.
 ## Common units and explicit conversions
 
 The synthetic preview's quantity converter consumes project-authored unit and
-conversion rows: Btu (IT), MMBtu (IT), therm (IT), Dth (IT), J/MJ/GJ, kWh/MWh,
+conversion rows: Btu (IT), MMBtu (IT), therm (EC) (`therm_ec`), therm (US)
+(`therm_us`), Dth (IT), J/MJ/GJ, kWh/MWh,
 kW/MW/GW, cubic metres, litres, cubic feet, Mcf/MMcf, US gallons, petroleum barrels,
 kilograms, metric tonnes, pounds, short tons and troy ounces. Mcf and MMcf are
 volume multiples, without inferred gas standard conditions or heating value.
@@ -358,7 +361,12 @@ preview gas definitions explicitly select MMBtu (IT).
 
 Ratios use exact defining constants, not typical fuel-content factors. For example,
 1 MWh = 3.6 GJ, 1 petroleum barrel = 42 US gallons and 1 short ton = 2,000 pounds.
-The exact IT Btu constant is 1,055.05585262 J; therm (US) is a different convention.
+The exact IT Btu constant is 1,055.05585262 J. Under
+[D556](decisions.md#d556--regional-exchange-intake-quote-multipliers-exact-therms-and-dst-power-interval-import)
+(local branch `fx-phase4-worker-regional-hedges`, migration `0524`), regional
+energy conversion distinguishes `therm_ec` (`52753/500000 GJ` = 105.506 MJ, UK
+NBP convention) and `therm_us` (`263701/2500000 GJ` = 105.4804 MJ, US
+convention) explicitly and refuses bare ambiguous `"therm"`.
 Definitions were checked against [NIST SP 811 conversion tables](https://www.nist.gov/pml/special-publication-811/nist-guide-si-appendix-b-conversion-factors/nist-guide-si-appendix-b8)
 and [its exact Btu footnote](https://www.nist.gov/pml/special-publication-811/nist-guide-si-footnotes).
 No external observations or proprietary master catalog are imported.

@@ -502,3 +502,29 @@ price contract, model-step sizing, existing curve-edit authority, retained worke
 receipts and compatibility rules. Publication and deployment are separate steps.
 The [delivery status](plan.md#curve-owned-shock-defaults-d502) distinguishes this
 local increment from merged capabilities and remaining consumer work.
+
+## FX conversion nodes (`fx_convert`, D552 / D555)
+
+Connected FX price conversion (`ConnectedFxConvert`, D552 merged on `master`, PR #531)
+and database-persisted `fx_convert` custom curve nodes (D555 on local branch
+`fx-phase4-worker-regional-hedges`, migration
+[0523_fx_risk_jobs_and_custom_curve_nodes.sql](../db/migrations/0523_fx_risk_jobs_and_custom_curve_nodes.sql))
+convert a price panel explicitly into a target currency and optional target
+quantity unit (`consistent_exact_unit_ratios_v1`) without severing upstream
+commodity or FX graph dependencies:
+
+- **Persisted schema and SQL guards (`0523`):** `market_data.custom_curve_nodes.kind`
+  admits `'fx_convert'`. Trigger `fx_convert_publication`
+  (`market_data.guard_fx_convert_publication()`) validates at publication that
+  the target currency exists in the sealed reference revision, the explicit
+  `fxSource` table code and conversion parameters are well-formed, and
+  same-currency conversions supply no cross-currency FX legs (keeping sync/async
+  unit resolution aligned in `market_data.recipe_price_units()`).
+- **Connected shock propagation and worker pinning:** A commodity quote shock
+  propagates through the `fx_convert` node into the converted output; an
+  `FxShift` on the declared FX table pair propagates into the converted output
+  while keeping commodity quotes fixed. Durable `risk.jobs` pin every
+  D375-visible FX table referenced by a recipe's `fx_convert` nodes under
+  `custom_curve_fx_v1` in `risk.job_fx_tables` and validate unversioned
+  `fxSource` code uniqueness at admission. See
+  [FX curves and reporting-currency P&L](fx-reporting-design.md).

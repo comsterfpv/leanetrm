@@ -14,7 +14,7 @@ migration `0525`) are **implemented on local branch
 [D509](decisions.md#d509--initial-fx-development-scope) records the initial
 scope; [D511](decisions.md#d511--fx-first-delivery-contracts) selects the CIP
 curve and P&L contracts; and
-[D510](decisions.md#d510--original-and-restated-native-pnl-contexts) covers
+[D510](decisions.md#d510--original-and-restated-native-pl-contexts) covers
 independent endpoint cutoffs.
 
 Implemented (merged on `master` via PR #531, plus local branch `fx-phase4-worker-regional-hedges`):

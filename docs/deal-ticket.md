@@ -1022,3 +1022,29 @@ fixed consideration. Each is visible and editable. Existing valid terms and
 explicit clears survive refreshes; imports and pricing still require explicit
 terms. A selected curve is filtered by coverage and units; the current picker
 does not impose an additional location whitelist.
+
+## FX Forward and FX Swap ticket (D557)
+
+Implemented on local branch `fx-phase4-worker-regional-hedges` (pending review,
+merge and deployment; migration `0525`). **New trade** offers **FX forward / FX
+swap** (`web/src/fx-trade-view.ts`) backed by `POST /api/fx/trades/{catalog,preview,book,status,get,valuation}`:
+
+- Choose **FX Forward** (2 `CurrencyCashSide` legs: near base and quote on one
+  contractual `UtcPaymentDay` value date) or **FX Swap** (4 `CurrencyCashSide`
+  legs: near base/quote and far base/quote on two distinct value dates, with
+  explicit far base notional or exact `FarBaseRatioNum`/`FarBaseRatioDen` checked
+  for consistency).
+- Currency pairs, buy/sell direction, trade date, book, legal entity, counterparty
+  and optional user-supplied FX valuation table (`fxValuation`) come from the
+  authorized catalog with zero silent defaults. Preview computes backend leg PVs,
+  discounted currency breakdown, implied forward rate and exact `discountInputs`
+  receipts.
+- Booking persists under `trading_ledger.fx_trade_revisions` (D542 official view
+  `trading.fx_trade_revisions`), deduplicates identical economic terms atomically
+  across books under D417/D516 (`instrument_id` shared, distinct per-trade
+  `binding_id`), retains idempotent D238 command status (`POST /api/fx/trades/status`),
+  and reopens read-only in the Blotter Details pane with dynamic profile-timezone
+  booking timestamps and collapsed technical audit details. Amendments, close-out
+  drafts and maturity cash-settlement lifecycle remain separate future work. See
+  [FX curves and reporting-currency P&L](fx-reporting-design.md) and
+  [cross-currency sided instruments](instrument-contracts.md#cross-currency-sided-instruments-and-fx-hedges-d557).

@@ -14089,7 +14089,7 @@ job-level pin; allowing silent FX table inference for cross-currency
 
 Implemented on local branch `fx-phase4-worker-regional-hedges` (pending review;
 not merged or deployed). Extends merged [D553](#d553--positive-quote-multipliers-across-regional-commodity-modules-captured-iana-dst-gas-day-clocks-and-multi-currency-display-hygiene)
-and [D527](#d527--persisted-exchange-intake-atomic-native-observation-promotion-and-clearing-statement-reconciliation)
+and [D527](#d527--persisted-exchange-settlement-and-clearing-statement-intake-reviewed-native-observation-promotion-and-shared-table-workspace)
 for Canadian (AECO) and European (UK NBP, TTF, EEX, EPEX SPOT) market intake.
 
 - **Positive `quote_multiplier` & exact therm units (`0524_regional_exchange_intake_multipliers.sql`).**
