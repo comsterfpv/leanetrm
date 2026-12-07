@@ -133,19 +133,26 @@ bumps and stress layers (`a` level `vegaLevel`, `b` slope/skew `vegaSlope`, `c`
 curvature `vegaCurvature`), enforcing model-aware collinearity
 (`vol_surface_shock_collinear`), parameter validation (`vol_model_param`) and
 fitted-slice requirements (`vol_model_param_unfitted`) at both admission and
-worker replay while isolating unit repricing per slice. On the local integration under review
-([D537](decisions.md#d537--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a),
-Increment 8 Slice 8A, migration `0489_curve_volatility_term_structures.sql`;
-pending review, merge and deployment), portfolio Risk additionally exposes
+worker replay while isolating unit repricing per slice. Under
+[D537](decisions.md#d537--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a)
+(merged on `master`, Increment 8 Slice 8A, migration `0489_curve_volatility_term_structures.sql`;
+not yet deployed), portfolio Risk additionally exposes
 first-class `curveVolTargets` (whole-curve parallel and `YYYY-MM` monthly-bucket
 vegas and stresses with dated shock defaults), opt-in ATM (`k = 0`) listed-surface
 bindings (`listed_surface_atm_v1`) pinned across worker replay via
 `PortfolioVolatilityMarket` and `risk.job_curve_vol_bindings`, unified curve
 marks for HRCOs, and Joint Risk volatility derivative axes (`Vega`, `Volga`,
-`Vanna`, `Cross-volga`) plus named `surfaceVolatility` scenarios. Correlation
-shocks, SVI / arbitrage checks (Increment 6), OTC off-anchor interpolation
-(Increment 7), and extrinsic gas storage / thermal tolling `Side` pricers
-(Increment 8 Slices 8B–8C) remain planned work in D512
+`Vanna`, `Cross-volga`) plus named `surfaceVolatility` scenarios. On branch
+`vol-surface-svi-arbitrage`
+([D558](decisions.md#d558--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6),
+Increment 6, migration `0524_vol_surface_svi_and_arbitrage.sql`; pending
+review, merge and deployment), portfolio Risk additionally supports Gatheral
+Raw SVI (`smile_svi_raw_v1`) five-parameter shocks (`a`, `b`, `rho`, `m`,
+`sigma`) in sensitivity and joint derivative risk and enforces clean arbitrage
+receipts on `refuse`-policy bound surfaces across admission, pricing reads and
+worker replay. Correlation shocks, OTC off-anchor interpolation (Increment 7),
+and extrinsic gas storage / thermal tolling `Side` pricers (Increment 8 Slices
+8B–8C) remain planned work in D512
 ([design](superpowers/specs/2026-12-01-vol-surface-market-objects-design.md)).
 A future valuation regime needs a typed, versioned contract and a
 consuming model. Date rolls need explicit lifecycle semantics; they cannot be

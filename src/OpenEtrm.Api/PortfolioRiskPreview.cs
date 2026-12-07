@@ -253,11 +253,12 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         var shockStates=await VolSurfaceShockDefaultStore.ReadActive(connection,catalog,contextId,asOf,owners,ct);
         var shocksByDef=shockStates.ToDictionary(s=>(s.Owner.DefinitionId,s.Owner.Version),s=>s.Selected);
         var rawDefs=await LifecycleNative.Read(connection,"SELECT security.read_vol_surface_definitions($1,$2::uuid)::text",ct,catalog,contextId);
-        var defsByKey=new Dictionary<(Guid Id,int Version),(string Code,string Name,string? TransportWingRule)>();
+        var defsByKey=new Dictionary<(Guid Id,int Version),(string Code,string Name,string? TransportWingRule,string? ArbitragePolicy)>();
         foreach(var item in rawDefs.EnumerateArray())
             if(item.Text("state")=="published")
                 defsByKey[(item.Id("id"),item.GetProperty("version").GetInt32())]=(item.Text("code"),item.Text("name"),
-                    item.TryGetProperty("transportWingRule",out var rule)&&rule.ValueKind==JsonValueKind.String?rule.GetString():null);
+                    item.TryGetProperty("transportWingRule",out var rule)&&rule.ValueKind==JsonValueKind.String?rule.GetString():null,
+                    item.TryGetProperty("arbitragePolicy",out var arbPol)&&arbPol.ValueKind==JsonValueKind.String?arbPol.GetString():null);
         var allVolInputs=portfolio.Markets.SelectMany(m=>m.Connected.UnitContracts).SelectMany(c=>c.Volatility)
             .Where(v=>v.SurfaceId is not null).ToArray();
         var activeCounts=allVolInputs.GroupBy(v=>v.SurfaceId!.Value).ToDictionary(g=>g.Key,g=>g.Count());
@@ -282,6 +283,9 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
             }).ToArray());
         var surfaceBound=portfolio.Policy.FuturesOptions?.ScenarioPolicy==FuturesOptionPricing.SurfaceBoundScenarioPolicy;
         var heldOptionProducts=surfaceBound?[]:HeldOptionProducts(portfolio);
+        static object? FormatSmileParameters(string modelId,SmileParameters? p)=>p is null?null:modelId==VolModels.SviRaw
+            ?new{a=p.A.ToString(),b=p.B.ToString(),rho=p.Rho?.ToString(),m=p.M?.ToString(),sigma=p.Sigma?.ToString()}
+            :new{a=p.A.ToString(),b=p.B.ToString(),c=p.C?.ToString()};
         return [..portfolio.VolSurfaceBindings
             .Where(pin=>surfaceBound||!heldOptionProducts.Contains(pin.Product))
             .Select(pin=>
@@ -308,7 +312,7 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
                     status,
                     fitted=status=="fitted",
                     activeSeriesCount=row.Count,
-                    parameters=parameters is { } p?new{a=p.A.ToString(),b=p.B.ToString(),c=p.C.ToString()}:null,
+                    parameters=FormatSmileParameters(pin.Model,parameters),
                     target=sliceTarget.Request
                 };
             }).ToArray();
@@ -340,6 +344,8 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
                 definitionCode=def.Code??pin.Product.Code,
                 definitionName=def.Name??pin.Product.Code,
                 transportWingRule=def.TransportWingRule,
+                arbitragePolicy=def.ArbitragePolicy,
+                arbitrage=boundSurface?.Result.Arbitrage is {} arb?new{policy=arb.Policy,status=arb.Status,violationCount=arb.ViolationCount}:null,
                 model=pin.Model,
                 solverPolicy=pin.SolverPolicy,
                 activeSeriesCount=activeCounts.GetValueOrDefault(pin.SurfaceRevisionId),

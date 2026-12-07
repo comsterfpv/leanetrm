@@ -3709,10 +3709,9 @@ curves that have none. Related increments and remaining scope:
      same-scope `absolute` vs level-parameter collinearity refusal
      (`vol_surface_shock_collinear`), and `FuturesOptionInstrument` remaining
      surface-unaware.
-   - **Increment 8, Slice 8A (implemented on the local integration under review,
+   - **Increment 8, Slice 8A (merged on `master`,
      [D537](decisions.md#d537--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a),
-     migration `0489_curve_volatility_term_structures.sql`; pending review,
-     merge and deployment):** first-class curve volatility term structures with
+     migration `0489_curve_volatility_term_structures.sql`; not yet deployed):** first-class curve volatility term structures with
      dated shock defaults (`market_data.curve_vol_shock_defaults`),
      whole-curve and exact `YYYY-MM` monthly-bucket vegas and stresses, explicit
      opt-in curve-to-surface ATM (`k = 0`) bindings
@@ -3723,9 +3722,20 @@ curves that have none. Related increments and remaining scope:
      `risk.job_curve_vol_bindings`, `risk.read_job_curve_vol_bindings`), Joint
      Risk volatility derivative axes (`Vega`, `Volga`, `Vanna`, `Cross-volga`)
      and named `surfaceVolatility` scenarios, and presentation-only Workbench UI.
-   - **Increments 6–7 & Increment 8 Slices 8B–8C (planned):**
-     - **Increment 6:** SVI with discrete and continuous butterfly checks and
-       same-underlying calendar checks.
+   - **Increment 6 (implemented on branch `vol-surface-svi-arbitrage`,
+     [D558](decisions.md#d558--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6),
+     migration `0524_vol_surface_svi_and_arbitrage.sql`; pending review, merge
+     and deployment):** Gatheral Raw SVI volatility smile model
+     (`smile_svi_raw_v1`) in pure `LatticeDecimal` with five model-declared
+     shockable parameters (`a`, `b`, `rho`, `m`, `sigma`), fitted-range
+     Quick-Delta root solving with ambiguity detection (`vol_axis_ambiguous_root`),
+     and explicit nullable `arbitrage_policy` (`report` | `refuse`, required on
+     Raw SVI with zero backfill on pre-0524 quadratic definitions) enforcing
+     discrete strike monotonicity/butterfly, European OTM parity and continuous
+     Gatheral `g(k)` / Roger Lee wing bounds (European only), and strictly
+     same-underlying calendar monotonicity across fit, persistence, bound
+     pricing reads, worker replay and Workbench UI.
+   - **Increment 7 & Increment 8 Slices 8B–8C (planned):**
      - **Increment 7:** over-the-counter off-anchor strike interpolation and
        same-underlying time interpolation.
      - **Increment 8, Slice 8B — Extrinsic commercial gas storage (deferred

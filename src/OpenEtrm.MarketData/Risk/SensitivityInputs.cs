@@ -12,6 +12,10 @@ public sealed record ScenarioFactorUnit(string Dimension,PriceUnit? Price)
     public static ScenarioFactorUnit RelativeVolatility{get;}=new("relative_annualized_volatility",null);
     public static ScenarioFactorUnit VolatilitySlope{get;}=new("annualized_decimal_volatility_per_log_moneyness",null);
     public static ScenarioFactorUnit VolatilityCurvature{get;}=new("annualized_decimal_volatility_per_log_moneyness_sq",null);
+    public static ScenarioFactorUnit TotalVariance{get;}=new("total_variance",null);
+    public static ScenarioFactorUnit TotalVarianceSlope{get;}=new("total_variance_per_log_moneyness",null);
+    public static ScenarioFactorUnit VolatilitySkewRotation{get;}=new("dimensionless_skew_rotation",null);
+    public static ScenarioFactorUnit LogMoneyness{get;}=new("log_moneyness",null);
 }
 internal readonly record struct SensitivityCoordinate(string Family,int Node,Guid Input,CurveKey? Curve=null);
 

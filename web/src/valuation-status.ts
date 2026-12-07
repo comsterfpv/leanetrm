@@ -2,7 +2,7 @@
 // those are and why; a status it has not defined is refused rather than shown as a value.
 export type ValuationReason='discount_coverage'|'discount_curve'|'option_settlement_missing'|'option_expired'|'option_underlying_missing'|'option_calibration_nonconvergent'|'option_settlement_below_intrinsic'|'option_settlement_above_bound'|'option_calibration_fallback_undeclared'|'source_expired'|'missing_observation'|'index_fixing_missing'|'delivery_mark_final_settlement'|'other_definition_versions'|'unpriced_delivery'|'needs_rebooking'|'gas_delivery_lifecycle'|'gas_market_context'|'gas_imbalance_transfer'|'swing_conflict'|'swing_determination'|'swing_model_scope'|'swing_numerical_scope'|'exercise_marks'|'exercise_determination'|'exercise_conflict'|'exercise_model_scope'|'holder_choice_inputs'|'physical_gas_risk_unavailable'|'gas_custody_acceptance_window'|'gas_custody_reconciliation'|'gas_park_loan_reconciliation'|'gas_balance_fee_advance_window'|'crude_delivery_lifecycle'|'crude_lifecycle'|'crude_market_context'|'lng_delivery_lifecycle'|'lng_market_context'|
  'financial_state_unavailable'|'financial_state_future'|'rights_mark_required'|'rights_mark_future'|'rights_mark_corrected'|'expiry_transition_required'|'gas_transport_financial_unpriced'|'heat_rate_call_marks'|'heat_rate_call_exercise'|'spread_option_inputs'|'gas_storage_market_context'|'gas_storage_plan'|'gas_storage_started'|'gas_storage_ratchet'|'gas_storage_inventory'|'gas_storage_terminal'|'gas_storage_direction'|'market_inputs_missing'|
- 'vol_surface_binding_missing'|'vol_surface_missing'|'vol_surface_slice_missing'|'vol_surface_slice_ambiguous'|'vol_surface_atm_unfitted'|'vol_surface_atm_nonpositive'|'vol_surface_stale';
+ 'vol_surface_binding_missing'|'vol_surface_missing'|'vol_surface_slice_missing'|'vol_surface_slice_ambiguous'|'vol_surface_atm_unfitted'|'vol_surface_atm_nonpositive'|'vol_surface_stale'|'vol_surface_arbitrage_refused';
 const atmSurfaceReasons:Readonly<Partial<Record<ValuationReason,string>>>={
  vol_surface_binding_missing:'No certified listed-option surface binding is active for the bound curve',
  vol_surface_missing:'No fitted listed-option volatility surface exists at this close',
@@ -11,6 +11,7 @@ const atmSurfaceReasons:Readonly<Partial<Record<ValuationReason,string>>>={
  vol_surface_atm_unfitted:'A required delivery-month slice on the bound option surface is not fitted',
  vol_surface_atm_nonpositive:'The bound option surface evaluates to a non-positive ATM volatility',
  vol_surface_stale:'The bound option surface inputs were revised after it was fitted',
+ vol_surface_arbitrage_refused:'The bound option surface failed static-arbitrage checks under its refuse policy',
 };
 // An expired source is a future's own contract, awaiting settlement, but for a swap an input of the
 // composite or custom curve it is projected from. A PPA booked under other reference or definition

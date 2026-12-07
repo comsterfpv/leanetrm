@@ -4007,3 +4007,18 @@ distinct from primitive inputs. Yield scenarios add the same decimal annual rate
 to every tenor of an exact declared curve before ordinary Instrument/Side PV.
 Rate conventions and original observation evidence remain intact; dependency
 declarations select affected work rather than assigning exposure.
+
+
+### Raw SVI smile model and static-arbitrage policy boundary (D558)
+
+Implemented on branch `vol-surface-svi-arbitrage` (pending review, merge and
+deployment), [volatility surfaces](vol-surfaces.md#raw-svi-volatility-smile-model-and-static-arbitrage-checks-d558)
+extend `IVolModel` with the Gatheral Raw SVI total-variance smile
+(`smile_svi_raw_v1`, pure `LatticeDecimal` calibration and five shockable model
+parameters `a`, `b`, `rho`, `m`, `sigma`) and add explicit nullable
+`arbitrage_policy` (`report` or `refuse`, required on Raw SVI, zero backfill on
+pre-0524 quadratic definitions). Discrete listed-strike monotonicity/convexity,
+European OTM put-call-parity and continuous Gatheral `g(k)` / Roger Lee wing
+checks (never applied to American CRR), and strictly same-underlying calendar
+monotonicity (preserving seasonal futures curves) execute in the managed
+backend and are enforced through SQL admission, pricing reads and worker replay.

@@ -334,15 +334,35 @@ SELECT row_to_json(q)::text FROM ref_data.futures_option_products p JOIN ref_dat
     internal static string Encode(VolSurfaceResult surface)=>JsonSerializer.Serialize(surface,Json);
     internal static VolSurfaceResult DecodeContent(JsonNode content)
     {
+        VolSurfaceResult result;
         try
         {
-            return content.Deserialize<VolSurfaceResult>(ProjectionJson)
+            result = content.Deserialize<VolSurfaceResult>(ProjectionJson)
                 ?? throw new MarketDataException("vol_surface_stale", "Stored volatility surface content is empty.");
         }
         catch (JsonException error)
         {
             throw new MarketDataException("vol_surface_stale", "Stored volatility surface content is incomplete or malformed.", error);
         }
+        var model = VolModels.Require(result.ModelId);
+        foreach (var expiry in result.Expiries)
+        {
+            if (expiry.Status == "fitted" || expiry.Parameters is not null)
+            {
+                if (expiry.Parameters is null || !model.HasValidParameters(expiry.Parameters))
+                    throw new MarketDataException("vol_surface_stale", "Stored volatility surface slice has incomplete or invalid model parameters.");
+                if (model.RequiresYearFraction && (expiry.YearFraction is not { } yf || yf.CompareTo(LatticeDecimal.Parse("0")) <= 0))
+                    throw new MarketDataException("vol_surface_stale", "Stored volatility surface slice lacks a positive year fraction.");
+            }
+        }
+        if (result.Arbitrage is { } arb)
+        {
+            if (arb.Violations.IsDefault || arb.ViolationCount != arb.Violations.Length ||
+                (arb.Status == VolSurfaceArbitrage.CleanStatus && arb.Violations.Length > 0) ||
+                (arb.Status == VolSurfaceArbitrage.ViolationsReportedStatus && arb.Violations.Length == 0))
+                throw new MarketDataException("vol_surface_stale", "Stored volatility surface arbitrage receipt is inconsistent.");
+        }
+        return result;
     }
     private static VolSurfaceResult? DecodeProjectionInputs(JsonNode? content)
     {
@@ -532,9 +552,10 @@ SELECT row_to_json(q)::text FROM ref_data.futures_option_products p JOIN ref_dat
         }
         var defNode=pinnedDef["definition"]!.AsObject();
         var shockNode=pinnedDef["shockDefault"]!.AsObject();
+        var arbitragePolicy=defNode["arbitragePolicy"]?.GetValue<string>();
         var surfaceDefRef=new SurfaceDefinitionRef(defNode["id"]!.GetValue<Guid>(),defNode["version"]!.GetValue<int>(),
             defNode["code"]!.GetValue<string>(),defNode["name"]!.GetValue<string>(),
-            defNode["transportWingRule"]?.GetValue<string>());
+            defNode["transportWingRule"]?.GetValue<string>(),arbitragePolicy);
         var shockDefaultRef=new SurfaceShockDefaultRef(shockNode["revisionId"]!.GetValue<Guid>(),shockNode["revision"]!.GetValue<int>(),
             shockNode["basis"]!.GetValue<string>(),ExactDecimal.Parse(shockNode["amount"]!.GetValue<string>()));
         if(defNode["model"]?.GetValue<string>()!=model.Id||defNode["solverPolicy"]?.GetValue<string>()!=request["solverPolicy"]?.GetValue<string>())
@@ -559,8 +580,11 @@ SELECT row_to_json(q)::text FROM ref_data.futures_option_products p JOIN ref_dat
         var context=PinnedContext.Exact((await new KnowledgeResolver(catalog).Read(connection,frame.ContextId!.Value,ct)).Context);
         var snapshot=MarketSnapshotBinding.Bind(data.Snapshot(frame),frame.ContextId.Value,SchedulePreview.ParseAt(context.KnownAt));
         var elapsed=Stopwatch.StartNew();
-        var fitted=await VolSurfaceFit.Compute(connection,database,data,frame,snapshot,product["code"]!.GetValue<string>(),model,ct);
+        var fitted=await VolSurfaceFit.Compute(connection,database,data,frame,snapshot,product["code"]!.GetValue<string>(),model,ct,arbitragePolicy);
         elapsed.Stop();
+        if(arbitragePolicy==VolArbitragePolicies.Refuse&&
+            fitted.Result.Arbitrage is not { Policy: VolArbitragePolicies.Refuse, Status: VolSurfaceArbitrage.CleanStatus, ViolationCount: 0, Violations: { IsDefault: false, IsEmpty: true } })
+            throw new MarketDataException("vol_surface_arbitrage_refused",VolSurfaceDefinitionStore.Refusal("vol_surface_arbitrage_refused"));
         var analysing=Stopwatch.StartNew();
         var analysed=await OptionSurfaceAnalytics.Attach(connection,database,data,frame,snapshot,context,fitted,plan,ct);
         analysing.Stop();
@@ -584,6 +608,7 @@ SELECT row_to_json(q)::text FROM ref_data.futures_option_products p JOIN ref_dat
 
     // The deterministic refusals a fit job's completion can meet: each fails the job with its own code instead of being retried.
     internal static bool Refusal(string code)=>code is "vol_surface_nondeterministic" or "vol_surface_input" or "vol_surface_product" or "vol_model_unknown"
+        or "vol_arbitrage_policy_required" or "vol_surface_arbitrage_refused"
         or "historical_read_only" or "risk_job_input" or "risk_result_limit" or "risk_settings_receipt"
         or "vol_surface_definition_required" or "vol_surface_definition_source" or "vol_surface_definition_mismatch" or "vol_surface_definition_denied"
         or "vol_surface_shock_default_source" or "vol_surface_shock_default_context" or "vol_surface_shock_default_stale" or "vol_surface_shock_default_mismatch";

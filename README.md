@@ -856,13 +856,19 @@ not yet deployed), and per-slice parallel shocks plus model-parameter (`a`, `b`,
 not yet deployed). First-class curve volatility term structures, opt-in ATM
 (`k = 0`) curve-to-surface bindings, HRCO unified curve marks, lifted
 portfolio-wide pinning, and Joint Risk volatility axes / `surfaceVolatility`
-scenarios (Increment 8 Slice 8A) are implemented on the local integration under review
+scenarios (Increment 8 Slice 8A) are merged on `master`
 ([D537](docs/decisions.md#d537--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a),
-pending review, merge and deployment). SVI/arbitrage checks (Increment 6), OTC
-off-anchor strike/time interpolation (Increment 7), extrinsic gas storage and
-thermal tolling `Side` pricers (Increment 8 Slices 8B–8C), and fuller vomma,
-skew-slope, correlation and rate effects in P&L explain remain planned
-increments in [D512](docs/decisions.md#d512--volatility-surfaces-as-priced-market-objects).
+not yet deployed). Gatheral Raw SVI smiles (`smile_svi_raw_v1`, five shockable
+parameters) and explicit static-arbitrage check policies (`report` | `refuse`:
+discrete strike monotonicity/butterfly, European OTM parity and continuous
+`g(k)` / Roger Lee wing checks, and same-underlying calendar monotonicity)
+(Increment 6) are implemented on branch `vol-surface-svi-arbitrage`
+([D558](docs/decisions.md#d558--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6),
+pending review, merge and deployment). OTC off-anchor strike/time interpolation
+(Increment 7), extrinsic gas storage and thermal tolling `Side` pricers
+(Increment 8 Slices 8B–8C), and fuller vomma, skew-slope, correlation and rate
+effects in P&L explain remain planned increments in
+[D512](docs/decisions.md#d512--volatility-surfaces-as-priced-market-objects).
 See [currency scope](docs/currency-and-price-units.md),
 [volatility surfaces](docs/vol-surfaces.md) and
 [P&L scope](docs/trading-pnl.md#current-explain-and-volatility-policy).

@@ -14032,6 +14032,7 @@ F4 owns replacement freight totals and adjustment bridges; F5/F11 own consolidat
 human/assistant workflows. F7–F10 own AP/accruals, financial recognition, journals
 and close. F3 costs and evidence repair establish no book-completeness or
 production-accounting qualification.
+
 ## D545 — Desk perspectives (Phase 1)
 
 Status: decided by the owner (2026-12-06); Phase 1 implemented in this revision;
@@ -14204,3 +14205,115 @@ compo payoffs, and market-data vendor interfaces.
   named under D556.
 - This decision designs and implements none of them. Each needs its design, a
   named consumer and independent oracles before implementation.
+
+## D558 — Raw SVI volatility smile model and explicit static-arbitrage check policies (Increment 6)
+
+Implemented on branch `vol-surface-svi-arbitrage` (Increment 6 of
+[D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects),
+migration `0524_vol_surface_svi_and_arbitrage.sql`; pending review, merge and
+deployment). Adds the Gatheral Raw SVI volatility smile parameterization
+(`smile_svi_raw_v1`) and explicit, opt-in static-arbitrage check policies
+(`report` or `refuse`) across surface definitions, fitting, bound option
+valuation, curve-to-surface ATM (`k = 0`) bindings, portfolio Risk, worker
+replay, and the Workbench UI.
+
+Decision:
+
+- **Raw SVI smile parameterization (`smile_svi_raw_v1`).** Total implied
+  variance on each fitted expiry slice is
+  `w(k) = a + b · (ρ · (k − m) + sqrt((k − m)² + σ²))` with
+  `σ̂(k) = sqrt(w(k) / T)` evaluated purely in exact 30-place half-even
+  `LatticeDecimal` (`VolModel.cs`, zero `double` or external numerical library).
+  Domain constraints are enforced explicitly: `b ≥ 0`, `|ρ| < 1`, `σ > 0`,
+  `a + b · σ · sqrt(1 − ρ²) > 0`, and `T > 0`. Fitting solves the
+  quasi-explicit Zeliade/Gatheral inner problem (`a`, `b`, `ρ`) over a
+  deterministic `(m, σ)` grid (including flat-smile boundary `b = 0` and
+  linearized boundary candidates) followed by bounded deterministic
+  Gauss–Newton refinement in `LatticeDecimal`, weighted in volatility space so
+  residuals match market volatility observations. ATM forward (`k = 0`)
+  evaluation for curve-to-surface bindings (`listed_surface_atm_v1`) and
+  sticky-moneyness transport (`sticky_moneyness_model_v1`) work through the
+  same `IVolModel` boundary (`Evaluate(k, yearFraction, parameters)`).
+- **Five model-declared shockable parameters (`IVolModel.Parameters`).** Raw
+  SVI declares `a` (`vegaSviA`, total-variance level), `b` (`vegaSviB`, wing
+  slope), `rho` (`vegaSviRho`, orientation / skew), `m` (`vegaSviM`, horizontal
+  translation), and `sigma` (`vegaSviSigma`, ATM smoothness) with explicit
+  parameter bounds, exact unit descriptors and half-nominal-double central
+  difference sizing in both sensitivity and joint derivative risk. Unlike
+  quadratic level `a`, Raw SVI's `a` shifts total variance `w(k)` non-uniformly
+  in `σ̂(k) = sqrt(w(k) / T)`, so `a` has no false collinearity with parallel
+  `absolute` annualized volatility bumps.
+- **Explicit nullable `arbitrage_policy` with zero synthetic backfill.**
+  Migration `0524_vol_surface_svi_and_arbitrage.sql` adds nullable
+  `arbitrage_policy text CHECK (arbitrage_policy IN ('report', 'refuse'))` to
+  `market_data.vol_surface_definition_versions` and
+  `market_data.vol_surface_definition_commands` with zero backfill on pre-0524
+  quadratic definitions. `smile_svi_raw_v1` definitions require an explicit
+  `arbitragePolicy` (`report` or `refuse`); omitting it refuses with
+  `vol_arbitrage_policy_required` across domain, API and SQL. Pre-0524
+  quadratic definitions retain `arbitrage_policy = NULL` (no check run) while
+  new quadratic definitions may also explicitly opt into `report` or `refuse`;
+  pre-0524 D238 save request digests remain byte-identical when
+  `arbitragePolicy` is omitted.
+- **Discrete, continuous and same-underlying calendar checks
+  (`VolSurfaceArbitrage`).** Every surface fitted under `report` or `refuse`
+  retains a structured `arbitrage` receipt (`policy`, `status`,
+  `violationCount`, `violations[]`, and `checkedSliceCount`):
+  - *Discrete listed-strike checks (American and European):* call and put
+    vertical spread monotonicity and non-uniform butterfly convexity across
+    listed settled strikes (`discrete_call_monotonicity`,
+    `discrete_put_monotonicity`, `discrete_call_butterfly`,
+    `discrete_put_butterfly`).
+  - *Discrete European OTM call-strip parity checks (European Black-76 only,
+    never applied to American CRR):* reconstructs the European call strip via
+    put-call parity across OTM strikes and checks both straddling monotonicity
+    (`discrete_european_otm_monotonicity`) and butterfly convexity
+    (`discrete_european_otm_butterfly`).
+  - *Continuous smooth-smile checks (European smooth parameterizations only,
+    skipped on American CRR):* Gatheral butterfly density
+    `g(k) = (1 − k·w′/(2w))² − (w′²/4)·(1/w + 1/4) + w″/2 ≥ 0` over an explicit
+    deterministic log-moneyness grid (`continuous_butterfly_density`) and the
+    Raw SVI Roger Lee asymptotic wing bound `b·(1 + |ρ|) ≤ 2`
+    (`continuous_svi_wing_bound`).
+  - *Same-underlying calendar monotonicity (serial / weekly options only):*
+    checks discrete listed-option monotonicity (`discrete_calendar`) and
+    continuous total variance `w(k, T₂) ≥ w(k, T₁)` (`continuous_calendar`)
+    strictly across slices sharing one exact underlying futures contract
+    (`underlyingCode`), spanning intermediate gap expiries and missing
+    intermediate strikes. Distinct delivery-month underlyings are never
+    compared for calendar arbitrage so commodity seasonality is preserved.
+- **End-to-end `refuse` enforcement (fit, persistence, reads and worker
+  replay).** Under `arbitragePolicy = 'refuse'`, any violation fails the fit
+  deterministically with `vol_surface_arbitrage_refused` and records no surface
+  revision. Both SQL persistence (`trading.record_vol_surface_revision`,
+  `risk.finish_vol_surface_fit`) and every pricing/worker read
+  (`security.read_bound_vol_surface`, `VolSurfaceBindingStore.ResolveBoundSurface`,
+  `FuturesOptionPricing.PrepareFromSurface`,
+  `CurveVolatilityTermStructures.ResolveAtmVolatility`,
+  `risk.retain_vol_surfaces`, `risk.read_job_vol_surfaces`) independently verify
+  that a `refuse`-policy surface carries `policy = 'refuse'`, `status = 'clean'`,
+  numeric `violationCount = 0`, AND an empty `violations` array `[]`, refusing
+  `vol_surface_arbitrage_refused` on any violation, omission or forged receipt.
+- **Quick-Delta projection for general smile models (`SurfaceAxes`).** Quick
+  Delta projection on `smile_svi_raw_v1` uses a deterministic fitted-range
+  `[k_min, k_max]` probe scan (uniform subintervals plus grid strikes and SVI
+  `m`/vertex landmarks) with `LatticeDecimal` bisection and explicit multi-root
+  ambiguity refusal (`vol_axis_ambiguous_root`) rather than unbounded
+  extrapolation or silent root picking.
+- **Upgrade path (D541).** Migration `0524_vol_surface_svi_and_arbitrage.sql`
+  upgrades directly from `0523` with predecessor-hash/fingerprint guards across
+  all twelve patched SQL functions, adds zero `xid8` columns, fabricates zero
+  definitions or policies, and preserves all pre-0524 definitions and surfaces
+  unchanged.
+
+Rejected: Silent default `arbitragePolicy` on `smile_svi_raw_v1`; applying
+European put-call parity or continuous `g(k)` density checks to American CRR
+settlements; comparing total variance across distinct delivery-month
+underlyings; floating-point `double` calibration or third-party numerical
+solvers; marking Raw SVI `a` collinear with parallel `absolute` volatility
+bumps; silently picking one root when Quick Delta is non-monotonic.
+
+Remaining limitations: Increment 7 (OTC off-anchor strike and same-underlying
+time interpolation), Increment 8 Slices 8B–8C (extrinsic gas storage and
+thermal tolling `Side` pricers), SABR/local/stochastic volatility models, and
+hosted production deployment remain separate work.
