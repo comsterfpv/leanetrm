@@ -136,7 +136,7 @@ The default arrangement, top to bottom:
 - The summary strip replaces the large tiles. It shows the same backend
   figures with the same rules (separate currencies, swap PV and futures P&L
   never added, pending/unavailable flagged with reason). On pending PR #542
-  ([D558](iso-ftr-obligations.md)), booked ISO FTR/CRR/TCR/TCC obligations appear
+  ([D559](iso-ftr-obligations.md)), booked ISO FTR/CRR/TCR/TCC obligations appear
   with the `FTR` badge, display their own exact currency total in the
   `ISO FTR/CRR PV` summary strip tile (never added to swap PV or futures P&L),
   open a docked FTR detail pane (`Target allocation PV`, `Acquisition cost PV`,

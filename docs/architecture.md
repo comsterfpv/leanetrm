@@ -1,5 +1,13 @@
 # Architecture and domain contracts
 
+The [feature evidence pilot](feature-evidence.md), implemented on this branch
+pending merge, records shared frontend acceptance flows against newly owned
+synthetic API/database/browser resources. It adds no product UI or alternative
+business operation. Videos carry source identity and supplement correctness
+checks; a pull request that changes `web/src/` links one or states why none
+applies. Remote PR follow-up has an explicit single-writer handoff and requires
+verified Cloud repository/CI access; no autonomous merge or deployment is added.
+
 D524 and D525 (merged on master in PR #469) add worker-specific lifecycle
 polling and an authorized [end-of-day status view](end-of-day.md). Calendar-aware
 close status and visible enrolled processing remain separate from financial sign-off.
@@ -54,7 +62,7 @@ ERCOT single SPP), unit-basis-aware auction clearing normalization, and two
 presentation-only screens (**ISO markets & nodes** and **ISO LMPs & auctions**);
 see [ISO market topology and LMPs](iso-topology-and-lmp.md).
 
-D558, implemented on pending PR #542 (branch `iso-slice-2-ftr-obligations`,
+D559, implemented on pending PR #542 (branch `iso-slice-2-ftr-obligations`,
 migration `0524_iso_ftr_obligations.sql`, pending review, merge and deployment), implements
 Slice 2: FTR/CRR/TCR/TCC obligation trades (`IsoTransmissionRightInstrument`
 composing reusable `IsoNodeCongestionSide` / `IsoPathCongestionSide` and

@@ -1,5 +1,29 @@
 # Delivery plan and acceptance criteria
 
+Feature evidence pilot (implemented on this branch, pending merge): a reusable
+viewport recorder shares the party revision acceptance flow and packages a
+captioned 30–90 second video, saved-result image and source manifest. A separate
+CI workflow retains completed artifacts without adding a required merge gate.
+Frontend business PRs include a video or explain applicability; backend-only
+changes use ordinary test evidence. Initial macOS and Linux recordings passed;
+the Linux bundle's clean tested merge revision and media hashes were verified
+(see the dated verification record). A subsequent bounded Cloud follow-up on
+draft PR #535 verified the expected branch head, repository write access,
+Actions/review access and an ordinary push dry run in an isolated checkout.
+Independent review found no actionable defects; four additional publication
+failure regressions passed. Current-head CI status is recorded on the PR, not
+inferred from earlier runs. Human acceptance of the recording format remains.
+The initial failed Cloud launch remains historical evidence. Each new or changed
+GUI workflow can now add its own flow (`--flow`); the Feature video workflow
+records the flows a pull request's diff touches, and every flow when `web/src/`
+or the recorder changes, and keeps an unzipped MP4 of each. The Feature evidence
+check requires, when `web/src/` changes, a stated reason or a link to a
+successful recording run of the pull request's branch, which it confirms with
+GitHub (implemented on this branch, pending merge). Recording
+existing workflows that no change touches remains planned; do not build
+duplicate commodity screens or a second demo suite.
+See [feature evidence and remote follow-up](feature-evidence.md).
+
 This revision integrates the scope of consolidation PR #531 and Desk Perspectives
 PR #532, with contiguous migrations through `0523_presentation_perspectives.sql`.
 Deployment qualification remains separate. Personal
@@ -347,23 +371,33 @@ explicit. Planned delivery areas include:
   (P48B), inverted CSR risk dispatch with qualified FTR obligation/option
   accelerators and low-rank factor Monte Carlo (P48C), and a runtime-agnostic SoA
   compute-kernel ABI (P48D) using optimized `.NET 10` first (keeping a lean Rust
-  kernel as a Phase 2 option). In this revision, Phase 0 hot-path fixes and Slice 1A of
-  P48C (2-level inverted CSR `curveNode -> scopes -> bookHoldings` dispatch,
-  sparse `CurveModel.Materialize` and incremental child `RequireInputs`) are
-  implemented. Curves & Graph follow-on optimizations,
-  managed P48A (`Int128` exact fast paths and explicit opt-in
-  `deterministic_binary64_v1`), and Slice 1B of P48B (migration `0504` packed
-  LZ4 `curve_grid_slabs`, populated monthly RANGE+BRIN upgrades on
-  `power_data.prices` and `market_data.interval_series_values`, statement-level
+  kernel as a Phase 2 option). Phase 0 hot-path fixes, Slice 1A of P48C (2-level
+  inverted CSR `curveNode -> scopes -> bookHoldings` dispatch, sparse
+  `CurveModel.Materialize` and incremental child `RequireInputs`), Curves & Graph
+  follow-on optimizations (`StreamingSha256Json`, compact inline sparse
+  `GraphSession` overlays, parallel exact bump dispatch), managed P48A (`Int128`
+  exact fast paths and explicit opt-in `deterministic_binary64_v1`), and Slice 1B
+  of P48B (migration `0504` packed LZ4 `curve_grid_slabs`, populated monthly
+  RANGE+BRIN upgrades on `power_data.prices` and
+  `market_data.interval_series_values`, statement-level
   `guard_definition`/`guard_observation` triggers, `CurveGridSlabCodec`
   `ftr_slab_i64e6_v1`, typed binary `CurveGridSlabStore` and
-  `PreviewDatabase.ReadObservationRows`) are also implemented in this revision;
-  deployment qualification remains separate. Persisted P48A job-receipt
-  storage/API wiring, remaining P48C items (Side-level CSR, FTR obligation/option
-  binary64 accelerators, low-rank MC; exact-rational Slice 2 FTR obligation
-  `Side`s are implemented on pending PR #542 under D558 while FTR option `Side`s
-  remain Slice 3), P48D kernel extraction, arm64 cross-arch CI, and uncontended
-  post-merge benchmarks remain proposed/pending.
+  `PreviewDatabase.ReadObservationRows`) are **merged on `master` via PR #531**,
+  and the `.NET 10` P48D SoA curve DAG & FTR compute kernel (`CurveTopologyCodec`
+  `ftr_topology_v1`, `CurveDagSoa`, `MarketSlabView`, `PortfolioSoa`,
+  `FtrSoaEngine` with black-box sparse CSR ladder, qualified intra-hub
+  zero-net-shift cancellation skipping, and qualified Sparse Linear Incidence
+  $J^T w$ adjoint accelerator with `VerifyAcceleratorAgainstBlackBox`) is
+  **merged on `master` via PR #536** (benchmarked on a 20,000 × 24 grid with
+  50,000 FTR spreads; see [risk-benchmark.md](risk-benchmark.md) and
+  [verification.md](verification.md); deployment qualification remains separate).
+  Exact-rational persisted Slice 2 FTR obligation `Instrument`/`Side` booking/UI
+  compositions are implemented on pending PR #542 under D559 (while FTR option
+  `Side`s remain Slice 3). Persisted P48A job-receipt storage/API wiring,
+  remaining P48C items (`ConnectedPortfolioRisk` Side-level CSR, reverse-mode
+  AAD, low-rank factor Monte Carlo), API/worker wiring to load persisted slabs
+  into `FtrSoaEngine`, distributed sharding, paged 20k+ curve UI tables, and
+  arm64 cross-arch CI remain planned.
 
 The remaining proposed delivery boundaries do not imply implemented modules
 or committed completion dates. First contracts, markets, methods and accounting
@@ -4265,7 +4299,7 @@ A shared, backend-evaluated trade selection (books or portfolios or explicit
 trades, statuses and typed criteria) for the Blotter, risk and P&L runs, the
 assistant and the programmatic API is proposed and has no decision record yet.
 
-### North American ISO/RTO products and FTRs (D548, D558)
+### North American ISO/RTO products and FTRs (D548, D559)
 
 Owner-approved seven-slice architecture (PR #500, merged on `master`;
 [design specification](superpowers/specs/2026-12-05-ftr-and-iso-products-design.md))
@@ -4275,7 +4309,7 @@ executable PJM and ERCOT acceptance suites:
 | Slice | Scope | Status |
 | --- | --- | --- |
 | 1 | Sealed 7-ISO market contracts (`ref_data.iso_markets`), TOU class bindings (5 modes incl. ERCOT 3-way split), versioned pnode registry, exact-rational acyclic node remaps, multi-component LMP storage/spreads/subhourly aggregation, unit-basis-aware auction clearing normalization, and presentation screens (`ISO markets & nodes`, `ISO LMPs & auctions`) | Implemented in this revision (D548, migration `0505_iso_topology_and_lmp_components.sql`; [contract](iso-topology-and-lmp.md)); deployment qualification remains separate |
-| 2 | FTR / CRR / TCR / TCC Obligations (`IsoTransmissionRightInstrument` + reusable `IsoNodeCongestionSide` / `IsoPathCongestionSide` / `IsoFtrAcquisitionSide`, nodal/MTA/path-spread valuation, generic scenario risk & async worker, upfront/pro-rata billing & payment conservation, reviewed CSV/JSON award intake, native participant-account operating-hour funding from certified DA LMPs, and Blotter / New trade / Award intake / Account funding UI) | Implemented on pending PR #542 (branch `iso-slice-2-ftr-obligations`, D558, migration `0524_iso_ftr_obligations.sql`; [contract](iso-ftr-obligations.md)); pending review, merge and deployment |
+| 2 | FTR / CRR / TCR / TCC Obligations (`IsoTransmissionRightInstrument` + reusable `IsoNodeCongestionSide` / `IsoPathCongestionSide` / `IsoFtrAcquisitionSide`, nodal/MTA/path-spread valuation, generic scenario risk & async worker, upfront/pro-rata billing & payment conservation, reviewed CSV/JSON award intake, native participant-account operating-hour funding from certified DA LMPs, and Blotter / New trade / Award intake / Account funding UI) | Implemented on pending PR #542 (branch `iso-slice-2-ftr-obligations`, D559, migration `0524_iso_ftr_obligations.sql`; [contract](iso-ftr-obligations.md)); pending review, merge and deployment |
 | 3 | FTR / CRR Options (deterministic Bachelier spread-option model, ERCOT RN derating), ARRs, bid staging and ISO credit assessment | Not started |
 | 4 | Virtuals and convergence bids (INCs, DECs, PJM UTC, ERCOT DAM PTP) | Not started |
 | 5 | ISO settlement statements, charge-code reconciliation, resettlements and disputes ([iso-settlement-charges.md](iso-settlement-charges.md)) | Not started |

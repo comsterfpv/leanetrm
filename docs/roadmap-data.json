@@ -672,7 +672,7 @@
       "stage": "capture",
       "status": "active",
       "title": "ISO FTR/CRR/TCR/TCC Obligations & Options / ARRs (Slices 2-3)",
-      "built": "Slice 1 7-ISO market topology/nodes/LMPs/auctions implemented; Slice 2 FTR/CRR/TCR/TCC Obligation instruments (IsoTransmissionRightInstrument), reusable node/path congestion and acquisition Sides, upfront/pro-rata billing, payment liquidation, reviewed CSV/JSON award intake and Blotter/New trade UI implemented on pending PR #542 (D558).",
+      "built": "Slice 1 7-ISO market topology/nodes/LMPs/auctions implemented; Slice 2 FTR/CRR/TCR/TCC Obligation instruments (IsoTransmissionRightInstrument), reusable node/path congestion and acquisition Sides, upfront/pro-rata billing, payment liquidation, reviewed CSV/JSON award intake and Blotter/New trade UI implemented on pending PR #542 (D559).",
       "gap": "FTR/CRR Options, ARRs (beyond zero-cost ARR-to-FTR self-schedules), auction bid staging and ISO credit checks (Slice 3).",
       "doc": "docs/iso-ftr-obligations.md"
     },
@@ -722,7 +722,7 @@
       "stage": "pricing",
       "status": "active",
       "title": "FTR Nodal/MTA Valuation & Bachelier Spread-Option Engine",
-      "built": "Slice 1 auction clearing price normalizer, exact TOU hour counters and signed path spreads; Slice 2 nodal, mark-to-auction (MTA) and path-spread FTR Obligation valuation, DST-aware DA fixing rules and participant-account operating-hour funding proration from certified DA LMPs implemented on pending PR #542 (D558).",
+      "built": "Slice 1 auction clearing price normalizer, exact TOU hour counters and signed path spreads; Slice 2 nodal, mark-to-auction (MTA) and path-spread FTR Obligation valuation, DST-aware DA fixing rules and participant-account operating-hour funding proration from certified DA LMPs implemented on pending PR #542 (D559).",
       "gap": "Deterministic Bachelier spread-option model with ERCOT RN derating for FTR/CRR Options (Slice 3).",
       "doc": "docs/iso-ftr-obligations.md"
     },
@@ -772,7 +772,7 @@
       "stage": "settlement",
       "status": "planned",
       "title": "ISO Settlement Statements, Charge Codes & Disputes (Slice 5)",
-      "built": "Modular design defined for billing determinants, estimates and official statement versioning; Slice 2 adds participant accounts (settlement_data.iso_accounts), hourly FTR congestion funding determinations from certified DA LMPs and period excess allocations on pending PR #542 (D558).",
+      "built": "Modular design defined for billing determinants, estimates and official statement versioning; Slice 2 adds participant accounts (settlement_data.iso_accounts), hourly FTR congestion funding determinations from certified DA LMPs and period excess allocations on pending PR #542 (D559).",
       "gap": "ISO multi-charge-code statement processing (energy/deviation, ancillary, uplift/make-whole, transmission/congestion, capacity), resettlements, disputes and cash reconciliation (Slice 5).",
       "doc": "docs/iso-settlement-charges.md"
     },

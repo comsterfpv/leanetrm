@@ -113,7 +113,7 @@ are included in the implemented inventory.
 
 - **Trade capture:** futures, listed American and European options on futures,
   financial gas and power swaps, factor swaps, PPAs, and (on pending PR #542,
-  [D558](docs/iso-ftr-obligations.md)) ISO FTR/CRR/TCR/TCC obligations with exact
+  [D559](docs/iso-ftr-obligations.md)) ISO FTR/CRR/TCR/TCC obligations with exact
   party references and retained history. **New trade** groups instruments by product family. From a supported
   position in the Blotter, review an amendment or run trade risk; futures and
   financial swaps also support close-out and quantity-adjustment drafts.
@@ -509,7 +509,7 @@ statement reconciliation and financial-accounting work for each.
   (`per_mw_hour`, `per_mw_period`, `per_mw_calendar_day`), and two
   presentation-only workspaces (**Reference Data → ISO markets & nodes** and
   **Markets → ISO LMPs & auctions**). See [ISO market topology and LMPs](docs/iso-topology-and-lmp.md).
-- **ISO FTR / CRR / TCR / TCC obligations (D558, pending PR #542, branch `iso-slice-2-ftr-obligations`, migration `0524_iso_ftr_obligations.sql`, pending review and merge):**
+- **ISO FTR / CRR / TCR / TCC obligations (D559, pending PR #542, branch `iso-slice-2-ftr-obligations`, migration `0524_iso_ftr_obligations.sql`, pending review and merge):**
   D417/D516 `SidedInstrument`/`Side` obligation booking and atomic cross-book /
   cross-path Side deduplication (`IsoTransmissionRightInstrument`,
   `IsoNodeCongestionSide`, `IsoPathCongestionSide`, `IsoFtrAcquisitionSide`),
@@ -818,7 +818,7 @@ unit-basis-aware auction clearing marks are implemented in this revision
 FTR/CRR/TCR/TCC obligation booking, valuation, generic scenario risk,
 acquisition billing, award intake and participant-account operating-hour
 funding are implemented on pending PR #542 (branch `iso-slice-2-ftr-obligations`,
-D558, migration `0524`, pending review and merge; see
+D559, migration `0524`, pending review and merge; see
 [ISO FTR / CRR / TCR / TCC obligations](docs/iso-ftr-obligations.md)). FTR/CRR
 options, ARRs, bid staging and ISO credit (Slice 3), INC/DEC bids and ISO
 virtual supply/demand trades (Slice 4), ISO charge-code settlement
@@ -1104,6 +1104,8 @@ Read the [project instructions](AGENTS.md), [architecture](docs/architecture.md)
   command passes its explicit `--browser` selection to these checks.
 - [Local verification and CI](docs/verification.md) has the complete check command
   and hosted-runner boundaries.
+- [Feature evidence](docs/feature-evidence.md) describes the synthetic UI video
+  pilot, shared acceptance flows and bounded remote PR follow-up.
 
 ## Contributing
 

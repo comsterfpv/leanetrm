@@ -9,7 +9,7 @@ multi-charge-code statement interface, charge engine or accounting module.
 Current power consumers supply captured DA/RT prices, an unsaved interval-value
 calculation, fixed/indexed PPA cash previews, a bounded contractual price-change
 bridge, Slice 1 7-ISO market topology/multi-component LMPs ([D548](iso-topology-and-lmp.md)),
-and (on pending PR #542, [D558](iso-ftr-obligations.md)) Slice 2 participant
+and (on pending PR #542, [D559](iso-ftr-obligations.md)) Slice 2 participant
 accounts (`settlement_data.iso_accounts`), operating-hour FTR congestion funding
 determinations from certified DA LMPs and separate period excess allocations.
 They do not supply multi-charge-code ISO statement ingestion, charge-code

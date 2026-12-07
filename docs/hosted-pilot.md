@@ -291,7 +291,7 @@ the backup taken before the upgrade.
   A job still queued after it stays queued until it is cancelled; queue it
   again from this release.
 
-### ISO FTR / CRR / TCR / TCC obligations (D558, migration 0524, pending PR #542)
+### ISO FTR / CRR / TCR / TCC obligations (D559, migration 0524, pending PR #542)
 
 Migration [0524_iso_ftr_obligations.sql](../db/migrations/0524_iso_ftr_obligations.sql)
 adds Slice 2 ISO FTR/CRR/TCR/TCC obligation persistence and applies directly
