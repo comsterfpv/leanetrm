@@ -309,22 +309,28 @@ explicit. Planned delivery areas include:
   (P48B), inverted CSR risk dispatch with qualified FTR obligation/option
   accelerators and low-rank factor Monte Carlo (P48C), and a runtime-agnostic SoA
   compute-kernel ABI (P48D) using optimized `.NET 10` first (keeping a lean Rust
-  kernel as a Phase 2 option). On PR branch `perf/phase0-quick-wins` (pending
-  review and merge; not deployed or qualified), Phase 0 hot-path fixes and Slice 1A of
-  P48C (2-level inverted CSR `curveNode -> scopes -> bookHoldings` dispatch,
-  sparse `CurveModel.Materialize` and incremental child `RequireInputs`) are
-  implemented. On `consolidate/perf-520-521` and this Wave 3 branch (pending
-  merge; not deployed or qualified), Curves & Graph follow-on optimizations,
-  managed P48A (`Int128` exact fast paths and explicit opt-in
-  `deterministic_binary64_v1`), and Slice 1B of P48B (migration `0504` packed
-  LZ4 `curve_grid_slabs`, populated monthly RANGE+BRIN upgrades on
+  kernel as a Phase 2 option). PR #531 (`01733d2`, merged to `master`; not
+  deployed or production-qualified) integrated Phase 0 hot-path fixes, Slice 1A
+  of P48C (2-level inverted CSR `curveNode -> scopes -> bookHoldings` dispatch,
+  sparse `CurveModel.Materialize` and incremental child `RequireInputs`), Curves
+  & Graph follow-on optimizations, managed P48A (`Int128` exact fast paths and
+  explicit opt-in `deterministic_binary64_v1`), and Slice 1B of P48B (migration
+  `0504` packed LZ4 `curve_grid_slabs`, populated monthly RANGE+BRIN upgrades on
   `power_data.prices` and `market_data.interval_series_values`, statement-level
   `guard_definition`/`guard_observation` triggers, `CurveGridSlabCodec`
   `ftr_slab_i64e6_v1`, typed binary `CurveGridSlabStore` and
-  `PreviewDatabase.ReadObservationRows`) are implemented. Persisted P48A
-  job-receipt storage/API wiring, remaining P48C items (Side-level CSR, FTR
-  sides, accelerators, low-rank MC), P48D kernel extraction, arm64 cross-arch CI,
-  and uncontended post-merge benchmarks remain proposed/pending.
+  `PreviewDatabase.ReadObservationRows`). On pending PR branch
+  `perf/p48ab-receipts-cache-api` (not merged, deployed, or qualified), end-to-end
+  P48A/P48B API & PostgreSQL wiring is implemented: migration
+  `0523_binary64_risk_receipts_and_policy.sql` (persisted `numerical_policy` and
+  `binary64_receipt` on `risk.jobs` with D541 populated-upgrade preservation),
+  explicit opt-in `deterministic_binary64_v1` across `/api/portfolio/risk*` and
+  `RiskWorker` (including booked dated `RetainedSchedule` swaps), bounded LRU
+  `SealedCurveModelCache` wired into `PreviewDatabase.Read`, and bounded paged
+  HTTP `CurveGridSlabRoutes`. Remaining P48A/P48B/P48C items (first-class FTR
+  sides, binomial-tree `binary64`, Side-level CSR, accelerators, low-rank MC,
+  `COPY BINARY`), P48D kernel extraction, arm64 cross-arch CI, and uncontended
+  post-merge benchmarks remain proposed/pending.
 
 These are requirements and proposed delivery boundaries, not implemented modules
 or committed completion dates. First contracts, markets, methods and accounting

@@ -324,6 +324,108 @@ public sealed class CurveGridSlabStore(Guid catalog)
         return headers.ToImmutable();
     }
 
+    public async Task<CurveGridSlabRecord?> ReadSlabById(
+        NpgsqlConnection connection,
+        Guid slabId,
+        DateTimeOffset? cutoff,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        if (slabId == Guid.Empty)
+            return null;
+
+        async Task<(CurveGridSlabHeader? Header, DateTimeOffset? KnownFrom, byte[]? Payload, Guid GridId, DateOnly BusinessDate, string Role)?> Fetch()
+        {
+            await using var command = new NpgsqlCommand("""
+                SELECT s.slab_id, s.definition_revision_id, s.grid_id, s.business_date,
+                       s.source_code::text, s.source_event_id, s.source_revision_id,
+                       s.role, s.publication_state, s.observed_at::timestamptz, s.received_at::timestamptz,
+                       s.corrects_slab_id, s.publication_order, k.known_from,
+                       s.payload_format, s.payload_sha256, s.payload
+                FROM market_data.curve_grid_slabs s
+                LEFT JOIN market_data.curve_grid_slab_knowledge_receipts k
+                  ON (k.catalog_id, k.business_date, k.publication_order, k.publication_xid)
+                   = (s.catalog_id, s.business_date, s.publication_order, s.publication_xid)
+                WHERE s.catalog_id = $1 AND s.slab_id = $2
+                """, connection);
+            command.Parameters.Add(new NpgsqlParameter { Value = catalog, NpgsqlDbType = NpgsqlDbType.Uuid });
+            command.Parameters.Add(new NpgsqlParameter { Value = slabId, NpgsqlDbType = NpgsqlDbType.Uuid });
+
+            await using var reader = await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, ct);
+            if (!await reader.ReadAsync(ct))
+                return null;
+
+            var id = reader.GetGuid(0);
+            var defRev = reader.GetGuid(1);
+            var gridId = reader.GetGuid(2);
+            var businessDate = reader.GetFieldValue<DateOnly>(3);
+            var sourceCode = reader.GetString(4);
+            var sourceEventId = reader.GetString(5);
+            var sourceRevisionId = reader.GetString(6);
+            var role = reader.GetString(7);
+            var pubState = reader.GetString(8);
+            var observedAt = reader.GetFieldValue<DateTimeOffset>(9);
+            var receivedAt = reader.GetFieldValue<DateTimeOffset>(10);
+            Guid? correctsSlabId = reader.IsDBNull(11) ? null : reader.GetGuid(11);
+            var pubOrder = reader.GetInt64(12);
+            DateTimeOffset? knownFrom = reader.IsDBNull(13) ? null : reader.GetFieldValue<DateTimeOffset>(13);
+            var payloadFormat = reader.GetString(14);
+            var payloadSha256 = reader.GetFieldValue<byte[]>(15);
+            var payloadBytes = reader.GetFieldValue<byte[]>(16);
+
+            if (knownFrom is not { } certifiedKnownFrom)
+                return (null, null, null, gridId, businessDate, role);
+
+            var header = new CurveGridSlabHeader(
+                id, defRev, gridId, businessDate, sourceCode, sourceEventId, sourceRevisionId,
+                role, pubState, observedAt, receivedAt, correctsSlabId, pubOrder,
+                certifiedKnownFrom, payloadFormat, ImmutableCollectionsMarshal.AsImmutableArray(payloadSha256));
+            return (header, certifiedKnownFrom, payloadBytes, gridId, businessDate, role);
+        }
+
+        var found = await Fetch();
+        if (found is null)
+            return null;
+
+        if (found.Value.KnownFrom is null)
+        {
+            // Trigger commit-time knowledge certification via the security-definer header reader, then re-read.
+            var dbNow = await ReadDatabaseClock(connection, ct);
+            _ = await ReadSlabHeadersInRange(connection, found.Value.GridId, found.Value.BusinessDate, found.Value.BusinessDate, found.Value.Role, dbNow, ct);
+            found = await Fetch();
+            if (found is null || found.Value.Header is null || found.Value.KnownFrom is null)
+                return null;
+        }
+
+        if (cutoff is { } cut && found.Value.KnownFrom.Value > cut.ToUniversalTime())
+            return null;
+
+        var header = found.Value.Header!;
+        if (header.PayloadFormat != CurveGridSlabCodec.PayloadFormat)
+            throw new MarketDataException("curve_grid_slab_format",
+                $"Unsupported curve grid slab payload format '{header.PayloadFormat}'.");
+
+        var grid = await ReadGrid(connection, header.GridId, ct);
+        if (grid is null)
+            return null;
+
+        var slab = CurveGridSlabCodec.Decode(
+            found.Value.Payload!,
+            grid.NodeCount,
+            grid.TenorCount,
+            grid.LayoutSha256.AsSpan(),
+            header.PayloadSha256.AsSpan());
+        return new CurveGridSlabRecord(header, slab);
+    }
+
+    public static async Task<DateTimeOffset> ReadDatabaseClock(NpgsqlConnection connection, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        await using var command = new NpgsqlCommand("SELECT clock_timestamp()", connection);
+        var value = await command.ExecuteScalarAsync(ct);
+        return value is DateTimeOffset dto ? dto.ToUniversalTime() : ((DateTime)value!).ToUniversalTime();
+    }
+
     public static async Task<int> EnsurePartitions(
         NpgsqlConnection connection,
         DateOnly fromMonth,

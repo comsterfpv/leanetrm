@@ -532,6 +532,12 @@ internal static class DeterministicBinary64Checks
             }
 
             var inst = new FinancialSwapInstrument(Id(nextId++), [new(firstSide, negOne), new(snkSide, one)], FinancialSwapInstrument.Implementation, discounting: true);
+            if ((t % 2) == 0)
+            {
+                inst = RetainedSideSchedules.Attach(
+                    inst,
+                    inst.Sides.ToDictionary(m => m.Side.Id, m => ScheduleDefinitionCompiler.Generate(m.Side)));
+            }
             instruments.Add(inst);
             var posQty = new Quantity(ExactDecimal.Parse((25 + (t % 9) * 13.5m).ToString(CultureInfo.InvariantCulture)), qty.Key);
             positions.Add(new RiskPosition(Id(nextId++), Id(nextId++), books[t % books.Length], inst.Id, posQty,

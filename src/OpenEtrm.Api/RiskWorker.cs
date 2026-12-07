@@ -305,7 +305,9 @@ public static class RiskWorker
         if(encoded.Inline is {} inline)return inline;
         // Only fields used by retained-job status/policy summaries live beside
         // the manifest. The complete financial report is in the verified chunks.
-        var summary=new JsonObject{["inputs"]=new JsonObject{["pricingPolicy"]=report["inputs"]?["pricingPolicy"]?.DeepClone()}};
+        var summary=new JsonObject{["inputs"]=new JsonObject{["pricingPolicy"]=report["inputs"]?["pricingPolicy"]?.DeepClone()},
+            ["numericalPolicy"]=report["numericalPolicy"]?.DeepClone()};
+        if(report["binary64Receipt"] is {} binary64Receipt)summary["binary64Receipt"]=binary64Receipt.DeepClone();
         foreach(var kind in new[]{"parametric","historical","monteCarlo"})
             if(report[kind] is {} study)
                 summary[kind]=new JsonObject{["result"]=new JsonObject{["available"]=study["result"]?["available"]?.DeepClone()},

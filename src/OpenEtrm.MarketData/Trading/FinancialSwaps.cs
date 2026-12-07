@@ -376,10 +376,9 @@ public sealed record FinancialSwapInstrument : SidedInstrument
         foreach (var membership in Sides)
         {
             if (membership.Side is not (FixedSide or FloatingSide) ||
-                membership.Side.RetainedSchedule is not null ||
                 membership.Side.GenerateSchedule() is not SidePaymentSchedule schedule)
                 throw new MarketDataException("unsupported_numerical_policy",
-                    $"Swap '{Id}' uses a retained or non-payment schedule unsupported under '{DeterministicBinary64.PolicyId}'.");
+                    $"Swap '{Id}' uses a non-payment schedule unsupported under '{DeterministicBinary64.PolicyId}'.");
 
             schedule.RequireUndue(snapshot);
             var coeff = DeterministicBinary64.FromExact(membership.Coefficient);
@@ -414,7 +413,7 @@ public sealed record FinancialSwapInstrument : SidedInstrument
                     var term = row.Prices[i];
                     if (term.FixedPrice is { } fixedPrice)
                     {
-                        var fp = fixedPrice.At(term.FixedPriceDate ?? (fixedPrice is FlatPrice ? DateOnly.MinValue
+                        var fp = fixedPrice.At(term.FixedPriceDate ?? (fixedPrice is FlatPrice or RetainedFixedPrice ? DateOnly.MinValue
                             : throw new MarketDataException("schedule_price", "A dated fixed price term requires its operating date.")));
                         if (fp.Unit.Currency != row.Currency || fp.Unit.Quantity != row.UnitQuantity.Specification)
                             throw new MarketDataException("unit_mismatch", "Scheduled cash requires the exact payment currency and quantity basis.");

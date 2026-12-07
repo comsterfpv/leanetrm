@@ -291,6 +291,7 @@ public static class RiskJobs
             string c when VolSurfaceBindingStore.RefusalCode(c)=>VolSurfaceBindingStore.Refusal(c),
             string c when CurveVolSurfaceBindingStore.RefusalCode(c)=>CurveVolSurfaceBindingStore.Refusal(c),
             string c when c.StartsWith("curve_vol_shock_default",StringComparison.Ordinal)||c=="curve_vol_shock_owner"=>CurveVolShockDefaultStore.Refusal(c),
+            "unsupported_numerical_policy"=>"The selected numerical policy does not support this risk mode or one or more instruments in the portfolio. Use exact rational portfolio repricing instead.",
             _=>"The risk job could not complete under its retained inputs and current authority."
         };
         value["error"]=code is null?null:JsonSerializer.SerializeToNode(new {code,message},Json);

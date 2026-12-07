@@ -146,7 +146,11 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
             books=portfolio.Positions.GroupBy(p=>p.BookId).Select(g=>new{bookId=g.Key}),excludedPositions=portfolio.Excluded,
             measures=portfolio.Positions.Select(p=>p.Measure).Distinct().Order().Select(m=>new{measure=m,measureLabel=MeasureLabel(m)}),
             bumpConvention=ConnectedRiskBump.Convention,stressConvention=CurveShift.ParentAdditive,convention=Convention,
-            numericalPolicy=RiskEngine.ExactNumericalPolicy,pricingPolicy=pricing,
+            numericalPolicy=RiskEngine.ExactNumericalPolicy,
+            numericalPolicies=new object[]{
+                new{id=RiskEngine.ExactNumericalPolicy,label="Exact rational portfolio repricing",optIn=false},
+                new{id=DeterministicBinary64.PolicyId,label="Deterministic IEEE-754 binary64 (explicit opt-in)",optIn=true}},
+            pricingPolicy=pricing,
             history=HistoryCapabilities(portfolio),limits=Limits,
             parametric=ParametricCapabilities(),historical=HistoricalCapabilities(),monteCarlo=MonteCarloCapabilities(portfolio),
             volatilityInputs=portfolio.Markets.SelectMany(m=>m.Connected.UnitContracts).SelectMany(c=>c.Volatility).Distinct().OrderBy(v=>v.Id),
@@ -646,6 +650,13 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         ImmutableArray<CurveRiskSettingsReceipt> retainedPriceSettings=default)
     {
         VolSurfaceDynamics.ValidateOptional(body.VolatilityDynamics);
+        if(body.Convention!=Convention)
+            throw new MarketDataException("risk_convention","Select the supported portfolio convention, explicit numerical policy and bounded explicit curve-coordinate or volatility bumps.");
+        RequireSupportedNumericalPolicy(body.NumericalPolicy);
+        var binary64=IsBinary64(body.NumericalPolicy);
+        var rawVolBumps=body.VolatilityBumps is {IsDefault:false} vb?vb:ImmutableArray<VolSurfaceBumpRequest>.Empty;
+        var rawVolStress=body.VolatilityStress is {IsDefault:false} vs?vs:ImmutableArray<VolSurfaceShiftRequest>.Empty;
+        if(binary64)RequireBinary64RequestMode(body,rawVolBumps,rawVolStress);
         if(body.PriceSettings is not null&&(body.Economic is not null||body.Parametric is not null||body.Historical is not null||body.MonteCarlo is not null))
             throw new MarketDataException("risk_settings","This calculation does not accept the configured price-sensitivity contract.");
         if(historyPlan is null&&body.Parametric?.PriceSettings is {} statisticalSettings)
@@ -658,8 +669,6 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
             if(policyHistory is not null)RiskPricingPolicies.RequireScopePolicy(policyHistory.Scope,policyHistory.PricingPolicy);
         var detail=body.Detail switch{null or "holdings"=>RiskDetail.Holdings,"books"=>RiskDetail.Books,
             _=>throw new MarketDataException("risk_detail","Choose holdings or books for the result detail.")};
-        var rawVolBumps=body.VolatilityBumps is {IsDefault:false} vb?vb:ImmutableArray<VolSurfaceBumpRequest>.Empty;
-        var rawVolStress=body.VolatilityStress is {IsDefault:false} vs?vs:ImmutableArray<VolSurfaceShiftRequest>.Empty;
         if(body.MonteCarlo is {} simulationRequest)ValidateMonteCarlo(body,simulationRequest);
         if(body.Historical is {} historicalRequest)ValidateHistorical(body,historicalRequest);
         var configuredVolatility=rawVolBumps.Any(b=>b?.Settings is not null)||
@@ -668,15 +677,16 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         if(body.Parametric is {} statistical)ValidateParametric(body,statistical);
         var maxBumps=detail==RiskDetail.Books?MaxBooksBumps:MaxHoldingsBumps;
         var totalRawBumps=(body.Bumps.IsDefault?0:body.Bumps.Length)+rawVolBumps.Length;
-        if(body.Convention!=Convention||body.NumericalPolicy!=RiskEngine.ExactNumericalPolicy||body.Bumps.IsDefault||
+        if(body.Bumps.IsDefault||
             (body.Joint is null?body.Parametric is null&&body.Historical is null&&body.MonteCarlo is null&&totalRawBumps==0||totalRawBumps>maxBumps
                 :!body.Bumps.IsEmpty||!rawVolBumps.IsEmpty)||
             body.Bumps.Any(b=>b is null)||rawVolBumps.Any(b=>b is null))
-            throw new MarketDataException("risk_convention","Select the supported portfolio convention, exact numerical policy and bounded explicit curve-coordinate or volatility bumps.");
+            throw new MarketDataException("risk_convention","Select the supported portfolio convention, explicit numerical policy and bounded explicit curve-coordinate or volatility bumps.");
         var rawStressCount=(body.Stress.IsDefault?0:body.Stress.Length)+rawVolStress.Length;
         if(rawStressCount>MaxStress||(!body.Stress.IsDefault&&body.Stress.Any(s=>s is null))||rawVolStress.Any(s=>s is null))
             throw new MarketDataException("risk_stress","Select at most sixteen explicit parent-relative curve or volatility shifts.");
         var (portfolio,bookIds,books)=await PreparePortfolio(connection,data,frame,body.BookIds,body.PortfolioIds,body.PricingPolicy!,ct,supplemental,retained,body.TradeIds,body.VolatilityDynamics);
+        if(binary64)ValidateBinary64Portfolio(portfolio,ct);
         var volatilitySettings=ImmutableArray.CreateBuilder<VolatilityRiskSettingsReceipt>();
         if(configuredVolatility)
         {
@@ -916,6 +926,7 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         if(prepared.Request.Historical is not null)return CalculateHistorical(prepared,ct);
         if(prepared.Request.Parametric is not null)return CalculateParametric(prepared,ct);
         if(prepared.Joint is not null)return CalculateJoint(prepared,ct);
+        if(IsBinary64(prepared.Request.NumericalPolicy))return CalculateBinary64(prepared,ct);
         var trees=prepared.Portfolio.Options?.TreePrices??0;
         var run=PortfolioValuation.Calculate(prepared.Portfolio,prepared.Bumps,prepared.Stress,prepared.VolatilityBumps,prepared.VolatilityStress,prepared.Detail,ct);
         return PresentSensitivity(prepared,run,trees,ct);

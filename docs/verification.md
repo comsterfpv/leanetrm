@@ -1,5 +1,35 @@
 # Local verification and continuous integration
 
+## P48A/P48B end-to-end API, PostgreSQL migration `0523`, `SealedCurveModelCache` and `CurveGridSlabRoutes` (`perf/p48ab-receipts-cache-api`, PR branch)
+
+Verified on 7 December 2026 on PR branch `perf/p48ab-receipts-cache-api`
+(branched from `master` `01733d2` after PR #531 merged; pending review and
+merge; not deployed or qualified for production; architecture proposal
+[P48](decisions.md#proposed-architecture-p-records) /
+[ftr-scale-architecture-design.md](ftr-scale-architecture-design.md)), in a
+Linux x86-64 virtual machine with 2 vCPUs, stock PostgreSQL `19.0`
+(`--with-lz4`), Python `3.12`, and .NET 10 (host SDK `10.0.115` used via an
+external scratch `global.json`; repository `global.json` remains untouched at
+`10.0.402`). All database, live HTTP API, and `RiskWorker` checks ran against
+isolated disposable PostgreSQL 19 clusters with synthetic data.
+
+| Check | Result |
+| --- | --- |
+| Release builds (`OpenEtrm.Api`, `OpenEtrm.Api.Checks`, `OpenEtrm.MarketData.Checks` including transitive `OpenEtrm.Shared`, `OpenEtrm.Security`, `OpenEtrm.MarketData`, `OpenEtrm.Rates`, `OpenEtrm.Automation`) | Passed, 0 warnings, 0 errors |
+| `OpenEtrm.Api.Checks --p48ab-api` | **7/7** checks passed: `SealedCurveModelCache` positive-capacity & O(1) LRU eviction, strict refusal/bypass on draft/empty/non-sealed/invalid-key revisions, catalog/revision/generation/`ReferenceRevision` isolation, 8-thread concurrent `GetOrAdd` canonical identity & bounded capacity, `PreviewData` sealed `CurveModel` reuse and generation-bump invalidation, `Binary64ReceiptPayload` exact 6-key wire schema & invalid-field refusals, and `CurveGridSlabRoutes` SHA-256 digest, bounded point-slice (`null` vs `"0"`), partial/oversized-slice, and explicit role validators |
+| `OpenEtrm.Api.Checks` regression suites (default suite, `--preview-data`, `--p48b-slab-store`) | Passed: default API checks (including 10/10 preview adapter checks), **46/46** `--preview-data` checks, and `--p48b-slab-store` typed binary wire parity & null guards |
+| `OpenEtrm.MarketData.Checks` (`--p48a-numerics`, `--p48b-slab-codec`) | Passed: `ExactDecimalInt128Checks` + `DeterministicBinary64Checks` (expanded to exercise both transient and `RetainedSideSchedules`-attached dated `FinancialSwapInstrument`s against `CalculateExact` with bit-identical multi-thread parity) and `CurveGridSlabCodecChecks` (`480k-pt` encode `19.53 ms`, decode+SHA-256 `17.89 ms`) |
+| Native PostgreSQL 19 + live HTTP API + `RiskWorker` + live `SealedCurveModelCache` suite (`python3 tools/check_binary64_receipts_and_slabs.py --pg-bin /usr/lib/postgresql/19/bin --dotnet /usr/lib/dotnet/dotnet --no-build`) | **14/14** checks passed (exit 0): migration `0523` D541 predecessor drift, caller `search_path`, and missing-helper refusals on all 5 guarded helpers (`risk.guard_inputs`, `risk.submit`, `risk.finish_inline_report`, `risk.summary_inline_report`, `risk.read`); clean populated `0522 -> 0523` upgrade preserving pre-existing completed & queued exact-rational `risk.jobs` rows with `numerical_policy='exact_rational_portfolio_repricing_v1'` and `NULL` `binary64_receipt`; table CHECK constraints, `risk.guard_inputs()` immutability/write-once enforcement, and SQL `risk.submit`/`risk.finish` guards (including `holdings`/`volatilityDynamics` refusal and malformed receipt rejections); `/api/portfolio/risk/catalog` exact default + `deterministic_binary64_v1` opt-in advertisement; synchronous `POST /api/portfolio/risk` exact-oracle parity, valid 6-key `binary64Receipt` and cancellation diagnostics on booked `RetainedSchedule` swaps; HTTP 422 `unsupported_numerical_policy` refusals on null/unknown policies, `holdings`/omitted detail, and `FuturesContract` holdings; queued `POST /api/portfolio/risk/jobs` D238 replay + HTTP 409 `risk_job_conflict` across differing policies; live `RiskWorker --once` executing both `deterministic_binary64_v1` and `exact_rational_portfolio_repricing_v1` jobs and persisting `numerical_policy` + `binary64_receipt` matching synchronous output; full `CurveGridSlabRoutes` HTTP API (RBAC 403, SHA-256 422, transposed bounds 422, D238 replay/409, 404, preliminary-after-final refusal, paged `/headers` & bounded node-slice `/{slabId}` with explicit `null` vs `"0"` and D375 commit-certified cutoffs, historical-view write refusal 422 `curve_grid_historical`); and live PG19 `PreviewDatabase.Read` + `SealedCurveModelCache` hit reuse and draft-revision refusal |
+| Native PostgreSQL 19 regression suites (`tools/check_curve_grid_slabs.py --no-build`, `tools/check_reference_schema.py --market --security`, `tools/check_relation_grant_order.py`) | Passed (exit 0): **34/34** P48B storage/partitioning/live-store checks, **173/173** combined-schema checks, and deterministic `0519` relation-grant & cross-role complete schema fingerprint parity across all migrations through `0523` |
+| Python unit, standalone, lint & type checks (`python3 -m unittest tests/test_check_all.py tests/test_migration_identity.py`, `python3 tools/check_standalone.py`, `uv run --locked ruff check` / `ruff format --check` / `ty check`) | **77/77** unit tests passed; `check_standalone.py` passed (`13` managed projects); `tools/check_binary64_receipts_and_slabs.py` passed `ruff check`, `ruff format --check`, and `ty check` in full with 0 diagnostics; 0 diagnostics on touched ranges in `tools/check_all.py` and `tests/test_check_all.py` |
+
+Remaining limits noted explicitly: full browser suites, `run_preview.py` full
+preview sweep, Docker PG18→19 copy upgrade (`check_postgresql_upgrade.py`),
+pinned SDK `10.0.402` CI, and cross-architecture arm64 hardware checks were not
+run in this worktree verification; first-class FTR `Side` definitions,
+binomial-tree `binary64` solvers, `COPY TO STDOUT (FORMAT BINARY)` streaming,
+remaining P48C extensions, and P48D kernel extraction remain planned.
+
 ## Removal of compatibility paths written before D541, continued (`claude/d541-removals-1-11-to-1-14`, PR branch)
 
 Each change is its own commit on this branch, from `master` `26bee07f` after

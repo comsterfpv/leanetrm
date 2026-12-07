@@ -75,6 +75,10 @@ CHECK_PROJECTS = (
         "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
         ("--p48b-slab-store",),
     ),
+    (
+        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+        ("--p48ab-api",),
+    ),
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--iso-topology',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--iso-topology',)),
 )
@@ -205,6 +209,19 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
         [
             sys.executable,
             "tools/check_curve_grid_slabs.py",
+            "--pg-bin",
+            str(pg_bin),
+            "--dotnet",
+            str(dotnet),
+            "--no-build",
+        ],
+        suite="database",
+    )
+    check(
+        "binary64 risk receipts, sealed curve-model cache and curve-grid slab routes (0523)",
+        [
+            sys.executable,
+            "tools/check_binary64_receipts_and_slabs.py",
             "--pg-bin",
             str(pg_bin),
             "--dotnet",
