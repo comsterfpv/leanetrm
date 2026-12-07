@@ -221,12 +221,12 @@ dotnet run --project tests/OpenEtrm.MarketData.Checks -c Release -- --p48d-bench
 
 | Stage / Kernel Operation | Factors / Scenarios | 1T Median | 2T Median | Evaluated Work & Output Counters |
 | --- | --- | ---: | ---: | --- |
-| Topology `ftr_topology_v1` (`578,616 B`) | 20,000 nodes × 24m | 40.59 ms encode / 29.92 ms decode+SHA-256 | — | Kahn topo sort + SHA-256 verification |
-| Slab `ftr_slab_i64e6_v1` (`3,900,064 B`) | 480,000 points | 25.35 ms encode / 17.58 ms decode+SHA-256 | — | 64 B header + 60 KiB mask + `i64e6` values |
-| Compile & forward DAG eval (`CurveDagSoa` + `MarketSlabView` + `PortfolioSoa`) | 480,000 pts, 50,000 legs | 26.81 ms + 52.18 ms + 165.07 ms | — | Forward DAG eval + canonical `(BookId, LegId)` CSR |
-| **Base PV** (`FtrSoaEngine.EvaluateBase`) | 1 base scenario | **13.36 ms** | **8.84 ms** | `UnitEvals = 50,000`, `SideEvals = 90,000` (target `< 50 ms`) |
-| **Full 480k-factor Accelerated Ladder** (`CalculateFullLinearAcceleratedLadder`) | **480,000 factors** (linear $J^T w$ adjoint + exact black-box option CSR) | **181.37 ms** | **143.06 ms** | `NNZ = 146,701`, `CurveEvals = 1,037,653`, `UnitEvals = 149,756`, `SkippedCancellations = 5,061` (target `< 500 ms`) |
-| **1,000-factor Generic Black-Box Ladder** (`100` Hubs + `200` Zones + `700` PNodes) | 1,000 factors / 2,001 scenarios | — | **9.39 ms** (`skip=true`) vs **9.43 ms** (`skip=false`) | `UnitEvals = 59,054` (`SkippedCancellations = 954`) vs `60,962`; bit-for-bit identical |
+| Topology `ftr_topology_v1` (`578,616 B`) | 20,000 nodes × 24m | 37.96 ms encode / 25.92 ms decode+SHA-256 | — | Kahn topo sort + SHA-256 verification |
+| Slab `ftr_slab_i64e6_v1` (`3,900,064 B`) | 480,000 points | 24.99 ms encode / 16.17 ms decode+SHA-256 | — | 64 B header + 60 KiB mask + `i64e6` values |
+| Compile & forward DAG eval (`CurveDagSoa` + `MarketSlabView` + `PortfolioSoa`) | 480,000 pts, 50,000 legs | 27.23 ms + 47.63 ms + 158.08 ms | — | Forward DAG eval + canonical `(BookId, LegId)` CSR |
+| **Base PV** (`FtrSoaEngine.EvaluateBase`) | 1 base scenario | **9.96 ms** | **6.93 ms** | `UnitEvals = 50,000`, `SideEvals = 90,000` (target `< 50 ms`) |
+| **Full 480k-factor Accelerated Ladder** (`CalculateFullLinearAcceleratedLadder`) | **480,000 factors** (linear $J^T w$ adjoint + exact black-box option CSR) | **180.31 ms** | **151.29 ms** | `NNZ = 146,701`, `CurveEvals = 1,037,653`, `UnitEvals = 149,756`, `SkippedCancellations = 5,061` (target `< 500 ms`) |
+| **1,000-factor Generic Black-Box Ladder** (`100` Hubs + `200` Zones + `700` PNodes) | 1,000 factors / 2,001 scenarios | — | **8.83 ms** (`skip=true`) vs **11.86 ms** (`skip=false`) | `UnitEvals = 59,054` (`SkippedCancellations = 954`) vs `60,962`; bit-for-bit identical |
 
 - **Independent verification outside timing:** `VerifyAcceleratorAgainstBlackBox`
   on 10 sampled Hub/Zone/PNode factors × 10 books (**100 `(factor, book)`
@@ -234,10 +234,10 @@ dotnet run --project tests/OpenEtrm.MarketData.Checks -c Release -- --p48d-bench
   `maxRelDelta = 1.20E-010`, and `maxRelGamma = 2.57E-008`. The 1,000-factor
   `skip=true` and `skip=false` black-box ladders matched bit-for-bit across all
   entries.
-- **Memory (across the entire 20k×24m benchmark process):** `heapDelta = 58.66
+- **Memory (across the entire 20k×24m benchmark process):** `heapDelta = 56.34
   MiB`, `totalAllocAcrossAllRuns = 291.49 MiB` (cumulative across all 10 Base PV
   runs, 6 full 480k-factor accelerated ladder runs and 6 1,000-factor black-box
-  runs), `processWorkingSet = 189.14 MiB`.
+  runs), `processWorkingSet = 190.80 MiB`.
 
 These managed benchmarks do not measure database throughput, authorization,
 retained-context resolution, serialization, rate/volatility shock grids,

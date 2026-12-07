@@ -17,12 +17,12 @@ optimization, and adversarial edge-case hardening.
 | Check | Result |
 | --- | --- |
 | Release builds (`OpenEtrm.Shared.Checks`, `OpenEtrm.MarketData.Checks`, `OpenEtrm.Api.Checks`) | Passed, 0 warnings, 0 errors |
-| `OpenEtrm.MarketData.Checks --p48d-soa` | Passed (**7/7** `FtrSoaKernelChecks`: `CurveTopologyCodec` `ftr_topology_v1` `OETRMT01` round-trip, `LayoutSha256` parity vs `CurveGridSlabCodec.ComputeGridLayoutHash`, arbitrary node numbering Kahn sort, cycle/parent/scale/tenor/duplicate/corrupt-byte/trailing-byte refusals & zero-alloc leaf `CurveDagSoa.CollectAffectedPoints`; `MarketSlabView` direct & absent-ancestor `missing_grid_mark` refusal, grid-hash mismatch, discount/option/policy refusals; end-to-end oracle reconciliation against `RiskEngine.CalculateExact` & `RiskEngine.CalculateBinary64` for linear multi-hub/zone/PNode `+1`/`-1` FTR portfolios and `HeatRateCallInstrument` Kirk spread calls plus 30-digit `LatticeDecimal` Bachelier oracle; intra-hub zero-net-shift cancellation skipping bit-identity across linear/Bachelier with non-skip isolation proofs for lognormal Kirk and `MultiplyScale` curves; `VerifyAcceleratorAgainstBlackBox` parity, `CalculateFullLinearAcceleratedLadder` vs explicit ladder bit-identity, dense materialization, and `1e-12` finite-difference cancellation diagnostics; strict `1T == 2T == 4T == 8T` bit-identity and 5-permutation invariance + parallel exception/cancellation handling; and adversarial edge-case parity covering negative `MultiplyScale`, zero-scale legs, pure-linear zero-merge & pure-option fast paths, exact linear+option CSR cancellation, empty portfolio/shocks & fast full-byte/tail-bit mask checks, option validation refusals, low-level binary corruption, `> 2^53` `i64e6` boundary fallback, multi-fault lowest-index parallel determinism across `1T/2T/4T/8T`, `captureDiagnostics` `true` vs `false` bit-identity across `0.05`/`1e-6`/`1e-12`, and verifier mismatch reporting) |
-| `OpenEtrm.MarketData.Checks` full default suite | Passed (**872** managed core checks passed, including `FtrSoaKernelChecks` 7/7, P48A, P48B, P48C Slice 1A, and `curves-graph-opt`) |
+| `OpenEtrm.MarketData.Checks --p48d-soa` | Passed (**8/8** `FtrSoaKernelChecks`: `CurveTopologyCodec` `ftr_topology_v1` `OETRMT01` round-trip, `LayoutSha256` parity vs `CurveGridSlabCodec.ComputeGridLayoutHash`, arbitrary node numbering Kahn sort, cycle/parent/scale/tenor/duplicate/corrupt-byte/trailing-byte refusals & zero-alloc leaf `CurveDagSoa.CollectAffectedPoints`; `MarketSlabView` direct & absent-ancestor `missing_grid_mark` refusal, grid-hash mismatch, discount/option/policy refusals; end-to-end oracle reconciliation against `RiskEngine.CalculateExact` & `RiskEngine.CalculateBinary64` for linear multi-hub/zone/PNode `+1`/`-1` FTR portfolios and `HeatRateCallInstrument` Kirk spread calls plus 30-digit `LatticeDecimal` Bachelier oracle; intra-hub zero-net-shift cancellation skipping bit-identity across linear/Bachelier with non-skip isolation proofs for lognormal Kirk and `MultiplyScale` curves; `VerifyAcceleratorAgainstBlackBox` parity, `CalculateFullLinearAcceleratedLadder` vs explicit ladder bit-identity, dense materialization, and `1e-12` finite-difference cancellation diagnostics; strict `1T == 2T == 4T == 8T` bit-identity and 5-permutation invariance + parallel exception/cancellation handling; adversarial edge-case parity covering negative `MultiplyScale`, zero-scale legs, pure-linear zero-merge & pure-option fast paths, exact linear+option CSR cancellation, empty portfolio/shocks & fast full-byte/tail-bit mask checks, option validation refusals, low-level binary corruption, `> 2^53` `i64e6` boundary fallback, multi-fault lowest-index parallel determinism across `1T/2T/4T/8T`, `captureDiagnostics` `true` vs `false` bit-identity across `0.05`/`1e-6`/`1e-12`, and verifier mismatch reporting; plus independent adversarial review regressions covering 32-byte 200k-node DoS allocation refusal, lone UTF-16 surrogates, chained `MultiplyScale` shock underflow to `0.0` non-cancellation warning, shocked endpoint `double.MaxValue` overflow on cancelling and non-cancelling spreads, `SoaFactorBookDiagnostic.IsOptionOnlySubBook` mixed-book reconciliation, widened `long` verification pair counts, extreme `1e200`/`1e-200` bump refusals, Kirk NYISO `-1` sign, Bachelier outright `SourcePoint == -1`, and `tau == 0.0` boundaries) |
+| `OpenEtrm.MarketData.Checks` full default suite | Passed (**873** managed core checks passed, including `FtrSoaKernelChecks` 8/8, P48A, P48B, P48C Slice 1A, and `curves-graph-opt`) |
 | `OpenEtrm.Shared.Checks` | Passed (**61** shared temporal checks + all connected graph, user time, bitemporal, `SignedRatio`, `IntegerRounding`, level-plan and moving-average checks) |
 | `OpenEtrm.Api.Checks` (default suite + `--p48b-slab-store` + `--economic-risk-contract`) | Passed (**110** `PASS` assertions across default suite incl. 10 preview adapter checks, `--p48b-slab-store`, and `--economic-risk-contract`) |
-| `OpenEtrm.MarketData.Checks --p48d-bench` (uncontended Release, 20,000 nodes × 24m = 480,000 points, 50,000 FTR spreads across 10 books: 40k linear + 10k Bachelier, 2 vCPUs) | Passed: Topology (`578,616 B`) encode `40.59 ms` / decode+SHA-256 `29.92 ms`; Slab (`3,900,064 B`) encode `25.35 ms` / decode+SHA-256 `17.58 ms`; Build `CurveDagSoa 26.81 ms`, `MarketSlabView 52.18 ms`, `PortfolioSoa 165.07 ms`; **Base PV** `1T median = 13.36 ms`, `2T median = 8.84 ms` (target `< 50 ms`, `UnitEvals = 50,000`, `SideEvals = 90,000`); **Full 480k-factor Accelerated Ladder** `1T median = 181.37 ms`, `2T median = 143.06 ms` (target `< 500 ms`, `NNZ = 146,701`, `CurveEvals = 1,037,653`, `UnitEvals = 149,756`, `SkippedCancellations = 5,061`); **1,000-factor Black-Box Ladder** (`2T`, median of 3) `skip=true 9.39 ms` (`UnitEvals = 59,054`, `SkippedCancellations = 954`) vs `skip=false 9.43 ms` (`UnitEvals = 60,962`), bit-for-bit identical; outside-timing oracle (`100` sampled `(factor, book)` pairs) passed (`maxRelDelta = 1.20E-010`, `maxRelGamma = 2.57E-008`, `maxBaseDiff = 0.00E+000`); memory `heapDelta = 58.66 MiB`, `totalAllocAcrossAllRuns = 291.49 MiB`, `processWorkingSet = 189.14 MiB`; see [risk-benchmark.md](risk-benchmark.md) |
-| Standalone boundary (`python3 tools/check_standalone.py`) | Passed (`13 managed projects; public database driver, pinned TypeScript/browser bundler and presentation components`) |
+| `OpenEtrm.MarketData.Checks --p48d-bench` (uncontended post-hardening Release, 20,000 nodes × 24m = 480,000 points, 50,000 FTR spreads across 10 books: 40k linear + 10k Bachelier, 2 vCPUs) | Passed: Topology (`578,616 B`) encode `37.96 ms` / decode+SHA-256 `25.92 ms`; Slab (`3,900,064 B`) encode `24.99 ms` / decode+SHA-256 `16.17 ms`; Build `CurveDagSoa 27.23 ms`, `MarketSlabView 47.63 ms`, `PortfolioSoa 158.08 ms`; **Base PV** `1T median = 9.96 ms`, `2T median = 6.93 ms` (target `< 50 ms`, `UnitEvals = 50,000`, `SideEvals = 90,000`); **Full 480k-factor Accelerated Ladder** `1T median = 180.31 ms`, `2T median = 151.29 ms` (target `< 500 ms`, `NNZ = 146,701`, `CurveEvals = 1,037,653`, `UnitEvals = 149,756`, `SkippedCancellations = 5,061`); **1,000-factor Black-Box Ladder** (`2T`, median of 3) `skip=true 8.83 ms` (`UnitEvals = 59,054`, `SkippedCancellations = 954`) vs `skip=false 11.86 ms` (`UnitEvals = 60,962`), bit-for-bit identical; outside-timing oracle (`100` sampled `(factor, book)` pairs) passed (`maxRelDelta = 1.20E-010`, `maxRelGamma = 2.57E-008`, `maxBaseDiff = 0.00E+000`); memory `heapDelta = 56.34 MiB`, `totalAllocAcrossAllRuns = 291.49 MiB`, `processWorkingSet = 190.80 MiB`; see [risk-benchmark.md](risk-benchmark.md) |
+| Standalone boundary & decision-number checks (`python3 tools/check_standalone.py`, `python3 -m unittest tests/test_decision_numbers.py`) | Passed (`13 managed projects; public database driver, pinned TypeScript/browser bundler and presentation components`; `2/2` unit tests OK) |
 
 Hardening items resolved during review on this branch:
 
@@ -30,8 +30,10 @@ Hardening items resolved during review on this branch:
   per-element delegate dispatch in `FtrSoaEngine` with fixed-chunk parallel loops
   and lock-guarded minimum-index failure capture (`RunParallelChunksWithScratch`
   and `EvaluateBaseInternal`), preserving deterministic lowest-index exception
-  propagation (verified across `1T/2T/4T/8T` multi-fault runs) and M2
-  mismatched-token `OperationCanceledException` handling.
+  propagation (verified across `1T/2T/4T/8T` multi-fault runs) and rethrowing via
+  `cancellation.ThrowIfCancellationRequested()` so inner
+  `OperationCanceledException` instances carrying a different token are never
+  wrapped into `AggregateException`.
 - Converted `ShockSlotOutput` to a compact value type with inline single-book
   entry storage, merged `AdjointWorkerScratch` `DirectWeights`/`AdjointValues`
   into one array with reused per-worker scratch lists, added a zero-merge pure
@@ -41,9 +43,24 @@ Hardening items resolved during review on this branch:
   bit-for-bit identical to `DeterministicBinary64.FiniteDifferenceCheck`
   (including `CancellationWarningCount`) across healthy, borderline, and
   `1e-12` cancellation bumps.
-- Guarded zero-scale legs (`Scale == 0.0`) from setting `bookInputsChanged =
-  true` in `EvaluateCandidateLegs` so zero-quantity legs never emit false
-  cancellation warnings while still validating nonlinear option shocked prices.
+- Guarded `CurveTopologyCodec.Decode` against memory-amplification payloads by
+  enforcing `payload.Length - offset >= nodeCount * 19L` before allocating node
+  arrays or lookup dictionaries, and caught `EncoderFallbackException` in
+  `CurveTopologyCodec.Encode` so lone UTF-16 surrogates raise structured
+  `MarketDataException("curve_topology_node", ...)`.
+- Restricted qualified intra-hub cancellation skipping in `EvaluateCandidateLegs`
+  to genuinely non-zero identical shifts (`dSink != 0.0 && dSink == dSrc`) so
+  chained `MultiplyScale` shock underflow to `0.0` never increments
+  `SkippedCancellations` or suppresses finite-difference cancellation warnings;
+  validated finite shocked sink/source endpoints on both cancelling and
+  non-cancelling spread legs (`numeric_overflow` parity with outright/Kirk legs);
+  guarded zero-scale legs (`Scale == 0.0`) from setting `bookInputsChanged =
+  true`; added explicit `IsOptionOnlySubBook` scope tagging and
+  `TryGetDiagnosticEntry` on `SoaFactorBookDiagnostic` / `FtrSoaLadderResult`;
+  wrapped CSR prefix sums in `checked(...)` and widened
+  `SoaAcceleratorVerificationReport.BookFactorPairsCompared` to `long`; and
+  refused extreme finite-difference bump sizes whose `2*h` or `h^2` denominators
+  overflow or underflow (`risk_bump`).
 
 Remaining limits noted explicitly: database, live HTTP preview, worker, browser,
 pinned SDK `10.0.402` CI, and arm64 cross-architecture bit-identity checks were

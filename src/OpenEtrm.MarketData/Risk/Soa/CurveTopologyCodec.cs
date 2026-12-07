@@ -219,7 +219,15 @@ public static class CurveTopologyCodec
             if (!codeToIndex.TryAdd(node.Code, n))
                 throw new MarketDataException("curve_topology_duplicate_node", $"Duplicate curve topology node code '{node.Code}'.");
 
-            var codeBytes = StrictUtf8.GetBytes(node.Code);
+            byte[] codeBytes;
+            try
+            {
+                codeBytes = StrictUtf8.GetBytes(node.Code);
+            }
+            catch (EncoderFallbackException)
+            {
+                throw new MarketDataException("curve_topology_node", $"Node {n} code contains invalid UTF-16 surrogate characters.");
+            }
             if (codeBytes.Length == 0 || codeBytes.Length > MaxNodeCodeUtf8Bytes)
                 throw new MarketDataException("curve_topology_node",
                     $"Node '{node.Code}' UTF-8 length ({codeBytes.Length}) must be between 1 and {MaxNodeCodeUtf8Bytes} bytes.");
@@ -337,6 +345,12 @@ public static class CurveTopologyCodec
 
             tenors[t] = new CurveTopologyTenor(startDate, endDate);
         }
+
+        // Minimum encoded bytes per node: 2 (codeLen) + 1 (min UTF-8 code) + 4 (parent) + 1 (op) + 1 (hasScale) + 2 (reserved) + 8 (scale) = 19 bytes.
+        const long MinNodeBytes = 19L;
+        if (payload.Length - offset < (long)nodeCount * MinNodeBytes)
+            throw new MarketDataException("curve_topology_length",
+                $"Curve topology payload is truncated: need at least {(long)nodeCount * MinNodeBytes} node bytes for {nodeCount} node(s), only {payload.Length - offset} remain.");
 
         var nodes = new CurveTopologyNode[nodeCount];
         var codeToIndex = new Dictionary<string, int>(nodeCount, StringComparer.Ordinal);
@@ -487,7 +501,7 @@ public static class CurveTopologyCodec
 
         var childOffsets = new int[n + 1];
         for (int i = 0; i < n; i++)
-            childOffsets[i + 1] = childOffsets[i] + childCounts[i];
+            childOffsets[i + 1] = checked(childOffsets[i] + childCounts[i]);
 
         var children = new int[edgeCount];
         var cursor = new int[n];

@@ -264,11 +264,11 @@ public sealed class PortfolioSoa
             bookCounts[bIdx]++;
 
             pointDegrees[leg.SinkPoint]++;
-            totalPointRefs++;
+            totalPointRefs = checked(totalPointRefs + 1);
             if (leg.SourcePoint >= 0 && leg.SourcePoint != leg.SinkPoint)
             {
                 pointDegrees[leg.SourcePoint]++;
-                totalPointRefs++;
+                totalPointRefs = checked(totalPointRefs + 1);
             }
 
             if (leg.Kind == FtrLegKind.LinearObligation)
@@ -285,12 +285,12 @@ public sealed class PortfolioSoa
 
         var bookOffsets = new int[bookArr.Length + 1];
         for (int b = 0; b < bookArr.Length; b++)
-            bookOffsets[b + 1] = bookOffsets[b] + bookCounts[b];
+            bookOffsets[b + 1] = checked(bookOffsets[b] + bookCounts[b]);
 
         // Inverted CSR: point -> deduplicated legs in strictly ascending canonical leg index order.
         var ptOffsets = new int[pointCount + 1];
         for (int p = 0; p < pointCount; p++)
-            ptOffsets[p + 1] = ptOffsets[p] + pointDegrees[p];
+            ptOffsets[p + 1] = checked(ptOffsets[p] + pointDegrees[p]);
 
         var ptLegs = new int[totalPointRefs];
         var cursor = new int[pointCount];
@@ -317,17 +317,17 @@ public sealed class PortfolioSoa
                 int sink = sinkPts[l];
                 int src = srcPts[l];
                 optDegrees[sink]++;
-                optRefs++;
+                optRefs = checked(optRefs + 1);
                 if (src >= 0 && src != sink)
                 {
                     optDegrees[src]++;
-                    optRefs++;
+                    optRefs = checked(optRefs + 1);
                 }
             }
 
             optPtOffsets = new int[pointCount + 1];
             for (int p = 0; p < pointCount; p++)
-                optPtOffsets[p + 1] = optPtOffsets[p] + optDegrees[p];
+                optPtOffsets[p + 1] = checked(optPtOffsets[p] + optDegrees[p]);
 
             optPtLegs = new int[optRefs];
             Array.Copy(optPtOffsets, cursor, pointCount);

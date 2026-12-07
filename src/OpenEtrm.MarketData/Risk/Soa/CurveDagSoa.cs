@@ -196,7 +196,7 @@ public sealed class CurveDagSoa
         // Build reverse-child CSR in strictly ascending point index order per parent.
         var revOffsets = new int[pointCount + 1];
         for (int p = 0; p < pointCount; p++)
-            revOffsets[p + 1] = revOffsets[p] + childDegrees[p];
+            revOffsets[p + 1] = checked(revOffsets[p] + childDegrees[p]);
 
         var revKids = new int[edgeCount];
         var cursor = new int[pointCount];

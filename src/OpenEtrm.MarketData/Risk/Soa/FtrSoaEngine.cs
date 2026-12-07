@@ -25,13 +25,17 @@ public readonly record struct SoaWorkCounters(
 
 /// <summary>
 /// Explicit finite-difference diagnostic attached to an evaluated <c>(factor, book)</c> pair.
+/// When <paramref name="IsOptionOnlySubBook"/> is <c>true</c>, <paramref name="Diagnostic"/> reflects
+/// finite differences over the nonlinear option sub-book only (linear legs were evaluated analytically
+/// via the sparse incidence adjoint accelerator).
 /// </summary>
 public sealed record SoaFactorBookDiagnostic(
     int FactorSlot,
     int PointIndex,
     int BookIndex,
     Guid BookId,
-    FiniteDifferenceDiagnostic Diagnostic);
+    FiniteDifferenceDiagnostic Diagnostic,
+    bool IsOptionOnlySubBook = false);
 
 /// <summary>
 /// Deterministic base present-value output from <see cref="FtrSoaEngine.EvaluateBase"/>.
@@ -135,7 +139,7 @@ public sealed class FtrSoaLadderResult
         return idx >= 0 ? entryGammas[idx] : 0.0;
     }
 
-    public FiniteDifferenceDiagnostic? TryGetDiagnostic(int factorSlot, int bookIndex)
+    public SoaFactorBookDiagnostic? TryGetDiagnosticEntry(int factorSlot, int bookIndex)
     {
         if ((uint)factorSlot >= (uint)ShockedPoints.Length)
             throw new ArgumentOutOfRangeException(nameof(factorSlot));
@@ -150,12 +154,15 @@ public sealed class FtrSoaLadderResult
             int mid = lo + ((hi - lo) >> 1);
             var d = Diagnostics[mid];
             int cmp = d.FactorSlot != factorSlot ? d.FactorSlot.CompareTo(factorSlot) : d.BookIndex.CompareTo(bookIndex);
-            if (cmp == 0) return d.Diagnostic;
+            if (cmp == 0) return d;
             if (cmp < 0) lo = mid + 1;
             else hi = mid - 1;
         }
         return null;
     }
+
+    public FiniteDifferenceDiagnostic? TryGetDiagnostic(int factorSlot, int bookIndex) =>
+        TryGetDiagnosticEntry(factorSlot, bookIndex)?.Diagnostic;
 
     public double[] ToDenseDeltas()
     {
@@ -197,7 +204,7 @@ public sealed class FtrSoaLadderResult
 public sealed record SoaAcceleratorVerificationReport(
     bool Passed,
     int FactorsCompared,
-    int BookFactorPairsCompared,
+    long BookFactorPairsCompared,
     double MaxBasePvDiff,
     double MaxAbsDeltaDiff,
     double MaxRelDeltaDiff,
@@ -419,6 +426,7 @@ public static class FtrSoaEngine
                     bookBasePv,
                     enableCancellationSkipping,
                     captureDiagnostics,
+                    isOptionOnlySubBook: false,
                     scratch);
             });
 
@@ -596,7 +604,7 @@ public static class FtrSoaEngine
         var report = new SoaAcceleratorVerificationReport(
             failure is null,
             fCount,
-            fCount * bCount,
+            (long)fCount * bCount,
             maxBaseDiff,
             maxAbsDeltaDiff,
             maxRelDeltaDiff,
@@ -704,6 +712,7 @@ public static class FtrSoaEngine
                             optionBookBasePv!,
                             enableCancellationSkipping,
                             captureDiagnostics,
+                            isOptionOnlySubBook: true,
                             scratch);
                     });
             }
@@ -731,13 +740,13 @@ public static class FtrSoaEngine
                 if (slot >= 0)
                 {
                     linOffsets[slot + 1]++;
-                    totalLinEntries++;
+                    totalLinEntries = checked(totalLinEntries + 1);
                 }
             }
         }
 
         for (int f = 0; f < fCount; f++)
-            linOffsets[f + 1] += linOffsets[f];
+            linOffsets[f + 1] = checked(linOffsets[f + 1] + linOffsets[f]);
 
         var linBooks = new int[totalLinEntries];
         var linDeltas = new double[totalLinEntries];
@@ -795,7 +804,7 @@ public static class FtrSoaEngine
 
             if (!hasOptSlot)
             {
-                factorOffsets[f + 1] = factorOffsets[f] + (lEnd - lStart);
+                factorOffsets[f + 1] = checked(factorOffsets[f] + (lEnd - lStart));
                 continue;
             }
 
@@ -803,16 +812,16 @@ public static class FtrSoaEngine
             totalWork += optOut.Work;
             warningCount += optOut.WarningCount;
             if (captureDiagnostics && optOut.Diagnostics is not null)
-                totalDiagCount += optOut.Diagnostics.Length;
+                totalDiagCount = checked(totalDiagCount + optOut.Diagnostics.Length);
 
             int optCount = optOut.EntryCount;
             if (optCount == 0)
             {
-                factorOffsets[f + 1] = factorOffsets[f] + (lEnd - lStart);
+                factorOffsets[f + 1] = checked(factorOffsets[f] + (lEnd - lStart));
             }
             else if (lStart == lEnd)
             {
-                factorOffsets[f + 1] = factorOffsets[f] + optCount;
+                factorOffsets[f + 1] = checked(factorOffsets[f] + optCount);
             }
             else
             {
@@ -836,7 +845,7 @@ public static class FtrSoaEngine
                     }
                 }
                 count += (lEnd - li) + (optCount - oi);
-                factorOffsets[f + 1] = factorOffsets[f] + count;
+                factorOffsets[f + 1] = checked(factorOffsets[f] + count);
             }
         }
 
@@ -1204,6 +1213,7 @@ public static class FtrSoaEngine
         double[] bookBasePv,
         bool enableCancellationSkipping,
         bool captureDiagnostics,
+        bool isOptionOnlySubBook,
         BlackBoxWorkerScratch scratch)
     {
         var dag = market.Dag;
@@ -1229,6 +1239,7 @@ public static class FtrSoaEngine
                 bookBasePv,
                 enableCancellationSkipping,
                 captureDiagnostics,
+                isOptionOnlySubBook,
                 isSinglePointShock: true,
                 singleShockedPoint: shockedPoint,
                 singleShockDelta: affected[0].Delta,
@@ -1286,6 +1297,7 @@ public static class FtrSoaEngine
             bookBasePv,
             enableCancellationSkipping,
             captureDiagnostics,
+            isOptionOnlySubBook,
             isSinglePointShock: false,
             singleShockedPoint: -1,
             singleShockDelta: 0.0,
@@ -1305,6 +1317,7 @@ public static class FtrSoaEngine
         double[] bookBasePv,
         bool enableCancellationSkipping,
         bool captureDiagnostics,
+        bool isOptionOnlySubBook,
         bool isSinglePointShock,
         int singleShockedPoint,
         double singleShockDelta,
@@ -1368,13 +1381,22 @@ public static class FtrSoaEngine
                 var kind = legKinds[l];
                 // Qualified intra-hub/intra-zone cancellation skipping:
                 // LinearObligation and BachelierSpreadOption depend ONLY on (P_sink - P_src) when vol/tau/df are fixed,
-                // so dSink == dSrc (netShift == 0.0) leaves the leg PV bit-for-bit unchanged.
+                // so genuinely non-zero identical shifts (dSink != 0.0 && dSink == dSrc) leave leg PV bit-for-bit unchanged.
+                // Underflowed zero shifts (0.0 - 0.0) are NOT cancellations and must flow through normal FD cancellation checks.
                 // KirkSpreadOption is lognormal and NOT shift-invariant: it MUST NEVER skip!
                 bool canSkipZeroShift = src >= 0 && (kind == FtrLegKind.LinearObligation || kind == FtrLegKind.BachelierSpreadOption);
-                double netRawShift = src >= 0 ? dSink - dSrc : dSink;
+                bool isTrueCancellation = canSkipZeroShift && dSink != 0.0 && dSink == dSrc;
 
-                if (canSkipZeroShift && netRawShift == 0.0)
+                if (isTrueCancellation)
                 {
+                    // Validate that shocked endpoints remain finite in both directions consistently with outright/Kirk legs.
+                    double pSink = prices[sink];
+                    double pSrc = prices[src];
+                    DeterministicBinary64.RequireFinite(pSink + dSink, "shocked sink curve price");
+                    DeterministicBinary64.RequireFinite(pSink - dSink, "shocked sink curve price");
+                    DeterministicBinary64.RequireFinite(pSrc + dSrc, "shocked source curve price");
+                    DeterministicBinary64.RequireFinite(pSrc - dSrc, "shocked source curve price");
+
                     if (enableCancellationSkipping)
                     {
                         skippedCancellations++;
@@ -1459,7 +1481,7 @@ public static class FtrSoaEngine
                 if (diag.Delta != 0.0 || diag.Gamma != 0.0)
                     scratch.BookEntries[entryCount++] = new BookSensitivityEntry(currentBook, diag.Delta, diag.Gamma);
                 scratch.BookDiagnostics![diagCount++] = new SoaFactorBookDiagnostic(
-                    factorSlot, shockedPoint, currentBook, portfolio.BookIds[currentBook], diag);
+                    factorSlot, shockedPoint, currentBook, portfolio.BookIds[currentBook], diag, isOptionOnlySubBook);
             }
             else
             {
@@ -1887,8 +1909,23 @@ public static class FtrSoaEngine
 
         if (kind == FtrLegKind.LinearObligation)
         {
-            double rawSpread = src >= 0 ? pSink - prices[src] : pSink;
-            double netRawShift = src >= 0 ? dSink - dSrc : dSink;
+            if (dSink != 0.0)
+                DeterministicBinary64.RequireFinite(pSink + direction * dSink, "shocked sink curve price");
+            double rawSpread;
+            double netRawShift;
+            if (src >= 0)
+            {
+                double srcPrice = prices[src];
+                if (dSrc != 0.0)
+                    DeterministicBinary64.RequireFinite(srcPrice + direction * dSrc, "shocked source curve price");
+                rawSpread = pSink - srcPrice;
+                netRawShift = dSink - dSrc;
+            }
+            else
+            {
+                rawSpread = pSink;
+                netRawShift = dSink;
+            }
             double shiftedRaw = netRawShift == 0.0 ? rawSpread : rawSpread + direction * netRawShift;
             double signedSpread = sign > 0 ? shiftedRaw : -shiftedRaw;
             return DeterministicBinary64.RequireFinite(signedSpread * scale * df, "shocked linear FTR leg PV");
@@ -1896,8 +1933,23 @@ public static class FtrSoaEngine
 
         if (kind == FtrLegKind.BachelierSpreadOption)
         {
-            double rawSpread = src >= 0 ? pSink - prices[src] : pSink;
-            double netRawShift = src >= 0 ? dSink - dSrc : dSink;
+            if (dSink != 0.0)
+                DeterministicBinary64.RequireFinite(pSink + direction * dSink, "shocked sink curve price");
+            double rawSpread;
+            double netRawShift;
+            if (src >= 0)
+            {
+                double srcPrice = prices[src];
+                if (dSrc != 0.0)
+                    DeterministicBinary64.RequireFinite(srcPrice + direction * dSrc, "shocked source curve price");
+                rawSpread = pSink - srcPrice;
+                netRawShift = dSink - dSrc;
+            }
+            else
+            {
+                rawSpread = pSink;
+                netRawShift = dSink;
+            }
             double shiftedRaw = netRawShift == 0.0 ? rawSpread : rawSpread + direction * netRawShift;
             double signedSpread = sign > 0 ? shiftedRaw : -shiftedRaw;
             double prem = DeterministicBinary64.BachelierOptionPrice(
@@ -1938,10 +1990,10 @@ public static class FtrSoaEngine
             ref readonly var s = ref slotOutputs[f];
             totalWork += s.Work;
             warningCount += s.WarningCount;
-            totalEntries += s.EntryCount;
+            totalEntries = checked(totalEntries + s.EntryCount);
             factorOffsets[f + 1] = totalEntries;
             if (captureDiagnostics && s.Diagnostics is not null)
-                totalDiags += s.Diagnostics.Length;
+                totalDiags = checked(totalDiags + s.Diagnostics.Length);
         }
 
         var entryBooks = new int[totalEntries];
@@ -2048,6 +2100,11 @@ public static class FtrSoaEngine
         DeterministicBinary64.RequireFinite(bumpSize, nameof(bumpSize));
         if (bumpSize <= 0.0)
             throw new MarketDataException("numeric_division", "Bump size must be strictly positive.");
+        double twoH = 2.0 * bumpSize;
+        double hSquared = bumpSize * bumpSize;
+        if (!double.IsFinite(twoH) || !double.IsFinite(hSquared) || hSquared <= 0.0)
+            throw new MarketDataException("risk_bump",
+                $"Bump size {bumpSize:R} overflows or underflows finite-difference denominators (2*h={twoH:R}, h^2={hSquared:R}).");
     }
 
     private static int[] ValidateShockInputs(MarketSlabView market, ReadOnlySpan<int> shockedPoints, double bumpSize)

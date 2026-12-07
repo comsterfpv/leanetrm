@@ -26,8 +26,9 @@ internal static class FtrSoaKernelChecks
         CheckLinearAcceleratorEquivalenceAndCancellationDiagnostics();
         CheckStrictDeterminismAcrossThreadsAndPermutations();
         CheckAdversarialEdgeCasesAndFastPathParity();
-        Console.WriteLine("PASS p48d SoA curve DAG & FTR compute kernel: topology codec, DAG/slab validation, RiskEngine/LatticeDecimal oracles, cancellation-skipping bit-identity, linear incidence accelerator parity, 1T/2T/4T/8T + permutation determinism, and adversarial edge-case parity");
-        return 7;
+        CheckAdversarialReviewHardeningRegressions();
+        Console.WriteLine("PASS p48d SoA curve DAG & FTR compute kernel: topology codec, DAG/slab validation, RiskEngine/LatticeDecimal oracles, cancellation-skipping bit-identity, linear incidence accelerator parity, 1T/2T/4T/8T + permutation determinism, adversarial edge-case parity, and review hardening regressions");
+        return 8;
     }
 
     private static void Require(bool condition, string message)
@@ -194,7 +195,6 @@ internal static class FtrSoaKernelChecks
         var affected = dag.CollectAffectedPoints(decoded.PointIndex(1, 0), 2.0, scratch);
         Require(affected.Length == 5, $"expected 5 affected points for HUB_WEST t0, got {affected.Length}");
         var deltaByPt = new Dictionary<int, double>();
-        int prevRank = -1;
         foreach (var item in affected)
         {
             // Verify topological order (parent always before child).
@@ -202,7 +202,6 @@ internal static class FtrSoaKernelChecks
             if (parent >= 0 && parent != item.PointIndex && deltaByPt.ContainsKey(parent))
                 Require(dag.PointTopoRank[parent] < dag.PointTopoRank[item.PointIndex], "affected list must preserve parent-before-child topological order");
             deltaByPt[item.PointIndex] = item.Delta;
-            _ = prevRank;
         }
         RequireClose(deltaByPt[decoded.PointIndex(1, 0)], 2.0, 1e-14, 1e-14, "shock HUB_WEST");
         RequireClose(deltaByPt[decoded.PointIndex(2, 0)], 2.0, 1e-14, 1e-14, "shock ZONE_A");
@@ -1356,6 +1355,250 @@ internal static class FtrSoaKernelChecks
             "VerifyAcceleratorAgainstBlackBox throwOnMismatch=true");
     }
 
+    // 8. Targeted hardening regressions for codec DoS bounds, MultiplyScale underflow/overflow,
+    //    option-only diagnostic scope, widened verification counts, UTF-16 surrogates, extreme bumps,
+    //    Kirk NYISO -1 sign, Bachelier outright, and tau == 0 boundaries.
+    private static void CheckAdversarialReviewHardeningRegressions()
+    {
+        var tenors1 = MonthlyTenors(2027, 1, 1);
+        var book0 = MakeId(9101);
+
+        // (1) Binary codec memory-amplification DoS guard: 32-byte payload claiming 200,000 nodes x 1 tenor
+        //     must refuse with curve_topology_length BEFORE allocating node arrays or dictionaries.
+        var dosPayload = new byte[32];
+        "OETRMT01"u8.CopyTo(dosPayload.AsSpan(0, 8));
+        BinaryPrimitives.WriteUInt32LittleEndian(dosPayload.AsSpan(8, 4), 1u);
+        BinaryPrimitives.WriteUInt32LittleEndian(dosPayload.AsSpan(12, 4), 0u);
+        BinaryPrimitives.WriteUInt32LittleEndian(dosPayload.AsSpan(16, 4), 200_000u);
+        BinaryPrimitives.WriteUInt32LittleEndian(dosPayload.AsSpan(20, 4), 1u);
+        BinaryPrimitives.WriteInt32LittleEndian(dosPayload.AsSpan(24, 4), tenors1[0].StartDate.DayNumber);
+        BinaryPrimitives.WriteInt32LittleEndian(dosPayload.AsSpan(28, 4), tenors1[0].EndDate.DayNumber);
+        long allocBeforeDos = GC.GetAllocatedBytesForCurrentThread();
+        ExpectMarketError(() => CurveTopologyCodec.Decode(dosPayload), "curve_topology_length", "200k-node spoofed 32-byte DoS payload");
+        long allocAfterDos = GC.GetAllocatedBytesForCurrentThread();
+        Require(allocAfterDos - allocBeforeDos < 65_536L,
+            $"Spoofed 32-byte topology payload allocated {allocAfterDos - allocBeforeDos} bytes (expected < 64 KiB before node allocation).");
+
+        // (2) Lone UTF-16 surrogate in Encode raises structured MarketDataException("curve_topology_node", ...).
+        ExpectMarketError(
+            () => CurveTopologyCodec.Encode([new("\uD800", -1, CurveDagOpCode.DirectQuote)], tenors1),
+            "curve_topology_node",
+            "lone UTF-16 high surrogate in node code");
+        ExpectMarketError(
+            () => CurveTopologyCodec.Encode([new("NODE_\uDC00", -1, CurveDagOpCode.DirectQuote)], tenors1),
+            "curve_topology_node",
+            "lone UTF-16 low surrogate in node code");
+
+        // (3) Chained tiny MultiplyScale underflowing dSink to 0.0 on a cross-hub spread MUST NOT be
+        //     misclassified as SkippedCancellation and MUST surface CancellationWarning consistently with outright legs.
+        const int underflowDepth = 56; // 0.05 * (1e-6)^56 = 5e-338 -> 0.0 in IEEE-754 binary64
+        var ufNodes = new CurveTopologyNode[underflowDepth + 2];
+        ufNodes[0] = new("UF_HUB", -1, CurveDagOpCode.DirectQuote);
+        for (int k = 1; k <= underflowDepth; k++)
+            ufNodes[k] = new($"UF_C{k}", k - 1, CurveDagOpCode.MultiplyScale, 1L); // scale = 1e-6
+        ufNodes[underflowDepth + 1] = new("UF_OTHER_HUB", -1, CurveDagOpCode.DirectQuote);
+        var ufTopo = CurveTopologyCodec.Build(ufNodes, tenors1);
+        var ufDag = CurveDagSoa.FromTopology(ufTopo);
+        var ufVals = new double?[ufTopo.PointCount];
+        ufVals[0] = 50.0;
+        for (int k = 1; k < underflowDepth; k++) ufVals[k] = 0.0;
+        ufVals[underflowDepth] = 10.0;      // leaf has non-zero evaluated price 10.0
+        ufVals[underflowDepth + 1] = 40.0;  // other hub evaluated price 40.0
+        var ufMarket = MarketSlabView.Create(EncodeDoubleSlab(ufTopo, ufVals), ufDag, [1.0]);
+
+        var ufScratch = new CurveDagShockScratch();
+        var ufAffected = ufDag.CollectAffectedPoints(0, 0.05, ufScratch);
+        Require(ufAffected[^1].PointIndex == underflowDepth && ufAffected[^1].Delta == 0.0,
+            "expected underflow chain leaf delta to underflow to exact 0.0");
+
+        var ufSpreadPort = PortfolioSoa.Build(ufTopo.NodeCount, 1,
+        [
+            new FtrLegSpec(MakeId(9201), book0, underflowDepth, underflowDepth + 1, 100.0, +1, FtrLegKind.LinearObligation)
+        ]);
+        var ufOutrightPort = PortfolioSoa.Build(ufTopo.NodeCount, 1,
+        [
+            new FtrLegSpec(MakeId(9202), book0, underflowDepth, -1, 100.0, +1, FtrLegKind.LinearObligation)
+        ]);
+
+        var ufSpreadSkip = FtrSoaEngine.CalculateBlackBoxLadder(ufMarket, ufSpreadPort, [0], 0.05, DeterministicBinary64.PolicyId, enableCancellationSkipping: true, captureDiagnostics: true);
+        var ufSpreadNoSkip = FtrSoaEngine.CalculateBlackBoxLadder(ufMarket, ufSpreadPort, [0], 0.05, DeterministicBinary64.PolicyId, enableCancellationSkipping: false, captureDiagnostics: true);
+        var ufOutright = FtrSoaEngine.CalculateBlackBoxLadder(ufMarket, ufOutrightPort, [0], 0.05, DeterministicBinary64.PolicyId, enableCancellationSkipping: true, captureDiagnostics: true);
+
+        Require(ufSpreadSkip.Work.SkippedCancellations == 0,
+            $"underflowed cross-hub spread must NEVER increment SkippedCancellations, got {ufSpreadSkip.Work.SkippedCancellations}");
+        Require(ufSpreadSkip.CancellationWarningCount == 1,
+            $"underflowed cross-hub spread must surface CancellationWarningCount == 1, got {ufSpreadSkip.CancellationWarningCount}");
+        Require(ufOutright.CancellationWarningCount == 1,
+            $"underflowed outright leg must surface CancellationWarningCount == 1, got {ufOutright.CancellationWarningCount}");
+        RequireBitIdenticalLadders(ufSpreadSkip, ufSpreadNoSkip, "underflowed spread skip=true vs skip=false", checkWorkCounters: true);
+
+        // (4) Shocked endpoint double overflow near double.MaxValue MUST raise numeric_overflow on BOTH
+        //     cancelling (skip=true & skip=false) and non-cancelling spread legs (linear and Bachelier).
+        const int overflowHops = 50; // 1.5 * (10^6)^50 = 1.5e300, then * 10^8 = 1.5e308 < double.MaxValue (~1.797e308)
+        var ovNodes = new CurveTopologyNode[overflowHops + 5];
+        ovNodes[0] = new("OV_HUB", -1, CurveDagOpCode.DirectQuote);
+        for (int k = 1; k <= overflowHops; k++)
+            ovNodes[k] = new($"OV_S{k}", k - 1, CurveDagOpCode.MultiplyScale, 1_000_000_000_000L); // 1e6
+        int ovTop = overflowHops + 1;
+        int ovChildA = overflowHops + 2;
+        int ovChildB = overflowHops + 3;
+        int ovOther = overflowHops + 4;
+        ovNodes[ovTop] = new("OV_TOP", overflowHops, CurveDagOpCode.MultiplyScale, 100_000_000_000_000L); // 1e8 -> 1.5e308
+        ovNodes[ovChildA] = new("OV_CHILD_A", ovTop, CurveDagOpCode.AddSpread);
+        ovNodes[ovChildB] = new("OV_CHILD_B", ovTop, CurveDagOpCode.AddSpread);
+        ovNodes[ovOther] = new("OV_OTHER", -1, CurveDagOpCode.DirectQuote);
+        var ovTopo = CurveTopologyCodec.Build(ovNodes, tenors1);
+        var ovDag = CurveDagSoa.FromTopology(ovTopo);
+        var ovVals = new double?[ovTopo.PointCount];
+        ovVals[0] = 1.5;
+        for (int k = 1; k <= ovChildB; k++) ovVals[k] = 0.0;
+        ovVals[ovOther] = 10.0;
+        var ovMarket = MarketSlabView.Create(EncodeDoubleSlab(ovTopo, ovVals), ovDag, [1.0],
+            spreadVols: [10.0], taus: [0.5], strikes: [0.0], optionRights: [OptionRight.Call]);
+        RequireClose(ovMarket.GetPrice(ovChildA), 1.5e308, 1e295, 1e-12, "OV_CHILD_A base price near double.MaxValue");
+
+        // Bump 0.5 propagates d = 0.5 * 1e308 = 5e307 (finite), so p + d = 2.0e308 -> +Infinity!
+        var ovCancelLinPort = PortfolioSoa.Build(ovTopo.NodeCount, 1,
+            [new FtrLegSpec(MakeId(9210), book0, ovChildA, ovChildB, 1.0, +1, FtrLegKind.LinearObligation)]);
+        var ovCancelBachPort = PortfolioSoa.Build(ovTopo.NodeCount, 1,
+            [new FtrLegSpec(MakeId(9211), book0, ovChildA, ovChildB, 1.0, +1, FtrLegKind.BachelierSpreadOption, 0)]);
+        var ovCrossLinPort = PortfolioSoa.Build(ovTopo.NodeCount, 1,
+            [new FtrLegSpec(MakeId(9212), book0, ovChildA, ovOther, 1e-305, +1, FtrLegKind.LinearObligation)]);
+        var ovCrossBachPort = PortfolioSoa.Build(ovTopo.NodeCount, 1,
+            [new FtrLegSpec(MakeId(9213), book0, ovChildA, ovOther, 1e-305, +1, FtrLegKind.BachelierSpreadOption, 0)]);
+
+        foreach (bool skip in new[] { true, false })
+        {
+            ExpectMarketError(
+                () => FtrSoaEngine.CalculateBlackBoxLadder(ovMarket, ovCancelLinPort, [0], 0.5, DeterministicBinary64.PolicyId, enableCancellationSkipping: skip),
+                "numeric_overflow", $"cancelling linear spread endpoint overflow (skip={skip})");
+            ExpectMarketError(
+                () => FtrSoaEngine.CalculateBlackBoxLadder(ovMarket, ovCancelBachPort, [0], 0.5, DeterministicBinary64.PolicyId, enableCancellationSkipping: skip),
+                "numeric_overflow", $"cancelling Bachelier spread endpoint overflow (skip={skip})");
+        }
+        ExpectMarketError(
+            () => FtrSoaEngine.CalculateBlackBoxLadder(ovMarket, ovCrossLinPort, [0], 0.5, DeterministicBinary64.PolicyId),
+            "numeric_overflow", "non-cancelling linear spread endpoint overflow");
+        ExpectMarketError(
+            () => FtrSoaEngine.CalculateBlackBoxLadder(ovMarket, ovCrossBachPort, [0], 0.5, DeterministicBinary64.PolicyId),
+            "numeric_overflow", "non-cancelling Bachelier spread endpoint overflow");
+
+        // (5) Option-only diagnostic scope flag (IsOptionOnlySubBook) on mixed linear + option book.
+        var scopeTopo = CurveTopologyCodec.Build(
+        [
+            new("HUB_S0", -1, CurveDagOpCode.DirectQuote),
+            new("HUB_S1", -1, CurveDagOpCode.DirectQuote)
+        ], tenors1);
+        var scopeDag = CurveDagSoa.FromTopology(scopeTopo);
+        var scopeSlab = EncodeDoubleSlab(scopeTopo, [55.0, 48.0]);
+        var scopeMarket = MarketSlabView.Create(scopeSlab, scopeDag, [0.98],
+            spreadVols: [10.0], taus: [0.5], strikes: [2.0], optionRights: [OptionRight.Call]);
+        var linLeg = new FtrLegSpec(MakeId(9220), book0, 0, 1, 500.0, +1, FtrLegKind.LinearObligation);
+        var optLeg = new FtrLegSpec(MakeId(9221), book0, 0, 1, 100.0, +1, FtrLegKind.BachelierSpreadOption, 0);
+        var mixedScopePort = PortfolioSoa.Build(2, 1, [linLeg, optLeg]);
+        var optOnlyScopePort = PortfolioSoa.Build(2, 1, [optLeg]);
+
+        var scopeBb = FtrSoaEngine.CalculateBlackBoxLadder(scopeMarket, mixedScopePort, [0, 1], 0.05, DeterministicBinary64.PolicyId, captureDiagnostics: true);
+        var scopeAc = FtrSoaEngine.CalculateLinearAcceleratedLadder(scopeMarket, mixedScopePort, [0, 1], 0.05, DeterministicBinary64.PolicyId, captureDiagnostics: true);
+        var scopeOptOnlyBase = FtrSoaEngine.EvaluateBase(scopeMarket, optOnlyScopePort, DeterministicBinary64.PolicyId);
+
+        var bbDiagEntry = scopeBb.TryGetDiagnosticEntry(0, 0);
+        var acDiagEntry = scopeAc.TryGetDiagnosticEntry(0, 0);
+        Require(bbDiagEntry is not null && !bbDiagEntry.IsOptionOnlySubBook, "BlackBox diagnostic must have IsOptionOnlySubBook == false");
+        Require(acDiagEntry is not null && acDiagEntry.IsOptionOnlySubBook, "Accelerated diagnostic must have IsOptionOnlySubBook == true");
+        Require(BitConverter.DoubleToInt64Bits(bbDiagEntry!.Diagnostic.Base) == BitConverter.DoubleToInt64Bits(scopeBb.BookBasePv[0]),
+            "BlackBox diagnostic Base must match full book Base PV");
+        Require(BitConverter.DoubleToInt64Bits(acDiagEntry!.Diagnostic.Base) == BitConverter.DoubleToInt64Bits(scopeOptOnlyBase.BookBasePv[0]),
+            "Accelerated diagnostic Base must match option-only sub-book Base PV");
+        Require(Math.Abs(acDiagEntry.Diagnostic.Base - scopeAc.BookBasePv[0]) > 1000.0,
+            "Mixed book full Base PV and option-only sub-book Base PV must be distinctly separated");
+        double expectedLinearDelta = 500.0 * 0.98;
+        RequireClose(acDiagEntry.Diagnostic.Delta + expectedLinearDelta, scopeAc.GetDelta(0, 0), 1e-11, 1e-12,
+            "Accelerated option diagnostic delta + linear adjoint delta must equal total accelerated delta");
+
+        // (6) Widened long BookFactorPairsCompared check.
+        var scopeVerify = FtrSoaEngine.VerifyAcceleratorAgainstBlackBox(scopeMarket, mixedScopePort, [0, 1], 0.05, DeterministicBinary64.PolicyId);
+        long verifiedPairs = scopeVerify.BookFactorPairsCompared;
+        Require(verifiedPairs == 2L, $"expected 2L pairs compared, got {verifiedPairs}");
+
+        // (7) Extreme bumpSize denominator overflow/underflow refusals (1e200 and 1e-200 -> risk_bump).
+        foreach (double badBump in new[] { 1e200, 1e-200 })
+        {
+            ExpectMarketError(
+                () => FtrSoaEngine.CalculateBlackBoxLadder(scopeMarket, mixedScopePort, [0], badBump, DeterministicBinary64.PolicyId),
+                "risk_bump", $"BlackBox extreme bumpSize={badBump:E1}");
+            ExpectMarketError(
+                () => FtrSoaEngine.CalculateLinearAcceleratedLadder(scopeMarket, mixedScopePort, [0], badBump, DeterministicBinary64.PolicyId),
+                "risk_bump", $"Accelerated extreme bumpSize={badBump:E1}");
+            ExpectMarketError(
+                () => FtrSoaEngine.CalculateFullLinearAcceleratedLadder(scopeMarket, mixedScopePort, badBump, DeterministicBinary64.PolicyId),
+                "risk_bump", $"FullAccelerated extreme bumpSize={badBump:E1}");
+        }
+
+        // (8) Blind-spot coverage: KirkSpreadOption with NYISO Sign == -1, Bachelier outright (SourcePoint == -1),
+        //     Bachelier at tau == 0.0 (ITM & OTM intrinsic), and Kirk refusal at tau == 0.0.
+        var optEdgeMarket = MarketSlabView.Create(scopeSlab, scopeDag, [0.98],
+            spreadVols: [10.0, 10.0, 12.0, 0.0],
+            taus: [0.5, 0.0, 0.0, 0.5],
+            strikes: [50.0, 5.0, 15.0, 2.0],
+            optionRights: [OptionRight.Call, OptionRight.Call, OptionRight.Call, OptionRight.Call],
+            kirkLongVols: [0.0, 0.0, 0.0, 0.35],
+            kirkShortVols: [0.0, 0.0, 0.0, 0.25],
+            kirkCorrelations: [0.0, 0.0, 0.0, 0.65]);
+
+        // (8a) KirkSpreadOption with Sign == -1 (NYISO): swaps long=pSrc(48), short=pSink(55)!
+        //      Use distinct prices so long=62, short=45 for clear ITM + time value.
+        var nyisoSlab = EncodeDoubleSlab(scopeTopo, [45.0, 62.0]); // sink=45, src=62 -> Sign=-1 => long=62, short=45!
+        var nyisoMarket = MarketSlabView.Create(nyisoSlab, scopeDag, [0.98],
+            taus: [0.5, 0.0], strikes: [2.0, 2.0], optionRights: [OptionRight.Call, OptionRight.Call],
+            kirkLongVols: [0.35, 0.35], kirkShortVols: [0.25, 0.25], kirkCorrelations: [0.65, 0.65]);
+        var nyisoKirkPort = PortfolioSoa.Build(2, 1,
+            [new FtrLegSpec(MakeId(9230), book0, 0, 1, 75.0, -1, FtrLegKind.KirkSpreadOption, 0)]);
+        var nyisoRun = FtrSoaEngine.CalculateBlackBoxLadder(nyisoMarket, nyisoKirkPort, [0, 1], 0.05, DeterministicBinary64.PolicyId);
+        double expNyisoBase = DeterministicBinary64.KirkSpreadCallPrice(62.0, 45.0, 2.0, 0.35, 0.25, 0.65, 0.5, 0.98) * 75.0;
+        double expNyisoUpSink = DeterministicBinary64.KirkSpreadCallPrice(62.0, 45.05, 2.0, 0.35, 0.25, 0.65, 0.5, 0.98) * 75.0;
+        double expNyisoDnSink = DeterministicBinary64.KirkSpreadCallPrice(62.0, 44.95, 2.0, 0.35, 0.25, 0.65, 0.5, 0.98) * 75.0;
+        double expNyisoUpSrc = DeterministicBinary64.KirkSpreadCallPrice(62.05, 45.0, 2.0, 0.35, 0.25, 0.65, 0.5, 0.98) * 75.0;
+        double expNyisoDnSrc = DeterministicBinary64.KirkSpreadCallPrice(61.95, 45.0, 2.0, 0.35, 0.25, 0.65, 0.5, 0.98) * 75.0;
+        Require(BitConverter.DoubleToInt64Bits(nyisoRun.BookBasePv[0]) == BitConverter.DoubleToInt64Bits(expNyisoBase),
+            "Kirk Sign=-1 base PV must match KirkSpreadCallPrice(pSrc, pSink) bit-for-bit");
+        RequireClose(nyisoRun.GetDelta(0, 0), (expNyisoUpSink - expNyisoDnSink) / 0.10, 1e-11, 1e-12, "Kirk Sign=-1 sink (short) delta");
+        Require(nyisoRun.GetDelta(0, 0) < 0.0, "Kirk Sign=-1 sink is short leg -> delta must be negative");
+        RequireClose(nyisoRun.GetDelta(1, 0), (expNyisoUpSrc - expNyisoDnSrc) / 0.10, 1e-11, 1e-12, "Kirk Sign=-1 src (long) delta");
+        Require(nyisoRun.GetDelta(1, 0) > 0.0, "Kirk Sign=-1 src is long leg -> delta must be positive");
+        Require(FtrSoaEngine.VerifyAcceleratorAgainstBlackBox(nyisoMarket, nyisoKirkPort, [0, 1], 0.05, DeterministicBinary64.PolicyId).Passed,
+            "Kirk Sign=-1 accelerator parity");
+
+        // (8b) KirkSpreadOption at tau == 0.0 MUST refuse with spread_option_inputs.
+        var kirkZeroTauPort = PortfolioSoa.Build(2, 1,
+            [new FtrLegSpec(MakeId(9231), book0, 0, 1, 75.0, -1, FtrLegKind.KirkSpreadOption, 1)]);
+        ExpectMarketError(
+            () => FtrSoaEngine.EvaluateBase(nyisoMarket, kirkZeroTauPort, DeterministicBinary64.PolicyId),
+            "spread_option_inputs", "KirkSpreadOption tau == 0.0 refusal");
+
+        // (8c) BachelierSpreadOption outright (SourcePoint == -1, both +1 and -1 sign) reconciled against LatticeDecimal oracle!
+        var bachOutPort = PortfolioSoa.Build(2, 1,
+            [new FtrLegSpec(MakeId(9232), book0, 0, -1, 60.0, +1, FtrLegKind.BachelierSpreadOption, 0)]);
+        var bachOutRun = FtrSoaEngine.CalculateBlackBoxLadder(optEdgeMarket, bachOutPort, [0, 1], 0.01, DeterministicBinary64.PolicyId);
+        var bachOutOracle = BachelierClosedFormLatticeOracle(OptionRight.Call, 55.0, 50.0, 10.0, 0.5, 0.98);
+        RequireClose(bachOutRun.BookBasePv[0], 60.0 * bachOutOracle.Price, 1e-10, 1e-12, "Bachelier outright Base PV");
+        RequireClose(bachOutRun.GetDelta(0, 0), 60.0 * bachOutOracle.DeltaSpread, 1e-4, 1e-5, "Bachelier outright Delta");
+        RequireClose(bachOutRun.GetGamma(0, 0), 60.0 * bachOutOracle.GammaSpread, 1e-3, 1e-4, "Bachelier outright Gamma");
+        Require(bachOutRun.GetDelta(1, 0) == 0.0 && bachOutRun.GetGamma(1, 0) == 0.0, "Bachelier outright unrelated node zero sensitivity");
+
+        // (8d) BachelierSpreadOption at tau == 0.0: exact ITM intrinsic (7 - 5) * 0.98 * 100 and exact OTM 0.0!
+        var bachZeroTauPort = PortfolioSoa.Build(2, 1,
+        [
+            new FtrLegSpec(MakeId(9233), book0, 0, 1, 100.0, +1, FtrLegKind.BachelierSpreadOption, 1), // spread=7, K=5 -> ITM intrinsic 2*0.98*100 = 196
+            new FtrLegSpec(MakeId(9234), book0, 0, 1, 100.0, +1, FtrLegKind.BachelierSpreadOption, 2)  // spread=7, K=15 -> OTM intrinsic 0
+        ]);
+        var bachZeroTauRun = FtrSoaEngine.CalculateBlackBoxLadder(optEdgeMarket, bachZeroTauPort, [0, 1], 0.05, DeterministicBinary64.PolicyId);
+        RequireClose(bachZeroTauRun.BookBasePv[0], 2.0 * 0.98 * 100.0, 1e-12, 1e-12, "Bachelier tau==0 intrinsic Base PV");
+        RequireClose(bachZeroTauRun.GetDelta(0, 0), 100.0 * 0.98, 1e-11, 1e-12, "Bachelier tau==0 ITM sink delta");
+        RequireClose(bachZeroTauRun.GetDelta(1, 0), -100.0 * 0.98, 1e-11, 1e-12, "Bachelier tau==0 ITM src delta");
+        RequireClose(bachZeroTauRun.GetGamma(0, 0), 0.0, 1e-10, 1e-12, "Bachelier tau==0 ITM away-from-strike gamma");
+    }
+
     private static (MarketSlabView Market, PortfolioSoa Portfolio, CurveGridTopology Topo) BuildMixedTestFixture()
     {
         var (m, p, t, _) = BuildMixedTestFixtureWithLegs();
@@ -1490,7 +1733,7 @@ internal static class FtrSoaKernelChecks
         }
     }
 
-    // 7. Full FTR-Scale Release Benchmark (--p48d-bench):
+    // 9. Full FTR-Scale Release Benchmark (--p48d-bench):
     //    20,000 nodal curves (100 Hubs -> 400 Zones -> 19,500 PNodes) x 24 monthly tenors (480,000 curve points)
     //    + 50,000 FTR spreads (40,000 linear obligations + 10,000 Bachelier spread options) across 10 books.
     public static void RunBenchmark()
@@ -1642,7 +1885,7 @@ internal static class FtrSoaKernelChecks
 
         // 1. Base PV (median of 5 runs, both 1T and multi-core)
         double[] base1Samples = new double[5];
-        double[] baseMTamples = new double[5];
+        double[] baseMtSamples = new double[5];
         FtrSoaBaseValuationResult? baseRes = null;
         for (int s = 0; s < 5; s++)
         {
@@ -1651,10 +1894,10 @@ internal static class FtrSoaKernelChecks
             base1Samples[s] = sw.Elapsed.TotalMilliseconds;
             sw.Restart();
             baseRes = FtrSoaEngine.EvaluateBase(market, portfolio, DeterministicBinary64.PolicyId, maxDegreeOfParallelism: cores);
-            baseMTamples[s] = sw.Elapsed.TotalMilliseconds;
+            baseMtSamples[s] = sw.Elapsed.TotalMilliseconds;
         }
         Array.Sort(base1Samples);
-        Array.Sort(baseMTamples);
+        Array.Sort(baseMtSamples);
 
         // 2. Full 480,000-factor Accelerated Ladder (median of 3 runs, both 1T and multi-core)
         double[] accel1Samples = new double[3];
@@ -1712,7 +1955,7 @@ internal static class FtrSoaKernelChecks
         Console.WriteLine($"Topology ({encodedTopo.Payload.Length:N0} B): encode={topoEncodeMs:F2} ms, decode+sha256={topoDecodeMs:F2} ms");
         Console.WriteLine($"Slab ({encodedSlab.Payload.Length:N0} B): encode={slabEncodeMs:F2} ms, decode+sha256={slabDecodeMs:F2} ms");
         Console.WriteLine($"Build: CurveDagSoa={dagBuildMs:F2} ms, MarketSlabView(480k fwd eval)={marketEvalMs:F2} ms, PortfolioSoa(50k legs)={portfolioBuildMs:F2} ms");
-        Console.WriteLine($"Base PV (50k spreads, 10 books): 1T median={base1Samples[2]:F2} ms, {cores}T median={baseMTamples[2]:F2} ms (target < 50 ms) | UnitEvals={baseRes!.Work.UnitEvals:N0}, SideEvals={baseRes.Work.SideEvals:N0}");
+        Console.WriteLine($"Base PV (50k spreads, 10 books): 1T median={base1Samples[2]:F2} ms, {cores}T median={baseMtSamples[2]:F2} ms (target < 50 ms) | UnitEvals={baseRes!.Work.UnitEvals:N0}, SideEvals={baseRes.Work.SideEvals:N0}");
         Console.WriteLine($"Full 480k-factor Accelerated Ladder: 1T median={accel1Samples[1]:F2} ms, {cores}T median={accelMTSamples[1]:F2} ms (target < 500 ms) | NNZ={accelRes!.NonZeroEntryCount:N0}, CurveEvals={accelRes.Work.CurveEvals:N0}, UnitEvals={accelRes.Work.UnitEvals:N0}, SkippedCancellations={accelRes.Work.SkippedCancellations:N0}");
         Console.WriteLine($"1,000-factor Black-Box Ladder ({cores}T, median of 3): skip=true {bbSkipMs:F2} ms (UnitEvals={bbSkipRes!.Work.UnitEvals:N0}, SkippedCancellations={bbSkipRes.Work.SkippedCancellations:N0}) vs skip=false {bbNoSkipMs:F2} ms (UnitEvals={bbNoSkipRes!.Work.UnitEvals:N0}) — bit-for-bit identical!");
         Console.WriteLine($"Oracle verification (10 sampled hubs/zones/pnodes x 10 books = {oracleReport.BookFactorPairsCompared} pairs): PASS (maxRelDelta={oracleReport.MaxRelDeltaDiff:E2}, maxRelGamma={oracleReport.MaxRelGammaDiff:E2}, maxBaseDiff={oracleReport.MaxBasePvDiff:E2})");
