@@ -86,13 +86,16 @@ or previous result is shared as test evidence. Lightweight groups skip PostgreSQ
 installation; other jobs preserve pinned verified package acquisition and caches.
 The complete local gate retains every command in the same order.
 
-Gas qualification runs in three independently prepared jobs: `gas-native` owns
-the 24 native, populated-upgrade and retained-worker helpers; `gas-browser` owns
-the nine application-browser invocations, including the separate provider-only
-custody case; `gas` owns the seven preview workflows. This separates the queue
-that reached the 90-minute job limit without removing checks or extending that
-limit. The dynamic matrix and full-gate indicator include all three jobs; every
-behavior command still runs exactly once across a complete matrix.
+Gas qualification runs in three independently prepared jobs. `gas-native` owns
+native, populated-upgrade and retained-worker helpers. `gas-browser` owns the
+application-browser helpers, including provider-only custody, plus the complete
+cash-out and swing previews with their native assertions and retained-worker
+checks. `gas` owns the remaining gas preview workflows. The swing command moves
+as a whole; its arguments, assertions and deadlines are unchanged. This separates
+the queue that reached the 90-minute job limit without extending that limit.
+The dynamic matrix and full-gate indicator still include all twenty groups;
+every behavior command runs exactly once across a complete matrix, and the
+complete local command order is unchanged.
 
 Local qualification covers disposable Git histories, union/unknown path selection,
 merge-result and stale-checkout handling, verified documentation pushes against a
