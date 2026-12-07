@@ -347,21 +347,33 @@ explicit. Planned delivery areas include:
   (P48B), inverted CSR risk dispatch with qualified FTR obligation/option
   accelerators and low-rank factor Monte Carlo (P48C), and a runtime-agnostic SoA
   compute-kernel ABI (P48D) using optimized `.NET 10` first (keeping a lean Rust
-  kernel as a Phase 2 option). In this revision, Phase 0 hot-path fixes and Slice 1A of
-  P48C (2-level inverted CSR `curveNode -> scopes -> bookHoldings` dispatch,
-  sparse `CurveModel.Materialize` and incremental child `RequireInputs`) are
-  implemented. Curves & Graph follow-on optimizations,
-  managed P48A (`Int128` exact fast paths and explicit opt-in
-  `deterministic_binary64_v1`), and Slice 1B of P48B (migration `0504` packed
-  LZ4 `curve_grid_slabs`, populated monthly RANGE+BRIN upgrades on
-  `power_data.prices` and `market_data.interval_series_values`, statement-level
+  kernel as a Phase 2 option). Phase 0 hot-path fixes, Slice 1A of P48C (2-level
+  inverted CSR `curveNode -> scopes -> bookHoldings` dispatch, sparse
+  `CurveModel.Materialize` and incremental child `RequireInputs`), Curves & Graph
+  follow-on optimizations (`StreamingSha256Json`, compact inline sparse
+  `GraphSession` overlays, parallel exact bump dispatch), managed P48A (`Int128`
+  exact fast paths and explicit opt-in `deterministic_binary64_v1`), and Slice 1B
+  of P48B (migration `0504` packed LZ4 `curve_grid_slabs`, populated monthly
+  RANGE+BRIN upgrades on `power_data.prices` and
+  `market_data.interval_series_values`, statement-level
   `guard_definition`/`guard_observation` triggers, `CurveGridSlabCodec`
   `ftr_slab_i64e6_v1`, typed binary `CurveGridSlabStore` and
-  `PreviewDatabase.ReadObservationRows`) are also implemented in this revision;
-  deployment qualification remains separate. Persisted P48A
-  job-receipt storage/API wiring, remaining P48C items (Side-level CSR, FTR
-  sides, accelerators, low-rank MC), P48D kernel extraction, arm64 cross-arch CI,
-  and uncontended post-merge benchmarks remain proposed/pending.
+  `PreviewDatabase.ReadObservationRows`) are **merged on `master` via PR #531**;
+  deployment qualification remains separate. On branch `perf/p48d-soa-ftr-kernel`
+  (pending review and merge; not deployed or qualified), the `.NET 10` P48D SoA
+  curve DAG & FTR compute kernel (`CurveTopologyCodec` `ftr_topology_v1`,
+  `CurveDagSoa`, `MarketSlabView`, `PortfolioSoa`, `FtrSoaEngine` with black-box
+  sparse CSR ladder, qualified intra-hub zero-net-shift cancellation skipping,
+  and qualified Sparse Linear Incidence $J^T w$ adjoint accelerator with
+  `VerifyAcceleratorAgainstBlackBox`) is implemented and benchmarked on a 20,000
+  × 24 (480,000-point) grid with 50,000 FTR spreads (see
+  [risk-benchmark.md](risk-benchmark.md) and
+  [verification.md](verification.md)). Persisted P48A job-receipt storage/API
+  wiring, remaining P48C items (`ConnectedPortfolioRisk` Side-level CSR,
+  first-class persisted FTR `Instrument`/`Side` booking/UI compositions,
+  reverse-mode AAD, low-rank factor Monte Carlo), API/worker wiring to load
+  persisted slabs into `FtrSoaEngine`, distributed sharding, paged 20k+ curve UI
+  tables, and arm64 cross-arch CI remain planned.
 
 The remaining proposed delivery boundaries do not imply implemented modules
 or committed completion dates. First contracts, markets, methods and accounting
