@@ -28,6 +28,11 @@ choices. Update the decision record when a decision changes.
 - As an exception (D150), the model-provider vendor names Anthropic, OpenAI,
   Google, xAI and Meta and their public API identifiers may appear in source,
   documentation, fixtures and commit messages. Ship no real token prices.
+- As an exception (D556), market-data vendors such as Bloomberg, LSEG, S&P
+  Global Commodity Insights (Platts) and Argus may be named in documentation,
+  the roadmap catalog and commit messages where the name tells practitioners
+  which interface is meant. Their intellectual property stays out: no field,
+  ticker or symbol catalogs, schemas, documentation text, data, logos or SDK code.
 - Public market, exchange and market-operator names are permitted. Use synthetic
   observations; external datasets require verified distribution rights.
 - Inspect the complete staged diff, generated files and commit identity before

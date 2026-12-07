@@ -538,7 +538,7 @@ any effective-time, knowledge-cutoff or current-authority rule:
 See [exact observation reads](exact-observation-reads.md#scoped-observation-window-reads-d530)
 and [D530](decisions.md#d530--scoped-observation-window-reads-and-bounded-close-visibility-and-header-only-discovery).
 
-## Bounded trading and reference visibility and lifecycle authorization (D555)
+## Bounded trading and reference visibility and lifecycle authorization (D558)
 
 Migration `0524_bounded_trading_visibility_and_lifecycle_auth.sql` (implemented
 on PR branch `fix/bounded-trading-visibility-lifecycle-auth`; merge and
@@ -572,7 +572,7 @@ knowledge-cutoff or current-authority rule:
   matched `(catalog_id, trade_id, binding_id)` after all occurrence, RLS and
   physical-delivery filters.
 
-See [D555](decisions.md#d555--bounded-trading-and-reference-visibility-single-pass-lifecycle-authorization-and-per-trade-futures-margin-discovery)
-and [verification](verification.md#bounded-trading-visibility-and-lifecycle-authorization-d555).
+See [D558](decisions.md#d558--bounded-trading-and-reference-visibility-single-pass-lifecycle-authorization-and-per-trade-futures-margin-discovery)
+and [verification](verification.md#bounded-trading-visibility-and-lifecycle-authorization-d558).
 
 

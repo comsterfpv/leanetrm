@@ -2,12 +2,12 @@
 
 This revision integrates the scope of consolidation PR #531 and Desk Perspectives
 PR #532, with contiguous migrations through `0523_presentation_perspectives.sql`
-on `master` plus `0524_bounded_trading_visibility_and_lifecycle_auth.sql` (D555)
+on `master` plus `0524_bounded_trading_visibility_and_lifecycle_auth.sql` (D558)
 on PR branch `fix/bounded-trading-visibility-lifecycle-auth`. Deployment
 qualification remains separate. Personal perspectives include the integrated FX
 and ISO auction pages under their existing market-data permission.
 
-D555 (implemented and locally verified on PR branch
+D558 (implemented and locally verified on PR branch
 `fix/bounded-trading-visibility-lifecycle-auth`; merge, updated full CI and
 deployment qualification remain separate): migration
 `0524_bounded_trading_visibility_and_lifecycle_auth.sql` eliminates per-row
@@ -20,8 +20,8 @@ lifecycle loops with single-pass set-based `security.grants_until` /
 deduplicates `settlement_data.read_futures_margin_state` to once per distinct
 matched trade so D493 close-triggered `futures.margin` sweeps stay inside
 `OpenEtrm.Worker`'s unchanged 5-second SQL command budget. See
-[D555](decisions.md#d555--bounded-trading-and-reference-visibility-single-pass-lifecycle-authorization-and-per-trade-futures-margin-discovery)
-and [verification](verification.md#bounded-trading-visibility-and-lifecycle-authorization-d555).
+[D558](decisions.md#d558--bounded-trading-and-reference-visibility-single-pass-lifecycle-authorization-and-per-trade-futures-margin-discovery)
+and [verification](verification.md#bounded-trading-visibility-and-lifecycle-authorization-d558).
 
 Gas portfolio preparation reuses bounded composition reads within each resolved
 source, preserving exact binding revisions, retained cutoffs and per-binding
@@ -263,7 +263,9 @@ Native lifecycle integration into the general report remains incomplete.
 The [FX reporting design](fx-reporting-design.md) selects FX curves and reporting
 P&L first, using explicitly synthetic zero-basis covered interest parity with
 currency-specific discount curves. Bookable hedges and observed-forward/basis
-calibration follow separately. D509 records that selected scope; D510 records
+calibration follow separately. Quanto and compo payoffs and commodity legs
+paid in another currency are on the [roadmap](roadmap.md) without a design
+(D557). D509 records that selected scope; D510 records
 the separate native endpoint-cutoff requirement. D511 selects value-basis
 handling, a dated cash consumer, fixing bundles, carry, calendars, failure scope
 and numerical boundaries. [Implementation](decisions.md#d511--fx-first-delivery-contracts)
@@ -327,6 +329,12 @@ explicit. Planned delivery areas include:
   dual ECharts comparison charts). Reviewed STP booking for options/swaps,
   scheduled polling workers, persistent FIX sessions and live venue
   qualification remain planned.
+- Market-data vendor interfaces (D556, D557): clean-room connectors for
+  Bloomberg, LSEG, S&P Global Commodity Insights (Platts) and Argus terminals,
+  APIs and end-of-day files, mapping each vendor series to an explicit curve
+  input with its publication time and revisions. No connector exists yet; each
+  installation brings its own license and entitlements
+  ([licensing boundary](exchange-connectors.md#licensing-and-clean-room-boundary)).
 - [Margin method integration](margin-adapters.md)
   ([plan](cross-trade-netting-margin-plan.md)): D519, merged in PR #468,
   implements the managed adapter interfaces, centralized `MarginAssessment`
@@ -356,21 +364,33 @@ explicit. Planned delivery areas include:
   (P48B), inverted CSR risk dispatch with qualified FTR obligation/option
   accelerators and low-rank factor Monte Carlo (P48C), and a runtime-agnostic SoA
   compute-kernel ABI (P48D) using optimized `.NET 10` first (keeping a lean Rust
-  kernel as a Phase 2 option). In this revision, Phase 0 hot-path fixes and Slice 1A of
-  P48C (2-level inverted CSR `curveNode -> scopes -> bookHoldings` dispatch,
-  sparse `CurveModel.Materialize` and incremental child `RequireInputs`) are
-  implemented. Curves & Graph follow-on optimizations,
-  managed P48A (`Int128` exact fast paths and explicit opt-in
-  `deterministic_binary64_v1`), and Slice 1B of P48B (migration `0504` packed
-  LZ4 `curve_grid_slabs`, populated monthly RANGE+BRIN upgrades on
-  `power_data.prices` and `market_data.interval_series_values`, statement-level
+  kernel as a Phase 2 option). Phase 0 hot-path fixes, Slice 1A of P48C (2-level
+  inverted CSR `curveNode -> scopes -> bookHoldings` dispatch, sparse
+  `CurveModel.Materialize` and incremental child `RequireInputs`), Curves & Graph
+  follow-on optimizations (`StreamingSha256Json`, compact inline sparse
+  `GraphSession` overlays, parallel exact bump dispatch), managed P48A (`Int128`
+  exact fast paths and explicit opt-in `deterministic_binary64_v1`), and Slice 1B
+  of P48B (migration `0504` packed LZ4 `curve_grid_slabs`, populated monthly
+  RANGE+BRIN upgrades on `power_data.prices` and
+  `market_data.interval_series_values`, statement-level
   `guard_definition`/`guard_observation` triggers, `CurveGridSlabCodec`
   `ftr_slab_i64e6_v1`, typed binary `CurveGridSlabStore` and
-  `PreviewDatabase.ReadObservationRows`) are also implemented in this revision;
-  deployment qualification remains separate. Persisted P48A
-  job-receipt storage/API wiring, remaining P48C items (Side-level CSR, FTR
-  sides, accelerators, low-rank MC), P48D kernel extraction, arm64 cross-arch CI,
-  and uncontended post-merge benchmarks remain proposed/pending.
+  `PreviewDatabase.ReadObservationRows`) are **merged on `master` via PR #531**;
+  deployment qualification remains separate. On branch `perf/p48d-soa-ftr-kernel`
+  (pending review and merge; not deployed or qualified), the `.NET 10` P48D SoA
+  curve DAG & FTR compute kernel (`CurveTopologyCodec` `ftr_topology_v1`,
+  `CurveDagSoa`, `MarketSlabView`, `PortfolioSoa`, `FtrSoaEngine` with black-box
+  sparse CSR ladder, qualified intra-hub zero-net-shift cancellation skipping,
+  and qualified Sparse Linear Incidence $J^T w$ adjoint accelerator with
+  `VerifyAcceleratorAgainstBlackBox`) is implemented and benchmarked on a 20,000
+  × 24 (480,000-point) grid with 50,000 FTR spreads (see
+  [risk-benchmark.md](risk-benchmark.md) and
+  [verification.md](verification.md)). Persisted P48A job-receipt storage/API
+  wiring, remaining P48C items (`ConnectedPortfolioRisk` Side-level CSR,
+  first-class persisted FTR `Instrument`/`Side` booking/UI compositions,
+  reverse-mode AAD, low-rank factor Monte Carlo), API/worker wiring to load
+  persisted slabs into `FtrSoaEngine`, distributed sharding, paged 20k+ curve UI
+  tables, and arm64 cross-arch CI remain planned.
 
 The remaining proposed delivery boundaries do not imply implemented modules
 or committed completion dates. First contracts, markets, methods and accounting
@@ -3413,7 +3433,9 @@ ACT/ACT ISDA, semi-annual and quarterly compounding, cubic-spline and
 monotone-convex interpolation, basis-point marks), each with a consumer and
 independent oracles; removing the now consumer-less interest-rate specification
 table; and bootstrapping zero curves from market instruments (overnight fixings,
-futures, OIS swaps), which has no current consumer and is not planned.
+deposits, futures, OIS swaps), now on the [roadmap](roadmap.md) (D557) for the
+currency discount curves entered as zero rates. Bootstrapping needs its
+instrument conventions and independent oracles before implementation.
 
 D286 local increment: separate crude reference selection, user-zone instant
 entry/display, and explicitly versioned independent PPA side composition.

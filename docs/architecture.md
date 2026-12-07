@@ -190,7 +190,7 @@ These are shared product requirements, not crude-only interface conventions.
 
 ## Decision and contract record
 
-D555 (**implemented on PR branch `fix/bounded-trading-visibility-lifecycle-auth`**;
+D558 (**implemented on PR branch `fix/bounded-trading-visibility-lifecycle-auth`**;
 migration `0524_bounded_trading_visibility_and_lifecycle_auth.sql`; merge, full
 CI and deployment qualification remain separate) hoists single-cut catalog and
 close-sweep visibility checks across `security.visible_trading_publications()`,
@@ -202,7 +202,7 @@ and `automation.lifecycle_grants_until` (preserving `authorized_pre_pilot`
 parity on non-current `checked_at` checks), and deduplicates
 `settlement_data.read_futures_margin_state` to once per distinct matched trade
 in `FuturesLifecycleActions.Discover` under the unchanged 5-second worker
-command budget. See [D555](decisions.md#d555--bounded-trading-and-reference-visibility-single-pass-lifecycle-authorization-and-per-trade-futures-margin-discovery).
+command budget. See [D558](decisions.md#d558--bounded-trading-and-reference-visibility-single-pass-lifecycle-authorization-and-per-trade-futures-margin-discovery).
 
 D533 corrections developed in PR #485 and merged through PR #490 add exact
 native receipt/reservation fulfillment,
