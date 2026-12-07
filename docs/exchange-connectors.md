@@ -30,8 +30,8 @@ Status:
   EEX) and `POST /api/interval-series/import/regional-power` (EPEX SPOT 60m/15m
   23h/24h/25h captured-IANA DST power interval import, 4 MiB body limit) are
   **implemented on local branch `fx-phase4-worker-regional-hedges`**
-  ([D556](decisions.md#d556--regional-exchange-intake-quote-multipliers-exact-therms-and-dst-power-interval-import),
-  migration `0524_regional_exchange_intake_multipliers.sql`; not yet merged or
+  ([D560](decisions.md#d560--regional-exchange-intake-quote-multipliers-exact-therms-and-dst-power-interval-import),
+  migration `0525_regional_exchange_intake_multipliers.sql`; not yet merged or
   deployed).
 - Reviewed STP booking for futures options and cleared swaps, persistent FIX
   sessions, scheduled connector polling jobs, live exchange sandbox
@@ -73,7 +73,7 @@ domain code stays isolated from HTTP, XML, FIX or provider-specific DTOs:
 | Interface | Domain responsibility | Implemented adapters (`src/OpenEtrm.Api/Connectors/`) | Synthetic loopback proxy |
 | --- | --- | --- | --- |
 | `IExchangeTradeCaptureConnector` | Execution / STP trade capture intake (`TradeCaptureQuery` -> `TradeCaptureBatch`) | `CmeStpTradeCaptureAdapter` (FIXML `TrdCaptRpt`), `IceTradeCaptureAdapter` (FIX 4.4 `35=AE`), `BrokerDropCopyTradeCaptureAdapter` (`openetrm_trade_capture_v1` JSON for arbitrary venues/FCMs) | `SyntheticCmeStpProxyHandler`, `SyntheticIceTradeCaptureProxyHandler`, `SyntheticBrokerDropCopyProxyHandler` |
-| `IMarketSettlementConnector` | Daily settlement, final contract settlement and index-fixing intake (`SettlementPriceQuery` -> `SettlementPriceBatch`) | `CmeSettlementPriceAdapter`, `IceSettlementPriceAdapter`, `RegionalSettlementPriceAdapter` (AECO, UK NBP, TTF, EEX; D556) | `SyntheticCmeSettlementProxyHandler`, `SyntheticIceSettlementProxyHandler`, `SyntheticRegionalSettlementProxyHandler` |
+| `IMarketSettlementConnector` | Daily settlement, final contract settlement and index-fixing intake (`SettlementPriceQuery` -> `SettlementPriceBatch`) | `CmeSettlementPriceAdapter`, `IceSettlementPriceAdapter`, `RegionalSettlementPriceAdapter` (AECO, UK NBP, TTF, EEX; D560) | `SyntheticCmeSettlementProxyHandler`, `SyntheticIceSettlementProxyHandler`, `SyntheticRegionalSettlementProxyHandler` |
 | `IIntervalPriceConnector` | Sub-hourly / hourly ISO/RTO power price intake (`IntervalPriceQuery` -> `IntervalPriceBatch`) | `IsoPowerIntervalConnector` (wraps existing [`PowerPriceClient`](../src/OpenEtrm.Api/PowerPriceClient.cs) for PJM & ERCOT and future ISOs) | Loopback `HttpMessageHandler` in checks |
 | `IReferenceDataConnector` | Unqualified venue product/contract reference intake (`ReferenceCaptureRequest` -> `ReferenceCaptureResult`) | `CmeReferenceDataConnector` (wraps [`CmeReferenceCapture`](../src/OpenEtrm.Api/CmeReferenceCapture.cs)), `IceReferenceDataConnector` (wraps [`IceReferenceCapture`](../src/OpenEtrm.Api/IceReferenceCapture.cs)) | Existing CME/ICE offline capture fixtures |
 | `IClearingStatementConnector` | EOD clearing-house / FCM position, VM and IM statement intake (`ClearingStatementQuery` -> `ClearingStatementBatch`) | `CmeClearingStatementAdapter`, `IceClearingStatementAdapter` | `SyntheticCmeClearingStatementProxyHandler`, `SyntheticIceClearingStatementProxyHandler` |
@@ -193,8 +193,8 @@ the `Markets → Exchange intake` workspace:
   any provider-supplied `observedAtUtc`), verifies quote currency, exact
   `quote_multiplier` parity and quote unit compatibility (`422
   exchange_promote_unit` on mismatch, enforcing exact `therm_ec`/`therm_us`
-  units while refusing bare `"therm"`, D556,
-  `0524_regional_exchange_intake_multipliers.sql`), and writes atomically into
+  units while refusing bare `"therm"`, D560,
+  `0525_regional_exchange_intake_multipliers.sql`), and writes atomically into
   native `market_data.observations`
   (invoking native `guard_observation()` clearing-increment and bounds checks).
   Promoting revision `N > 1` requires revision `N - 1` to be promoted first and
@@ -258,7 +258,7 @@ mappings and reviewed atomic booking into the native futures ledger:
   revisions (`409 exchange_execution_superseded`), already-booked streams
   (`409 exchange_execution_already_booked`), cross-endpoint `requestId` reuse
   (`409 exchange_request_conflict`), currency/unit/multiplier mismatches
-  (enforcing exact `quote_multiplier` parity and refusing bare `"therm"`, D556)
+  (enforcing exact `quote_multiplier` parity and refusing bare `"therm"`, D560)
   and native off-tick prices (`422 futures_execution`) with zero partial rows.
   `complete_exchange_execution_booking` verifies `trade_revision = 1`,
   `event_kind = 'booked'`, exact memo/party/broker parity and
@@ -377,7 +377,7 @@ normalize to the same ISO code; otherwise `margin_currency_reference` is raised.
 | `POST /api/exchange-intake/account-mappings/save` | `BookTrade` (working) | Save/revise an explicit external account-to-book mapping with exact-version legal entity, counterparty and broker revisions (`expectedRevision` optimistic concurrency) |
 | `POST /api/exchange-intake/executions/book` | `BookTrade` (working) | Atomically book the latest active staged STP `Future` execution into native `trading.trades` / `trading.execution_brokers` via `FuturesStore.Book` |
 | `POST /api/exchange-intake/executions/amend` | `AmendTrade` (working) | Apply a later revision of a booked stream to its trade through `FuturesStore.Amend`, or record that it changes nothing (D543) |
-| `POST /api/interval-series/import/regional-power` | `ImportObservations` (working, hosted & local) | Import operator-retained EPEX SPOT 60m/15m CSV/JSON power intervals validated against captured IANA 23h/24h/25h DST clocks (up to 4 MiB body, exact Baseload/Peakload summaries; D556) |
+| `POST /api/interval-series/import/regional-power` | `ImportObservations` (working, hosted & local) | Import operator-retained EPEX SPOT 60m/15m CSV/JSON power intervals validated against captured IANA 23h/24h/25h DST clocks (up to 4 MiB body, exact Baseload/Peakload summaries; D560) |
 
 ## Integrating an additional exchange, broker or ISO
 

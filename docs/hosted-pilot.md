@@ -117,9 +117,9 @@ point stays as recorded. Checking out an earlier release tag does not restore a
 dropped function or a revoked right; to return to an earlier release, restore
 the backup taken before the upgrade.
 
-- **Direct futures-option events (migration 0492).** `POST /api/options/exercise`,
+- **Direct futures-option events (migration 0493).** `POST /api/options/exercise`,
   `options/assignment`, `options/instruction` and `options/expiry`, which only
-  refused, are removed. Migration 0492 drops `security.record_futures_option_event`
+  refused, are removed. Migration 0493 drops `security.record_futures_option_event`
   and `security.process_futures_option_expiry`, which have had no runtime grant
   since migration 0262, and `options/status` reports booking operations only.
   Record exercise, assignment, instructions and expiry as Lifecycle actions.
@@ -128,54 +128,54 @@ the backup taken before the upgrade.
   `swaps/settlement/payment` and `swaps/settlement/net`, which only refused, are
   removed; `swaps/settlement/status` remains. Record determinations, payments and
   net settlements as Lifecycle actions. No migration. Prerequisite: none.
-- **Per-question history choice and `turns_v22` (migration 0493).** An ask
+- **Per-question history choice and `turns_v22` (migration 0494).** An ask
   carrying `searchHistory` is refused as malformed and writes nothing. The
   migration drops the `assistant.ask_turn` overload that accepted the field, and
   turns run only under `turns_v23`. An API from a release that carries migration
   0340 but not 0365 asks under `turns_v22`; one that carries 0365 but not 0375
-  sends every ask, and one that carries 0375 but not 0493 an ask carrying the
+  sends every ask, and one that carries 0375 but not 0494 an ask carrying the
   field, through the dropped overload. Those asks fail while such an API serves
   on the upgraded schema. Prerequisite: no `turns_v22` turn is queued, running
   or cancelling. The migration refuses until then; starting the installed
   release once and stopping it ends such turns as interrupted.
-- **Agent-version save without an operating role (migration 0494).**
+- **Agent-version save without an operating role (migration 0495).**
   `POST /api/settings/ai/agents/save` and the original
   `assistant.save_agent_version` signature are removed. Save through
   `POST /api/settings/ai/agents/save-operating-role`, naming the operating role;
   `none` saves what the removed route saved. The assistant no longer proposes an
   agent-version save, and authorizing such a proposal recorded before the upgrade
   is refused as unavailable. An API from a release that carries migration 0121
-  but not 0494 saves an agent version without an operating role through the
+  but not 0495 saves an agent version without an operating role through the
   dropped signature, so that save fails while such an API serves on the upgraded
   schema. Prerequisite: none; authorize first any pending proposal to save an
   agent version that should still apply.
-- **Futures commands without execution brokers (migration 0495).** A futures
+- **Futures commands without execution brokers (migration 0496).** A futures
   booking or amendment, or a futures-option booking, that names no clearing
   broker is refused with `execution_brokers`, a retry included. The migration
   drops the signatures that replayed commands accepted before brokers were
   required, and their admission check. Revisions recorded without brokers stay
   as recorded. An API from a release before the one that first carries migration
-  0495 sends a futures command naming no clearing broker, as every command did
+  0496 sends a futures command naming no clearing broker, as every command did
   before D494, to the dropped signatures; that command fails while such an API
   serves on the upgraded schema. Prerequisite: none. A command first sent before
   brokers were required no longer returns its first outcome on retry: without
   brokers it is refused, and with them it conflicts with its receipt. Its sender
   reads that outcome with `futures/status` or `options/status`.
-- **Risk job list without a convention filter (migration 0496).** The migration
+- **Risk job list without a convention filter (migration 0497).** The migration
   drops the one-argument `risk.list`, kept beside the filtered list since
   migration 0074; every job list names its convention filter, NULL for all
   conventions. An API from a release that carries migration 0073 but not 0080
   lists futures risk jobs (`GET /api/futures/risk/jobs`) through it, so that
   list fails while such an API serves on the upgraded schema. No API since the
   release that first carries migration 0080 calls it. Prerequisite: none.
-- **Worker claims that name no operations (migration 0497).** The migration
+- **Worker claims that name no operations (migration 0498).** The migration
   drops the two `automation.claim_next` signatures that named no operation
   list: the readiness-only claim and the claim taking a pilot flag. Every claim
   names the operations its worker supports. A worker from a release that
   carries migration 0035 but not 0094 claims through them, so its claims fail
   while it runs on the upgraded schema. No worker since the release that first
   carries migration 0094 calls them. Prerequisite: none.
-- **Tool steps recorded without the walkthrough check (migration 0499).** The
+- **Tool steps recorded without the walkthrough check (migration 0500).** The
   migration revokes the application's right to call the nine-argument
   `assistant.record_tool_step` directly. Every tool step is recorded through the
   ten-argument entry point, which checks a walkthrough's presentation plan and
@@ -776,28 +776,28 @@ fingerprint together, and reopen writes. If an installation must revert before
 accepting post-upgrade writes, restore the pre-upgrade backup rather than
 editing schema rows in place.
 
-### Durable FX risk jobs, regional exchange multipliers and FX hedges schema release (0523–0525, D555–D557)
+### Durable FX risk jobs, regional exchange multipliers and FX hedges schema release (0524–0526, D559–D561)
 
-Migrations `0523_fx_risk_jobs_and_custom_curve_nodes.sql`,
-`0524_regional_exchange_intake_multipliers.sql` and
-`0525_fx_instruments_and_cross_currency_sides.sql` upgrade directly from
-migration `0522` with no intermediate stop and no stored business-data rewrite
+Migrations `0524_fx_risk_jobs_and_custom_curve_nodes.sql`,
+`0525_regional_exchange_intake_multipliers.sql` and
+`0526_fx_instruments_and_cross_currency_sides.sql` upgrade directly from
+migration `0523` with no intermediate stop and no stored business-data rewrite
 or rebooking. All three migrations pin predecessor function/constraint SHA-256
 identities before patching and refuse atomically on schema drift:
-- Migration `0523` (D555) admits `fx_convert` custom curve nodes with SQL
+- Migration `0524` (D559) admits `fx_convert` custom curve nodes with SQL
   publication and unit guards, adds private immutable `risk.job_fx_tables`
   (forced RLS, `openetrm_security_owner`), adds deferred trigger
   `risk.retain_fx_tables()`, adds lease-fenced `risk.read_job_fx_tables()` for
   `openetrm_risk_worker`, and updates `risk.guard_run()` for multipart FX
-  consistency. Pre-`0523` `risk.jobs` rows remain valid and replay unchanged.
-- Migration `0524` (D556) adds `quote_multiplier ref_data.exact_number NOT NULL
+  consistency. Pre-`0524` `risk.jobs` rows remain valid and replay unchanged.
+- Migration `0525` (D560) adds `quote_multiplier ref_data.exact_number NOT NULL
   DEFAULT 1 CHECK (quote_multiplier > 0)` to staged exchange settlement and STP
   execution revision tables, preserves D238 `fact_hash` compatibility for
   existing `quote_multiplier = 1` rows, refuses bare `"therm"`, and enforces
   exact multiplier parity during native promotion. The accompanying Nginx
   template (`deploy/nginx.conf.template`) sets `client_max_body_size 4m` on
   `/api/interval-series/import/regional-power`.
-- Migration `0525` (D557) adds immutable `trading.fx_instruments` (D516
+- Migration `0526` (D561) adds immutable `trading.fx_instruments` (D516
   canonical cross-book deduplication), private D542 ledger table
   `trading_ledger.fx_trade_revisions` + `security_invoker=true` official view
   `trading.fx_trade_revisions`, `trading.fx_booking_requests`, seven narrow
@@ -807,7 +807,7 @@ identities before patching and refuse atomically on schema drift:
 Rehearse against an isolated restored backup (or verify via
 `tools/check_fx_and_regional_upgrade.py` and `tools/check_trade_ledger.py`),
 stop the updater, drain and stop API and workers, retain a verified final
-backup, apply `0523`–`0525`, promote the matching API/worker/UI release image
+backup, apply `0524`–`0526`, promote the matching API/worker/UI release image
 and Nginx configuration together, and reopen writes. To revert before accepting
 post-upgrade writes, restore the pre-upgrade backup rather than editing schema
 rows in place.

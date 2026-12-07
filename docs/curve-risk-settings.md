@@ -1,7 +1,7 @@
 # Curve risk settings and parallel rate attribution
 
-This increment is implemented on this branch and qualified locally. It has not
-been merged or deployed. D551 extends D502 without changing retained legacy
+This increment is implemented in this revision and qualified locally; deployment
+qualification remains separate. D551 extends D502 without changing retained legacy
 requests or the financial terms of existing curve versions.
 
 ## Authoring and resolution
@@ -124,9 +124,12 @@ Disposable PostgreSQL checks cover curve and volatility authoring, configured
 Risk/Blotter and P&L, multipart admission, native statistical differences, futures
 and swap drafts, operating hedges, Options receipt preparation/command recovery,
 generated-close interruption/recovery and existing-close execution. Populated
-upgrades from before 0506 preserve completed reports, queued request identity,
-worker replay and legacy saved sizes. A separate pre-0515 existing-close profile
-survives upgrade and executes under its original numeric contract.
+upgrade profiles beginning before `0508_curve_risk_settings.sql` preserve
+completed reports, queued request identity, worker replay and legacy saved sizes.
+A separate existing-close profile beginning before
+`0517_existing_close_risk_settings.sql` survives upgrade and executes under its
+original numeric contract. Dated verification records retain the migration labels
+of the tested revision.
 
 Options qualification passed numerical, strategy, admission, lease, close and
 source-isolation cases. Its final authoring section exposed a fixture using an
@@ -223,16 +226,16 @@ Deliver that increment in this order:
 FX risk is delivered through the same immutable scenario/PV boundary and pinned
 worker admission in separate increments:
 
-- **Merged on `master` (PR #531, [D552](decisions.md#d552--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace), migration `0520`):**
+- **Merged on `master` (PR #531, [D552](decisions.md#d552--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace), migration `0520`; deployment qualification remains separate):**
   persisted user-supplied FX spot/forward tables with exact quote orientation,
   explicit direct/inverse/triangulated paths, `ConnectedFxConvert` curve conversion,
   symmetric base/up/down FX Delta and Gamma (`FxShift`), and explicit
   reporting-currency translation across Blotter, Trading P&L and Portfolio Risk.
   An all-in FX mark retains no inferred upstream rate or spot exposure.
 - **Local branch `fx-phase4-worker-regional-hedges` (pending review/merge;
-  [D555](decisions.md#d555--durable-fx-risk-job-table-pinning-and-persisted-fx_convert-custom-curve-nodes),
-  [D557](decisions.md#d557--cross-currency-sidedinstrument-legs-and-bookable-fx-forward-and-fx-swap-hedges),
-  migrations `0523` and `0525`):** durable `risk.job_fx_tables` worker pinning
+  [D559](decisions.md#d559--durable-fx-risk-job-table-pinning-and-persisted-fx_convert-custom-curve-nodes),
+  [D561](decisions.md#d561--cross-currency-sidedinstrument-legs-and-bookable-fx-forward-and-fx-swap-hedges),
+  migrations `0524` and `0526`):** durable `risk.job_fx_tables` worker pinning
   (`reporting_fx_v1`, `custom_curve_fx_v1`, `instrument_fx_v1`) with lease-fenced
   `risk.read_job_fx_tables()`, persisted `fx_convert` custom curve nodes, bookable
   `FxForwardInstrument` and `FxSwapInstrument` hedges with independent Base and

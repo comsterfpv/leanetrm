@@ -77,6 +77,7 @@ CHECK_PROJECTS = (
     ),
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--iso-topology',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--iso-topology',)),
+    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--perspectives',)),
 )
 
 
@@ -113,6 +114,7 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
         check('regional seed build',[str(dotnet),'build','tools/OpenEtrm.Seed/OpenEtrm.Seed.csproj','--no-restore'],suite=regional_group)
     check('owned process cleanup', [sys.executable, 'tools/check_owned_process.py'])
     check('owned browser readiness', ['node', '--test', 'tests/browser/owned-browser.test.mjs', 'tests/browser/recalculations.test.mjs', 'tests/browser/gas-ticket.test.mjs', 'tests/browser/booking-release.test.mjs'])
+    check('feature video capture', ['node', '--test', 'tests/browser/feature-video.test.mjs'])
     check('hosted diagnostic request guards', ['node', '--test', 'tests/browser/hosted-benchmark.test.mjs', 'tests/browser/hosted-fence.test.mjs'])
     # Each integration checkout builds its own assets; shared behavior checks
     # execute only in their named groups.
@@ -492,7 +494,11 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
     preview_check('physical gas booking, facility allocation, setup and daily quantities', [*preview, '--facility-quantity-check', '--gas-daily-quantity-check', '--gas-composition-check', '--gas-setup-check', '--browser-check', '--browser', str(browser)], suite='gas')
     preview_check('gas payment entries, named index pricing and exercise rights', [*preview, '--gas-exercise-check', '--gas-pricing-check', '--browser-check', '--browser', str(browser)], suite='gas')
     preview_check('independent gas charges, payment admission and browser', [*preview, '--gas-charges-check', '--browser-check', '--browser', str(browser)], suite='gas')
-    preview_check('gas swing periods, continuous elections, risk and browser', [*preview, '--gas-swing-check', '--browser-check', '--browser', str(browser)], suite='gas')
+    preview_check(
+        "gas swing periods, continuous elections, risk and browser",
+        [*preview, "--gas-swing-check", "--browser-check", "--browser", str(browser)],
+        suite="gas-browser",
+    )
     preview_check('gas imbalance cash-out, statement authority and browser', [*preview, '--gas-imbalance-check', '--browser-check', '--browser', str(browser)], suite='gas-browser')
     preview_check('selected gas delivery quantities, temporal evidence and retained risk', [*preview, '--gas-delivery-quantity-check', '--browser-check', '--browser', str(browser)], suite='gas')
     preview_check('future gas amendments, immutable revisions and ticket recovery', [*preview, '--gas-amendments-check', '--browser-check', '--browser', str(browser)], suite='gas')

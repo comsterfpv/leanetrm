@@ -26,7 +26,7 @@ application. See [current implementation](../docs/implementation.md) and
 
 Recent schema groups and their contracts:
 
-- [0525](migrations/0525_fx_instruments_and_cross_currency_sides.sql) (local branch
+- [0526](migrations/0526_fx_instruments_and_cross_currency_sides.sql) (local branch
   `fx-phase4-worker-regional-hedges`, pending review/merge) adds bookable FX
   Forward and FX Swap hedges: `trading_ledger.fx_trade_revisions` +
   `security_invoker=true` official view `trading.fx_trade_revisions` (extending
@@ -35,14 +35,14 @@ Recent schema groups and their contracts:
   cross-book unit reuse, and extends `risk.job_fx_tables`, `risk.retain_fx_tables()`,
   `risk.read_job_fx_tables()`, `risk.retain_axes()` (allowing `bumps = []` when
   `fxBumps` is nonempty) and `risk.guard_run()` for `instrument_fx_v1` pinning
-  and `fxValuation` multipart parity (D557).
-- [0524](migrations/0524_regional_exchange_intake_multipliers.sql) (local branch
+  and `fxValuation` multipart parity (D561).
+- [0525](migrations/0525_regional_exchange_intake_multipliers.sql) (local branch
   `fx-phase4-worker-regional-hedges`, pending review/merge) extends exchange
   settlement/STP intake and promotion with positive `quote_multiplier` (keeping
   `fact_hash` backward-compatible for `quote_multiplier = 1`), records exact
   `therm_ec` and `therm_us` conversions while refusing bare `"therm"`, and
-  enforces positive multiplier checks across regional intake paths (D556).
-- [0523](migrations/0523_fx_risk_jobs_and_custom_curve_nodes.sql) (local branch
+  enforces positive multiplier checks across regional intake paths (D560).
+- [0524](migrations/0524_fx_risk_jobs_and_custom_curve_nodes.sql) (local branch
   `fx-phase4-worker-regional-hedges`, pending review/merge) admits `fx_convert`
   in `market_data.custom_curve_nodes.kind` with SQL publication/unit guards
   (`market_data.guard_fx_convert_publication()`, `market_data.recipe_price_units()`),
@@ -50,7 +50,14 @@ Recent schema groups and their contracts:
   forced RLS, zero direct runtime/worker table grants), `risk.retain_fx_tables()`,
   lease-fenced `risk.read_job_fx_tables(job_id, attempt_id, lease_token)` for
   `openetrm_risk_worker` (`reporting_fx_v1`, `custom_curve_fx_v1`), and
-  multipart `risk.guard_run()` parity for `reportingFx` and `fxBumps` (D555).
+  multipart `risk.guard_run()` parity for `reportingFx` and `fxBumps` (D559).
+- [0523](migrations/0523_presentation_perspectives.sql) adds account-owned
+  **Desk perspectives** (`presentation.perspectives`,
+  `presentation.perspective_selection` and immutable
+  `presentation.perspective_requests`) with forced row-level security bound to
+  `security.perspective_identity()`, storing strictly structural sidebar
+  curation and landing views inside one `security.workspace` with D238
+  request-id replay (D545).
 - [0522](migrations/0522_crude_parcel_cost_sources.sql) persists reviewed crude
   parcel acquisition/incurred-freight cost sources and immutable operational
   cost statements (D554).
@@ -63,10 +70,10 @@ Recent schema groups and their contracts:
   (`market_data.fx_tables`, `fx_table_revisions`, `fx_table_rates`), observed FX
   fixings and governed per-currency default discount curve assignments under
   forced RLS and D375 commit-certified visibility (D552).
-- [0505](migrations/0505_assistant_surface_option_pages.sql) adds Vol surfaces and
+- [0507](migrations/0507_assistant_surface_option_pages.sql) adds Vol surfaces and
   Options to the assistant's navigation targets. Surface definitions is read where it is
   shown and is not a target. No permission, grant or command is added (D550).
-- [0504](migrations/0504_assistant_page_settings.sql) stores the installation's
+- [0506](migrations/0506_assistant_page_settings.sql) stores the installation's
   assistant settings for all pages and for each page as immutable versions, pins every
   scope's version to each turn at ask and adds them to the worker's start answer.
   Saving needs `ManageAssistantPrompts`; nothing is seeded (D549).
@@ -81,7 +88,7 @@ Recent schema groups and their contracts:
   is not official is refused. A migration that alters a trade table, attaches a
   trigger or adds a foreign key names `trading_ledger.<name>`; the former name
   is a view. A function that sets the timing of a ledger table's deferred
-  constraint names `trading_ledger.<constraint>` (D542; migration `0525` adds
+  constraint names `trading_ledger.<constraint>` (D542; migration `0526` adds
   `trading_ledger.fx_trade_revisions` as the seventeenth table).
 - [0486](migrations/0486_workspace_trade_ceiling.sql) raises the trade ceiling that the
   futures, futures-option, swap and PPA booking paths check from 256 to 100,000

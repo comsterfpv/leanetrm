@@ -4,12 +4,12 @@ Status: selected design, 2026-11-30; user-supplied FX tables, connected FX
 conversion, reporting translation and symmetric FX risk
 ([D552](decisions.md#d552--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace),
 migration `0520_fx_tables_and_discount_defaults.sql`) are **merged on `master`**
-(PR #531, not yet deployed); durable `risk.jobs` FX table pinning, persisted
-`fx_convert` custom curve nodes
-([D555](decisions.md#d555--durable-fx-risk-job-table-pinning-and-persisted-fx_convert-custom-curve-nodes),
-migration `0523`) and cross-currency `SidedInstrument` FX Forward / FX Swap
-hedges ([D557](decisions.md#d557--cross-currency-sidedinstrument-legs-and-bookable-fx-forward-and-fx-swap-hedges),
-migration `0525`) are **implemented on local branch
+(PR #531; deployment qualification remains separate); durable `risk.jobs` FX
+table pinning, persisted `fx_convert` custom curve nodes
+([D559](decisions.md#d559--durable-fx-risk-job-table-pinning-and-persisted-fx_convert-custom-curve-nodes),
+migration `0524`) and cross-currency `SidedInstrument` FX Forward / FX Swap
+hedges ([D561](decisions.md#d561--cross-currency-sidedinstrument-legs-and-bookable-fx-forward-and-fx-swap-hedges),
+migration `0526`) are **implemented on local branch
 `fx-phase4-worker-regional-hedges`** (pending review; not merged or deployed).
 [D509](decisions.md#d509--initial-fx-development-scope) records the initial
 scope; [D511](decisions.md#d511--fx-first-delivery-contracts) selects the CIP
@@ -29,14 +29,14 @@ Implemented (merged on `master` via PR #531, plus local branch `fx-phase4-worker
   discovery/prompts, unit-price + multiplier conversion (`ExactUnitPrice`),
   D238 command receipts and D375 commit-certified knowledge cutoffs.
 - Connected calculation graph `ConnectedFxConvert` / persisted `fx_convert`
-  custom-curve nodes (`0523`, D555), immutable `GraphSession<T>.WithOverlay(...)`
+  custom-curve nodes (`0524`, D559), immutable `GraphSession<T>.WithOverlay(...)`
   and `FxShift` scenarios preserving pre-FX curve digests.
-- Durable `risk.jobs` and `risk-worker` FX table pinning (`0523` / `0525`,
+- Durable `risk.jobs` and `risk-worker` FX table pinning (`0524` / `0526`,
   `risk.job_fx_tables` supporting `reporting_fx_v1`, `custom_curve_fx_v1` and
   `instrument_fx_v1` with lease-fenced `risk.read_job_fx_tables`, D375 cutoff
   enforcement and bit-for-bit interactive/worker parity).
 - Bookable cross-currency `FxForwardInstrument` (2 `CurrencyCashSide`s) and
-  `FxSwapInstrument` (4 `CurrencyCashSide`s) hedges (`0525`, D557) with
+  `FxSwapInstrument` (4 `CurrencyCashSide`s) hedges (`0526`, D561) with
   D417/D516 canonical cross-book unit reuse, D542 `trading_ledger.fx_trade_revisions`
   + official view `trading.fx_trade_revisions`, `MultiCurrencyDefaultDiscounting`
   (independent Base and Quote Rate Rho), explicit `fx_two_curve_spot_pv_v1` /
@@ -277,7 +277,7 @@ Paid trade cash stops carrying trade FX exposure; subsequent bank-balance FX
 requires its own owner/consumer. Contractual fee Sides retain their economics:
 D496 separates commissions, not every charge named a fee.
 
-## Risk and pending integration
+## Risk contracts and remaining integration
 
 Native Instrument/Side PV remains authoritative. Shared managed reporting
 valuation adds declared conversion dependencies and revalues through the same
@@ -289,10 +289,10 @@ A cross-pair display can group those contributions but must not invent a third
 independent factor. Quote direction is part of factor identity: a relative shock
 to EUR/USD is not the same relative shock to its reciprocal.
 
-Index default shocks/Greek improvements are **pending in separate work**, not a
-dependency already implemented here. Until integrated, requests retain their
-explicit existing bump policies. Conversion factor identity, units, defaults and
-overrides must remain versioned with each run.
+Configured native price and volatility shock settings are implemented under
+D551; see [curve risk settings](curve-risk-settings.md). FX scenarios retain their
+own explicit versioned contracts. Conversion factor identity, units, defaults
+and overrides remain pinned with each run.
 
 ## Independent acceptance examples
 

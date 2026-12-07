@@ -23,10 +23,10 @@ same retained business facts and explicit capability boundaries.
 For a worked PPA example, follow the [PPA tester guide](docs/experimental-ppa-testing.md)
 for synthetic booking, graphical break-even pricing and settlement previews.
 
-Merged on `master` (PR #531, not yet deployed): [P&L](docs/trading-pnl.md)
-supports original endpoint knowledge, common-cutoff restatement, table-backed FX
-reporting and North American/European reporting clocks;
-[D552](docs/decisions.md#d552--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace)
+Merged on `master` (PR #531; deployment qualification remains separate):
+[P&L](docs/trading-pnl.md) supports original endpoint knowledge, common-cutoff
+restatement, table-backed FX reporting and North American/European reporting
+clocks; [D552](docs/decisions.md#d552--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace)
 adds persisted user-supplied FX spot/forward tables (`0520`), explicit
 money/unit-price conversion, connected `fx_convert` curves, base/up/down FX
 Delta and Gamma, Blotter/P&L/Portfolio Risk reporting translation and the
@@ -37,21 +37,21 @@ captured IANA DST gas-day clocks (`0521`) across regional commodity modules.
 
 Local implementation on branch `fx-phase4-worker-regional-hedges` (pending
 review; not merged or deployed):
-[D555](docs/decisions.md#d555--durable-fx-risk-job-table-pinning-and-persisted-fx_convert-custom-curve-nodes)
+[D559](docs/decisions.md#d559--durable-fx-risk-job-table-pinning-and-persisted-fx_convert-custom-curve-nodes)
 adds durable `risk.jobs` / `risk-worker` FX table pinning and persisted
-`fx_convert` custom curve nodes (`0523`);
-[D556](docs/decisions.md#d556--regional-exchange-intake-quote-multipliers-exact-therms-and-dst-power-interval-import)
+`fx_convert` custom curve nodes (`0524`);
+[D560](docs/decisions.md#d560--regional-exchange-intake-quote-multipliers-exact-therms-and-dst-power-interval-import)
 adds positive `quote_multiplier` exchange intake, exact `therm_ec`/`therm_us`
 (refusing bare `"therm"`), regional CSV/JSON settlement parsers/proxies
 (AECO/NBP/TTF/EEX) and EPEX SPOT 60m/15m 23h/24h/25h DST power interval import
-(`0524`); and
-[D557](docs/decisions.md#d557--cross-currency-sidedinstrument-legs-and-bookable-fx-forward-and-fx-swap-hedges)
+(`0525`); and
+[D561](docs/decisions.md#d561--cross-currency-sidedinstrument-legs-and-bookable-fx-forward-and-fx-swap-hedges)
 adds cross-currency `SidedInstrument` legs (`CurrencyCashSide`), bookable
 `FxForwardInstrument` and `FxSwapInstrument` hedges with D417/D516 cross-book
 unit reuse, D542 `trading_ledger.fx_trade_revisions` + official view,
 `MultiCurrencyDefaultDiscounting`, Blotter explicit `fxValuation`, FX-only
 sensitivity risk with durable `instrument_fx_v1` worker pinning and the
-presentation-only FX deal ticket / inspection UI (`0525`). Cross-currency
+presentation-only FX deal ticket / inspection UI (`0526`). Cross-currency
 commodity settlement, quanto/compo/cross-currency HRCO payoffs (Phase 4A), FX
 maturity cash-settlement lifecycle, full
 [lifecycle/population qualification](docs/pnl-lifecycle-qualification.md) and
@@ -110,9 +110,20 @@ Four foundational contracts govern storage, pricing and risk across every desk:
 
 ## Feature inventory
 
-Inventory checked against this source tree on **2026-12-07**. Implemented
+Inventory checked against this source tree on **2026-12-07**, alongside the
+graphical capability and roadmap matrix audited on **2026-12-07**. Implemented
 capabilities are grouped below. Hosted activation is qualified separately; each
 linked guide defines the supported contract and limits.
+
+[![LeanETRM front-to-back capability and roadmap heatmap](docs/images/capability-roadmap.svg)](docs/roadmap.md)
+
+- **GitHub zoomable breakdown (static):** [Graphical capability & roadmap map](docs/roadmap.md)
+  (generated from [docs/roadmap-data.json](docs/roadmap-data.json) by `tools/render_roadmap.py`),
+  with expandable tables by practitioner role and by asset class, and
+  Known/Unknown Unknowns scoping gates.
+- **Interactive pivot explorer:** [leanetrm.com/roadmap](https://leanetrm.com/roadmap)
+  (paired site update; pivots by asset class, lifecycle stage, delivery horizon,
+  Known/Unknown Unknowns and a live Desk Fit Evaluator).
 
 [Integration PR #409](https://github.com/zerodrift/leanetrm/pull/409) is merged:
 schedule tables/pivots, facility diagrams, gas amendment/payment extensions,
@@ -123,7 +134,7 @@ are included in the implemented inventory.
 
 - **Trade capture:** futures, listed American and European options on futures,
   financial gas and power swaps, factor swaps, PPAs and (on local branch
-  `fx-phase4-worker-regional-hedges`, D557) bookable FX Forwards and FX Swaps
+  `fx-phase4-worker-regional-hedges`, D561) bookable FX Forwards and FX Swaps
   with exact party references and retained history. **New trade** groups
   instruments by product family. From a supported
   position in the Blotter, review an amendment or run trade risk; futures and
@@ -462,8 +473,8 @@ statement reconciliation and financial-accounting work for each.
   `fx_convert` curves, symmetric FX Delta/Gamma, Blotter/P&L/Risk reporting
   translation, **Markets → FX markets**, positive sub-unit quote multipliers
   (such as UK NBP pence/`therm_ec`) and captured IANA DST gas-day clocks are
-  implemented. On local branch `fx-phase4-worker-regional-hedges` (D555–D557,
-  migrations `0523`–`0525`, pending review/merge), durable `risk-worker` FX
+  implemented. On local branch `fx-phase4-worker-regional-hedges` (D559–D561,
+  migrations `0524`–`0526`, pending review/merge), durable `risk-worker` FX
   table pinning, persisted `fx_convert` custom curve nodes, regional intake
   multipliers/exact therms/EPEX DST power import and bookable FX Forward / FX
   Swap hedges are implemented. Cross-currency commodity settlement,
@@ -485,7 +496,7 @@ statement reconciliation and financial-accounting work for each.
   and assisted external lookup remain separate work. See
   [reference data](docs/reference-data.md) and
   [workspace scope](docs/reference-data-workspace.md).
-- **Exchange connectors, persisted intake workspace and margin analytics (D519 merged PR #468; D527 merged PR #471; D529 merged PR #477; D532 in this revision; D556 local branch):**
+- **Exchange connectors, persisted intake workspace and margin analytics (D519 merged PR #468; D527 merged PR #471; D529 merged PR #477; D532 in this revision; D560 local branch):**
   unified managed interfaces, centralized contract-enforcement facades
   (`ExchangeConnectors`, `MarginAssessment`) and clean-room wire adapters for CME
   STP (FIXML), ICE Trade Capture (FIX 4.4), generic broker drop-copy, CME/ICE
@@ -517,7 +528,7 @@ statement reconciliation and financial-accounting work for each.
   booked stream are listed under **Changes after booking** and an amended
   revision is applied to the booked futures trade after review; cancellations
   and busts are listed until booked trades can be cancelled. On local branch
-  `fx-phase4-worker-regional-hedges` (D556, migration `0524`), settlement/STP
+  `fx-phase4-worker-regional-hedges` (D560, migration `0525`), settlement/STP
   intake and promotion support positive `quote_multiplier` values, exact
   `therm_ec` and `therm_us` (refusing bare `"therm"`), regional CSV/JSON
   settlement parsers and synthetic loopback proxies for AECO/NBP/TTF/EEX, and
@@ -526,7 +537,7 @@ statement reconciliation and financial-accounting work for each.
   persisted margin calls/collateral and live exchange/clearing qualification
   remain planned. See [exchange connectors](docs/exchange-connectors.md) and
   [margin adapters](docs/margin-adapters.md).
-- **ISO market topology, pricing nodes, multi-component LMPs and auction clearing marks (D548, local branch `iso-slice-1-topology-lmp`, migration `0503_iso_topology_and_lmp_components.sql`, pending review and merge):**
+- **ISO market topology, pricing nodes, multi-component LMPs and auction clearing marks (D548, implemented in this revision, migration `0505_iso_topology_and_lmp_components.sql`; deployment qualification remains separate):**
   sealed 7-ISO market contracts (`ref_data.iso_markets` covering PJM, ERCOT,
   MISO, CAISO, NYISO, ISO-NE and SPP with explicit clocks including MISO
   non-DST fixed EST, 5m/15m/60m cadences, NYISO `-1` congestion sign and SI
@@ -550,9 +561,9 @@ statement reconciliation and financial-accounting work for each.
   contexts with attribution, table-backed FX reporting (D552, merged) and an
   explicit Run then Save workflow; unsupported scope refuses rather than silently
   excluding holdings. Connected quote, computed-output and FX scenarios (`FxShift`,
-  D552 merged; durable `risk.job_fx_tables` pinning under D555 and FX-only
+  D552 merged; durable `risk.job_fx_tables` pinning under D559 and FX-only
   sensitivity runs with `bumps = []` plus bookable FX Forward/Swap holdings under
-  D557 on local branch `fx-phase4-worker-regional-hedges`) calculate delta and
+  D561 on local branch `fx-phase4-worker-regional-hedges`) calculate delta and
   gamma from shared scenario PV evaluations; generated-close jobs retain mixed
   futures-and-swaps reports. Interactive and queued portfolio risk also cover
   supported PPA, gas, crude, LNG and FX hedge bindings; generated gas, crude and
@@ -573,7 +584,7 @@ statement reconciliation and financial-accounting work for each.
   volatility sources retain their distinct dated shock defaults. The local D551
   increment adds model-step policies, ordinary curve-edit authority, configured
   backend resolution and retained receipts, plus parallel yield rho in P&L explain.
-  Local qualification is complete; this branch is not merged or deployed. See
+  Local qualification is complete; deployment qualification remains separate. See
   [curve risk settings and the IR delta/FX plan](docs/curve-risk-settings.md).
 - **Joint stresses and cross-gamma:** named scenarios move multiple factors
   together, with book/holding P&L and loss. Selected finite differences calculate
@@ -717,6 +728,12 @@ statement reconciliation and financial-accounting work for each.
   [Side inspection limits](docs/side-schedules.md#implementer-contract-d353)
 - **Dashboard:** account-owned layouts, curve levels/history and positions from
   saved risk run definitions; see [implemented widgets and limits](docs/market-dashboard.md)
+- **Perspectives (D545, Phase 1 on PR branch):** account-owned sidebar curation
+  strictly within one workspace (built-in permission-filtered desk presets
+  `All`, `Power & ISO`, `Gas`, `Crude`, `LNG` and `Risk & Settlements`, plus
+  personal sidebar groupings, pinned Blotter views, landing views and
+  review-and-confirm AI assistant proposals); see
+  [desk perspectives design](docs/superpowers/specs/2026-12-06-desk-perspectives-and-skins-design.md)
 - **History:** browse supported market and trade history at explicit business and
   knowledge times; trading-history cutover boundaries refuse earlier trade contexts.
   Close-based views use the latest close in force for the selected session and
@@ -753,7 +770,7 @@ statement reconciliation and financial-accounting work for each.
   D535, merged through PR #491); booking stays with you. On P&L explain the
   assistant can use the bounded saved-report summary (D536, merged through
   PR #498), or read the full report through an outline and named parts (D536,
-  pending merge). See
+  implemented in this revision; deployment qualification remains separate). See
   [workspace operations](docs/assistant-workspace.md) and
   [walkthrough limits](docs/assistant-walkthroughs.md)
 - **Agent curve drafts:** authorized agents can read curve ingredients, prepare a
@@ -827,8 +844,8 @@ implemented inventory above and do not establish deployed capabilities.
 
 **ISO power products:** Slice 1 ISO market topology, versioned pricing nodes,
 exact-rational node remaps, multi-component LMP validation/spreads and
-unit-basis-aware auction clearing marks are implemented on local branch
-`iso-slice-1-topology-lmp` (D548, pending review and merge; see
+unit-basis-aware auction clearing marks are implemented in this revision
+(D548; deployment qualification remains separate; see
 [ISO market topology and LMPs](docs/iso-topology-and-lmp.md)). FTR/CRR/TCR/TCC
 booking, valuation, risk and settlement (Slices 2–3), INC/DEC bids and ISO
 virtual supply/demand trades (Slice 4), capacity/ancillary products (Slice 6)
@@ -866,8 +883,8 @@ contracts and independent examples; see [NGL coverage](docs/parcel-cargo-account
 user-supplied FX spot/forward tables, explicit direct/triangulated conversion,
 connected `fx_convert` curves, reporting-currency translation and symmetric FX
 Delta/Gamma are merged on `master` (PR #531, [D552](docs/decisions.md#d552--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace)),
-and durable `risk-worker` FX table pinning ([D555](docs/decisions.md#d555--durable-fx-risk-job-table-pinning-and-persisted-fx_convert-custom-curve-nodes))
-plus bookable FX Forward and FX Swap hedges ([D557](docs/decisions.md#d557--cross-currency-sidedinstrument-legs-and-bookable-fx-forward-and-fx-swap-hedges))
+and durable `risk-worker` FX table pinning ([D559](docs/decisions.md#d559--durable-fx-risk-job-table-pinning-and-persisted-fx_convert-custom-curve-nodes))
+plus bookable FX Forward and FX Swap hedges ([D561](docs/decisions.md#d561--cross-currency-sidedinstrument-legs-and-bookable-fx-forward-and-fx-swap-hedges))
 are implemented on local branch `fx-phase4-worker-regional-hedges` (pending
 review/merge). Cross-currency commodity settlement, quanto/compo/cross-currency
 HRCO products (Phase 4A) and FX maturity cash-settlement lifecycle remain open.
@@ -1019,6 +1036,7 @@ automatically enrolled or ready to net.
 
 **Practitioner coverage**
 
+- [Graphical capability and roadmap map](docs/roadmap.md) (generated from [roadmap-data.json](docs/roadmap-data.json))
 - [Front-to-back workflow and commodity coverage](docs/front-to-back-coverage.md)
 - [Crude parcel, LNG cargo and NGL accounting](docs/parcel-cargo-accounting.md)
 - [ISO market topology, pricing nodes, multi-component LMPs and auction clearing marks](docs/iso-topology-and-lmp.md)
@@ -1124,6 +1142,8 @@ Read the [project instructions](AGENTS.md), [architecture](docs/architecture.md)
   command passes its explicit `--browser` selection to these checks.
 - [Local verification and CI](docs/verification.md) has the complete check command
   and hosted-runner boundaries.
+- [Feature evidence](docs/feature-evidence.md) describes the synthetic UI video
+  pilot, shared acceptance flows and bounded remote PR follow-up.
 
 ## Contributing
 

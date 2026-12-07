@@ -500,7 +500,7 @@ read on beneath the rows already shown, which keep their place. Paging
 calculation inputs leaves the previous page visible and inert until its
 validated replacement arrives, retaining the table’s scroll position.
 
-## Multi-currency reporting and FX hedges (D552, D557)
+## Multi-currency reporting and FX hedges (D552, D561)
 
 - **Reporting-currency translation (D552, merged on `master`, PR #531):**
   `POST /api/trading/workspace` and `POST /api/trading/blotter` accept an
@@ -510,7 +510,7 @@ validated replacement arrives, retaining the table’s scroll position.
   them with full FX table/path provenance. Pivot aggregation refuses requests
   that would blend incompatible FX table/path contexts
   (`blotter_reporting_fx_pivot`), including upfront on an empty workspace.
-- **FX Forward and FX Swap holdings (D557, local branch `fx-phase4-worker-regional-hedges`):**
+- **FX Forward and FX Swap holdings (D561, local branch `fx-phase4-worker-regional-hedges`):**
   Booked FX hedges appear in the shared Blotter grid and position directory with
   their base/quote pair, value date(s), signed notional and measure. Valuing FX
   holdings requires an explicit `fxValuation` FX table selection; when a scope

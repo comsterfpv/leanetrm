@@ -207,7 +207,7 @@ There is no inherited binomial interval or whole-tail accuracy guarantee.
 The common archive, retained reopen, Blotter and export preserve method and
 consent. See [the walkthrough and exact contract](pca-hybrid-risk.md#hybrid-monte-carlo-valuation-d311).
 
-## FX risk and reporting-currency views (D552, D555, D557)
+## FX risk and reporting-currency views (D552, D559, D561)
 
 - **Reporting-currency translation and FX shocks (D552, merged on `master`, PR #531):**
   **Scenarios & Greeks** and the Blotter risk editor accept an explicit
@@ -216,7 +216,7 @@ consent. See [the walkthrough and exact contract](pca-hybrid-risk.md#hybrid-mont
   tables separate while showing translated reporting-currency risk
   (`reportingCurrencyRisk`) and per-pair FX Delta/Gamma with full FX table and
   path provenance.
-- **Durable worker FX pinning and native FX hedge risk (D555, D557, local branch `fx-phase4-worker-regional-hedges`):**
+- **Durable worker FX pinning and native FX hedge risk (D559, D561, local branch `fx-phase4-worker-regional-hedges`):**
   Queued runs pin `reportingFx`, `fx_convert` custom curve tables and
   `fxValuation` tables in `risk.job_fx_tables` (`reporting_fx_v1`,
   `custom_curve_fx_v1`, `instrument_fx_v1`), matching interactive results on

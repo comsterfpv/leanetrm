@@ -1,6 +1,6 @@
--- D555: Durable queued risk.jobs & worker pinning for FX tables (reportingFx/fxBumps and
+-- D559: Durable queued risk.jobs & worker pinning for FX tables (reportingFx/fxBumps and
 -- fx_convert custom curves) plus PostgreSQL custom-curve persistence for fx_convert nodes.
--- Additive over 0522; zero new xid8 columns and zero conversion of existing jobs or curves.
+-- Additive over 0523; zero new xid8 columns and zero conversion of existing jobs or curves.
 BEGIN;
 SET LOCAL lock_timeout='5s';
 SET LOCAL search_path=pg_catalog;

@@ -61,7 +61,7 @@ qualify model task completion or a deployed installation:
 
 | View | Current page information and remaining boundary |
 | --- | --- |
-| Blotter, supported saved trades and futures/swap entry | Selection, bounded data summaries, issued targets and the richest typed presentation controls; unsupported product inspectors and entries (including FX Forward / FX Swap entry `blotter_new_fx` and booked FX hedge inspection `blotter_fx_trade`, D557 on local branch `fx-phase4-worker-regional-hedges`) retain separate identity-only reports without exposing unsaved draft values. |
+| Blotter, supported saved trades and futures/swap entry | Selection, bounded data summaries, issued targets and the richest typed presentation controls; unsupported product inspectors and entries (including FX Forward / FX Swap entry `blotter_new_fx` and booked FX hedge inspection `blotter_fx_trade`, D561 on local branch `fx-phase4-worker-regional-hedges`) retain separate identity-only reports without exposing unsaved draft values. |
 | Trade deliveries | Desk and exact selection; selected gas-day automatic reading retrieves operations. Quantity heads and facility allocations are separate native reads and are not composed into this page result. Other tabs/families can return operation metadata without their displayed data. |
 | Facility allocations | Native quantity directory or explicitly selected ledger under the operating date and cutoff. |
 | Other Facilities views, including Nominations and Receipts & dispatches | Separate identity-only reports. Outlook, trades, definitions, physical activity, capacity, route plans and both delivery workbenches still need qualified page readers and control adapters. |
@@ -117,7 +117,7 @@ preference. Earlier turns keep their retained choice, with missing options meani
 no search authority. An ask names no history choice of its own: one carrying
 `searchHistory` is refused as malformed, whether it retries an earlier request or
 asks a new question, and the panel no longer restores such a kept ask. Migration
-0493 drops the replay-only entry point that accepted one. Schema activation still
+0494 drops the replay-only entry point that accepted one. Schema activation still
 requires a separately qualified release.
 
 With migration 0375, local verification passes 2,260 frontend checks, 89 workspace
@@ -125,7 +125,7 @@ integration checks, 44 assistant workspace browser checks, 25 regional-close/pro
 browser checks and native preference validation. The saved opt-in, later opt-out,
 immutable retries and replay-only legacy requests are exercised with synthetic
 providers and owned disposable resources. This evidence does not activate an
-installation. Migration 0493 has since removed those replay-only requests.
+installation. Migration 0494 has since removed those replay-only requests.
 
 D312 adds the [bounded page digest](assistant-walkthroughs.md), under explicit
 new-tool consent. D319 adds workspace page target handles and native entry navigation
@@ -141,7 +141,7 @@ commands over the application's existing operations. The current runtime is
 installation-owned guidance and opt-in personal history search extend the earlier
 `turns_v20` physical operations baseline. Deploy the complete ordered migration
 sequence with matching API/browser assets, not just the original 0162–0207 slices.
-Migration 0493 narrows the five turn functions that accepted `turns_v22` beside
+Migration 0494 narrows the five turn functions that accepted `turns_v22` beside
 `turns_v23` to `turns_v23` alone, so new turns are admitted only under `turns_v23`.
 It refuses to apply while a `turns_v22` turn is unfinished. Starting the installed
 release once clears such turns: its assistant worker ends the unfinished turns of
@@ -208,6 +208,7 @@ before metadata work and between operations; the configured read bound is unchan
 | Jobs/infrastructure | Existing directory, job creation/update/control and typed node operations |
 | Administration/AI | Account, provider/model configuration, agent creation, Publish and Retire, usage and page guidance |
 | [Issue reports](issue-reports.md#the-assistant) | The person's own reports, and a drafted report for their authorization (D467) |
+| Desk perspectives (D545, PR branch) | Current-only catalog read (`perspectives.catalog_v1`) and human-approved personal perspective save/select (`perspectives.save_v1`, `perspectives.select_v1`) with a backend-validated plain-language review preview; deletion is excluded |
 
 The browser reports selected retained risk jobs and displayed delivery/interval
 windows when available. Their pointers are re-read through the backend; browser
@@ -319,3 +320,12 @@ with its own provider fixture.
 The lower-right launcher can be minimized to a compact icon. It stays available,
 and opening it restores the full launcher. This is a remembered browser-profile
 layout choice; explicitly hiding the launcher remains a separate Profile option.
+
+### Perspective integration recovery
+
+Personal perspective changes retain their original request identity until the
+saved catalog is refreshed. Unconfirmed changes arm the page-leaving warning;
+older catalog replies cannot replace a later selection. FX markets and ISO
+LMPs & auctions are available under the existing market-data permission.
+Perspective operation discovery uses the installation’s operation and proposal
+settings; it does not treat the non-page operation namespace as a closed page.

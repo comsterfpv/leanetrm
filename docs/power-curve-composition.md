@@ -5,8 +5,8 @@
 The implemented power curves and LMP captures below are inputs to supported
 physical/PPA valuation. Slice 1 ISO market contracts, versioned pricing nodes,
 exact-rational node remaps, multi-component LMP validation/spreads and
-unit-basis-aware auction clearing marks are implemented separately on branch
-`iso-slice-1-topology-lmp` (D548, pending review and merge; see
+unit-basis-aware auction clearing marks are implemented in this revision
+(D548; deployment qualification remains separate; see
 [ISO market topology and LMPs](iso-topology-and-lmp.md)), leaving existing
 `power_data.prices` and PPA settlement unchanged. Neither those inputs nor
 Slice 1 implement a complete FTR product: FTR booking, valuation, risk and

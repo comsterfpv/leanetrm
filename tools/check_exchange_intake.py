@@ -1711,7 +1711,7 @@ def run_checks(url, query, manifest):
         flush=True,
     )
 
-    # 18. D556 Canadian & European regional settlement intake (AECO, UK NBP 0.01, Dutch TTF, EEX) & DST regional power interval import
+    # 18. D560 Canadian & European regional settlement intake (AECO, UK NBP 0.01, Dutch TTF, EEX) & DST regional power interval import
     for r_venue, expected_rows in (
         ("NGX_SYNTH", 1),
         ("ICE_EU_SYNTH", 2),
@@ -1976,6 +1976,6 @@ def run_checks(url, query, manifest):
         and imp_15["daySummaries"][1]["peakloadPrice"] == "100"
     ), imp_15
     print(
-        "PASS D556 regional market intake: AECO/UK NBP (0.01 GBP/therm_ec)/Dutch TTF/EEX synthetic & CSV intake, bare-therm/GBp+1 refusals, and 60m/15m 23h/24h/25h DST regional power interval import",
+        "PASS D560 regional market intake: AECO/UK NBP (0.01 GBP/therm_ec)/Dutch TTF/EEX synthetic & CSV intake, bare-therm/GBp+1 refusals, and 60m/15m 23h/24h/25h DST regional power interval import",
         flush=True,
     )

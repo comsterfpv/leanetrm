@@ -58,41 +58,45 @@ internal static class GasPortfolio
    var curvePins=new Dictionary<(Guid,string),RetainedCurveVolSurfaceBinding>();
    var surfPins=new Dictionary<(Guid,VolSurfaceProductRef),RetainedVolSurfaceBinding>();
    var boundSurfs=new Dictionary<Guid,BoundVolSurface>();
-   foreach(var position in group)
+   foreach(var batch in group.Chunk(GasCompositionReads.BatchSize))
    {
-    var execution=position.Head.GetProperty("composition").GetBoolean()
-     ?await store.Load(connection,source.Data,source.Frame,position,ct)
-     :await store.LoadSinglePoint(connection,source.Data,source.Frame,position.Trade,ct);
-    var instrument=execution.Instrument([..execution.Programs.SelectMany(p=>BookedScheduleLookups.Dated(source.Data,p.Program)).Distinct()]);
-    if(instrument.Id!=position.Binding||instrument.Currency!=position.Currency||instrument.UnitQuantity.Specification!=position.Quantity||
-     execution.Quantity!=ExactDecimal.Parse(position.Head.Text("quantity")))
-     throw Invalid("Held quantity, currency and instrument must match the retained gas programs.");
-    var quantity=new Quantity(execution.Quantity,position.Quantity);var book=position.Book.Id("id");
-    // An older program has no lifecycle state to hold the days a binding governs.
-    if(execution.Coverage is not null&&!execution.Started)throw Invalid("A binding that governs part of its instrument requires the started-delivery lifecycle.");
-    // A started-delivery trade is valued with its recorded cash; older programs keep their own refusals.
-    if(execution.Started)
+    var reads=await GasCompositionReads.Read(connection,database,source.Frame,[..batch],ct);
+    foreach(var position in batch)
     {
-     var state=await store.WithSwingPeers(connection,source.Data,source.Frame,execution,
-      await GasCashPaymentStore.Read(connection,database,execution,book,quantity,GasCashPaymentStore.LatestKnownRevision,snapshot.ValuationAt,ct),snapshot.ValuationAt,ct);
-     states.Add(new(position.Trade,position.Binding),state);
-     if(!execution.SwingRights.IsEmpty||instrument.Members.Any(member=>member.Balance is not null))
-      accounting.Add(new(position.Trade,position.Binding),await GasCashPaymentStore.Accounting(connection,database.Manifest.CatalogId,state,snapshot,ct));
-     if(!execution.Rights.IsEmpty||!execution.SwingRights.IsEmpty)
+     var execution=position.Head.GetProperty("composition").GetBoolean()
+      ?await store.Load(connection,source.Data,source.Frame,position,ct,reads:reads)
+      :await store.LoadSinglePoint(connection,source.Data,source.Frame,position.Trade,ct);
+     var instrument=execution.Instrument([..execution.Programs.SelectMany(p=>BookedScheduleLookups.Dated(source.Data,p.Program)).Distinct()]);
+     if(instrument.Id!=position.Binding||instrument.Currency!=position.Currency||instrument.UnitQuantity.Specification!=position.Quantity||
+      execution.Quantity!=ExactDecimal.Parse(position.Head.Text("quantity")))
+      throw Invalid("Held quantity, currency and instrument must match the retained gas programs.");
+     var quantity=new Quantity(execution.Quantity,position.Quantity);var book=position.Book.Id("id");
+     // An older program has no lifecycle state to hold the days a binding governs.
+     if(execution.Coverage is not null&&!execution.Started)throw Invalid("A binding that governs part of its instrument requires the started-delivery lifecycle.");
+     // A started-delivery trade is valued with its recorded cash; older programs keep their own refusals.
+     if(execution.Started)
      {
-      var bound=await new CurveMarkStore(database.Manifest.CatalogId).BindResolved(
-       connection,source.Data,source.Frame,businessDate,instrument,snapshot,state,optionPolicy,workerVolSurfaces,workerCurveVolBindings,ct);
-      instrument=bound.Instrument;
-      foreach(var cb in bound.CurveVolBindings)curvePins[(cb.DefinitionRevisionId,cb.CurveCode)]=cb;
-      foreach(var sb in bound.VolSurfaceBindings)surfPins[(sb.DefinitionRevisionId,sb.Product)]=sb;
-      foreach(var (sid,bs) in bound.BoundVolSurfaces)boundSurfs[sid]=bs;
-      exercises.Add(new(position.Trade,position.Binding),(instrument,state));
+      var state=await store.WithSwingPeers(connection,source.Data,source.Frame,execution,
+       await GasCashPaymentStore.Read(connection,database,execution,book,quantity,GasCashPaymentStore.LatestKnownRevision,snapshot.ValuationAt,ct),snapshot.ValuationAt,ct);
+      states.Add(new(position.Trade,position.Binding),state);
+      if(!execution.SwingRights.IsEmpty||instrument.Members.Any(member=>member.Balance is not null))
+       accounting.Add(new(position.Trade,position.Binding),await GasCashPaymentStore.Accounting(connection,database.Manifest.CatalogId,state,snapshot,ct));
+      if(!execution.Rights.IsEmpty||!execution.SwingRights.IsEmpty)
+      {
+       var bound=await new CurveMarkStore(database.Manifest.CatalogId).BindResolved(
+        connection,source.Data,source.Frame,businessDate,instrument,snapshot,state,optionPolicy,workerVolSurfaces,workerCurveVolBindings,ct);
+       instrument=bound.Instrument;
+       foreach(var cb in bound.CurveVolBindings)curvePins[(cb.DefinitionRevisionId,cb.CurveCode)]=cb;
+       foreach(var sb in bound.VolSurfaceBindings)surfPins[(sb.DefinitionRevisionId,sb.Product)]=sb;
+       foreach(var (sid,bs) in bound.BoundVolSurfaces)boundSurfs[sid]=bs;
+       exercises.Add(new(position.Trade,position.Binding),(instrument,state));
+      }
      }
+     var measure=execution.Started?GasPositions.LifecycleMeasure:GasPositions.Measure;
+     held.Add((measure,new(position.Trade,book,[new(position.Binding,instrument,quantity)]),new(position.Trade,int.Parse(position.Head.Text("revision"),CultureInfo.InvariantCulture),position.Binding,
+      instrument.Id,instrument.Id,book,measure,group.Key,int.Parse(position.Head.Text("publication_order"),CultureInfo.InvariantCulture),quantity)
+      {TradeReference=TradingReference.Trade(position.Head),InstrumentReference=TradingReference.Instrument(position.Head),InstrumentType=GasPositions.Type}));
     }
-    var measure=execution.Started?GasPositions.LifecycleMeasure:GasPositions.Measure;
-    held.Add((measure,new(position.Trade,book,[new(position.Binding,instrument,quantity)]),new(position.Trade,int.Parse(position.Head.Text("revision"),CultureInfo.InvariantCulture),position.Binding,
-     instrument.Id,instrument.Id,book,measure,group.Key,int.Parse(position.Head.Text("publication_order"),CultureInfo.InvariantCulture),quantity)
-     {TradeReference=TradingReference.Trade(position.Head),InstrumentReference=TradingReference.Instrument(position.Head),InstrumentType=GasPositions.Type}));
    }
    // Both admitted gas profiles explicitly select no discounting; each measure code is its own portfolio group.
    var firstMeasure=true;

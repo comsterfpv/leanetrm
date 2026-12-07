@@ -1,5 +1,231 @@
 # Local verification and continuous integration
 
+## Feature evidence requirement and per-flow recording — 2026-12-07
+
+Commits `712258f` and `cb89e84`, after `ca491206` on PR #535's branch, make the
+recording a requirement for new or materially changed GUI workflows and record
+each flow a pull request changes ([the evidence contract](feature-evidence.md),
+D558). The checks below ran locally; hosted CI and the Feature video and Feature
+evidence workflows report on the pull request.
+
+Clean commit `cb89e849f86405f6d0f92274a6372876fdddbdeb` recorded the party
+revision flow (`--flow party-revision`) in a Linux cloud container, as root
+inside an unprivileged user namespace, with PostgreSQL 19.0, .NET 10.0.402, Node
+24.22.0, Chrome for Testing 158.0.8127.88 and FFmpeg/ffprobe 6.1.1. Every
+business assertion of the shared flow passed. The result is a 30.9-second
+1440×1000 H.264 video with a caption track and a manifest naming that commit
+(`dirty: false`). All four media hashes match the manifest, the whole video
+decoded without errors, and the filled entry form and the saved result, with
+revision 2, the locked identity code and both names in history, were inspected.
+
+An independent review of the first local version found five issues, fixed with
+regression tests:
+
+- A GUI change started no recording, and the check accepted a link to any run
+  of the repository. A change under `web/src/` now records every flow. The
+  check asks GitHub whether a linked run is a completed, successful Feature
+  video run of the pull request's head branch and repository that still keeps
+  an unexpired MP4; an unknown run is refused, and an unanswered lookup fails
+  with a request to rerun.
+- A pull request to a branch other than the default always failed, because its
+  diff was refused. The check now compares the tested merge with its first
+  parent for any target; CI selection keeps the default-branch guard.
+- Fenced code, unclosed comments, indented and closed headings, repeated
+  sections and list, quote, task-box and bold forms of the reason did not
+  follow GitHub's rendering. Run against both versions, the earlier check
+  handled 17 of 22 such cases wrongly; the new check handles all 22.
+- Capture and publication tests passed with a hard-coded flow. They now use a
+  synthetic flow, and CRLF with closing hashes and a multi-line comment are
+  covered.
+- The guidance described one recording script per flow, omitted the recorder's
+  fixed fixtures and limits, skipped misnamed scripts silently and checked
+  closed pull requests. AGENTS.md, the guide, the template, plan.md,
+  CONTRIBUTING.md and D558 now agree; a misnamed `record-*.mjs` fails flow
+  selection; the check runs only on open pull requests; harness files the
+  recorder calls directly re-record every flow.
+
+At `cb89e84` the complete Python discovery suite passed (394 tests, in the user
+namespace), including 48 CI impact, 18 feature video and 21 feature evidence
+tests, as did the standalone dependency boundary and the four Node capture
+checks. The new Python files pass locked Ruff lint and format in full; the
+changed definitions in `tools/ci_impact.py` and `tests/test_ci_impact.py` pass
+both within their ranges. ty reports only the existing `log_message` override in
+`tests/test_ci_impact.py`: the six caller diagnostics that the new
+`changed_paths` return type introduced are fixed in `cb89e84`. Both workflow
+files parse as YAML; actionlint was not available.
+
+One `gh api` query of this repository's Feature video runs confirmed the fields
+the check compares, including a workflow `path` without a ref suffix. The
+check's own GitHub lookup ran only against a fake opener in tests.
+
+## Feature evidence pilot — 2026-12-07
+
+Clean commit `63c0a2454193d321a0af88765ca63609d468756a` recorded the shared
+synthetic party revision flow against a disposable PostgreSQL 19.0 database,
+this checkout's API and an owned Chrome browser. The result is a 30.47-second
+1440×1000 H.264 MP4 with captions, saved-result image and source manifest
+(`dirty: false`). The complete media decoded successfully; captured form and
+retained-history frames were visually inspected. Node 24.22.0, .NET 10.0.402,
+Chrome 158 and FFmpeg/ffprobe 9.1 were used on macOS. Generated media stays out
+of Git; the supplemental workflow produces downloadable evidence on Linux.
+
+The complete existing party browser suite passed, including immutable identity,
+both retained names, oversized-input refusal, uncertain-save retries under
+changed authority, recovery after a failed read and read-only access. The
+repository verification group passed (357 discovery tests at that run, 36
+settlement specification tests and the owned browser/process checks). The later
+Node-version guard and final recorder state passed all four focused Python and
+four JavaScript checks. New Python files passed pinned Ruff lint/format and ty;
+the added verification-runner line introduced no scoped findings. Workflow YAML
+parsed successfully. API/worker builds had zero warnings and errors.
+
+Independent review found a capture-directory cleanup issue when process shutdown
+was unconfirmed. Frames now share the owned database root and its retention
+gate; the failure-injection regression passed and follow-up review was clear.
+The initial visual check also led to explicit framing of the form and retained
+history.
+
+The [first Linux artifact run](https://github.com/zerodrift/leanetrm/actions/runs/47838182639)
+also passed: 30.63 seconds, clean tested merge
+`13b109665a59c780fd451d6a1fbb116e36d5eac9`, whose parents are master `777f2cee`
+and PR head `566c2942`. The downloaded bundle's manifest identity and every
+media hash were verified. The [artifact](https://github.com/zerodrift/leanetrm/actions/runs/47838182639/artifacts/16069075452)
+is retained for 30 days. These exact revisions identify the evidence; later
+documentation updates do not imply that all current-head CI has finished.
+
+The initial Cloud submission reported no available environment and created no
+task. A subsequent bounded Cloud follow-up on draft PR #535 verified the exact
+starting head `6023ba675fb4705499005496c50eaf4ecb0c37f3`, repository write
+permission, Actions/review reads and an ordinary Git push dry run from its
+isolated checkout. There were no inline review threads. Independent adversarial
+review of the branch found no actionable defects.
+
+Four additional Python regressions exercise the actual publication entry point:
+source changes, incomplete capture/cleanup and unavailable tool provenance leave
+no completed bundle or staging directory; an existing evidence directory remains
+untouched and prevents capture. All eight focused Python checks and four capture
+checks passed, with Node pinned to 24.22.0. The recorder and its Python tests
+passed locked Ruff lint/format and ty. These changes add tests and verification
+documentation; recording behavior is unchanged.
+
+The broader local checks passed: 362 Python discovery tests, 36 independent
+settlement specification tests, the standalone dependency boundary, six owned
+process-cleanup checks, and 66 browser-harness/diagnostic checks. Four optional
+real-browser fence checks were skipped because that invocation did not configure
+the browser executable. This follow-up did not rerun the full database/party
+integration suite locally; the existing recording and hosted CI identify that
+evidence separately.
+
+The [current starting-head video run](https://github.com/zerodrift/leanetrm/actions/runs/47839462538)
+passed against clean merge `3a329afb2bfdbbad60d19c23526468801e973dc6`, whose
+parents are base `777f2cee` and PR head `6023ba67`. The downloaded
+[bundle](https://github.com/zerodrift/leanetrm/actions/runs/47839462538/artifacts/16068173723)
+contains a 30.90-second 1440×1000 H.264 video with timed captions. Its source
+digest was independently recomputed from the merge's 4,382 Git blobs; the archive
+digest and all media hashes match. Full video decode passed and the final image
+was visually inspected for both retained revisions. Current-head CI completion
+is reported on the PR separately from this recording evidence.
+
+Broader workflow coverage and human acceptance of the format remain pending.
+No production or financial qualification is claimed; see
+[the evidence contract](feature-evidence.md).
+
+## P48D `.NET 10` SoA curve DAG & FTR compute kernel (`perf/p48d-soa-ftr-kernel`, PR branch)
+
+Verified on 6 December 2026 on PR branch `perf/p48d-soa-ftr-kernel` (over
+`master` `01733d2` after PR #531 merged Phase 0, P48C Slice 1A, Slice 1A-ext,
+P48B Slice 1B and managed P48A; pending review and merge; not deployed or
+qualified for production; architecture proposal
+[P48](decisions.md#proposed-architecture-p-records) /
+[ftr-scale-architecture-design.md](ftr-scale-architecture-design.md)), in a
+Linux x86-64 virtual machine with 2 logical CPUs (Ubuntu 24.04.5 LTS) and `.NET
+10.0.15` (host SDK `10.0.115` used via an external scratch `global.json`;
+repository `global.json` remains untouched at `10.0.402`). All checks ran in
+Release configuration with synthetic data after code audit, chunked parallel
+optimization, and adversarial edge-case hardening.
+
+| Check | Result |
+| --- | --- |
+| Release builds (`OpenEtrm.Shared.Checks`, `OpenEtrm.MarketData.Checks`, `OpenEtrm.Api.Checks`) | Passed, 0 warnings, 0 errors |
+| `OpenEtrm.MarketData.Checks --p48d-soa` | Passed (**8/8** `FtrSoaKernelChecks`: `CurveTopologyCodec` `ftr_topology_v1` `OETRMT01` round-trip, `LayoutSha256` parity vs `CurveGridSlabCodec.ComputeGridLayoutHash`, arbitrary node numbering Kahn sort, cycle/parent/scale/tenor/duplicate/corrupt-byte/trailing-byte refusals & zero-alloc leaf `CurveDagSoa.CollectAffectedPoints`; `MarketSlabView` direct & absent-ancestor `missing_grid_mark` refusal, grid-hash mismatch, discount/option/policy refusals; end-to-end oracle reconciliation against `RiskEngine.CalculateExact` & `RiskEngine.CalculateBinary64` for linear multi-hub/zone/PNode `+1`/`-1` FTR portfolios and `HeatRateCallInstrument` Kirk spread calls plus 30-digit `LatticeDecimal` Bachelier oracle; intra-hub zero-net-shift cancellation skipping bit-identity across linear/Bachelier with non-skip isolation proofs for lognormal Kirk and `MultiplyScale` curves; `VerifyAcceleratorAgainstBlackBox` parity, `CalculateFullLinearAcceleratedLadder` vs explicit ladder bit-identity, dense materialization, and `1e-12` finite-difference cancellation diagnostics; strict `1T == 2T == 4T == 8T` bit-identity and 5-permutation invariance + parallel exception/cancellation handling; adversarial edge-case parity covering negative `MultiplyScale`, zero-scale legs, pure-linear zero-merge & pure-option fast paths, exact linear+option CSR cancellation, empty portfolio/shocks & fast full-byte/tail-bit mask checks, option validation refusals, low-level binary corruption, `> 2^53` `i64e6` boundary fallback, multi-fault lowest-index parallel determinism across `1T/2T/4T/8T`, `captureDiagnostics` `true` vs `false` bit-identity across `0.05`/`1e-6`/`1e-12`, and verifier mismatch reporting; plus independent adversarial review regressions covering 32-byte 200k-node DoS allocation refusal, lone UTF-16 surrogates, chained `MultiplyScale` shock underflow to `0.0` non-cancellation warning, shocked endpoint `double.MaxValue` overflow on cancelling and non-cancelling spreads, `SoaFactorBookDiagnostic.IsOptionOnlySubBook` mixed-book reconciliation, widened `long` verification pair counts, extreme `1e200`/`1e-200` bump refusals, Kirk NYISO `-1` sign, Bachelier outright `SourcePoint == -1`, and `tau == 0.0` boundaries) |
+| `OpenEtrm.MarketData.Checks` full default suite | Passed (**873** managed core checks passed, including `FtrSoaKernelChecks` 8/8, P48A, P48B, P48C Slice 1A, and `curves-graph-opt`) |
+| `OpenEtrm.Shared.Checks` | Passed (**61** shared temporal checks + all connected graph, user time, bitemporal, `SignedRatio`, `IntegerRounding`, level-plan and moving-average checks) |
+| `OpenEtrm.Api.Checks` (default suite + `--p48b-slab-store` + `--economic-risk-contract`) | Passed (**110** `PASS` assertions across default suite incl. 10 preview adapter checks, `--p48b-slab-store`, and `--economic-risk-contract`) |
+| `OpenEtrm.MarketData.Checks --p48d-bench` (uncontended post-hardening Release, 20,000 nodes × 24m = 480,000 points, 50,000 FTR spreads across 10 books: 40k linear + 10k Bachelier, 2 vCPUs) | Passed: Topology (`578,616 B`) encode `37.96 ms` / decode+SHA-256 `25.92 ms`; Slab (`3,900,064 B`) encode `24.99 ms` / decode+SHA-256 `16.17 ms`; Build `CurveDagSoa 27.23 ms`, `MarketSlabView 47.63 ms`, `PortfolioSoa 158.08 ms`; **Base PV** `1T median = 9.96 ms`, `2T median = 6.93 ms` (target `< 50 ms`, `UnitEvals = 50,000`, `SideEvals = 90,000`); **Full 480k-factor Accelerated Ladder** `1T median = 180.31 ms`, `2T median = 151.29 ms` (target `< 500 ms`, `NNZ = 146,701`, `CurveEvals = 1,037,653`, `UnitEvals = 149,756`, `SkippedCancellations = 5,061`); **1,000-factor Black-Box Ladder** (`2T`, median of 3) `skip=true 8.83 ms` (`UnitEvals = 59,054`, `SkippedCancellations = 954`) vs `skip=false 11.86 ms` (`UnitEvals = 60,962`), bit-for-bit identical; outside-timing oracle (`100` sampled `(factor, book)` pairs) passed (`maxRelDelta = 1.20E-010`, `maxRelGamma = 2.57E-008`, `maxBaseDiff = 0.00E+000`); memory `heapDelta = 56.34 MiB`, `totalAllocAcrossAllRuns = 291.49 MiB`, `processWorkingSet = 190.80 MiB`; see [risk-benchmark.md](risk-benchmark.md) |
+| Standalone boundary & decision-number checks (`python3 tools/check_standalone.py`, `python3 -m unittest tests/test_decision_numbers.py`) | Passed (`13 managed projects; public database driver, pinned TypeScript/browser bundler and presentation components`; `2/2` unit tests OK) |
+
+Hardening items resolved during review on this branch:
+
+- Replaced per-leg/per-slot `Exception?[count]` parallel allocation and
+  per-element delegate dispatch in `FtrSoaEngine` with fixed-chunk parallel loops
+  and lock-guarded minimum-index failure capture (`RunParallelChunksWithScratch`
+  and `EvaluateBaseInternal`), preserving deterministic lowest-index exception
+  propagation (verified across `1T/2T/4T/8T` multi-fault runs) and rethrowing via
+  `cancellation.ThrowIfCancellationRequested()` so inner
+  `OperationCanceledException` instances carrying a different token are never
+  wrapped into `AggregateException`.
+- Converted `ShockSlotOutput` to a compact value type with inline single-book
+  entry storage, merged `AdjointWorkerScratch` `DirectWeights`/`AdjointValues`
+  into one array with reused per-worker scratch lists, added a zero-merge pure
+  linear CSR fast path, added fast byte-mask full-grid validation (with exact
+  first-missing-point `missing_grid_mark` parity across full bytes and tail
+  bits), and added a zero-allocation `EvaluateFiniteDifferenceFast` path proven
+  bit-for-bit identical to `DeterministicBinary64.FiniteDifferenceCheck`
+  (including `CancellationWarningCount`) across healthy, borderline, and
+  `1e-12` cancellation bumps.
+- Guarded `CurveTopologyCodec.Decode` against memory-amplification payloads by
+  enforcing `payload.Length - offset >= nodeCount * 19L` before allocating node
+  arrays or lookup dictionaries, and caught `EncoderFallbackException` in
+  `CurveTopologyCodec.Encode` so lone UTF-16 surrogates raise structured
+  `MarketDataException("curve_topology_node", ...)`.
+- Restricted qualified intra-hub cancellation skipping in `EvaluateCandidateLegs`
+  to genuinely non-zero identical shifts (`dSink != 0.0 && dSink == dSrc`) so
+  chained `MultiplyScale` shock underflow to `0.0` never increments
+  `SkippedCancellations` or suppresses finite-difference cancellation warnings;
+  validated finite shocked sink/source endpoints on both cancelling and
+  non-cancelling spread legs (`numeric_overflow` parity with outright/Kirk legs);
+  guarded zero-scale legs (`Scale == 0.0`) from setting `bookInputsChanged =
+  true`; added explicit `IsOptionOnlySubBook` scope tagging and
+  `TryGetDiagnosticEntry` on `SoaFactorBookDiagnostic` / `FtrSoaLadderResult`;
+  wrapped CSR prefix sums in `checked(...)` and widened
+  `SoaAcceleratorVerificationReport.BookFactorPairsCompared` to `long`; and
+  refused extreme finite-difference bump sizes whose `2*h` or `h^2` denominators
+  overflow or underflow (`risk_bump`).
+
+Remaining limits noted explicitly: database, live HTTP preview, worker, browser,
+pinned SDK `10.0.402` CI, and arm64 cross-architecture bit-identity checks were
+not run locally for this pure managed/docs branch; API/worker persistence wiring
+to feed stored `curve_grid_slabs` and booked FTR trades into `FtrSoaEngine`,
+low-rank factor Monte Carlo, distributed sharding, and production qualification
+remain planned work.
+
+## Gas portfolio input batching and CI placement
+
+The gas portfolio loader now reuses the existing exact-revision composition
+reader in bounded batches. Clean disposable checks passed for gas charges,
+gas compositions (including 33 distinct trades, exact per-trade PV/delta/gamma,
+retained replay and exclusion of a later booking), and retained risk jobs with
+current-authority and publication checks. API, API-check and worker builds had
+zero warnings or errors; managed input-reuse guards passed. The new Python
+helper and changed scopes passed the pinned Ruff and ty checks; existing
+caller diagnostics were compared with the original source and none were added.
+
+[The first PR CI run](https://github.com/zerodrift/leanetrm/actions/runs/47779171751)
+passed nineteen groups. Its gas job completed the new batch regression, the
+original charge/payment checks and the swing preview, then exceeded the
+90-minute job limit during the next delivery-quantity preview's setup. No
+financial assertion or worker input-loading failure was reported in that job.
+The swing preview now runs unchanged in the existing `gas-browser` group. This
+changes job ownership only; all assertions and deadlines remain required.
+
+The runner regression first failed the old ownership. After the move, all 123
+runner and impact-selection checks and all 354 repository unit checks passed.
+An exact comparison with the prior runner retained all 369 complete-gate
+commands and their order, all twenty group names, and every other group's
+command list. Only the swing preview moves from `gas` to `gas-browser`.
+Final updated-head CI, master publication, exact-artifact qualification and
+production rollout remain separate gates.
+
 ## Removal of compatibility paths written before D541, continued (`claude/d541-removals-1-11-to-1-14`, PR branch)
 
 Each change is its own commit on this branch, from `master` `26bee07f` after
@@ -506,12 +732,12 @@ gates.
 ## Durable FX risk-worker pinning, regional exchange intake and bookable FX hedges (`fx-phase4-worker-regional-hedges`, PR branch)
 
 Verified on 7 December 2026 on branch `fx-phase4-worker-regional-hedges`
-(branched off `master` `01733d2`, pending review and merge; not deployed;
+(merged with `master` `efc2bd9`, pending review and merge; not deployed;
 decisions
-[D555](decisions.md#d555--durable-fx-risk-job-table-pinning-and-persisted-fx_convert-custom-curve-nodes),
-[D556](decisions.md#d556--regional-exchange-intake-quote-multipliers-exact-therms-and-dst-power-interval-import),
+[D559](decisions.md#d559--durable-fx-risk-job-table-pinning-and-persisted-fx_convert-custom-curve-nodes),
+[D560](decisions.md#d560--regional-exchange-intake-quote-multipliers-exact-therms-and-dst-power-interval-import),
 and
-[D557](decisions.md#d557--cross-currency-sidedinstrument-legs-and-bookable-fx-forward-and-fx-swap-hedges)),
+[D561](decisions.md#d561--cross-currency-sidedinstrument-legs-and-bookable-fx-forward-and-fx-swap-hedges)),
 in a Linux x86-64 virtual machine with .NET SDK `10.0.402`, Node.js `v22.23.5`,
 Python `3.12.16`, PostgreSQL `19.0`, and headless Google Chrome. All database,
 live HTTP API, worker and browser checks ran against isolated disposable
@@ -523,35 +749,35 @@ from the independent adversarial review.
 | Builds (`dotnet build` for `src/OpenEtrm.Api`, `src/OpenEtrm.Worker`, `tests/OpenEtrm.Rates.Checks`, `tests/OpenEtrm.Api.Checks`; `npm --prefix web run build`) | Passed, 0 warnings, 0 errors |
 | Managed domain & rates suites (`OpenEtrm.Rates.Checks` including `FxInstrumentsRatesChecks`; `OpenEtrm.MarketData.Checks` default suite + `--fx-reporting`, `--regional`, `--side-composition`, `--unit-reuse`) | Passed: `OpenEtrm.Rates.Checks` (`103` + all `5` FX Forward/Swap two-curve, observed-forward, uneven swap, cross-book reuse & Base/Quote Rate Rho checks); `OpenEtrm.MarketData.Checks` full default suite (`865` managed core checks including `InstrumentScheduleChecks` with `FxForwardInstrument` and `FxSwapInstrument` fixtures) + `--fx-reporting`, `--regional`, `--side-composition`, `--unit-reuse` |
 | Managed API suites (`OpenEtrm.Api.Checks` default suite + `--assistant-prompts`, `--currency-contracts`, `--fx-reporting-selection`, `--instrument-side-presentation`, `--economic-risk-contract`, `--exchange-connectors`) | All suites passed (including `AgentToolChecks` covering `blotter_new_fx` / `blotter_fx_trade` and `ExchangeConnectorAdapterChecks` covering AECO/NBP/TTF/EEX parsers, EPEX SPOT 60m/15m 23h/24h/25h DST intervals and `M3` trailing CSV quote refusal) |
-| Live PostgreSQL 19 populated D541 upgrade check (`python3 tools/check_fx_and_regional_upgrade.py --pg-bin /usr/lib/postgresql/19/bin`) | Passed (exit 0): `0520 -> 0521 -> 0523 -> 0524 -> 0525` populated upgrades with zero drift; pre-`0523` job preservation & `read_job_fx_tables` lease/authority/D375 checks; `0524` `quote_multiplier` backfill, D238 compatibility, bare `"therm"` refusal and `0.01` NBP promotion; `0525` D542 ledger+view isolation, D516 cross-book shared `instrumentId` with distinct `bindingId`s, `H1` backdated canonical booking reuse, uneven `3/2` FX swap, D238 replay/conflict, viewer refusal and `instrument_fx_v1` constraint; disposable cluster removed |
-| Live PostgreSQL 19 D542 trade-ledger boundary check (`python3 tools/check_trade_ledger.py --pg-bin /usr/lib/postgresql/19/bin`) | Passed (exit 0): all 16 trade tables (including `trading_ledger.fx_trade_revisions` and `security_invoker=true` view `trading.fx_trade_revisions`) preserve official-only isolation and zero `trading_ledger` references in `src/` or `web/src/`; disposable cluster removed |
-| Live HTTP API + PostgreSQL 19 + durable `risk-worker` FX check (`python3 tools/run_preview.py --pg-bin /usr/lib/postgresql/19/bin --dotnet /home/antigravity/.dotnet/dotnet --no-build --fx-workspace-check`) | Passed (exit 0): full `0001..0525` upgrade-guard matrix + all 8 live HTTP/worker groups including D555 durable `risk-worker` Rev 2 bit-for-bit parity despite post-queue Rev 3 + DB-persisted `fx_convert` custom curve dual-pin (`base=40 EUR`, `up=300/7`, `down=1150/31`); D557 FX Forward & Swap HTTP booking, `M4` conflicting `farBaseRatio` refusal (`422 fx_trade_input`), D516 cross-book reuse across Book A/B, D238 replay/status recovery, Blotter explicit `fxValuation` vs `fx_table_not_selected`, `H2` unknown `fxBumps` currency refusal (`422 fx_bump`) and all-excluded refusal (`422 risk_position`), FX-only sensitivity run (`bumps=[]`, Forward Deltas `+1,000,000` / `-400,000`, Swap Delta `-500,000`), and durable `instrument_fx_v1` + `reporting_fx_v1` `risk-worker` bit-for-bit parity despite post-queue Rev 4; disposable cluster removed |
-| Live HTTP API + PostgreSQL 19 exchange intake check (`python3 tools/run_preview.py --pg-bin /usr/lib/postgresql/19/bin --dotnet /home/antigravity/.dotnet/dotnet --no-build --exchange-intake-check`) | Passed (exit 0): all 18 sections + all D543 amendment checks, including D556 AECO/UK NBP (`0.01 GBP/therm_ec`)/TTF/EEX synthetic & CSV intake, bare-therm and `GBp+1` refusals, and 60m/15m 23h/24h/25h DST regional power interval import; disposable cluster removed |
-| Frontend unit suite, browser-harness tests & targeted real headless Google Chrome browser checks (`npm --prefix web test`; `node --test web/tests/assistant-pages.test.mjs tests/browser/*.test.mjs`; `CHROME_BIN=/usr/bin/google-chrome node --test --test-concurrency=1 ...`) | Passed: `1,934/1,934` full frontend unit tests (`0` failed); `112/112` across `assistant-pages.test.mjs` and `tests/browser/*.test.mjs`; `73/73` real headless Chrome tests across FX trade, FX workspace, New trade, Risk results/views, Side panel, Readable labels and Blotter layout (`0` failed, `0` skipped); and `36/36` post-final-edit headless Chrome re-run across `fx-trade-browser`, `fx-workspace-browser`, `risk-results-view-browser`, `risk-report` and `risk-results` (`0` failed, `0` skipped) |
-| Repository Python checks, standalone/deployment checks & pinned ruff/ty (`test_decision_numbers`, `test_migration_identity`, `test_check_all`, `test_ci_impact`, `test_public_routes`; `check_standalone.py`; `check_deployment.py`; `uv run --locked ruff`/`ty`) | Passed: `131/131` Python unit tests (`OK`); `check_standalone.py` (`13` managed projects); `check_deployment.py` (including 4 MiB Nginx limit for `/api/interval-series/import/regional-power`); and `0` `ruff check`, `ruff format --check` and `ty check` findings on all modified Phase 4 Python definitions |
+| Live PostgreSQL 19 populated D541 upgrade check (`python3 tools/check_fx_and_regional_upgrade.py --pg-bin /usr/lib/postgresql/19/bin`) | Passed (exit 0): `0520 -> 0521 -> 0523 -> 0524 -> 0525 -> 0526` populated upgrades with zero drift; pre-`0524` job preservation & `read_job_fx_tables` lease/authority/D375 checks; `0525` `quote_multiplier` backfill, D238 compatibility, bare `"therm"` refusal and `0.01` NBP promotion; `0526` D542 ledger+view isolation, D516 cross-book shared `instrumentId` with distinct `bindingId`s, `H1` backdated canonical booking reuse, uneven `3/2` FX swap, D238 replay/conflict, viewer refusal and `instrument_fx_v1` constraint; disposable cluster removed |
+| Live PostgreSQL 19 D542 trade-ledger boundary check (`python3 tools/check_trade_ledger.py --pg-bin /usr/lib/postgresql/19/bin`) | Passed (exit 0): all 16 moved trade tables and all `trading_ledger`-referencing functions (including `trading_ledger.fx_trade_revisions` / `security_invoker=true` view `trading.fx_trade_revisions`, independently verified in `check_fx_and_regional_upgrade.py`) preserve official-only isolation and zero `trading_ledger` references in `src/` or `web/src/`; disposable cluster removed |
+| Live HTTP API + PostgreSQL 19 + durable `risk-worker` FX check (`python3 tools/run_preview.py --pg-bin /usr/lib/postgresql/19/bin --dotnet /home/antigravity/.dotnet/dotnet --no-build --fx-workspace-check`) | Passed (exit 0): full `0001..0526` upgrade-guard matrix + all 8 live HTTP/worker groups including D559 durable `risk-worker` Rev 2 bit-for-bit parity despite post-queue Rev 3 + DB-persisted `fx_convert` custom curve dual-pin (`base=40 EUR`, `up=300/7`, `down=1150/31`); D561 FX Forward & Swap HTTP booking, `M4` conflicting `farBaseRatio` refusal (`422 fx_trade_input`), D516 cross-book reuse across Book A/B, D238 replay/status recovery, Blotter explicit `fxValuation` vs `fx_table_not_selected`, `H2` unknown `fxBumps` currency refusal (`422 fx_bump`) and all-excluded refusal (`422 risk_position`), FX-only sensitivity run (`bumps=[]`, Forward Deltas `+1,000,000` / `-400,000`, Swap Delta `-500,000`), and durable `instrument_fx_v1` + `reporting_fx_v1` `risk-worker` bit-for-bit parity despite post-queue Rev 4; disposable cluster removed |
+| Live HTTP API + PostgreSQL 19 exchange intake check (`python3 tools/run_preview.py --pg-bin /usr/lib/postgresql/19/bin --dotnet /home/antigravity/.dotnet/dotnet --no-build --exchange-intake-check`) | Passed (exit 0): all 18 sections + all D543 amendment checks, including D560 AECO/UK NBP (`0.01 GBP/therm_ec`)/TTF/EEX synthetic & CSV intake, bare-therm and `GBp+1` refusals, and 60m/15m 23h/24h/25h DST regional power interval import; disposable cluster removed |
+| Frontend unit suite, browser-harness tests & targeted real headless Google Chrome browser checks (`npm --prefix web test`; `CHROME_BIN=/usr/bin/google-chrome node --test --test-concurrency=1 ...`) | Passed post-merge: `1,941/1,941` full frontend unit tests (`0` failed); `29/29` post-merge headless Chrome tests across `fx-trade-browser`, `fx-workspace-browser`, `risk-results-view-browser`, `exchange-intake-browser` and `perspectives-browser` (`0` failed, `0` skipped), on top of the pre-merge `73/73` extended headless Chrome sweep and `112/112` `assistant-pages` / `tests/browser/*.test.mjs` checks |
+| Repository Python checks, standalone/deployment checks & pinned ruff/ty (`test_decision_numbers`, `test_migration_identity`, `test_public_routes`, `test_ci_impact`, `test_check_all`, `test_feature_evidence`, `test_roadmap`, `test_feature_video`; `check_standalone.py`; `check_deployment.py`; `uv run --locked ruff`/`ty`) | Passed post-merge: `178/178` Python unit tests (`OK`); `check_standalone.py` (`13` managed projects); `check_deployment.py` (including 4 MiB Nginx limit for `/api/interval-series/import/regional-power`); and `0` `ruff check`, `ruff format --check` and `ty check` findings on all modified Phase 4 Python definitions |
 
 An independent adversarial review (`H1`–`H3`, `M1`–`M6`, `L1`–`L3`; zero
 Critical findings) audited the full Phase 4 diff (`37aff22`, `11c3607`,
 `4153aa7`), and all 12 findings were resolved and re-verified (`03b20a2`):
 
-- `H1` (`0525_fx_instruments_and_cross_currency_sides.sql`): deduplicated
+- `H1` (`0526_fx_instruments_and_cross_currency_sides.sql`): deduplicated
   immutable `trading.fx_instruments` independently of booking snapshot
   `effective_at` using `0001-01-01 00:00:00+00` (matching `0443`/`0447`) so
   backdated identical-economics FX bookings reuse the canonical `instrument_id`
   without `instruments_pkey` conflicts.
-- `H2` (`PortfolioRiskPreview.cs`, `0525`): validated `reportingFx.currency`
+- `H2` (`PortfolioRiskPreview.cs`, `0526`): validated `reportingFx.currency`
   and `fxBumps` currency codes explicitly against `ref_data.currencies` (`422`)
   and included root `data` / `OpeningScope` in currency lookups so unknown bump
   currencies or empty/excluded scopes never throw `500`.
-- `H3` (`0523`, `0525`): enforced `market_data.fx_tables` visible-revision
+- `H3` (`0524`, `0526`): enforced `market_data.fx_tables` visible-revision
   uniqueness at `cut` for unversioned custom-curve `fxSource` pins inside
-  `risk.retain_fx_tables()` and updated `0525`'s predecessor SHA-256 pin.
+  `risk.retain_fx_tables()` and updated `0526`'s predecessor SHA-256 pin.
 - `M1`–`M6`, `L1`–`L3`: narrowed `PortfolioValuation.HasFxRepricingSensitivity`
   to cross-currency `ConnectedFxConvert` nodes with non-empty legs and refused
-  non-empty `fxSource` on same-currency `fx_convert` nodes in SQL (`0523`) and
+  non-empty `fxSource` on same-currency `fx_convert` nodes in SQL (`0524`) and
   `CustomCurves.cs`; hardened `risk.retain_axes` non-array `fxBumps` handling,
   UUID guards on `reportingFx` paths and duplicate-path checks on `fxValuation`
-  (`0525`); rejected trailing non-delimiter characters after closing CSV quotes
+  (`0526`); rejected trailing non-delimiter characters after closing CSV quotes
   in `RegionalMarketIntakeParsers.ParseCsvMatrix`; refused conflicting explicit
   `FarBaseRatioNum`/`FarBaseRatioDen` on FX swaps in `FxTradeStore`; exposed
   `MultiCurrencyDefaultDiscounting.Inputs` and merged discounted FX leg
@@ -560,7 +786,7 @@ Critical findings) audited the full Phase 4 diff (`37aff22`, `11c3607`,
   `fxTableName` and leg `currencyLabel`, formatted `renderNativeFxRisk` dates
   and bump conventions with shared helpers, and added `fxRisk` to multipart
   export consistency checks in `web/src/risk-view.ts`; caught `check_violation`
-  on `0524` `quote_multiplier` assignments; enforced `blotter_reporting_fx_pivot`
+  on `0525` `quote_multiplier` assignments; enforced `blotter_reporting_fx_pivot`
   before `EmptyDirectory` in `TradeReads.WorkspaceRun`; and switched
   `FxPortfolioRisk.Evaluate` to `ConnectedScenario.HasFxShifts`.
 
@@ -733,6 +959,36 @@ hosted deployment were not run locally; Slices 2–7 (FTR/CRR/TCR/TCC booking,
 valuation, risk, options/ARRs, virtuals, ISO charge-code statements, capacity/
 ancillary products, DA/RT physical schedules/IBTs) and AI assistant tools for
 the two ISO pages remain future work.
+## Desk perspectives — Phase 1 (D545, PR branch `feat/desk-perspectives-phase1`)
+
+Verified locally on 6 December 2026 on Linux x86-64 with `.NET 10.0.402`,
+PostgreSQL 19.0 (disposable isolated instance), Node.js 22 and headless Chrome
+(`/usr/bin/google-chrome`), after resolving all findings from an independent
+adversarial security and correctness review (0 Critical, 7 High, 5 Medium,
+3 Low) and rebasing onto `origin/master` (`26bee07`). Pending PR CI, review,
+merge and hosted deployment.
+
+| Check | Result |
+| --- | --- |
+| Managed builds (`src/OpenEtrm.Api`, `tests/OpenEtrm.Api.Checks`) | Passed post-rebase, 0 warnings, 0 errors |
+| `OpenEtrm.Api.Checks` (`--perspectives`, `--assistant-workspace`, `--assistant-prompts`) | All 3 suites passed post-rebase (exit 0) |
+| Database login boundary profiles (`tools/check_database_login_boundaries.py --no-build`) | Passed post-rebase with `track_commit_timestamp` on and off (applying migrations through `0523_presentation_perspectives.sql`) |
+| Live PostgreSQL + HTTP API (`tools/check_perspectives.py` via `tools/run_preview.py --no-build --check`) | **19/19** desk perspectives checks passed pre-rebase on identical SQL/C#/Python logic (schema/reserved-name/financial-field refusals, D238 replay including post-deletion replay, conflict detection, active-delete reset to `preset: all`, cross-user RLS, forced RLS on all 3 tables, `immutable_perspective_requests` trigger, `security.perspective_identity()` zero-row refusal without context, role downgrade `permission_unavailable`, zero-role/disabled 403, restore retention, and 20-perspective limit) |
+| Assistant workspace preview suite (`tools/run_preview.py --no-build --assistant-workspace-check`) | **117/117** assistant workspace integration checks passed post-rebase (migrations through `0523_presentation_perspectives.sql`) |
+| Web build (`npm run build --prefix web` — `tsc && node build.mjs`) | Passed post-rebase (exit 0) |
+| Real-Chrome browser & targeted web suite (`CHROME_BIN=/usr/bin/google-chrome`, 11 test files covering `perspectives`, `perspectives-browser`, `assistant-authorization-browser`, `scheduling-layout-browser`, `scheduling-desks-browser`, `theme`, `navigation-groups`, `scheduling-desks`, `point-trader-mark-app`, `ppa-navigation`, `account-read-refresh`) | **83/83** passed post-rebase, 0 failed, 0 skipped |
+| Full sequential web unit suite (`node --test --test-concurrency=1 web/tests/*.test.mjs`) | **1,921** passed post-rebase, 0 failed (925 browser-gated tests skipped without `CHROME_BIN`) |
+| Standalone boundary & Python unit tests (`tools/check_standalone.py`, `tests/test_decision_numbers.py`, `tests/test_check_all.py`, `tests/test_migration_identity.py`, `tests/test_migration_spliced_conditions.py`, `tests/test_public_routes.py`, `tests/test_ci_impact.py`) | Passed post-rebase (`check_standalone.py` exit 0; **129/129** tests passed) |
+| Python lint & type checks (`uv run --locked ruff check`, `ruff format --check`, `ty check --output-format concise` on `tools/check_perspectives.py` and touched lines) | Passed post-rebase (0 findings on new file and touched lines) |
+
+Remaining limits: full `tools/run_preview.py --check` exceeded the 10-minute
+single-command wall-clock limit on later unrelated preview checks after
+completing `check_perspectives` (19/19), `check_table_views`,
+`check_dashboard_layout`, `check_swaps` and `check_schedule_booking`; full
+repository CI (`tools/check_all.py`) and hosted deployment checks have not run
+locally; Phases 2–3 (panel-scoped assistant prompt cutover, composite
+`page_report`, composed multi-pane docks, selection channels and
+workspace-shared templates) remain proposed and unimplemented.
 
 ## Phase 0 managed hot-path optimizations and P48C Slice 1A inverted CSR risk dispatch (`perf/phase0-quick-wins`, PR branch)
 
@@ -5983,18 +6239,26 @@ each behavior command once, and each preview queue bounded to twelve suites.
 Jobs keep their 90-minute limit; the existing aggregate check rejects failed,
 cancelled or skipped selection/jobs. Lightweight groups do not install PostgreSQL.
 
-Gas qualification is split into `gas-native` (24 native, populated-upgrade and
-retained-worker helpers), `gas-browser` (nine browser invocations, including the
-provider-only custody case) and `gas` (seven preview workflows). The previous
-single job reached its 90-minute limit while the amendment workflow was still
-passing, after the earlier native and browser consumers had completed. See the
+Gas qualification uses three independently prepared groups: `gas-native` owns
+native, populated-upgrade and retained-worker helpers; `gas-browser` owns the
+browser helpers and complete cash-out and swing previews; `gas` owns the
+remaining gas previews. Moving the entire swing preview preserves its native,
+HTTP, retained-worker and browser assertions. The command list and order for
+`--group all`, twenty required groups, ordinary locked preparation and 90-minute
+job limits are unchanged. Orchestration checks cover complete coverage,
+exactly-once execution and rejection of failed or cancelled groups. See
+[gas input batching and CI placement](#gas-portfolio-input-batching-and-ci-placement)
+for this revision's evidence; hosted qualification remains separate.
+
+Historical split checkpoint (2026-11-17): the original split assigned 24 helpers
+to `gas-native`, nine browser invocations to `gas-browser` and seven previews to
+`gas`. The previous single job reached its 90-minute limit while the amendment
+workflow was still passing, after the earlier native and browser consumers had
+completed; see the
 [timed-out job](https://github.com/zerodrift/leanetrm/actions/runs/44097805646/job/134089647005).
-The complete local command list and order are unchanged; each new job retains
-the ordinary locked preparation and existing timeout. Orchestration checks cover
-complete coverage, exactly-once execution and rejection of failed or cancelled
-groups. Local qualification on 2026-11-17 passes all 166 Python checks and
-compares all 258 complete-gate commands and their order with the prior plan.
-Hosted qualification of the split remains pending.
+That local checkpoint passed all 166 Python checks and compared all 258
+complete-gate commands and their order with the prior plan. Hosted qualification
+was pending at that checkpoint.
 
 The integrated runner requires shared, isolated application and partition-specific
 native/application checks. The D404 local checkpoint passed 1,866 frontend checks and 122 Python
@@ -13039,3 +13303,32 @@ Reported findings were fixed and regression checks pass. Hosted CI and the full
 multi-partition suite remain integration gates. F4 freight replacements, F5 human
 workflows, F7–F10 accounting/close and F11 assistant equivalence remain future work;
 these checks do not qualify production accounting or financial close.
+
+## Outstanding PR integration checks (2026-12-06)
+
+On the integration of PR #531 with PR #532, the API check project and browser
+assets built successfully. All 353 Python unit checks passed. The Perspectives
+managed check covers the integrated FX/ISO market-page permission boundary.
+Failing-first browser checks reproduced lost save recovery and the absent
+pending-state notification, and a deferred catalog response reproduced stale
+selection replacement. The corrected focused browser suite passed all five
+checks with no skips. A managed discovery regression reproduced and then passed
+the non-page Perspectives discovery case under installation page restrictions.
+The PostgreSQL 19/LZ4 assistant-workspace integration suite passed all 129
+checks after applying the complete migration chain. Independent review re-ran
+the managed discovery and focused browser regressions and found the four
+reported integration issues resolved. The full PR CI and hosted migration/release
+qualification remain separate gates.
+
+### Integration upgrade locale regression (2026-12-06)
+
+An isolated physical-clone rehearsal stopped at migration 0504 before production
+activation: the database used `en_US.utf8`, whose name ordering differs from the
+byte-sorted predecessor trigger inventory. The migration now compares its exact
+ACL and trigger identities under explicit `C` collation. The disposable P48B
+PostgreSQL suite uses `en_US.UTF-8` so Linux CI exercises this ordering. The
+corrected migration and subsequent migrations through 0523 passed on the isolated
+clone with original-row and sequence preservation. All 34 disposable PostgreSQL
+19/LZ4 storage and typed C# hydration checks passed locally; the full default
+preview check also passed. A fresh complete rehearsal and exact-release
+qualification remain required before activation.

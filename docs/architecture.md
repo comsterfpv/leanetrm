@@ -1,5 +1,13 @@
 # Architecture and domain contracts
 
+The [feature evidence pilot](feature-evidence.md), implemented on this branch
+pending merge, records shared frontend acceptance flows against newly owned
+synthetic API/database/browser resources. It adds no product UI or alternative
+business operation. Videos carry source identity and supplement correctness
+checks; a pull request that changes `web/src/` links one or states why none
+applies. Remote PR follow-up has an explicit single-writer handoff and requires
+verified Cloud repository/CI access; no autonomous merge or deployment is added.
+
 D524 and D525 (merged on master in PR #469) add worker-specific lifecycle
 polling and an authorized [end-of-day status view](end-of-day.md). Calendar-aware
 close status and visible enrolled processing remain separate from financial sign-off.
@@ -42,9 +50,9 @@ The Lifecycle workspace uses shared filterable tables with row details for
 agreements, obligations, settlements and their allocation history. Bilateral
 and cleared cross-margining remain separate proposed phases.
 
-D548, implemented on local branch `iso-slice-1-topology-lmp` (migration
-`0503_iso_topology_and_lmp_components.sql`, pending review, merge and
-deployment), implements Slice 1 of the seven-slice
+D548, implemented in this revision (migration
+`0505_iso_topology_and_lmp_components.sql`; deployment qualification remains
+separate), implements Slice 1 of the seven-slice
 [FTR and ISO products design](superpowers/specs/2026-12-05-ftr-and-iso-products-design.md):
 sealed 7-ISO market reference contracts (`ref_data.iso_markets`), bitemporal
 versioned network models and pricing nodes, exact-rational acyclic node remaps,
@@ -56,13 +64,14 @@ FTR/CRR/TCR/TCC booking, valuation, risk, virtuals, charge-code settlements,
 capacity/ancillary services and DA/RT physical schedules remain Slices 2–7; see
 [ISO market topology and LMPs](iso-topology-and-lmp.md).
 
-## FX tables, reporting translation, regional intake and FX hedges (D552–D553, D555–D557)
+## FX tables, reporting translation, regional intake and FX hedges (D552–D553, D559–D561)
 
 The [FX design](fx-reporting-design.md) extends the currency boundary with typed
 spot/forward inputs and a shared reporting valuation projection, preserving
 native Instrument/Side PV and scenario-based repricing. Merged on `master` (PR
-#531, not yet deployed), D552 adds persisted immutable user-supplied FX
-spot/forward tables and currency discount-default / fixing governance RPCs
+#531; deployment qualification remains separate), D552 adds persisted immutable
+user-supplied FX spot/forward tables and currency discount-default / fixing
+governance RPCs
 (`0520_fx_tables_and_discount_defaults.sql`), connected `fx_convert` recipes and
 `GraphSession<T>.WithOverlay(...)` / `FxShift` scenario layers, exact
 base/up/down reporting FX Delta and Gamma (`FxPortfolioRisk`), Blotter / P&L /
@@ -77,18 +86,18 @@ backend-owned currency labels and regional reporting clocks.
 
 Implemented on local branch `fx-phase4-worker-regional-hedges` (pending review;
 not merged or deployed):
-- **D555 (`0523_fx_risk_jobs_and_custom_curve_nodes.sql`):** persists
+- **D559 (`0524_fx_risk_jobs_and_custom_curve_nodes.sql`):** persists
   `fx_convert` custom curve nodes with SQL publication/unit guards and adds
   durable `risk.job_fx_tables` pinning (`reporting_fx_v1`, `custom_curve_fx_v1`)
   and lease-fenced `risk.read_job_fx_tables()` for bit-for-bit `risk-worker`
   replay.
-- **D556 (`0524_regional_exchange_intake_multipliers.sql`):** admits positive
+- **D560 (`0525_regional_exchange_intake_multipliers.sql`):** admits positive
   `quote_multiplier` across exchange settlement and STP intake, refuses bare
   `"therm"` in favour of exact `therm_ec`/`therm_us`, and adds clean-room
   regional CSV/JSON settlement parsers/proxies (AECO, UK NBP, TTF, EEX) plus
   `POST /api/interval-series/import/regional-power` for EPEX SPOT 60m/15m
   23h/24h/25h captured-IANA DST power intervals.
-- **D557 (`0525_fx_instruments_and_cross_currency_sides.sql`):** extends
+- **D561 (`0526_fx_instruments_and_cross_currency_sides.sql`):** extends
   `SidedInstrument` for cross-currency `CurrencyCashSide` composition, adds
   bookable scalable `FxForwardInstrument` (2 Sides) and `FxSwapInstrument`
   (4 Sides) hedges with D417/D516 canonical cross-book unit reuse,
@@ -130,8 +139,8 @@ allocation, back office and accounting close. The [cost contract](crude-parcel-c
 [delivery plan](crude-parcel-plan.md) specify staged delivery. PR #514 merged the
 F0 review corrections. PR #518 merged F1–F2: exact
 cost allocation, accepted accounting-book coverage, enrollment and native dispatch
-participation. F3 source adoption and retained cost statements are implemented on
-this branch, pending integration. Freight corrections, shared financial UI,
+participation. F3 source adoption and retained cost statements are implemented in
+this revision; deployment qualification remains separate. Freight corrections, shared financial UI,
 journals and close remain F4–F11 work. The named synthetic book, account map, authority and exception
 boundaries are approved design selections; production-book applicability and
 activation remain separate gates. PR #511 merged #499's F0 design, and PR #492
@@ -260,11 +269,11 @@ pending participation. Exact trade/book FKs include the official trade class,
 while reads continue through the official views. Native structural constraints
 are visible in existing parcel details and never depend on hidden finance state.
 This phase supplies no financial recognition, journals or close.
-D554 (**implemented on this branch, pending integration**; migration 0520) adds
+D554 (**implemented in this revision; deployment qualification remains separate**; migration 0522) adds
 reviewed acquisition/freight adoption, independent native cost validation,
 immutable determinations/statements and invoice/void participation with explicit
 equal-total evidence repair. Native facts remain governed by native authority.
-See the [F3 boundary](crude-parcel-cost.md#f3-source-adoption-and-statements-d548)
+See the [F3 boundary](crude-parcel-cost.md#f3-source-adoption-and-statements-d554)
 and [remaining phases](crude-parcel-plan.md).
 
 D531 (**merged on master in PR #484**, deployment qualification is separate;
@@ -1606,6 +1615,23 @@ profile fields and cross-window live synchronization remain outside that contrac
 D427 additionally saves the human's personal chat-history search opt-in here.
 Turn admission reads and pins that choice on the server; it cannot grant another
 person's data or replace current user/agent authority.
+
+D545 (Phase 1, implemented in this revision; deployment qualification remains separate) adds account-owned
+**Desk perspectives** (`0523_presentation_perspectives.sql`) strictly inside one
+`security.workspace` — never as a replacement for tenant/workspace isolation.
+A perspective selects built-in permission-filtered desk presets (`All`,
+`Power & ISO`, `Gas`, `Crude`, `LNG`, `Risk & Settlements`) or personal
+sidebar groupings, pinned saved Blotter views, `schedulingDesk` and landing
+view, enforced with forced row-level security (`security.perspective_identity()`),
+D79 layout purity and D238 request-id replay. Inside `All`, `Scheduling` retains
+D461's desk switcher (`Gas | Power | Crude | LNG`). The workspace AI assistant
+can inspect permitted pages (`perspectives.catalog_v1`) and propose
+human-approved saves or switches (`perspectives.save_v1`,
+`perspectives.select_v1`) with a backend-validated plain-language preview.
+Phases 2–3 (panel-scoped assistant prompt cutover, composite `page_report`,
+composed multi-pane docks, selection channels and shared templates) remain
+proposed in
+[desk perspectives and skins](superpowers/specs/2026-12-06-desk-perspectives-and-skins-design.md).
 
 Modules have explicit contracts. The domain and numerical core do not depend on
 web frameworks, persistence libraries, model-provider SDKs or browser state.

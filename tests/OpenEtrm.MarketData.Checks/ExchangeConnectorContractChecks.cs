@@ -70,7 +70,7 @@ internal static class ExchangeConnectorContractChecks
             "ACCT-01", "FCM-02", null, null, ExecutionStatus.New, docHash);
         Require(exec1.DeterministicDeduplicationKey != optExec.DeterministicDeduplicationKey, "distinct executions get distinct keys");
 
-        // D556: Positive quote multiplier and exact therm unit checks on executions.
+        // D560: Positive quote multiplier and exact therm unit checks on executions.
         var nbpExecPence = new CapturedTradeExecution(
             "ICE_EU", "IFEU", "ICE_CLEAR_EUROPE", "EXEC-NBP-1", 1, null,
             new DateOnly(2040, 11, 15), now, ExecutionInstrumentKind.Future,

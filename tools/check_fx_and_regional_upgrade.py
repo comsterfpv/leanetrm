@@ -250,7 +250,7 @@ def qualification() -> None:
         if migration.name == "0520_fx_tables_and_discount_defaults.sql":
             before(query, migration)
             return
-        if migration.name == "0524_regional_exchange_intake_multipliers.sql":
+        if migration.name == "0525_regional_exchange_intake_multipliers.sql":
             manifest_524: dict[str, Any] = retained["manifest"]
             catalog_524: str = manifest_524["catalogId"]
             req_s = str(uuid4())
@@ -370,7 +370,7 @@ def qualification() -> None:
                 pre_0524_exec=pre_exec,
             )
             return
-        if migration.name != "0523_fx_risk_jobs_and_custom_curve_nodes.sql":
+        if migration.name != "0524_fx_risk_jobs_and_custom_curve_nodes.sql":
             return
         manifest: dict[str, Any] = retained["manifest"]
         catalog: str = manifest["catalogId"]
@@ -1227,12 +1227,12 @@ def qualification() -> None:
             )
 
         print(
-            "PASS 0523 D541 populated upgrade & SQL security (D555): pre-0523 job preserved and replayed, multi-part FX mismatch refused, "
+            "PASS 0524 D541 populated upgrade & SQL security (D559): pre-0524 job preserved and replayed, multi-part FX mismatch refused, "
             "read_job_fx_tables lease/authority enforced, and fx_convert SQL publication & unit guards enforced",
             flush=True,
         )
 
-        # 8. 0524 D541 populated upgrade & SQL quote_multiplier / bare-therm admission checks (D556).
+        # 8. 0525 D541 populated upgrade & SQL quote_multiplier / bare-therm admission checks (D560).
         s_id_524 = retained["pre_0524_settle_id"]
         e_id_524 = retained["pre_0524_exec_id"]
         assert (
@@ -1437,12 +1437,12 @@ def qualification() -> None:
             "exchange_promote_unit",
         )
         print(
-            "PASS 0524 D541 populated upgrade & SQL quote_multiplier admission (D556): pre-0524 rows backfilled to 1 with D238 compatibility, "
+            "PASS 0525 D541 populated upgrade & SQL quote_multiplier admission (D560): pre-0525 rows backfilled to 1 with D238 compatibility, "
             "bare therm/non-positive multiplier refused, 0.01 NBP promoted cleanly and multiplier mismatch refused",
             flush=True,
         )
 
-        # 0525 (D557): FX instruments, D542 ledger/view isolation, D516 cross-book canonical reuse, D238 replay & conflict, instrument_fx_v1 pinning.
+        # 0526 (D561): FX instruments, D542 ledger/view isolation, D516 cross-book canonical reuse, D238 replay & conflict, instrument_fx_v1 pinning.
         ledger_meta = query(
             "SELECT c.relrowsecurity::text || '|' || c.relforcerowsecurity::text || '|' || v.relkind::text "
             "FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
@@ -1638,7 +1638,7 @@ def qualification() -> None:
         )
         assert "instrument_fx_v1" in purpose_def, purpose_def
         print(
-            "PASS 0525 D541 populated upgrade & FX instruments SQL (D557): D542 ledger+view isolation, "
+            "PASS 0526 D541 populated upgrade & FX instruments SQL (D561): D542 ledger+view isolation, "
             "D516 cross-book shared instrumentId with distinct bindingIds, uneven 3/2 FX swap, D238 replay/conflict, "
             "unauthorized viewer refusal, and instrument_fx_v1 constraint",
             flush=True,

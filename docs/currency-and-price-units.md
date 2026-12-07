@@ -3,7 +3,7 @@
 The [FX reporting design](fx-reporting-design.md), merged
 [D552](decisions.md#d552--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace)
 and local Phase 4 decisions
-[D555–D557](decisions.md#d555--durable-fx-risk-job-table-pinning-and-persisted-fx_convert-custom-curve-nodes)
+[D559–D561](decisions.md#d559--durable-fx-risk-job-table-pinning-and-persisted-fx_convert-custom-curve-nodes)
 add user-supplied observed FX tables, explicit conversion calculators,
 persisted `fx_convert` custom curve nodes, durable `risk-worker` FX table
 pinning, table-backed Blotter/P&L/risk reporting translation, symmetric
@@ -19,7 +19,7 @@ adds GBP, EUR and CAD examples alongside USD. Yield/zero-rate definitions retain
 explicit day count, compounding, interpolation and extrapolation; payments consume
 their own curve's discount factors.
 
-Merged on `master` (PR #531, D552–D553, migrations `0520`–`0521`, not yet deployed):
+Merged on `master` (PR #531, D552–D553, migrations `0520`–`0521`; deployment qualification remains separate):
 - **Explicit FX translation and risk:** Users can author immutable observed FX
   spot/forward tables (JSON or backend-parsed CSV), convert money amounts and
   unit prices across currencies, units and quote multipliers (such as AECO
@@ -35,20 +35,20 @@ Merged on `master` (PR #531, D552–D553, migrations `0520`–`0521`, not yet de
   admitted for physical gas and gas storage alongside fixed-offset clocks
   (`America/Edmonton`, `America/Chicago`, `Europe/London`, `Europe/Amsterdam`).
 
-Implemented on local branch `fx-phase4-worker-regional-hedges` (D555–D557,
-migrations `0523`–`0525`, pending review; not merged or deployed):
-- **Durable worker FX pinning & persisted `fx_convert` custom curves (D555, `0523`):**
+Implemented on local branch `fx-phase4-worker-regional-hedges` (D559–D561,
+migrations `0524`–`0526`, pending review; not merged or deployed):
+- **Durable worker FX pinning & persisted `fx_convert` custom curves (D559, `0524`):**
   `risk.job_fx_tables` pins exact D375-visible FX tables (`reporting_fx_v1`,
   `custom_curve_fx_v1`, `instrument_fx_v1`) for `risk-worker` replay with
   bit-for-bit parity, and `fx_convert` custom curve nodes persist and validate
   converted price units in PostgreSQL.
-- **Regional exchange intake multipliers, exact therms & EPEX SPOT DST intervals (D556, `0524`):**
+- **Regional exchange intake multipliers, exact therms & EPEX SPOT DST intervals (D560, `0525`):**
   Exchange settlement and STP intake admit positive `quote_multiplier`, refuse
   bare `"therm"` in favour of exact `therm_ec` (`52753/500000 GJ`) or
   `therm_us` (`263701/2500000 GJ`), and add operator-retained regional CSV/JSON
   parsers plus `POST /api/interval-series/import/regional-power` for 60m/15m
   23h/24h/25h DST power interval series.
-- **Bookable FX Forward and FX Swap hedges (D557, `0525`):**
+- **Bookable FX Forward and FX Swap hedges (D561, `0526`):**
   Cross-currency `SidedInstrument` legs (`CurrencyCashSide`) compose scalable
   `FxForwardInstrument` (2 Sides) and `FxSwapInstrument` (4 Sides, exact
   `FarBaseRatio`) hedges with D417/D516 cross-book unit reuse,

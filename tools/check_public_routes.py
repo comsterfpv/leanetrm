@@ -133,17 +133,21 @@ def run_checks(nginx: Path, *, body_limits_only: bool = False) -> None:
         shutil.copyfile(ROOT / 'site/headers.inc', site / 'headers.inc')
         media = {'images/synthetic-image.webp': b'SYNTHETIC PUBLIC IMAGE', 'images/synthetic-image.png': b'SYNTHETIC PNG IMAGE',
                  'images/synthetic-image.jpg': b'SYNTHETIC JPG IMAGE'}
-        # Present on disk, yet outside what the images folder may serve.
+        scripts = {'scripts/synthetic-script.js': b'/* SYNTHETIC PUBLIC SCRIPT */\n'}
+        # Present on disk, yet outside what the images and scripts folders may serve.
         withheld = ['images/private.json', 'images/page.html', 'images/stray.mp4', 'images/stray.vtt', 'images/Synthetic.webp',
                     'images/nested/inner.webp', 'images/synthetic-image.png.bak', 'images/dotless-png', 'images/-lead.webp',
-                    'images/line.png\n']
+                    'images/line.png\n', 'scripts/private.json', 'scripts/stray.mjs', 'scripts/Upper.js',
+                    'scripts/nested/inner.js', 'scripts/-lead.js', 'scripts/synthetic-script.js.map']
         # Films are hosted elsewhere and only linked (D388): installed ones are never served.
         films = ['films/synthetic-film.mp4', 'films/synthetic-film.webp', 'films/synthetic-film.vtt']
-        for name, content in [*media.items(), *((name, b'SYNTHETIC WITHHELD FILE') for name in [*withheld, *films])]:
+        for name, content in [*media.items(), *scripts.items(), *((name, b'SYNTHETIC WITHHELD FILE') for name in [*withheld, *films])]:
             (site / name).parent.mkdir(parents=True, exist_ok=True)
             (site / name).write_bytes(content)
         (site / 'images/folder.png').mkdir()
         (site / 'images/link.png').symlink_to(site / 'headers.inc')
+        (site / 'scripts/folder.js').mkdir()
+        (site / 'scripts/link.js').symlink_to(site / 'headers.inc')
         certificate, key = temporary / 'certificate.pem', temporary / 'key.pem'
         subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes',
                         '-keyout', str(key), '-out', str(certificate), '-days', '1',
@@ -331,20 +335,64 @@ def run_checks(nginx: Path, *, body_limits_only: bool = False) -> None:
             expect('public media HEAD ' + path, path, 200, method='HEAD')
             public_headers(path + ' by another method',
                            expect('public media method restriction ' + path, path, 403, method='POST', body='synthetic'))
+        for name, content in scripts.items():
+            path = "/_landing/" + name
+            headers = expect("public script " + path, path, 200, answer=content)
+            assert (
+                headers["Content-Type"] == "application/javascript; charset=utf-8"
+            ), path + ": script route must state application/javascript; charset=utf-8"
+            public_headers(path, headers)
+            assert headers.get("Cache-Control") == "public, max-age=300"
+            expect("public script HEAD " + path, path, 200, method="HEAD")
+            public_headers(
+                path + " by another method",
+                expect(
+                    "public script method restriction " + path,
+                    path,
+                    403,
+                    method="POST",
+                    body="synthetic",
+                ),
+            )
         headers = expect('public page plays no media', '/', 200)
         assert 'media-src' not in headers.get('Content-Security-Policy', ''), 'The public page links to films; it plays none.'
+        assert "script-src" not in headers.get("Content-Security-Policy", ""), (
+            "The default public policy stays script-free."
+        )
         for name in withheld:
             public_headers(name, expect('withheld media file ' + name, '/_landing/' + quote(name), 404))
             expect('withheld media file by another method ' + name, '/_landing/' + quote(name), 403, method='POST', body='synthetic')
         expect('folder named like an image', '/_landing/images/folder.png', 404)
         expect('symbolic link named like an image', '/_landing/images/link.png', 403)
-        for path in [*('/_landing/' + name for name in films), '/_landing/images/', '/_landing/films/', '/_landing/images', '/_landing/images/absent.webp',
-                     '/_landing/images/absent.png%0a', '/_landing/images/synthetic-image.webp/extra',
-                     '/_landing/images/../index.html', '/_landing/images/%2e%2e/index.html',
-                     '/_landing/images/..%2findex.html', '/_landing/images/%2e%2e%2fheaders.inc']:
-            expect('rejected media path ' + path, path, 404)
-        unopened = [line for line in (temporary / 'error.log').read_bytes().splitlines()
-                    if b'failed (2:' in line and (b'/images/' in line or b'/pages/' in line)]
+        expect("folder named like a script", "/_landing/scripts/folder.js", 404)
+        expect("symbolic link named like a script", "/_landing/scripts/link.js", 403)
+        for path in [
+            *("/_landing/" + name for name in films),
+            "/_landing/images/",
+            "/_landing/films/",
+            "/_landing/images",
+            "/_landing/images/absent.webp",
+            "/_landing/images/absent.png%0a",
+            "/_landing/images/synthetic-image.webp/extra",
+            "/_landing/images/../index.html",
+            "/_landing/images/%2e%2e/index.html",
+            "/_landing/images/..%2findex.html",
+            "/_landing/images/%2e%2e%2fheaders.inc",
+            "/_landing/scripts/",
+            "/_landing/scripts",
+            "/_landing/scripts/absent.js",
+            "/_landing/scripts/absent.js%0a",
+            "/_landing/scripts/synthetic-script.js/extra",
+            "/_landing/scripts/../index.html",
+            "/_landing/scripts/%2e%2e/headers.inc",
+        ]:
+            expect("rejected media path " + path, path, 404)
+        unopened = [
+            line
+            for line in (temporary / "error.log").read_bytes().splitlines()
+            if b"failed (2:" in line
+            and (b"/images/" in line or b"/scripts/" in line or b"/pages/" in line)
+        ]
         assert not unopened, 'An anonymous request for an absent media or page name must write nothing.'
         assert not upstream.requests, 'Public files, absent subpages and unknown paths must never reach the application.'
         expect('HTTP canonical origin', '/app?synthetic=1', 308,

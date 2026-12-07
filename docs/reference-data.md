@@ -311,7 +311,7 @@ version and relationship tables. Their bounded uses are:
 | Tables in `ref_data` | Current consumer or executable baseline case |
 | --- | --- |
 | `catalogs`, `revisions` | Every exact reference key, draft/seal checks and scoped catalog ownership/sharing |
-| `currencies` | Quote, interest, user-supplied FX table (`market_data.fx_tables`, D552), currency discount default and cross-currency FX hedge (`FxForwardInstrument` / `FxSwapInstrument`, D557) links; managed Money rejects cross-currency addition; page-assistant price revisions bind an exact row of a sealed revision |
+| `currencies` | Quote, interest, user-supplied FX table (`market_data.fx_tables`, D552), currency discount default and cross-currency FX hedge (`FxForwardInstrument` / `FxSwapInstrument`, D561) links; managed Money rejects cross-currency addition; page-assistant price revisions bind an exact row of a sealed revision |
 | `dimensions`, `units`, `commodities`, `commodity_units` | Futures lot/quote validation and compatible commodity-unit foreign keys |
 | `unit_conversions` | Capture an explicit multiplicative conversion; write checks reject mismatched endpoint dimensions. Quantity/price conversion consumer validates exact ratios, versions, commodities and bases |
 | `measurement_bases`, `quantity_specifications` | Typed quantity/price multiplication and explicit ratio orientation in scaling curves |
@@ -362,8 +362,8 @@ preview gas definitions explicitly select MMBtu (IT).
 Ratios use exact defining constants, not typical fuel-content factors. For example,
 1 MWh = 3.6 GJ, 1 petroleum barrel = 42 US gallons and 1 short ton = 2,000 pounds.
 The exact IT Btu constant is 1,055.05585262 J. Under
-[D556](decisions.md#d556--regional-exchange-intake-quote-multipliers-exact-therms-and-dst-power-interval-import)
-(local branch `fx-phase4-worker-regional-hedges`, migration `0524`), regional
+[D560](decisions.md#d560--regional-exchange-intake-quote-multipliers-exact-therms-and-dst-power-interval-import)
+(local branch `fx-phase4-worker-regional-hedges`, migration `0525`), regional
 energy conversion distinguishes `therm_ec` (`52753/500000 GJ` = 105.506 MJ, UK
 NBP convention) and `therm_us` (`263701/2500000 GJ` = 105.4804 MJ, US
 convention) explicitly and refuses bare ambiguous `"therm"`.

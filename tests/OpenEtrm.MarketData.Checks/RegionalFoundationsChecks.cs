@@ -343,7 +343,7 @@ internal static class RegionalFoundationsChecks
         var expectedNbp = ExactUnitPrice.FromFraction(5 * 3600000000000L, 4 * 105505585262L, new PriceUnit(R("eur"), qMwh, N("1")));
         Equal(nbpEurMwh.ToExactString(), expectedNbp.ToExactString(), "UK NBP p/therm_it -> EUR/MWh exact rational");
 
-        // 3. D556 exact distinction between therm_ec (105.506 MJ), therm_us (105.4804 MJ) and therm_it (105.505585262 MJ).
+        // 3. D560 exact distinction between therm_ec (105.506 MJ), therm_us (105.4804 MJ) and therm_it (105.505585262 MJ).
         var thermEc = R("therm_ec");
         var thermUs = R("therm_us");
         var thermIt = R("therm_it");

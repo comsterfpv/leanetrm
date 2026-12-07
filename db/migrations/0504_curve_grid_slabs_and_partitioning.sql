@@ -95,7 +95,7 @@ BEGIN
      ARRAY['search_path=pg_catalog']::text[], false)
   ) v(signature, expected_sha, expected_secdef, owner_is_sec, owner_rel, expected_config, allows_worker_exec) LOOP
     SELECT * INTO STRICT p FROM pg_proc WHERE oid = to_regprocedure(spec.signature);
-    SELECT array_agg(x::text ORDER BY x::text) INTO actual_acl
+    SELECT array_agg(x::text ORDER BY x::text COLLATE "C") INTO actual_acl
     FROM unnest(coalesce(p.proacl, acldefault('f', p.proowner))) x;
     IF spec.allows_worker_exec THEN
       expected_acl := ARRAY[
@@ -117,8 +117,9 @@ BEGIN
     END IF;
   END LOOP;
 
+  -- Compare the exact byte-sorted identities independently of database locale.
   -- Verify exact 25 tables currently wired to market_data.guard_definition().
-  SELECT array_agg(t.tgrelid::regclass::text ORDER BY t.tgrelid::regclass::text)
+  SELECT array_agg(t.tgrelid::regclass::text ORDER BY t.tgrelid::regclass::text COLLATE "C")
   INTO actual_def_tables
   FROM pg_trigger t
   WHERE t.tgfoid = 'market_data.guard_definition()'::regprocedure

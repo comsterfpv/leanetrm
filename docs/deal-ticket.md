@@ -1023,10 +1023,10 @@ explicit clears survive refreshes; imports and pricing still require explicit
 terms. A selected curve is filtered by coverage and units; the current picker
 does not impose an additional location whitelist.
 
-## FX Forward and FX Swap ticket (D557)
+## FX Forward and FX Swap ticket (D561)
 
 Implemented on local branch `fx-phase4-worker-regional-hedges` (pending review,
-merge and deployment; migration `0525`). **New trade** offers **FX forward / FX
+merge and deployment; migration `0526`). **New trade** offers **FX forward / FX
 swap** (`web/src/fx-trade-view.ts`) backed by `POST /api/fx/trades/{catalog,preview,book,status,get,valuation}`:
 
 - Choose **FX Forward** (2 `CurrencyCashSide` legs: near base and quote on one
@@ -1047,4 +1047,4 @@ swap** (`web/src/fx-trade-view.ts`) backed by `POST /api/fx/trades/{catalog,prev
   booking timestamps and collapsed technical audit details. Amendments, close-out
   drafts and maturity cash-settlement lifecycle remain separate future work. See
   [FX curves and reporting-currency P&L](fx-reporting-design.md) and
-  [cross-currency sided instruments](instrument-contracts.md#cross-currency-sided-instruments-and-fx-hedges-d557).
+  [cross-currency sided instruments](instrument-contracts.md#cross-currency-sided-instruments-and-fx-hedges-d561).

@@ -380,7 +380,11 @@ const string malformed="The request is incomplete or malformed.";
     PostgresException p when p.SqlState is "23502" or "23514" or "22P02" or "22007" or "22008" or "22003" && apiPath.StartsWithSegments("/api/jobs") => (422,"job_input","The job contract has missing, malformed or unsupported fields."),
     PostgresException p when p.MessageText is "job_input" or "job_transition" or "job_limit" => (422,p.MessageText,"Supply a supported job contract or an available action within its limits."),
     AntiforgeryValidationException => (400,"request_token","Reload the preview to obtain a valid request token."),
-    MarketDataException m when m.Code is "shortcut_conflict" or "tou_conflict" or "table_view_conflict" or "dashboard_layout_conflict" or "dashboard_request_conflict" or "risk_definition_conflict" or "risk_definition_request_conflict" or "futures_revision_conflict" or "swap_revision_conflict" or "custom_curve_conflict" or "contract_date_conflict" => (409,m.Code,m.Message),
+    MarketDataException m when m.Code is "shortcut_conflict" or "tou_conflict" or "table_view_conflict" or "dashboard_layout_conflict" or "dashboard_request_conflict" or "perspective_conflict" or "perspective_name_conflict" or "perspective_request_conflict" or "risk_definition_conflict" or "risk_definition_request_conflict" or "futures_revision_conflict" or "swap_revision_conflict" or "custom_curve_conflict" or "contract_date_conflict" => (409,m.Code,m.Message),
+    PostgresException p when apiPath.StartsWithSegments("/api/perspectives") && p.SqlState is "22P02" or "22P05" or "23514" => (422,"perspective_invalid","Supply a valid perspective definition. Dates, market closes, authority, and figures cannot be saved in a perspective."),
+    PostgresException p when apiPath.StartsWithSegments("/api/perspectives") && p.SqlState=="23505" && p.ConstraintName=="perspectives_unique_name" => (409,"perspective_name_conflict","Another personal perspective already uses this name. Choose a distinct name."),
+    PostgresException p when apiPath.StartsWithSegments("/api/perspectives") && p.SqlState=="23505" && p.ConstraintName=="perspective_requests_pkey" => (409,"perspective_request_conflict","This request id already carried a different perspective change. Reload before trying again."),
+    PostgresException p when apiPath.StartsWithSegments("/api/perspectives") && p.SqlState=="23505" => (409,"perspective_conflict","This perspective changed. Reload perspectives before saving or deleting it."),
     PostgresException p when p is {SqlState:"P0001",MessageText:"contract_date_conflict"} or {SqlState:"23505",ConstraintName:"contract_date_versions_pkey" or "one_contract_date_draft"} => (409,"contract_date_conflict","The selected date definition changed. Reload before editing."),
     PostgresException p when p is {SqlState:"P0001",MessageText:"custom_curve_conflict"} or {SqlState:"23505",ConstraintName:"custom_curve_versions_pkey" or "one_custom_curve_draft"} => (409,"custom_curve_conflict","The selected curve changed. Reload before editing."),
     PostgresException p when p.SqlState=="42501" && p.MessageText=="gas_operations_denied" => (403,"access_denied","Your roles do not permit this gas operations read or change for this delivery."),
@@ -2112,6 +2116,14 @@ api.MapGet("/dashboard/layout",(Func<HttpContext,Task<IResult>>)(c=>Locked(c,ses
     database.WithIdentity(Profile(session),"ReadMarketData",async(connection,ct)=>Results.Ok(await DashboardLayouts.Read(connection,ct)),c.RequestAborted))));
 api.MapPost("/dashboard/layout",(HttpContext c,SaveDashboardLayout body)=>Locked(c,session=>
     database.WithIdentity(Profile(session),"ReadMarketData",async(connection,ct)=>Results.Ok(await DashboardLayouts.Save(connection,body,ct)),c.RequestAborted)));
+api.MapGet("/perspectives/catalog",(Func<HttpContext,Task<IResult>>)(c=>Locked(c,session=>
+    database.WithIdentity(Profile(session),null,async(connection,ct)=>Results.Ok(await Perspectives.Catalog(connection,ct)),c.RequestAborted))));
+api.MapPost("/perspectives/save",(HttpContext c,SavePerspectiveRequest body)=>Locked(c,session=>
+    database.WithIdentity(Profile(session),null,async(connection,ct)=>Results.Ok(await Perspectives.Save(connection,body,ct)),c.RequestAborted)));
+api.MapPost("/perspectives/delete",(HttpContext c,DeletePerspectiveRequest body)=>Locked(c,session=>
+    database.WithIdentity(Profile(session),null,async(connection,ct)=>Results.Ok(await Perspectives.Delete(connection,body,ct)),c.RequestAborted)));
+api.MapPost("/perspectives/select",(HttpContext c,SelectPerspectiveRequest body)=>Locked(c,session=>
+    database.WithIdentity(Profile(session),null,async(connection,ct)=>Results.Ok(await Perspectives.Select(connection,body,ct)),c.RequestAborted)));
 var futuresStore=new FuturesStore(database);
 var lngStore=new PhysicalLngStore(database);
 // Trading pages name their knowledge: current knowledge, captured now at the working frame's date;
@@ -3864,7 +3876,8 @@ api.MapPost("/assistant/turns/ask",(HttpContext c,AskRequest body)=>Locked(c,asy
 }));
 api.MapPost("/assistant/actions/review",(HttpContext c,CurveProposalRequest body)=>Locked(c,session=>
     database.WithIdentity(Profile(session),AssistantOperations.Permission,async(connection,ct)=>
-        Results.Ok(IssueReports.Destination(assistantWorkspace.Review(await assistantWorkspace.Recorded(connection,body.TurnId,body.Step,ct),body.TurnId,body.Step),issueTracker)),c.RequestAborted)));
+        Results.Ok(await Perspectives.DescribeReview(connection,
+            IssueReports.Destination(assistantWorkspace.Review(await assistantWorkspace.Recorded(connection,body.TurnId,body.Step,ct),body.TurnId,body.Step),issueTracker),ct)),c.RequestAborted)));
 // Only a separate authenticated, CSRF-protected human request reaches this endpoint. The body identifies a retained
 // proposal, never accepts a replacement operation/payload, and the original business handler reauthorizes the save.
 api.MapPost("/assistant/actions/authorize",(HttpContext c,CurveProposalRequest body)=>Locked(c,async session=>

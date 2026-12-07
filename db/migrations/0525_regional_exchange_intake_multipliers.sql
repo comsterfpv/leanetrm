@@ -1,6 +1,6 @@
--- D556: Explicit positive quote_multiplier on staged exchange settlements and STP
+-- D560: Explicit positive quote_multiplier on staged exchange settlements and STP
 -- executions, exact multiplier admission matching, and explicit refusal of bare "therm".
--- Additive over 0523: existing staged rows receive exact quote_multiplier = 1 and retain
+-- Additive over 0524: existing staged rows receive exact quote_multiplier = 1 and retain
 -- backward-compatible D238 fact hashes; new rows must supply quoteMultiplier > 0 explicitly.
 BEGIN;
 SET LOCAL lock_timeout='5s';
@@ -53,7 +53,7 @@ BEGIN
 END$guard$;
 
 -- 2. Add explicit positive quote_multiplier to staged settlement & execution revision tables.
--- Existing rows backfill atomically to 1 (matching pre-0524 multiplier=1 admission); DROP DEFAULT
+-- Existing rows backfill atomically to 1 (matching pre-0525 multiplier=1 admission); DROP DEFAULT
 -- ensures all future rows must declare quote_multiplier explicitly.
 ALTER TABLE market_data.exchange_settlement_revisions
  ADD COLUMN quote_multiplier ref_data.exact_number NOT NULL DEFAULT 1 CHECK(quote_multiplier>0);

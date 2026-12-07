@@ -203,10 +203,18 @@ report `gas_lifecycle_value_v1`, unrealized plus realized unsettled, in their ow
 measure group. Gas-only scopes and mixed portfolios can
 run immediate and retained risk without a gas product exclusion. Migration 0165
 adds the read-only worker policies needed to load those programs under the same
-history, current-authority and lease checks. Started delivery and missing inputs
-still fail explicitly. Operational gas valuation and automated-close source
-admission remain separate capabilities. Older retained reports keep their
+history, current-authority and lease checks. Unsupported started-delivery profiles
+and missing inputs still fail explicitly. Operational gas valuation and automated-close
+source admission remain separate capabilities. Older retained reports keep their
 original exclusion evidence and are never reinterpreted.
+
+Within each resolved gas definition, portfolio preparation reads composition
+headers and member terms in batches of at most 32 held positions, using the same
+exact-revision reader as the Blotter. Reuse stays inside the admitted connection,
+source context and valuation instant; it never crosses jobs or replaces native
+row-level authorization. Retained programs, their authority and recorded cash
+remain binding-specific. Immediate and retained risk use this preparation path;
+worker input-loading deadlines and final publication checks are unchanged.
 
 ## User and job operations
 
@@ -669,7 +677,7 @@ swaps, qualified PPAs, fixed-volume crude holdings, gas compositions with fixed 
 qualified indexed consideration, the bounded
 [LNG cargo](physical-lng.md), [listed American and European futures options](futures-options.md),
 and bookable FX Forward / FX Swap hedges (`FxForwardInstrument`,
-`FxSwapInstrument`, D557 on local branch `fx-phase4-worker-regional-hedges`)
+`FxSwapInstrument`, D561 on local branch `fx-phase4-worker-regional-hedges`)
 across exact primary and supplemental market revisions. They preserve the distinct native
 valuation measures, including futures execution P&L/open sensitivity, swap PV
 under fixed rate inputs and cross-currency FX hedge PV under independent Base
@@ -682,7 +690,7 @@ instrument type has an implemented pricer or persisted booking adapter. Managed
 checks exercise common instrument PV, nonlinear scenarios and independent
 repricing oracles; these do not establish production capacity.
 
-### FX scenarios, reporting translation and durable FX pinning (D552, D555, D557)
+### FX scenarios, reporting translation and durable FX pinning (D552, D559, D561)
 
 - **Symmetric FX scenarios and reporting translation (D552, merged on `master`, PR #531):**
   `ConnectedScenario.WithFxShifts` applies immutable `FxShift` perturbations to
@@ -693,12 +701,12 @@ repricing oracles; these do not establish production capacity.
   and optional reporting-currency translation (`reportingFx` /
   `reportingCurrencyRisk`) with explicit direct or triangulated path receipts.
   An all-in FX mark has no inferred upstream interest-rate or spot exposure.
-- **Durable `risk.job_fx_tables` worker pinning (D555, local branch `fx-phase4-worker-regional-hedges`, migration `0523`):**
+- **Durable `risk.job_fx_tables` worker pinning (D559, local branch `fx-phase4-worker-regional-hedges`, migration `0524`):**
   Queued portfolio risk jobs pin every D375-visible FX table revision required
   at admission into private immutable table `risk.job_fx_tables` (owned by
   `openetrm_security_owner`, forced RLS, zero direct grants to runtime or worker
   roles) under typed purposes (`reporting_fx_v1`, `custom_curve_fx_v1`, and
-  `instrument_fx_v1` added in `0525`). Admission validates table visibility,
+  `instrument_fx_v1` added in `0526`). Admission validates table visibility,
   currency compatibility, duplicate-path rejection, unversioned `fxSource`
   uniqueness and `fx_convert` custom-curve coverage via `risk.retain_fx_tables()`,
   and `risk.guard_run()` enforces multipart equality across parts for
@@ -706,7 +714,7 @@ repricing oracles; these do not establish production capacity.
   exclusively through lease-fenced `risk.read_job_fx_tables(job_id, attempt_id, lease_token)`
   and reproduce interactive results bit-for-bit even after later FX table
   revisions.
-- **FX Forward/Swap holdings and FX-only sensitivity runs (D557, local branch, migration `0525`):**
+- **FX Forward/Swap holdings and FX-only sensitivity runs (D561, local branch, migration `0526`):**
   Scopes containing booked FX hedges require an explicit `fxValuation` table
   selection (refusing with `fx_table_not_selected` when omitted) and pin that
   table under `instrument_fx_v1`. Sensitivity requests and durable jobs accept

@@ -60,11 +60,11 @@ Preparation, schedule labels and detailed price/PPA output still have their own
 allocations. This is not a claim that the full application streams with constant
 memory, nor that every financial calculation is a matrix multiplication.
 
-### Regional DST power interval import (D556)
+### Regional DST power interval import (D560)
 
 Implemented on local branch `fx-phase4-worker-regional-hedges` (pending review,
 merge and deployment; migration
-[0524_regional_exchange_intake_multipliers.sql](../db/migrations/0524_regional_exchange_intake_multipliers.sql)).
+[0525_regional_exchange_intake_multipliers.sql](../db/migrations/0525_regional_exchange_intake_multipliers.sql)).
 `POST /api/interval-series/import/regional-power` (`ImportObservations`, capped
 at 4 MiB in Kestrel and `deploy/nginx.conf.template`) imports operator-retained
 EPEX SPOT 60-minute and 15-minute CSV/JSON power interval payloads into
