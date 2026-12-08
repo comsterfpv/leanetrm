@@ -572,6 +572,8 @@ const string malformed="The request is incomplete or malformed.";
     Exception when context.Items.ContainsKey("interval_series_attempted") && e is NpgsqlException or OperationCanceledException => (503,"interval_series_outcome_unknown","The save outcome is unknown. Retry the original request to recover its receipt."),
     OperationCanceledException when context.Items.ContainsKey("risk_job_attempted") => (503,"risk_job_outcome_unknown","Job admission could not be confirmed. Reconcile or retry the exact retained request identity."),
     NpgsqlException when context.Items.ContainsKey("risk_job_attempted") => (503,"risk_job_outcome_unknown","Job admission could not be confirmed. Reconcile or retry the exact retained request identity."),
+    Exception when context.Items.ContainsKey("gas_storage_attempted") && e is (NpgsqlException and not PostgresException) or OperationCanceledException
+        => (503,"gas_storage_outcome_unknown","The storage write outcome could not be confirmed. Check status or retry the exact retained request identity."),
     OperationCanceledException => (503,"request_cancelled","The request was cancelled or exceeded its time limit."),
     BadHttpRequestException or JsonException => (400,"request_format",malformed),
     _ => (500,"preview_error","The preview could not complete the operation.")
@@ -2593,7 +2595,7 @@ Task<IResult> RecordCurveMarks(HttpContext c,FuturesReadRequest context,Func<Npg
     Locked(c,async session=>{
         if(context is null||Pin(session).Context is not null||context.KnowledgeMode!="current"||context.ContextId is not null)
             throw new MarketDataException("historical_read_only","Return to working data before marking.");
-        if(context.Convention is not(PhysicalGasStore.Convention or HeatRateCallStore.Convention))
+        if(context.Convention is not(PhysicalGasStore.Convention or HeatRateCallStore.Convention or GasStorageStore.Convention))
             throw new MarketDataException("curve_mark_input","Select the curve-marks valuation context.");
         var frame=await FrameAsync(session,context.SnapshotId,c.RequestAborted);
         return Results.Ok(await database.WithIdentity(Profile(session),null,(connection,ct)=>write(connection,frame,ct),c.RequestAborted));
@@ -2605,7 +2607,7 @@ api.MapPost("/correlation-marks/record",(HttpContext c,CorrelationMarksRecordReq
 api.MapPost("/curve-marks/read",(HttpContext c,CurveMarksReadRequest body)=>
 {
     var ctx=body.Context??throw new MarketDataException("curve_mark_input","Select a financial context.");
-    if(ctx.Convention is not(PhysicalGasStore.Convention or HeatRateCallStore.Convention))
+    if(ctx.Convention is not(PhysicalGasStore.Convention or HeatRateCallStore.Convention or GasStorageStore.Convention))
         throw new MarketDataException("curve_mark_input","Select the curve-marks valuation context.");
     return TradingRead(c,ctx,
         (connection,view,ct)=>tradeReads.ReadBound(connection,view,async()=>await curveMarks.Read(connection,body,ct),ct),
@@ -2631,8 +2633,9 @@ api.MapPost("/heat-rate-calls/catalog",(HttpContext c,FuturesReadRequest body)=>
 api.MapPost("/heat-rate-calls/get",(HttpContext c,HeatRateCallReadRequest body)=>HeatRateCallRead(c,body.Context,
     async(connection,view,ct)=>await heatRateCalls.Read(connection,view.CalculationFrame,body.TradeId,ct)));
 
-// Gas storage contracts (D432, D433): booking, the plan in force, a proposed plan and the valued position.
+// Gas storage contracts (D432, D433, D576): booking, plan in force, proposed plan, extrinsic stochastic valuation and policy revisions.
 var gasStorage=new GasStorageStore(database);
+var gasStorageExtrinsic=new GasStorageExtrinsicStore(database);
 Task<IResult> GasStorageRead(HttpContext c,FuturesReadRequest context,Func<NpgsqlConnection,PreviewData,InputFrame,CancellationToken,Task<object>> work)=>TradingRead(c,
     context??throw new MarketDataException("gas_storage_terms","Select the shared financial context."),async(connection,view,ct)=>
     {
@@ -2650,15 +2653,29 @@ api.MapPost("/gas-storage/proposal",(HttpContext c,GasStorageProposalRequest bod
     (connection,data,frame,ct)=>gasStorage.ProposeSelected(connection,data,frame,body,ct)));
 api.MapPost("/gas-storage/preview",(HttpContext c,GasStorageDraftRequest body)=>GasStorageRead(c,body.Context,
     (connection,data,frame,ct)=>gasStorage.Preview(connection,data,frame,body,ct)));
+api.MapPost("/gas-storage/extrinsic",(HttpContext c,GasStorageExtrinsicRequest body)=>GasStorageRead(c,body.Context,
+    (connection,data,frame,ct)=>gasStorageExtrinsic.EvaluateExtrinsic(connection,data,frame,body,ct)));
 api.MapPost("/gas-storage/book",(HttpContext c,GasStorageBookRequest body)=>Locked(c,async session=>Results.Ok(
     await HeatRateCallWrite(c,session,body.Context,"BookTrade",
         async(connection,data,frame,ct)=>await gasStorage.Replay(connection,body,ct) is {} receipt?(Receipt:receipt,Prepared:(GasStoragePrepared?)null):
             (Receipt:(GasStorageReceipt?)null,Prepared:gasStorage.Prepare(data,frame,body)),
-        async(connection,frame,prepared,ct)=>prepared.Receipt??await gasStorage.Save(connection,frame,body,prepared.Prepared!,ct)))));
+        async(connection,frame,prepared,ct)=>{c.Items["gas_storage_attempted"]=true;return prepared.Receipt??await gasStorage.Save(connection,frame,body,prepared.Prepared!,ct);}))));
 api.MapPost("/gas-storage/plan",(HttpContext c,GasStoragePlanRequest body)=>Locked(c,async session=>Results.Ok(
     await HeatRateCallWrite(c,session,body.Context,"BookTrade",
         (connection,data,frame,ct)=>gasStorage.PreparePlan(connection,data,body,ct),
-        async(connection,frame,replayed,ct)=>replayed??await gasStorage.SavePlan(connection,frame,body,ct)))));
+        async(connection,frame,replayed,ct)=>{c.Items["gas_storage_attempted"]=true;return replayed??await gasStorage.SavePlan(connection,frame,body,ct);}))));
+api.MapPost("/gas-storage/valuation-policy",(HttpContext c,GasStorageValuationPolicyRecordRequest body)=>Locked(c,async session=>Results.Ok(
+    await HeatRateCallWrite(c,session,body.Context,"BookTrade",
+        (connection,data,frame,ct)=>gasStorageExtrinsic.PreparePolicy(connection,data,frame,body,ct),
+        async(connection,frame,replayed,ct)=>{c.Items["gas_storage_attempted"]=true;return replayed??await gasStorageExtrinsic.SavePolicy(connection,frame,body,ct);}))));
+api.MapPost("/gas-storage/valuation-policy/history",(HttpContext c,GasStorageValuationPolicyHistoryRequest body)=>GasStorageRead(c,body.Context,
+    async(connection,_,_,ct)=>await gasStorageExtrinsic.PolicyHistory(connection,body,ct)));
+api.MapPost("/gas-storage/valuation-policy/status",(HttpContext c,GasStorageValuationPolicyStatusRequest body)=>Locked(c,session=>
+    database.WithIdentity(Profile(session),"ReadTrades",async(connection,ct)=>
+    {
+        if(Pin(session).Context is not null)throw new MarketDataException("historical_read_only","Recover request outcomes from current working data.");
+        return Results.Ok(await gasStorageExtrinsic.PolicyStatus(connection,body,ct));
+    },c.RequestAborted)));
 api.MapPost("/gas-storage/status",(HttpContext c,GasStorageStatusRequest body)=>Locked(c,session=>
     database.WithIdentity(Profile(session),"ReadTrades",async(connection,ct)=>
     {

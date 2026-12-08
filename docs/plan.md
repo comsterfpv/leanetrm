@@ -3922,15 +3922,24 @@ curves that have none. Related increments and remaining scope:
      time-bracketed transport and slice-additive vega / model-parameter risk,
      authorized `POST /api/vol-surfaces/coordinate` inspection and synthetic
      OTC option pricing, and presentation-only Workbench controls.
-   - **Increment 8 Slices 8B–8C (planned):**
-     - **Increment 8, Slice 8B — Extrinsic commercial gas storage (deferred
-       until Slice 8A review):** three explicit versioned stochastic models
-       selectable with zero silent default: `gas_storage_1f_trinomial_dp_v1`,
-       `gas_storage_2f_lsmc_v1`, and `gas_storage_rolling_intrinsic_cso_v1`.
-     - **Increment 8, Slice 8C — Extrinsic thermal power tolling (deferred
-       until Slice 8A review):** three explicit versioned stochastic models
-       selectable with zero silent default: `thermal_toll_2f_lattice_dp_v1`,
-       `thermal_toll_2f_lsmc_v1`, and `thermal_toll_1f_spark_lattice_dp_v1`.
+   - **Increment 8, Slice 8B — Extrinsic commercial gas storage (implemented on
+     branch `gas-storage-extrinsic-8b`,
+     [D576](decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
+     migration `0540_gas_storage_extrinsic_valuation.sql`; pending review, merge
+     and deployment):** three explicit versioned stochastic models selectable
+     with zero silent default (`gas_storage_1f_trinomial_dp_v1`,
+     `gas_storage_2f_lsmc_v1`, `gas_storage_rolling_intrinsic_cso_v1`) plus
+     explicit reversion to `gas_storage_plan_v1`, D417 `GasStorageExtrinsicInstrument`
+     (`GasStorageExtrinsicSide` + `GasStorageCapacityChargeSide`), Slice 8A
+     `PortfolioVolatilityMarket` and shared `ConnectedScenario` / `RiskEngine` /
+     `RiskWorker` monthly-bucket vega & Joint Vanna/Volga integration, distinct
+     `gas_storage_extrinsic_present_value` (`Storage extrinsic PV`) measure,
+     append-only RLS-enforced valuation-policy governance, and presentation-only
+     Workbench UI.
+   - **Increment 8, Slice 8C — Extrinsic thermal power tolling (planned):**
+     three explicit versioned stochastic models selectable with zero silent
+     default: `thermal_toll_2f_lattice_dp_v1`, `thermal_toll_2f_lsmc_v1`, and
+     `thermal_toll_1f_spark_lattice_dp_v1`.
    Risk/Blotter IR delta and curve-owned rate defaults remain a separate,
    parallel-only increment; P&L parallel rho is merged on `master` under D551.
 3. **Other consumers (implemented and qualified locally under D551).** New saved

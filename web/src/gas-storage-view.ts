@@ -4,10 +4,19 @@ import {displayInstant,publicText} from './market-view.js';
 import type {DetailRead,TermSection} from './position-panel.js';
 import {valuationReason,type ValuationReason} from './valuation-status.js';
 import {storagePathTable,storageSearchNames,type StoragePathDay,type StorageProposal} from './gas-storage-path.js';
+import {
+ createExtrinsicCommandState,
+ mountGasStorageExtrinsic,
+ storageModelLabel,
+ type ActiveValuationPolicy,
+ type ExtrinsicModelDescriptor,
+ type ExtrinsicValuationView,
+} from './gas-storage-extrinsic.js';
 import {PendingCommand} from './pending-command.js';
 
-// A booked gas storage contract's Details: its entitlement and ratchets drawn, the plan in force with its inventory path, and the
-// controls that propose a plan from the forward curve and record it. Every figure, limit and refusal is the backend's.
+// A booked gas storage contract's Details: its entitlement and ratchets drawn, the plan in force with its inventory path,
+// stochastic extrinsic valuation and valuation-policy governance, and controls to propose and record plans. Every figure,
+// limit and refusal is the backend's.
 type Api=<T>(path:string,body?:unknown,signal?:AbortSignal)=>Promise<T>;
 const product='gas_storage',convention='gas_storage_trade_v1';
 type Terms={unit:string;currency:string;commodity:string;injection_curve_code:string;withdrawal_curve_code:string;minimum_inventory:string;maximum_inventory:string;
@@ -16,10 +25,11 @@ type Terms={unit:string;currency:string;commodity:string;injection_curve_code:st
 type Band={lower:string;upper:string;maximum_daily_injection:string;maximum_daily_withdrawal:string};
 type Path=(StoragePathDay&{maximumDailyInjection:string;maximumDailyWithdrawal:string})[];
 type Read={position:{tradeId:string;bindingId:string;instrumentType:string;measureLabel:string;unavailableReason:ValuationReason|null};terms:Terms;ratchets:Band[];
- days:{gas_day:string}[];plan:{revision:number|string;source:string;inventory_step:string|null;effective_at:string}|null;path:Path|null;planRefusal:ValuationReason|null;planSearches:string[]};
+ days:{gas_day:string}[];plan:{revision:number|string;source:string;inventory_step:string|null;effective_at:string}|null;path:Path|null;planRefusal:ValuationReason|null;planSearches:string[];
+ valuationPolicy?:ActiveValuationPolicy|null;extrinsicValuation?:ExtrinsicValuationView|null;extrinsicRefusal?:ValuationReason|null;extrinsicModels?:ExtrinsicModelDescriptor[]};
 type Proposal=StorageProposal;
-/** What the view needs of its host: something to hear that a plan was recorded, so the position is read and valued again, and the
- *  working context a plan is recorded under, which a view reading at retained knowledge does not itself hold: null where the window
+/** What the view needs of its host: something to hear that a plan or policy was recorded, so the position is read and valued again, and the
+ *  working context a plan or policy is recorded under, which a view reading at retained knowledge does not itself hold: null where the window
  *  has none, which then proposes and records nothing. */
 export type StorageHost={recorded:()=>void;working:Record<string,unknown>|null};
 // A version this page has no words for is shown by its identifier, never hidden.
@@ -41,13 +51,19 @@ export async function readGasStorageView(api:Api,context:Record<string,unknown>,
  if(p?.tradeId!==h.tradeId||p.bindingId!==h.bindingId||p.instrumentType!==product||!Array.isArray(read.ratchets)||!read.ratchets.length||!read.days?.length)
   throw Error('The storage response does not match its selected trade. Refresh the Blotter.');
  const unavailable=p.unavailableReason===null?null:valuationReason(p.unavailableReason,product);
+ const activePolicy=read.valuationPolicy??null;
  let busy=false,confirmed=false,syncMounted:(()=>void)|undefined;
  const pending=new PendingCommand(code=>!!code&&!code.endsWith('_outcome_unknown')&&(code.startsWith('gas_storage_')||['access_denied','historical_read_only','numeric_format','request_format'].includes(code)));
- return {amend:{allowed:false,reason:'Amending a booked storage contract is Coming soon.'},updatesBlocked:()=>busy||!!pending.command,unsaved:()=>!!pending.command,view:zone=>{
+ const extrinsicState=createExtrinsicCommandState();
+ return {amend:{allowed:false,reason:'Amending a booked storage contract is Coming soon.'},
+  updatesBlocked:()=>busy||!!pending.command||extrinsicState.busy||extrinsicState.evaluating||!!extrinsicState.pending.command,
+  unsaved:()=>!!pending.command||!!extrinsicState.pending.command,
+  view:zone=>{
   const terms:TermSection[]=[
    {title:'Gas storage contract',rows:[['Trade',h.tradeReference],['Instrument',h.instrumentReference],['Book',h.book],['Commodity',t.commodity],
     ['Contracted capacity',`${t.maximum_inventory} ${t.unit}`],['Minimum inventory',`${t.minimum_inventory} ${t.unit}`],
     ['Term',`${t.term_from} to ${t.term_to} (gas days from ${start(t.day_start_minute)}, ${t.clock_code})`],['Gas days',String(read.days.length)],
+    ['Valuation model',activePolicy?`${storageModelLabel(activePolicy.model)} (rev ${activePolicy.revision})`:'Deterministic plan in force'],
     ['Value measure',p.measureLabel],...unavailable?[['Value unavailable',unavailable] as [string,string]]:[]]},
    {title:'Inventory',rows:[['Opening inventory',`${t.opening_inventory} ${t.unit}`],['Terminal inventory',`${t.terminal_minimum} to ${t.terminal_maximum} ${t.unit}`]]},
    {title:'Ratchets and fuel',rows:[['Ratchets apply',named(t.ratchet_basis)],['Daily flow',named(t.flow_policy)],
@@ -58,18 +74,40 @@ export async function readGasStorageView(api:Api,context:Record<string,unknown>,
     ['Capacity charge',`${t.monthly_capacity_charge} ${t.currency}/${t.unit} of capacity each month`],['Paid',`${t.payment_rule.days} calendar days after each month`]]}];
   const history:TermSection[]=[{title:`Revision ${h.revision}`,rows:[['Booked',displayInstant(h.executedAt,zone)],['Booker',h.trader??''],['Trade date',h.booking.tradeDate??'Unavailable']]},
     ...(read.plan?[{title:`Plan revision ${read.plan.revision}`,rows:[['Source',named(read.plan.source)] as [string,string],['Effective',displayInstant(read.plan.effective_at,zone)] as [string,string],
-     ...(read.plan.inventory_step?[['Inventory step',`${read.plan.inventory_step} ${t.unit}`] as [string,string]]:[])]}]:[])];
+     ...(read.plan.inventory_step?[['Inventory step',`${read.plan.inventory_step} ${t.unit}`] as [string,string]]:[])]}]:[]),
+    ...(activePolicy?[{title:`Valuation policy revision ${activePolicy.revision}`,rows:[['Model',storageModelLabel(activePolicy.model)] as [string,string],
+     ['Effective',displayInstant(activePolicy.effectiveAt,zone)] as [string,string],['Reason',activePolicy.reason] as [string,string]]}]:[])];
   return {termsLabel:'Contract',terms,history,
    termsContent:(box:HTMLElement)=>{
     const root=el('section','storage-panel');root.dataset.ownControls='';
     const ratchets=el('div'),path=el('div'),daily=el('div'),state=el('p','field-help'),drawing={minimum:t.minimum_inventory,maximum:t.maximum_inventory,edges:read.ratchets.map(b=>b.upper),unit:t.unit,per:'day' as const};
-    root.append(el('h3','option-section-title','Ratchets'),ratchets,el('h3','option-section-title',read.plan?`Plan in force · revision ${read.plan.revision}`:'Plan'),state,path,daily);
+    root.append(el('h3','option-section-title','Ratchets'),ratchets);
+    const extrinsicHost=el('div');
+    root.append(extrinsicHost);
+    const disposeExtrinsic=mountGasStorageExtrinsic(extrinsicHost,{
+     api,
+     readContext:selected.context,
+     workingContext:host.working?{...host.working,convention}:null,
+     tradeId:h.tradeId,
+     unit:t.unit,
+     currency:t.currency,
+     zone,
+     drawing,
+     days:read.days,
+     activePolicy,
+     activeValuation:read.extrinsicValuation??null,
+     activeRefusal:read.extrinsicRefusal??null,
+     models:read.extrinsicModels??[],
+     onRecorded:()=>host.recorded(),
+     commandState:extrinsicState,
+    });
+    root.append(el('h3','option-section-title',read.plan?`Plan in force · revision ${read.plan.revision}`:'Plan'),state,path,daily);
     const disposeDaily=read.path?storagePathTable(daily,'storage-held-'+h.tradeId,read.path,t.unit):()=>{};
     drawRatchets(ratchets,{bands:bands(read.ratchets),unit:t.unit,per:'day',opening:t.opening_inventory,terminal:[t.terminal_minimum,t.terminal_maximum]});
     if(read.path){state.textContent=publicText(named(read.plan!.source));drawPath(path,{...drawing,title:'Planned inventory and daily flows',steps:steps(read.path)});}
     else state.textContent=read.planRefusal?valuationReason(read.planRefusal,product):'No plan in force. Propose one from the forward curve, then record it.';
     const working=host.working;
-    if(working===null){root.append(el('p','field-help','Propose and record a plan from the Blotter in the main window.'));box.append(root);return()=>{disposeDaily();root.remove();};}
+    if(working===null){root.append(el('p','field-help','Propose and record a plan from the Blotter in the main window.'));box.append(root);return()=>{disposeExtrinsic();disposeDaily();root.remove();};}
     // Propose a plan at this close's forwards, review its path, and record it as the plan in force.
     const search=el('select'),step=el('input'),propose=el('button','secondary','Propose plan'),proposed=el('div'),proposedRows=el('div'),summary=el('p','field-help'),why=el('input'),adopt=el('button',undefined,'Record as plan'),said=el('p','field-help');
     search.id='storage-plan-search';search.append(new Option('Choose…',''),...(read.planSearches??[]).map(code=>new Option(storageSearchNames[code]??code,code)));
@@ -128,7 +166,7 @@ export async function readGasStorageView(api:Api,context:Record<string,unknown>,
     sync();
     box.append(root);
     if(confirmed)queueMicrotask(()=>{if(alive&&syncMounted===sync&&confirmed){confirmed=false;host.recorded();}});
-    return()=>{alive=false;if(syncMounted===sync)syncMounted=undefined;abort.abort();disposeDaily();disposeProposed?.();root.remove();};
+    return()=>{alive=false;if(syncMounted===sync)syncMounted=undefined;abort.abort();disposeExtrinsic();disposeDaily();disposeProposed?.();root.remove();};
    }};
  }};
 }

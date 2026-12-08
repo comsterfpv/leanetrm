@@ -617,9 +617,10 @@ with PR #448 integrated; not yet deployed):
   migration `0525_vol_surface_svi_and_arbitrage.sql`; see
   [§ Raw SVI](#raw-svi-smile-model-and-static-arbitrage-policy-boundary-d559)).
 Default booked-option valuation remains `option_implied_volatility_held_v1`;
-Increment 7 (OTC off-anchor interpolation) and Increment 8 Slices 8B (extrinsic
-commercial gas storage) and 8C (extrinsic thermal power tolling) remain planned
-work. See
+Increment 7 (off-anchor / OTC coordinates, D575) and Increment 8 Slice 8B
+(extrinsic commercial gas storage, D576) are implemented on feature branches
+pending review, merge and deployment, and Increment 8 Slice 8C (extrinsic
+thermal power tolling) remains planned work. See
 [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects),
 [volatility surfaces](vol-surfaces.md) and
 [automation](automation.md#close-triggered-volatility-surface-sweeps-d521).
@@ -4259,3 +4260,22 @@ cross-delivery-month blending or time extrapolation, and emits instrument-unawar
 derivatives, P&L volatility movement, and authorized
 `POST /api/vol-surfaces/coordinate` inspection and synthetic OTC valuation.
 
+### Extrinsic commercial gas storage (D576)
+
+Implemented on branch `gas-storage-extrinsic-8b` (pending review, merge and
+deployment), [commercial gas storage](gas-storage-contract.md#extrinsic-valuation-d576)
+adds opt-in per-contract stochastic extrinsic valuation governed by append-only
+`trading.gas_storage_valuation_policies` (migration
+`0540_gas_storage_extrinsic_valuation.sql`, `-- module: gas`, zero backfilled
+rows, zero silent model or parameter defaults). `GasStorageExtrinsicInstrument`
+composes `GasStorageExtrinsicSide` (`+1`) and `GasStorageCapacityChargeSide`
+(`-1`, `ValueTimingKind.UtcPaymentDay`) within the D417 `SidedInstrument` and
+`PricingInputs` boundary, supporting three explicit versioned stochastic models
+(`gas_storage_1f_trinomial_dp_v1`, `gas_storage_2f_lsmc_v1`,
+`gas_storage_rolling_intrinsic_cso_v1`) plus explicit reversion to
+`gas_storage_plan_v1`. Active extrinsic contracts report distinct measure
+`gas_storage_extrinsic_present_value` (`Storage extrinsic PV`), consume monthly
+curve volatility marks or certified ATM $k=0$ listed-option surfaces via
+`PortfolioVolatilityMarket`, and participate natively in `ConnectedScenario`
+repricing, `RiskEngine` curve Delta/Gamma, whole-curve and monthly-bucket Vegas,
+Joint Vanna/Volga, and `RiskWorker` queued replay.

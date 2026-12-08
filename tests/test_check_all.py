@@ -111,7 +111,7 @@ class CheckAllTests(unittest.TestCase):
                 if command[0] == sys.executable and command[1].startswith("tools/")
             ]
         previews = workloads["gas"]
-        self.assertEqual(len(previews), 11)
+        self.assertEqual(len(previews), 12)
         self.assertTrue(
             all(command[1] == "tools/run_preview.py" for command in previews)
         )
@@ -124,6 +124,7 @@ class CheckAllTests(unittest.TestCase):
             "--gas-amendments-check",
             "--gas-indexed-check",
             "--gas-in-term-check",
+            "--gas-storage-extrinsic-check",
             "--gas-delivery-quantity-check",
             "--gas-pricing-check",
             "--gas-exercise-check",
@@ -937,6 +938,7 @@ class CheckAllTests(unittest.TestCase):
                 ["--", "--vol-surface-svi-arbitrage"],
                 ["--", "--vol-surface-otc-coordinates"],
                 ["--", "--curve-vol-term-structures"],
+                ["--", "--gas-storage-extrinsic"],
                 ["--", "--calendar-policy"],
                 ["--", "--payment-date-policy"],
                 ["--", "--schedule-pivot"],
@@ -1170,6 +1172,7 @@ class CheckAllTests(unittest.TestCase):
                     "--vol-surface-svi-arbitrage",
                     "--vol-surface-otc-coordinates",
                     "--curve-vol-term-structures",
+                    "--gas-storage-extrinsic",
                     "--programmatic-api",
                     "--p48b-slab-store",
                     "--p48ab-api",
@@ -2232,6 +2235,89 @@ class CheckAllTests(unittest.TestCase):
                     ]
                 ]
                 if group in ("all", "database")
+                else [],
+                group,
+            )
+
+    def test_gas_storage_extrinsic_checks_run_in_gate(self) -> None:
+        for group in ("all", *ALL_GROUPS):
+            commands: list[list[str]] = []
+            run_checks(
+                Path("/pg"),
+                Path("/sdk"),
+                Path("/browser"),
+                group=group,
+                run=lambda command, **options: commands.append(command),
+            )
+            managed = [
+                command for command in commands if "--gas-storage-extrinsic" in command
+            ]
+            self.assertEqual(
+                managed,
+                [
+                    [
+                        "/sdk",
+                        "run",
+                        "--no-restore",
+                        "--project",
+                        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+                        "--",
+                        "--gas-storage-extrinsic",
+                    ],
+                    [
+                        "/sdk",
+                        "run",
+                        "--no-restore",
+                        "--project",
+                        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+                        "--",
+                        "--gas-storage-extrinsic",
+                    ],
+                ]
+                if group in ("all", "managed")
+                else [],
+                group,
+            )
+            native = [
+                command
+                for command in commands
+                if "tools/check_gas_storage_extrinsic.py" in command
+            ]
+            self.assertEqual(
+                native,
+                [
+                    [
+                        sys.executable,
+                        "tools/check_gas_storage_extrinsic.py",
+                        "--pg-bin",
+                        "/pg",
+                    ]
+                ]
+                if group in ("all", "database")
+                else [],
+                group,
+            )
+            http = [
+                command
+                for command in commands
+                if "--gas-storage-extrinsic-check" in command
+            ]
+            self.assertEqual(
+                http,
+                [
+                    [
+                        sys.executable,
+                        "tools/run_preview.py",
+                        "--pg-bin",
+                        "/pg",
+                        "--dotnet",
+                        "/sdk",
+                        "--no-build",
+                        "--check",
+                        "--gas-storage-extrinsic-check",
+                    ]
+                ]
+                if group in ("all", "gas")
                 else [],
                 group,
             )

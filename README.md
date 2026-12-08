@@ -293,7 +293,16 @@ linked guide defines the supported contract and limits.
 - **Gas storage.** Book capacity with inventory limits, daily injection and
   withdrawal ratchets, fuel and charges. Value a recorded plan before the term
   starts, or compare it with a plan proposed from daily forward prices. Recording
-  the proposal makes it available for valuation. See the [gas storage contract](docs/gas-storage-contract.md).
+  the proposal makes it available for valuation. On branch
+  `gas-storage-extrinsic-8b` ([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
+  pending review, merge and deployment), contracts can also adopt an explicit
+  versioned stochastic valuation policy (1-factor mean-reverting trinomial
+  lattice, 2-factor Least-Squares Monte Carlo, or rolling intrinsic plus
+  calendar spread option basket) consuming Slice 8A curve-volatility term
+  structures through shared `ConnectedScenario` Delta, Gamma, Vega and Joint
+  Risk while retaining the separate `gas_storage_extrinsic_present_value`
+  measure and an explicit revert back to deterministic plan valuation. See the
+  [gas storage contract](docs/gas-storage-contract.md).
 - **Storage asset operations:** versioned physical inventory bounds and ratchets,
   opening inventory evidence, chosen activities, complete-window actuals and
   explicit allocations. Assess inventory paths and rate breaches without clipping
@@ -901,10 +910,15 @@ implemented inventory above and do not establish deployed capabilities.
   separate from the existing page reads, typed navigation and reviewed business
   proposals. Execution boundaries and qualification remain in the
   [assistant tools design](docs/assistant-tools-design.md).
-- **Storage extrinsic modeling (Slice 8B):** stochastic flexibility beyond
-  supplied-plan value and the implemented deterministic intrinsic plan search is
-  in progress. See
-  [storage model scope](docs/gas-storage-contract.md#extrinsic-modeling-in-progress).
+- **Storage extrinsic modeling (Slice 8B):** Slice 8B commercial gas storage extrinsic
+  valuation (`gas_storage_1f_trinomial_dp_v1`, `gas_storage_2f_lsmc_v1`, and
+  `gas_storage_rolling_intrinsic_cso_v1` consuming Slice 8A curve-volatility
+  term structures through shared `ConnectedScenario` Delta, Gamma, Vega and
+  Joint Risk) is implemented on branch `gas-storage-extrinsic-8b`
+  ([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
+  pending review, merge and deployment); multi-curve/smile-surface storage
+  extensions and in-term dynamic re-optimization remain open. See
+  [storage model scope](docs/gas-storage-contract.md#extrinsic-valuation-d576).
 - **Heat-rate/toll extrinsic modeling (Slice 8C):** broader stochastic operating
   flexibility is in progress. Existing daily heat-rate calls already have option
   time value from their spread-call model; this is distinct from an optimized
@@ -1017,8 +1031,14 @@ interpolation, shared time-bracketed scenario risk and
 `POST /api/vol-surfaces/coordinate` inspection/pricing) (Increment 7) are
 implemented on branch `vol-surface-otc-coordinates`
 ([D575](docs/decisions.md#d575--off-anchor--otc-volatility-surface-coordinates-increment-7),
-pending review, merge and deployment). Extrinsic gas storage and thermal tolling `Side` pricers
-(Increment 8 Slices 8B–8C), and fuller vomma, skew-slope, correlation and
+pending review, merge and deployment). Extrinsic commercial gas storage
+valuation (`gas_storage_1f_trinomial_dp_v1`, `gas_storage_2f_lsmc_v1`,
+`gas_storage_rolling_intrinsic_cso_v1`, shared `ConnectedScenario` risk and
+`gas_storage_extrinsic_present_value` measure) (Increment 8 Slice 8B) is
+implemented on branch `gas-storage-extrinsic-8b`
+([D576](docs/decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b),
+pending review, merge and deployment). Extrinsic thermal tolling `Side` pricers
+(Increment 8 Slice 8C), and fuller vomma, skew-slope, correlation and
 non-parallel rate effects in P&L explain remain planned increments in
 [D512](docs/decisions.md#d512--volatility-surfaces-as-priced-market-objects).
 See [currency scope](docs/currency-and-price-units.md),

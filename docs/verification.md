@@ -14432,3 +14432,97 @@ CI and production deployment. Booked OTC option trade lifecycle & portfolio
 booking on off-anchor coordinates, Increment 8 Slices 8B–8C and production
 activation remain future work.
 
+### Extrinsic commercial gas storage (D576)
+
+- **Managed build & domain/API checks (`dotnet build` 0 warnings / 0 errors across
+  `OpenEtrm.Api`, `OpenEtrm.Worker`, `OpenEtrm.MarketData.Checks` and
+  `OpenEtrm.Api.Checks`):**
+  - `OpenEtrm.MarketData.Checks --gas-storage-extrinsic`: 8/8 passed — explicit
+    stochastic model selection & strict parameter/correlation-matrix validation
+    with zero silent defaults, `GasStorageExtrinsicInstrument` Side composition
+    & `InstrumentIdentityMap.Retain` deduplication, 1F Clewlow-Strickland
+    trinomial DP extrinsic monotonicity / intrinsic convergence as volatility
+    approaches zero, 2F Schwartz-Smith LSMC deterministic seed & antithetic
+    reproducibility, Rolling Intrinsic + CSO basket (Kirk & Bachelier with
+    exponential-decay & explicit PSD correlation matrices), cross-curve
+    correlation enforcement on dual-curve leases, and shared `ConnectedScenario`
+    + `RiskEngine` curve Delta/Gamma, Euler-additive monthly bucket Vegas, and
+    Joint Vanna/Volga.
+  - `OpenEtrm.Api.Checks --gas-storage-extrinsic`: 4/4 passed — strict policy
+    and evaluation request validation, D238 canonical JSON serialization,
+    `gas_storage_extrinsic_present_value` measure metadata, and plain-language
+    refusal mapping.
+- **Native PostgreSQL 19 migration & SQL checks:**
+  - `tools/check_gas_storage_extrinsic.py --pg-bin /usr/lib/postgresql/19/bin`:
+    6/6 passed — `0540_gas_storage_extrinsic_valuation.sql` closed tables, RLS,
+    `openetrm_security_owner` ownership and exact runtime/worker ACLs, zero
+    fabricated defaults on existing contracts, malformed/invalid/started/viewer
+    refusals, all 4 model modes with D238 same-head no-op, `A->B->A` reversion
+    and stale optimistic locking, D375 historical knowledge cutoffs and paged
+    history, and immutability triggers.
+  - Regression: `tools/check_gas_storage_contract_storage.py --pg-bin /usr/lib/postgresql/19/bin`
+    (7/7 passed).
+- **Live HTTP + PostgreSQL 19 + risk worker qualification
+  (`tools/run_preview.py --pg-bin /usr/lib/postgresql/19/bin --no-build --check --gas-storage-extrinsic-check`):**
+  14/14 passed — 4 extrinsic model descriptors & plan-mode baseline without
+  fabricated policy, `422 gas_storage_extrinsic_marks` refusal when curve
+  volatility marks are absent, editor recording of Q1 2021 `local_gas` monthly
+  curve volatility marks (`2021-01`..`2021-03`), 1F trinomial DP exact
+  decomposition + 90 expected days + curve Delta/Gamma + Euler-additive monthly
+  vega ladder, 2F Schwartz-Smith LSMC strictly positive extrinsic value &
+  bit-identical repeatability, Rolling Intrinsic + CSO Kirk decay & Bachelier
+  explicit PSD matrix baskets + incomplete-matrix refusal,
+  `POST /gas-storage/valuation-policy` rev 1 with viewer 403 / D238 replay /
+  status / conflict / stale 409, `/gas-storage/get` + `/trading/position` +
+  `/trading/blotter` + retained-context `/gas-storage/extrinsic` (`includeGreeks:
+  true`) parity on `gas_storage_extrinsic_present_value` (`Storage extrinsic PV`),
+  `portfolio/risk/catalog` discovery of `local_gas` `curve_vol` monthly buckets,
+  `portfolio/risk` curve Delta/Gamma + monthly-bucket Vegas + Joint Vanna/Volga,
+  queued `RiskWorker` bit-for-bit parity across sensitivity factors, monthly
+  vegas and Joint derivatives with pinned `curveVolSurfaceBindings`
+  (`direct_curve_marks_v1`), CSO rev 2 switch, `A->B->A` rev 3 reversion, and
+  explicit `gas_storage_plan_v1` rev 4 reversion with `[4, 3, 2, 1]` paged
+  history.
+- **Workbench UI & feature video flow (`npm --prefix web run build`, unit &
+  headless Chrome browser tests, and `tests/browser/record-gas-storage-extrinsic.mjs`):**
+  - 94/94 passed across `web/tests/gas-storage-extrinsic.test.mjs`,
+    `web/tests/gas-storage-extrinsic-browser.test.mjs`,
+    `web/tests/gas-storage-view-browser.test.mjs`, and
+    `web/tests/desk-model.test.mjs`, verifying zero silent defaults, interactive
+    1F DP / 2F LSMC / CSO evaluation, curve Greeks & monthly vega ladder, CSO
+    basket breakdown, optimistic-lock policy recording & explicit reversion,
+    paged policy history, collapsible `Audit & technical details` UUID
+    disclosure, Blotter `Extrinsic PV` reporting, and plain practitioner
+    language without raw wire enums or internal identifiers.
+  - Full-stack browser acceptance & feature video flow
+    (`tests/browser/gas-storage-extrinsic-flow.mjs` +
+    `tests/browser/record-gas-storage-extrinsic.mjs` against newly owned
+    PostgreSQL 19 + `OpenEtrm.Api` + headless Chrome `1440×1000`, encoded via
+    `record_feature_video.encode()`): 7/7 assertions passed, producing a 57.9s
+    H.264 + `mov_text` recording verified frame-by-frame (run locally on VM
+    Node `v22.23.5`; GitHub Actions `Feature video` runs pinned Node `24.22.0`
+    from `.node-version`).
+- **Repository Python checks, Stage 0 boundaries (D570) & static hygiene:**
+  `python3 -m unittest discover -s tests` (436/436 passed, including
+  `test_check_all.py`, `test_migration_identity.py`,
+  `test_module_boundaries.py`, `test_feature_video.py`, and
+  `test_feature_evidence.py`), `tools/check_standalone.py`,
+  `tools/check_deployment.py`, and `tools/check_module_boundaries.py --summary`
+  (0 violations); pinned `uv run --locked ruff check`, `ruff format --check`,
+  and `ty check --output-format concise` passed with zero diagnostics on all new
+  Python files and all changed lines in existing Python files.
+
+Two independent adversarial reviews (SQL/API/UI and Numerics/Risk) plus live
+full-stack browser qualification identified 38 findings across solver numerics,
+cross-curve correlation & PSD matrix validation, `ConnectedValuation` binding
+propagation, single-market retained-context `PrepareMarket` invocation for
+interactive Greeks, `ScenarioUniverse` & derived-curve shock coordinate
+selection, `openetrm_risk_worker` policy visibility & ACLs, D238
+replay/reversion/optimistic locking, D375 historical cutoffs, Stage 0 module
+ownership, horizontal grid containment in `app.css`, and plain-language
+Workbench UI; all 38 were fixed and verified with regression checks.
+
+Not run: full `tools/check_all.py`, Docker release qualification, hosted Linux
+CI (including pinned Node `24.22.0` `Feature video` workflow) and production
+deployment. Increment 8 Slice 8C (Extrinsic Power Tolling) and production
+activation remain future work.
