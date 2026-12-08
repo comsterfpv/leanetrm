@@ -3470,6 +3470,8 @@ header>div:first-child{flex:1 1 160px}
 @media(max-width:760px){
  main>header:has(.context-toolbar:not([hidden])){gap:8px;margin-bottom:12px}
  main>header:has(.context-toolbar:not([hidden])) .header-actions{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;flex-basis:100%}
+ /* Report an issue stacks above the profile beside the view context, rather than adding a row. */
+ main>header:has(#issue-report-open:not([hidden])) .context-toolbar{grid-row:span 2}
  main>header .context-toolbar{gap:6px;align-items:center;padding:7px 9px}
  main>header .context-as-of{flex:1 1 0;min-width:0}
  main>header .context-help:not([open]){margin:0;flex:none}
