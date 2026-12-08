@@ -41,8 +41,8 @@ def run_checks(query,manifest):
     query(trading_fixture(catalog))
     assert (
         query(
-            "SELECT EXISTS (SELECT 1 FROM assistant.prompt_panel_scopes WHERE panel_kind='blotter_new_gas_storage')"
-            " AND EXISTS (SELECT 1 FROM assistant.prompt_panel_scopes WHERE panel_kind='blotter_new_heat_rate_call');"
+            "SELECT assistant.is_prompt_scope('blotter_new_gas_storage')"
+            " AND assistant.is_prompt_scope('blotter_new_heat_rate_call');"
         )
         == "t"
     )
