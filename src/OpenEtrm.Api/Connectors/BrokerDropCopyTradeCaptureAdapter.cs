@@ -154,6 +154,13 @@ public sealed class BrokerDropCopyTradeCaptureAdapter : IExchangeTradeCaptureCon
             ExecutionPositionEffect? posEffect = ConnectorHttpGuard.OptionalString(item, "positionEffect", "connector_response") is { } ps
                 ? ParseEnum<ExecutionPositionEffect>(ps) : null;
 
+            var rawCcy = ConnectorHttpGuard.RequiredString(item, "currencyCode", "connector_response");
+            var priceUnit = ConnectorHttpGuard.RequiredString(item, "priceUnitCode", "connector_response");
+            RegionalMarketIntakeParsers.RejectAmbiguousTherm(priceUnit, "connector_response");
+            var rawMult = ConnectorHttpGuard.RequiredDecimal(item, "quoteMultiplier", "connector_response");
+            var (ccy, quoteMult) = RegionalMarketIntakeParsers.ResolveQuoteCurrencyAndMultiplier(
+                rawCcy, rawMult, requireExplicitMultiplier: true, "connector_response");
+
             var exec = new CapturedTradeExecution(
                 providerCode,
                 ConnectorHttpGuard.RequiredString(item, "exchangeCode", "connector_response"),
@@ -167,8 +174,9 @@ public sealed class BrokerDropCopyTradeCaptureAdapter : IExchangeTradeCaptureCon
                 side,
                 ConnectorHttpGuard.RequiredDecimal(item, "quantityLots", "connector_response"),
                 ConnectorHttpGuard.RequiredDecimal(item, "executionPrice", "connector_response"),
-                ConnectorHttpGuard.RequiredString(item, "currencyCode", "connector_response"),
-                ConnectorHttpGuard.RequiredString(item, "priceUnitCode", "connector_response"),
+                ccy,
+                priceUnit,
+                quoteMult,
                 posEffect,
                 ConnectorHttpGuard.RequiredString(item, "accountCode", "connector_response"),
                 ConnectorHttpGuard.RequiredString(item, "clearingFirmCode", "connector_response"),
@@ -231,6 +239,7 @@ public sealed class SyntheticBrokerDropCopyProxyHandler : HttpMessageHandler
                     executionPrice = "74.50",
                     currencyCode = "EUR",
                     priceUnitCode = "MWh",
+                    quoteMultiplier = "1",
                     positionEffect = "Open",
                     accountCode = "ACCT-EU-01",
                     clearingFirmCode = "FCM-09",

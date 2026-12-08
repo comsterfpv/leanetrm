@@ -192,38 +192,39 @@ public sealed partial class AgentTools
             var workspace=Workspace??throw new ToolRefusal("operation_unavailable");
             await database.WithAgent(turn.Agent,turn.ReadLimit,[AssistantOperations.Permission],instant=>at=instant,(_,_)=>Task.FromResult(true),ct);
             access=[..access.Concat(await workspace.SourceAccess(turn,ct)).Distinct()];
-            var page=turn.PageReport.GetProperty("page").GetString()!;
+            var panel=PageReports.Panel(turn.PageReport,arguments.PanelId)??throw ToolInput.Invalid();
+            var page=panel.Kind;
             DigestContent digest;JsonArray? screens=null;string[] readPages=[page];var coverage="data";
             if(arguments.Mode=="controls")
             {
                 coverage="controls";
-                screens=await workspace.PresentationPages(turn,ct);
+                screens=await workspace.PresentationPages(turn,page,ct);
                 readPages=screens.Select(s=>s!["page"]!.GetValue<string>()).ToArray();
                 var available=screens.Where(s=>PageReports.Opens(s!["page"]!.GetValue<string>())&&s["operations"]!.AsArray().Count>0&&turn.Pin.BusinessDate is null)
                     .Select(s=>NavigationTargets.Page(s!["page"]!.GetValue<string>())).ToImmutableArray();
-                digest=new(PageDigest.Bounded([PageDigest.Header(page,turn.Pin),"Selection: "+turn.PageReport.GetProperty("selection").GetRawText(),"Screen controls only. Financial values were not read."]),available,CountRows(screens));
+                digest=new(PageDigest.Bounded([PageDigest.Header(page,turn.Pin),"Selection: "+panel.Selection.GetRawText(),"Screen controls only. Financial values were not read."]),available,CountRows(screens));
             }
-            else if(PageReports.DigestView(turn.PageReport) is {} view)
+            else if(PageReports.DigestView(turn.PageReport,panel.PanelId) is {} view)
             {
                 var projected=await workspace.Project(turn,"trading.workspace_v1",async(connection,t)=>
                 {
                     var context=await turn.Context(connection,database.Manifest.CatalogId,t);
                     var value=await trades.Workspace(connection,turn.Pin.Trading(context),view.Trades,[],true,t);
                     var data=JsonSerializer.SerializeToNode(value,TradingBlotter.Json)!.AsObject();
-                    var selected=PageReports.Dispatch(turn.PageReport)?.Call?.Arguments as TradeArguments;
+                    var selected=PageReports.Dispatch(turn.PageReport,panel.PanelId)?.Call?.Arguments as TradeArguments;
                     ToolResult? docked=null;
                     if(selected is not null)
                     {
                         docked=await Trade(connection,turn.Pin.Trading(context),selected,t);
                         if(Bounded(docked.Value,docked.Rows,turn.OutputLimits) is null)throw new ToolRefusal("result_too_large");
                     }
-                    return PageDigest.Blotter(data,view,turn.Pin,targets.Next,selected,docked?.Value,PageFocus.From(turn.PageReport));
+                    return PageDigest.Blotter(data,view,turn.Pin,targets.Next,selected,docked?.Value,PageFocus.From(turn.PageReport,panel.PanelId));
                 },ct);
                 access=[..access.Concat(projected.Access).Distinct()];digest=projected.Value;
             }
             else if(page is "curves" or "custom_curves" or "jobs")
             {
-                var call=PageReports.Dispatch(turn.PageReport)?.Call??throw new ToolRefusal("page_selection_unavailable");
+                var call=PageReports.Dispatch(turn.PageReport,panel.PanelId)?.Call??throw new ToolRefusal("page_selection_unavailable");
                 Require(turn.Pin,call.Operation.Needs);
                 var classification=page switch{"curves"=>"workspace.navigation_v1","custom_curves"=>"custom-curves_v1",_=>"jobs_v1"};
                 var projected=await workspace.Project(turn,classification,(connection,t)=>Read(connection,turn,call,t),ct);
@@ -243,7 +244,7 @@ public sealed partial class AgentTools
                 if(page=="custom_curves")
                 {
                     lines.Add($"Saved curves: {PageDigest.Count(value["recipes"]?.AsArray().Count??0)} | inputs: {PageDigest.Count(value["sources"]?.AsArray().Count??0)} | last build: unavailable");
-                    if(turn.PageReport.GetProperty("selection").TryGetProperty("curve",out var selected)&&selected.ValueKind==JsonValueKind.String)
+                    if(panel.Selection.TryGetProperty("curve",out var selected)&&selected.ValueKind==JsonValueKind.String)
                         foreach(var curve in value["recipes"]!.AsArray().Where(c=>PageDigest.Text(c?["id"])==selected.GetString()))
                             lines.Add($"Curve: {PageDigest.Text(curve?["code"])} | version: {PageDigest.Text(curve?["version"])} | state: {PageDigest.Text(curve?["state"])}");
                 }
@@ -257,7 +258,7 @@ public sealed partial class AgentTools
             }
             else if(page=="risk_jobs")
             {
-                var selection=turn.PageReport.GetProperty("selection");
+                var selection=panel.Selection;
                 var selected=PageReports.SelectedRead(page,selection);
                 var operation=selected?.Operation??"portfolio.risk.jobs_v1";
                 access=[..access.Concat(AssistantWorkspace.Access(AssistantOperations.RequireRead(operation))).Distinct()];
@@ -275,13 +276,13 @@ public sealed partial class AgentTools
             {
                 // Pages without an executable digest projection disclose pointers, never invented page values.
                 coverage="identity_and_selection";
-                digest=new(PageDigest.Bounded([PageDigest.Header(page,turn.Pin),"Selection: "+turn.PageReport.GetProperty("selection").GetRawText()]),[],2);
+                digest=new(PageDigest.Bounded([PageDigest.Header(page,turn.Pin),"Selection: "+panel.Selection.GetRawText()]),[],2);
             }
             var digestTargets=digest.Targets.Select((target,i)=>new IssuedTarget(NavigationTargets.Handle(targets.Next+i),target)).ToImmutableArray();
             var digestValue=new JsonObject{["text"]=digest.Text,["pageStateSource"]="question",["coverage"]=coverage,["presentation"]=WalkthroughPlans.Capabilities(page),["targets"]=new JsonArray([..digestTargets.Select(i=>(JsonNode?)new JsonObject{["handle"]=i.Handle,["label"]=i.Target.Label})])};
             if(screens is not null)digestValue["screens"]=screens;
             var envelope=new JsonObject{["operation"]="workspace.digest_v1",["context"]=new JsonObject{["knowledge"]=turn.Pin.Operational?"current_operations":turn.Pin.Working?"working_data":"retained",["contextId"]=turn.Pin.ContextId==Guid.Empty?null:turn.Pin.ContextId.ToString(),["cutoff"]=turn.Pin.Resolved?turn.Pin.Cutoff.ToString("O",CultureInfo.InvariantCulture):null},["amountDisplay"]=ToolAmountDisplay.Implementation,["result"]=digestValue};
-            return Bounded(envelope,digest.Rows,turn.OutputLimits) is {} content?Step(null,content,ToolStepEnd.Result) with{ReadPages=[..readPages],ReadFocus=arguments.Mode=="overview"&&PageReports.DigestView(turn.PageReport) is not null&&PageFocus.From(turn.PageReport)?.PivotCell is not null?turn.PageReport.GetProperty("focus").Clone():null,Issued=digestTargets}:throw new ToolRefusal("result_too_large");
+            return Bounded(envelope,digest.Rows,turn.OutputLimits) is {} content?Step(null,content,ToolStepEnd.Result) with{ReadPages=[..readPages],ReadFocus=arguments.Mode=="overview"&&PageReports.DigestView(turn.PageReport,panel.PanelId) is not null&&PageFocus.From(turn.PageReport,panel.PanelId)?.PivotCell is not null?panel.Raw.GetProperty("focus").Clone():null,Issued=digestTargets}:throw new ToolRefusal("result_too_large");
         }
         catch(ToolRefusal e){return Step(e.Code,Refusal(e.Code),ToolStepEnd.Refusal);}
         catch(Exception e)

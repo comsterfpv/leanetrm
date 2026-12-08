@@ -206,3 +206,79 @@ test('a covered singleton is visible without any market stalk', {skip:!browserAv
  const result=await evaluate(`(async()=>{${fixture}await view.open('p');const text=document.querySelector('#vol-surfaces-page').innerText;view.leave();return text;})()`);
  assert.match(result,/Quadratic log-moneyness smile/);assert.doesNotMatch(result,/smile_quadratic_log_moneyness_v1/);
  }));
+
+ test('switching volatility model to Raw SVI displays backend ATM vol, SVI parameters and static-arbitrage violations table in plain language',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage(page,async evaluate=>{
+  const result=await evaluate(`(async()=>{
+   const {setupVolSurfaces}=await import('/vol-surface-view.js');
+   const calls=[],errors=[];
+   addEventListener('unhandledrejection',e=>errors.push(String(e.reason)));addEventListener('error',e=>errors.push(String(e.error)));
+   const axes=[{id:'log_moneyness_v1',label:'Log-moneyness',unit:'ln(K/F)',reversed:false,preset:{name:'Moneyness',points:[{id:'0',value:'0',label:'ATM'}]}}];
+   const sviExpiry={expiryAt:'2027-06-25T19:30:00Z',underlyingCode:'ng_n27',futures:'3.00',status:'fitted',
+    parameters:{a:'0.04',b:'0.12',rho:'-0.3',m:'0.01',sigma:'0.2'},atTheMoneyVolatility:'0.3578',points:9,rmsResidual:'0.0004',maxAbsResidual:'0.0008',
+    grid:[{strike:'3.00',logMoneyness:'0',fitted:'0.3578'}],atTheMoneyStrike:'3.00',daysToExpiry:'182.5',yearFraction:'0.5',timeLabel:'0.5',
+    nodes:[{pointId:'0',axisValue:'0',label:'ATM',logMoneyness:'0',strike:'3.00',fitted:'0.3578',covered:true,reason:null}]};
+   const api=async(path,body)=>{
+    calls.push({path,body});
+    if(path.startsWith('reference/catalog'))return {definitionRevisionId:'d',rows:[{code:'p',name:'Synthetic product'}],hasMore:false};
+    if(path==='vol-surfaces/library')return {definitionRevisionId:'d',snapshotId:'s',model:body.model,product:body.product??null,offset:0,pageSize:48,surfaces:[],hasMore:false,canFit:false};
+    if(path==='vol-surfaces/axes')return {definitionRevisionId:'d',snapshotId:'s',model:body.model,initialAxis:'log_moneyness_v1',axes,requiresRefit:false,canFit:false,job:null,
+     definitions:[],selectedDefinition:null,sensitivities:{offered:null,clocks:[],clockRequired:false}};
+    if(path==='vol-surfaces/read')return {definitionRevisionId:'d',snapshotId:'s',model:body.model,state:body.model==='smile_svi_raw_v1'?'fitted':'notFitted',
+     revision:body.model==='smile_svi_raw_v1'?{id:'svi-rev',knownFrom:'2026-10-16T16:00:00Z',inputsRevised:false}:null,job:null,canFit:false,
+     definitions:[],selectedDefinition:null,sensitivities:{offered:null,clocks:[],clockRequired:false},
+     surface:body.model==='smile_svi_raw_v1'?{
+      modelId:'smile_svi_raw_v1',strikeAxis:['3.00'],expiries:[sviExpiry],series:[],sensitivities:null,
+      projection:{numericalPolicy:'p',normalImplementation:'n',tolerance:'0.0001',axes:[...axes,{...axes[0],id:'strike_v1',label:'Strike'}],
+       x:{...axes[0],ticks:axes[0].preset.points},
+       depth:{id:'t',label:'Time',unit:'years',ticks:[{id:'0.5',value:'0.5',label:'0.5y'}],reversed:false},
+       height:{id:'v',label:'Vol',unit:'%',ticks:[{id:'0.3',value:'0.3',label:'30'},{id:'0.5',value:'0.5',label:'50'}],reversed:false}},
+      arbitrage:{
+       policy:'report',status:'violations_reported',discreteButterflyChecked:true,continuousButterflyChecked:false,sameUnderlyingCalendarPairsChecked:1,violationCount:1,
+       violations:[{kind:'discrete_call_butterfly',underlyingCode:'ng_n27',expiryAt:'2027-06-25T19:30:00Z',laterExpiryAt:null,right:'call',strikes:['2.8','3.0','3.2'],logMoneyness:null,metricValue:'-0.015',boundValue:'0',detail:'Discrete call butterfly spread is negative.'}],
+      },
+     }:null};
+    throw Error('Unexpected '+path);
+   };
+   const view=setupVolSurfaces({api,context:()=>({snapshotId:'s',convention:'futures_option_premium_v1',knowledgeMode:'current'}),historical:()=>false,zone:()=>'America/New_York',
+    frames:{here:()=>({at:'2026-10-16T16:00:00Z',close:null,closeId:null}),sessionName:s=>s,offered:()=>null,open:()=>{}},chain:()=>{}});
+   const $=s=>document.querySelector(s),tick=()=>new Promise(r=>setTimeout(r,30));
+   await view.open('p');await tick();
+   const initialModelSpan=$('#vol-model').textContent;
+   const initialSpanTag=$('#vol-model').tagName;
+   $('#vol-model-select').value='smile_svi_raw_v1';
+   $('#vol-model-select').dispatchEvent(new Event('change'));
+   await tick();await tick();
+   const sviModelSpan=$('#vol-model').textContent;
+   const arbVisible=!$('#vol-arbitrage').hidden;
+   const arbText=$('#vol-arbitrage').innerText;
+   const stripText=$('#vol-expiry-strip').innerText;
+   const statusText=$('#vol-fit-status').innerText;
+   const pageText=$('#vol-surfaces-page').innerText;
+   const errorText=$('#vol-surface-error').hidden?'':$('#vol-surface-error').textContent;
+   view.leave();
+   return {
+    initialModelSpan,initialSpanTag,sviModelSpan,arbVisible,errorText,
+    hasViolationLabel:arbText.includes('Discrete call butterfly convexity'),
+    hasUserZoneExpiry:arbText.includes('Jun 25, 2027')&&!arbText.includes('2027-06-25T19:30:00Z'),
+    hasAtmVol:stripText.includes('35.78 vol pts')&&stripText.includes('ρ -0.3'),
+    hasStatusChip:statusText.includes('Report violations')&&statusText.includes('Violations reported'),
+    hasRawIds:/smile_svi_raw_v1|discrete_call_butterfly|violations_reported/.test(pageText),
+    sviReadRequested:calls.some(c=>c.path==='vol-surfaces/read'&&c.body.model==='smile_svi_raw_v1'),
+    errors,
+   };
+  })()`);
+  assert.deepEqual(result,{
+   initialModelSpan:'Quadratic log-moneyness smile · version 1',
+   initialSpanTag:'SPAN',
+   sviModelSpan:'Raw SVI total-variance smile · version 1',
+   arbVisible:true,
+   errorText:'',
+   hasViolationLabel:true,
+   hasUserZoneExpiry:true,
+   hasAtmVol:true,
+   hasStatusChip:true,
+   hasRawIds:false,
+   sviReadRequested:true,
+   errors:[],
+  });
+ }));

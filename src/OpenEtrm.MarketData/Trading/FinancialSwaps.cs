@@ -376,10 +376,9 @@ public sealed record FinancialSwapInstrument : SidedInstrument
         foreach (var membership in Sides)
         {
             if (membership.Side is not (FixedSide or FloatingSide) ||
-                membership.Side.RetainedSchedule is not null ||
                 membership.Side.GenerateSchedule() is not SidePaymentSchedule schedule)
                 throw new MarketDataException("unsupported_numerical_policy",
-                    $"Swap '{Id}' uses a retained or non-payment schedule unsupported under '{DeterministicBinary64.PolicyId}'.");
+                    $"Swap '{Id}' uses a non-payment schedule unsupported under '{DeterministicBinary64.PolicyId}'.");
 
             schedule.RequireUndue(snapshot);
             var coeff = DeterministicBinary64.FromExact(membership.Coefficient);
@@ -396,14 +395,16 @@ public sealed record FinancialSwapInstrument : SidedInstrument
 
             foreach (var row in schedule.Payments)
             {
-                var totalWeight = 0.0;
+                var totalWeightScaled = System.Numerics.BigInteger.Zero;
                 foreach (var p in row.Prices)
                 {
                     if (p.ContractObservation is not null || p.Assessment is not null)
                         throw new MarketDataException("unsupported_numerical_policy",
                             $"Swap '{Id}' uses contract-observation or assessment pricing unsupported under '{DeterministicBinary64.PolicyId}'.");
-                    totalWeight += DeterministicBinary64.FromExact(p.Weight);
+                    totalWeightScaled += p.Weight.ScaledValue;
                 }
+                if (totalWeightScaled <= 0)
+                    throw new MarketDataException("swap_valuation", "Scheduled price weights must be positive.");
                 var rowDiscount = DeterministicBinary64.FromExact(factorByKey[row.Key].DiscountFactor);
                 var rowQty = DeterministicBinary64.FromExact(row.UnitQuantity.Amount) *
                              DeterministicBinary64.FromRatio(row.AllocatedQuantity.Ratio);
@@ -414,7 +415,7 @@ public sealed record FinancialSwapInstrument : SidedInstrument
                     var term = row.Prices[i];
                     if (term.FixedPrice is { } fixedPrice)
                     {
-                        var fp = fixedPrice.At(term.FixedPriceDate ?? (fixedPrice is FlatPrice ? DateOnly.MinValue
+                        var fp = fixedPrice.At(term.FixedPriceDate ?? (fixedPrice is FlatPrice or RetainedFixedPrice ? DateOnly.MinValue
                             : throw new MarketDataException("schedule_price", "A dated fixed price term requires its operating date.")));
                         if (fp.Unit.Currency != row.Currency || fp.Unit.Quantity != row.UnitQuantity.Specification)
                             throw new MarketDataException("unit_mismatch", "Scheduled cash requires the exact payment currency and quantity basis.");
@@ -447,7 +448,8 @@ public sealed record FinancialSwapInstrument : SidedInstrument
                 foreach (var app in row.Applications)
                 {
                     var spec = resolvedSpecs[app.PriceOrdinal];
-                    var appShare = DeterministicBinary64.FromExact(app.Weight) / totalWeight;
+                    var appShare = DeterministicBinary64.FromRatio(
+                        new OpenEtrm.Shared.Numerics.SignedRatio(app.Weight.ScaledValue, totalWeightScaled));
                     var combinedFactor = DeterministicBinary64.RequireFinite(
                         coeff * appShare * spec.Mult * rowQty * rowDiscount, "swap term factor");
                     terms.Add(new(spec.Req, spec.ExpectedUnit, spec.ConstPrice, spec.Spread, combinedFactor));

@@ -36,14 +36,35 @@ internal static class CrudeParcelCostChecks
         var reservation = CrudeParcelCosts.Assess(Policy, Manifest("100000", "75000"), CrudeFreightCoverage.SelectedClaims, [acquisition, freight]);
         Equal(reservation.RemainingCost, M("7100000"), "reservations retain owned cost");
         Equal(reservation.AvailableQuantity, Q("25000"), "available excludes reservations");
-        foreach (var (amount, first, second, stock) in new[] { ("120000", "8000", "7000", "5000"), ("80000", "-8000", "-7000", "-5000"), ("100000", "0", "0", "0") })
+        foreach (var (amount, first, second, stock) in new[] { ("120000", "8000", "7000", "5000"), ("80000", "-8000", "-7000", "-5000"), ("100000", "0", "0", "0"), ("0", "-40000", "-35000", "-25000") })
         {
             var replacement = freight with { RevisionId = Guid.NewGuid(), PredecessorId = freight.RevisionId, Amount = M(amount), State = CrudeParcelCostState.Actual };
             var delta = CrudeParcelCosts.CorrectFreight(Policy, manifest, freight, replacement);
+            Equal(delta.Total, M(amount).Subtract(freight.Amount!), "freight total delta");
             Equal(delta.Dispatches[0].Cost, M(first), "freight first-sale correction");
             Equal(delta.Dispatches[1].Cost, M(second), "freight second-sale correction");
             Equal(delta.RemainingCost, M(stock), "freight stock correction");
         }
+        var zeroFreight = Component(CrudeParcelCostKind.Freight, "0", CrudeParcelCostState.Estimate);
+        var zeroActual = zeroFreight with { RevisionId = Guid.NewGuid(), PredecessorId = zeroFreight.RevisionId, State = CrudeParcelCostState.Actual, Amount = M("0") };
+        var zeroDelta = CrudeParcelCosts.CorrectFreight(Policy, manifest, zeroFreight, zeroActual);
+        Equal(zeroDelta.Total, M("0"), "zero-amount finalization total delta");
+        Equal(zeroDelta.RemainingCost, M("0"), "zero-amount finalization stock delta");
+        Equal(zeroDelta.Dispatches[0].Cost, M("0"), "zero-amount finalization first dispatch");
+        Equal(zeroDelta.Dispatches[1].Cost, M("0"), "zero-amount finalization second dispatch");
+        var actualFreight = freight with { RevisionId = Guid.NewGuid(), PredecessorId = freight.RevisionId, Amount = M("120000"), State = CrudeParcelCostState.Actual };
+        var actualCorrected = actualFreight with { RevisionId = Guid.NewGuid(), PredecessorId = actualFreight.RevisionId, Amount = M("115000"), State = CrudeParcelCostState.Actual };
+        var actualDelta = CrudeParcelCosts.CorrectFreight(Policy, manifest, actualFreight, actualCorrected);
+        Equal(actualDelta.Total, M("-5000"), "actual-to-actual reduction total");
+        Equal(actualDelta.Dispatches[0].Cost, M("-2000"), "actual-to-actual reduction first sale");
+        Equal(actualDelta.Dispatches[1].Cost, M("-1750"), "actual-to-actual reduction second sale");
+        Equal(actualDelta.RemainingCost, M("-1250"), "actual-to-actual reduction remaining stock");
+        Refuses(() => CrudeParcelCosts.CorrectFreight(Policy, manifest, actualFreight, actualFreight with { RevisionId = Guid.NewGuid(), PredecessorId = actualFreight.RevisionId, State = CrudeParcelCostState.Estimate, Amount = M("100000") }), "crude_cost_predecessor");
+        var secondFreight = Component(CrudeParcelCostKind.Freight, "50000", CrudeParcelCostState.Estimate);
+        var multiBefore = CrudeParcelCosts.Assess(Policy, manifest, CrudeFreightCoverage.SelectedClaims, [acquisition, freight, secondFreight]);
+        var multiAfter = CrudeParcelCosts.Assess(Policy, manifest, CrudeFreightCoverage.SelectedClaims, [acquisition, actualFreight, secondFreight]);
+        Equal(multiAfter.Total!.Subtract(multiBefore.Total!), M("20000"), "multi-claim revision affects only target claim");
+        Equal(multiAfter.Components[2].DispatchCosts[0], multiBefore.Components[2].DispatchCosts[0], "untouched claim retains allocation");
         var penny = Component(CrudeParcelCostKind.Freight, "0.01");
         var zero = Component(CrudeParcelCostKind.Acquisition, "0");
         var thirds = Manifest("3", "0", "1", "1", "1");

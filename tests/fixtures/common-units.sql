@@ -5,7 +5,7 @@ INSERT INTO ref_data.dimensions VALUES
  ('10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001','mass',1,0,0,0,0,0,0);
 INSERT INTO ref_data.units(catalog_id,revision_id,code,symbol,dimension_code)
  SELECT '10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001',code,symbol,dimension FROM(VALUES
- ('btu_it','Btu (IT)','energy'),('therm_it','therm (IT)','energy'),('dekatherm_it','Dth (IT)','energy'),
+ ('btu_it','Btu (IT)','energy'),('therm_it','therm (IT)','energy'),('therm_ec','therm (EC)','energy'),('therm_us','therm (US)','energy'),('dekatherm_it','Dth (IT)','energy'),
  ('joule','J','energy'),('megajoule','MJ','energy'),('gigajoule','GJ','energy'),('kilowatt_hour','kWh','energy'),
  ('kilowatt','kW','power'),('gigawatt','GW','power'),
  ('cubic_metre','m³','volume'),('litre','L','volume'),('cubic_foot','ft³','volume'),('mcf','Mcf','volume'),('mmcf','MMcf','volume'),
@@ -15,6 +15,7 @@ INSERT INTO ref_data.units(catalog_id,revision_id,code,symbol,dimension_code)
 INSERT INTO ref_data.unit_conversions
  SELECT '10000000-0000-0000-0000-000000000001','20000000-0000-0000-0000-000000000001',a,b,dimension,n,d FROM(VALUES
  ('btu_it','mmbtu_it','energy',1::numeric,1000000::numeric),('therm_it','mmbtu_it','energy',1,10),('dekatherm_it','mmbtu_it','energy',1,1),
+ ('therm_ec','gigajoule','energy',52753,500000),('therm_us','gigajoule','energy',263701,2500000),
  ('mmbtu_it','gigajoule','energy',105505585262,100000000000),('joule','gigajoule','energy',1,1000000000),
  ('megajoule','gigajoule','energy',1,1000),('megawatt_hour','gigajoule','energy',18,5),('kilowatt_hour','megawatt_hour','energy',1,1000),
  ('kilowatt','megawatt','power',1,1000),('gigawatt','megawatt','power',1000,1),

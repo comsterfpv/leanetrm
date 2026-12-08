@@ -335,13 +335,53 @@ internal static class RegionalFoundationsChecks
             [new(R("usd"), R("cad"), true)], spot, converter);
         Equal(aecoUsdMmbtu.ToExactString(), "2.63763963155", "AECO CAD/GJ -> USD/MMBtu exact rational");
 
-        // 2. UK NBP 110 p/therm (GBP/therm x 0.01) -> EUR/MWh via GBP/USD (1.25) -> inverse EUR/USD (1/1.1)
+        // 2. UK NBP 110 p/therm_it (GBP/therm_it x 0.01) -> EUR/MWh via GBP/USD (1.25) -> inverse EUR/USD (1/1.1)
         // Oracle: 110 * 0.01 * 1.25 / 1.1 * (3.6 / 0.105505585262) = 1.25 * 3600000000000 / 105505585262
         var nbp = ExactUnitPrice.FromPrice(new UnitPrice(N("110"), new PriceUnit(R("gbp"), qTherm, N("0.01"))));
         var nbpEurMwh = table.ConvertPrice(nbp, new PriceUnit(R("eur"), qMwh, N("1")),
             [new(R("gbp"), R("usd"), false), new(R("eur"), R("usd"), true)], spot, converter);
         var expectedNbp = ExactUnitPrice.FromFraction(5 * 3600000000000L, 4 * 105505585262L, new PriceUnit(R("eur"), qMwh, N("1")));
-        Equal(nbpEurMwh.ToExactString(), expectedNbp.ToExactString(), "UK NBP p/therm -> EUR/MWh exact rational");
+        Equal(nbpEurMwh.ToExactString(), expectedNbp.ToExactString(), "UK NBP p/therm_it -> EUR/MWh exact rational");
+
+        // 3. D564 exact distinction between therm_ec (105.506 MJ), therm_us (105.4804 MJ) and therm_it (105.505585262 MJ).
+        var thermEc = R("therm_ec");
+        var thermUs = R("therm_us");
+        var thermIt = R("therm_it");
+        var qThermEc = R("gas_therm_ec");
+        var qThermUs = R("gas_therm_us");
+        var qThermIt = R("gas_therm_it");
+        var thermConverter = new UnitConverter(
+            [
+                new(gj, energy, "GJ"),
+                new(mwh, energy, "MWh"),
+                new(thermEc, energy, "therm (EC)"),
+                new(thermUs, energy, "therm (US)"),
+                new(thermIt, energy, "therm (IT)"),
+            ],
+            [
+                new(mwh, gj, N("3.6"), N("1")),
+                new(thermEc, gj, N("52753"), N("500000")),
+                new(thermUs, gj, N("263701"), N("2500000")),
+                new(thermIt, gj, N("105505585262"), N("1000000000000")),
+            ],
+            [
+                new(qGj, gas, basis, gj, energy),
+                new(qMwh, gas, basis, mwh, energy),
+                new(qThermEc, gas, basis, thermEc, energy),
+                new(qThermUs, gas, basis, thermUs, energy),
+                new(qThermIt, gas, basis, thermIt, energy),
+            ]);
+        var tenThousandEc = thermConverter.Convert(new Quantity(N("10000"), qThermEc), qGj);
+        var tenThousandUs = thermConverter.Convert(new Quantity(N("10000"), qThermUs), qGj);
+        var tenThousandIt = thermConverter.Convert(new Quantity(N("10000"), qThermIt), qGj);
+        Equal(tenThousandEc.Amount.ToString(), "1055.06", "10,000 therm_ec = 1055.06 GJ exactly");
+        Equal(tenThousandUs.Amount.ToString(), "1054.804", "10,000 therm_us = 1054.804 GJ exactly");
+        Equal(tenThousandIt.Amount.ToString(), "1055.05585262", "10,000 therm_it = 1055.05585262 GJ exactly");
+        // UK NBP 100 p/therm_ec (GBP 1.00/therm_ec) -> GBP/MWh = 3.6 / 0.105506 = 1800000 / 52753
+        var nbpEcPrice = ExactUnitPrice.FromPrice(new UnitPrice(N("100"), new PriceUnit(R("gbp"), qThermEc, N("0.01"))));
+        var nbpEcMwh = table.ConvertPrice(nbpEcPrice, new PriceUnit(R("gbp"), qMwh, N("1")), [], spot, thermConverter);
+        var expectedEcMwh = ExactUnitPrice.FromFraction(1800000L, 52753L, new PriceUnit(R("gbp"), qMwh, N("1")));
+        Equal(nbpEcMwh.ToExactString(), expectedEcMwh.ToExactString(), "UK NBP 100 p/therm_ec -> GBP/MWh exact EC therm ratio");
     }
 
     private static void Check(string name, Action body)

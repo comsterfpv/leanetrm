@@ -362,6 +362,25 @@ internal static class CurveGridSlabCodecChecks
         Require(decoded.IsQuoted(10, 17) && decoded.GetScaledValue(10, 17) == 0L, "480k-pt quoted zero mismatch");
         // Last point: idx = 479,999 (479,999 % 101 != 0 -> quoted).
         Require(decoded.GetScaledValue(19_999, 23) == 9_999_000L + 23L * 125_000L, "480k-pt last corner mismatch");
-        Console.WriteLine($"INFO p48b 20k x 24m (480k-pt, {expectedBytes:N0} B): encode={encodeMs:F2} ms, decode+sha256={decodeMs:F2} ms");
+
+        // InspectSummary must validate header, SHA-256, and absent slots WITHOUT allocating long[480_000] (~3.84 MB).
+        var allocBefore = GC.GetAllocatedBytesForCurrentThread();
+        var summary = CurveGridSlabCodec.InspectSummary(encoded.Payload.AsSpan(), nodes, tenors, gridHash, encoded.PayloadSha256.AsSpan());
+        var summaryAlloc = GC.GetAllocatedBytesForCurrentThread() - allocBefore;
+        Require(summary.NodeCount == nodes && summary.TenorCount == tenors && summary.PointCount == totalPoints
+            && summary.QuotedCount == expectedQuoted && summary.MissingCount == totalPoints - expectedQuoted,
+            "480k-pt InspectSummary metadata mismatch");
+        Require(summaryAlloc < 64_000, $"InspectSummary must not allocate point arrays; allocated {summaryAlloc} bytes.");
+
+        // Tampered absent slot must still be refused by InspectSummary.
+        var tampered = encoded.Payload.ToArray();
+        BinaryPrimitives.WriteInt64LittleEndian(tampered.AsSpan(64 + maskLength, 8), 7L); // point 0 is absent
+        var tamperedSha = CurveGridSlabCodec.ComputeSha256(tampered);
+        ExpectMarketError(
+            () => CurveGridSlabCodec.InspectSummary(tampered, nodes, tenors, gridHash, tamperedSha),
+            "curve_grid_slab_mask",
+            "InspectSummary non-zero absent slot refused");
+
+        Console.WriteLine($"INFO p48b 20k x 24m (480k-pt, {expectedBytes:N0} B): encode={encodeMs:F2} ms, decode+sha256={decodeMs:F2} ms, summaryAlloc={summaryAlloc} B");
     }
 }

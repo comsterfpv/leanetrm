@@ -4,15 +4,28 @@
 > (`perf/curves-graph-opt`), managed P48A and its `deterministic_binary64_v1` entry point,
 > and Slice 1B storage (migration
 > [`0504_curve_grid_slabs_and_partitioning.sql`](../db/migrations/0504_curve_grid_slabs_and_partitioning.sql))
-> are **merged on `master` via PR #531**, and the `.NET 10` P48D SoA curve DAG & FTR
+> are **merged on `master` via PR #531**, the `.NET 10` P48D SoA curve DAG & FTR
 > compute kernel (`CurveTopologyCodec`, `CurveDagSoa`, `MarketSlabView`, `PortfolioSoa`,
-> `FtrSoaEngine`) is **merged on `master` via PR #536**; deployment qualification remains
-> separate. **P48C Side-level CSR, qualified intra-hub cancellation skipping, and opt-in
-> Low-Rank Factor + Idiosyncratic Monte Carlo (`low_rank_factor_mc_binary64_v1`)** are
-> **implemented on PR branch `perf/p48c-side-csr-lowrank-mc`** (PR #537, pending review and
-> merge; not deployed or qualified). Persisted `binary64` / low-rank MC job receipts,
-> first-class persisted FTR `Instrument`/`Side` compositions, distributed sharding, and
-> arm64 cross-architecture CI remain planned.
+> `FtrSoaEngine`) is **merged on `master` via PR #536**, and **P48C Side-level CSR,
+> qualified intra-hub cancellation skipping, and opt-in Low-Rank Factor + Idiosyncratic
+> Monte Carlo (`low_rank_factor_mc_binary64_v1`)** are **merged on `master` via PR #537**.
+> End-to-end P48A/P48B API & PostgreSQL wiring — migration
+> [`0524_binary64_risk_receipts_and_policy.sql`](../db/migrations/0524_binary64_risk_receipts_and_policy.sql),
+> persisted `DeterministicBinary64Receipt` & opt-in API/worker `numericalPolicy`,
+> [`SealedCurveModelCache.cs`](../src/OpenEtrm.Api/SealedCurveModelCache.cs), and
+> [`CurveGridSlabRoutes.cs`](../src/OpenEtrm.Api/CurveGridSlabRoutes.cs) — is **merged on
+> `master` via PR #538**; deployment qualification remains separate. Exact-rational FTR obligation
+> `Instrument`/`Side` compositions (`IsoTransmissionRightInstrument`,
+> `IsoNodeCongestionSide`, `IsoPathCongestionSide`, `IsoFtrAcquisitionSide`) and generic
+> `RiskEngine` repricing are implemented in Slice 2
+> ([iso-ftr-obligations.md](iso-ftr-obligations.md), D561, pending PR #542), and FTR
+> option (`IsoOptionSide` / Bachelier / ERCOT §7.9.1.2) and ARR (`IsoArrInstrument`,
+> `IsoArrSide`) compositions are implemented in Slice 3
+> ([iso-ftr-options-arrs-credit.md](iso-ftr-options-arrs-credit.md), D567, pending PR
+> on branch `iso-slice-3-options-arrs-credit`).
+> Persisted low-rank MC job receipts,
+> API/worker wiring to load persisted slabs into `FtrSoaEngine`, distributed sharding,
+> and arm64 cross-architecture CI remain planned.
 > Following Phase 0 measurements, the owner selected **optimized `.NET 10` behind the P48D
 > SoA boundary** for Phase 1/2 first (keeping a lean Rust kernel as a drop-in Phase 2 option
 > if multi-GB GC pauses or cross-arch CORE-MATH bit-identity become binding).
@@ -54,12 +67,19 @@ arithmetic.
 
 > **Implementation status:** The managed `Int128` exact fast path (§2.1) and opt-in
 > `deterministic_binary64_v1` risk/option primitives and `RiskEngine.CalculateBinary64`
-> entry point (§2.2) are **merged on `master` via PR #531**; deployment qualification
-> remains separate. On PR branch `perf/p48c-side-csr-lowrank-mc` (PR #537, pending review
-> and merge), bit-identical pure-IEEE-754 AVX2 4-lane/8-lane `BachelierOptionPrice4/8`
-> and `KirkSpreadCallPrice4/8` kernels extend `DeterministicBinary64` with zero `libm`
-> calls. Persisted database/API job-receipt wiring for `deterministic_binary64_v1`,
-> first-class persisted FTR `Side` definitions, binomial-tree `binary64` solvers, and arm64
+> entry point (§2.2) are **merged on `master` via PR #531**, and bit-identical pure-IEEE-754
+> AVX2 4-lane/8-lane `BachelierOptionPrice4/8` and `KirkSpreadCallPrice4/8` kernels extend
+> `DeterministicBinary64` with zero `libm` calls (**merged on `master` via PR #537**).
+> End-to-end PostgreSQL & API/worker receipt wiring (migration
+> `0524_binary64_risk_receipts_and_policy.sql`, opt-in `numericalPolicy` on
+> `/api/portfolio/risk*`, `RiskWorker` persistence of `binary64_receipt`, and dated
+> `RetainedSchedule` swap support in `FinancialSwaps.CompileBinary64`) is **merged on
+> `master` via PR #538**; deployment qualification remains separate. Exact-rational
+> persisted FTR obligation `Side` definitions are implemented in Slice 2
+> ([iso-ftr-obligations.md](iso-ftr-obligations.md), D561, pending PR #542), and FTR
+> option/ARR `Side` definitions are implemented in Slice 3
+> ([iso-ftr-options-arrs-credit.md](iso-ftr-options-arrs-credit.md), D567, pending PR #548).
+> Binomial-tree `binary64` solvers and arm64
 > cross-architecture CI verification remain planned.
 
 ### 2.1 Exact Contractual Mode (`Int128` Fast Path inside `ExactDecimal` & `SignedRatio`)
@@ -110,11 +130,32 @@ arithmetic.
     `WarningReason`). `RiskEngine.CalculateBinary64` evaluates supported `FinancialSwapInstrument`
     (fixed/floating and basis/FTR spread obligations), European closed-form `FuturesOptionInstrument`,
     and `HeatRateCallInstrument` over the shared `ConnectedScenario` graph, and explicitly
-    refuses unsupported policies or instruments (e.g., American lattice options) with
+    refuses unsupported policies or instruments (e.g., American lattice options, futures) with
     `MarketDataException("unsupported_numerical_policy", ...)` — never silently falling back.
-- **Remaining P48A work (not yet implemented):** API/database persistence of
-  `DeterministicBinary64Receipt` on queued risk jobs, binomial-tree `deterministic_binary64_v1`
-  models, and cross-architecture arm64 CI verification.
+- **Implemented on pending PR branch `perf/p48ab-receipts-cache-api` (not merged, deployed, or qualified):**
+  - **Persisted receipt & policy schema (migration `0524_binary64_risk_receipts_and_policy.sql`):**
+    Adds `numerical_policy` and `binary64_receipt` columns on `risk.jobs` with locale-independent
+    (`COLLATE "C"`) D541 predecessor helper guards (`p48a_receipt_upgrade` across all 5 guarded helpers),
+    non-destructive backfill of existing exact-rational rows without rewriting retained
+    results, strict CHECK invariants on the exact 6-key receipt contract, immutable
+    `numerical_policy` + write-once `binary64_receipt` in `risk.guard_inputs()`, explicit
+    mode/policy admission in `risk.submit`, atomic receipt persistence in
+    `risk.finish_inline_report`, and summary exposure in `risk.summary_inline_report`.
+  - **Opt-in HTTP API & `RiskWorker` wiring (`Binary64RiskSupport.cs`, `PortfolioRiskPreview.cs`, `RiskJobs.cs`, `RiskWorker.cs`, `PortfolioRiskBatch.cs`, `FinancialSwaps.cs`):**
+    `POST /api/portfolio/risk/catalog` keeps `exact_rational_portfolio_repricing_v1` as the
+    default policy while advertising `deterministic_binary64_v1` as an explicit opt-in choice;
+    `POST /api/portfolio/risk` and queued `POST /api/portfolio/risk/jobs` + `RiskWorker`
+    admit `deterministic_binary64_v1` for static curve-bump `books` runs over supported
+    instruments (validated compile-only via `RiskEngine.ValidateBinary64` at admission without
+    evaluating scenarios, including booked dated `FinancialSwapInstrument` sides with validated
+    `RetainedSchedule` and exact `BigInteger` weight ratios), persist `Binary64ReceiptPayload`
+    atomically (including chunked report summaries, with `underStatedPricingPolicy = false` and
+    `statedPricingPolicyId = null` so binary64 reports are never conflated with exact-rational
+    stated-policy reports), enforce D238 replay / HTTP 409 conflict across differing policies,
+    and refuse multipart holdings batches, unsupported modes, omitted/unknown policies, or
+    unsupported instruments with HTTP 422 `unsupported_numerical_policy` without silent fallback.
+- **Remaining P48A work (not yet implemented):** Binomial-tree `deterministic_binary64_v1`
+  models, first-class FTR `Side` definitions, and cross-architecture arm64 CI verification.
 
 ---
 
@@ -162,10 +203,11 @@ PostgreSQL 18/19**:
 - **`power_data.prices` & `market_data.interval_series_values`:** Both tables already carry `starts_at` in their primary keys and append monotonically in time. Convert both to monthly `PARTITION BY RANGE (starts_at)` with per-partition B-tree `(source_id, starts_at)` (or `(catalog_id, series_id, starts_at, revision)`) for single-node lookups plus `BRIN (starts_at) WITH (pages_per_range = 32)` for bulk all-node window scans and fast partition archival.
 - **Write triggers:** In [`0002_market_data.sql`](../db/migrations/0002_market_data.sql), `guard_definition` updates `market_data.revisions.generation` on every inserted definition row (creating dead MVCC tuples in bulk loads), while `guard_observation` runs per-row validation lookups against `revisions`, `series`, `quote_specifications`/`value_specifications` and `observations`. Replacing those `BEFORE INSERT ... FOR EACH ROW` triggers with `AFTER INSERT ... FOR EACH STATEMENT` transition-table triggers (`REFERENCING NEW TABLE`) or set-based batch checks updates `revisions.generation` once per statement and validates bulk inserts set-wise.
 - **Typed binary reads:** Replace `SELECT row_to_json(t)::text` + [`ReferenceJson.cs`](../src/OpenEtrm.Api/Presentation/ReferenceJson.cs) triple-JSON parsing on hot market/portfolio paths with binary `NpgsqlDataReader` / `COPY TO STDOUT (FORMAT BINARY)` and cache immutable sealed `CurveModel` revisions in memory by `(catalog_id, revision_id, generation)`.
-  - *Slice 1B status (**merged on `master` via PR #531**; deployment qualification remains separate):* Migration [`0504_curve_grid_slabs_and_partitioning.sql`](../db/migrations/0504_curve_grid_slabs_and_partitioning.sql) ships `market_data.curve_grids`, RANGE-partitioned LZ4-compressed `market_data.curve_grid_slabs` (`BRIN (business_date, publication_order) WITH (pages_per_range = 16)` + local B-tree lookup), unpartitioned catalog-global `market_data.curve_grid_slab_publications` journal, `market_data.curve_grid_slab_knowledge_receipts` wired into `security.certify_knowledge(uuid)` with full timeline/origin/monotonicity/current-xact guards, D282 set-based RLS + `risk_worker_service` / `risk.require_worker_attempt()` fences + `vol_surface_close_sweep_v1` write-scope triggers, `READ COMMITTED` D238 idempotent `define_curve_grid`/`publish_curve_grid_slab` (full binary header/LE-dimension/trailing-mask verification + preliminary-after-final refusal), D375 `read_curve_grid_slab` & `read_curve_grid_slab_headers` (enforcing `visible_market_revisions()` and bounded 3,660-day range), installation-operator-only (`automation.operator('ManageInfrastructure')`) bounded `ensure_curve_grid_slab_partitions`, D541 populated-database monthly `PARTITION BY RANGE (starts_at)` + `BRIN (starts_at) WITH (pages_per_range = 32)` upgrades for `power_data.prices` and `market_data.interval_series_values` (routing extreme/Dec-9999 rows to `*_p_default`; operators pre-provision active months ahead of ingestion since stock PG 19 does not offer `SPLIT PARTITION`), statement-level transition-table triggers for `market_data.guard_definition`, `market_data.guard_observation`, and `z_record_market_observation`, and D469 PG18→19 continuity updates (`LOCK TABLE` on `relkind IN ('r','p')` and `xid8` inventory classification). Managed [`CurveGridSlabCodec.cs`](../src/OpenEtrm.MarketData/CurveGridSlabCodec.cs) implements `ftr_slab_i64e6_v1` with immutable `EncodedCurveGridSlab.Payload`, expected-dimension checks, explicit `missing_grid_mark` refusal, and exact `ExactDecimal` parity; [`CurveGridSlabStore.cs`](../src/OpenEtrm.Api/CurveGridSlabStore.cs) and `PreviewDatabase.ReadObservationRows` (`ReadObservationPins`, `ReadObservationFacts`, `ReadObservationWindows`, `FactHistory` with `CommandBehavior.SequentialAccess`) use typed binary `NpgsqlDataReader` without `row_to_json`. `PreviewDatabase.ReadFrameObservations` still uses PostgreSQL `to_jsonb`; sealed `CurveModel` revision caching and `COPY TO STDOUT (FORMAT BINARY)` streaming remain proposed.
+  - *Slice 1B status (**merged on `master` via PR #531**; deployment qualification remains separate):* Migration [`0504_curve_grid_slabs_and_partitioning.sql`](../db/migrations/0504_curve_grid_slabs_and_partitioning.sql) ships `market_data.curve_grids`, RANGE-partitioned LZ4-compressed `market_data.curve_grid_slabs` (`BRIN (business_date, publication_order) WITH (pages_per_range = 16)` + local B-tree lookup), unpartitioned catalog-global `market_data.curve_grid_slab_publications` journal, `market_data.curve_grid_slab_knowledge_receipts` wired into `security.certify_knowledge(uuid)` with full timeline/origin/monotonicity/current-xact guards, D282 set-based RLS + `risk_worker_service` / `risk.require_worker_attempt()` fences + `vol_surface_close_sweep_v1` write-scope triggers, `READ COMMITTED` D238 idempotent `define_curve_grid`/`publish_curve_grid_slab` (full binary header/LE-dimension/trailing-mask verification + preliminary-after-final refusal), D375 `read_curve_grid_slab` & `read_curve_grid_slab_headers` (enforcing `visible_market_revisions()` and bounded 3,660-day range), installation-operator-only (`automation.operator('ManageInfrastructure')`) bounded `ensure_curve_grid_slab_partitions`, D541 populated-database monthly `PARTITION BY RANGE (starts_at)` + `BRIN (starts_at) WITH (pages_per_range = 32)` upgrades for `power_data.prices` and `market_data.interval_series_values` (routing extreme/Dec-9999 rows to `*_p_default`; operators pre-provision active months ahead of ingestion since stock PG 19 does not offer `SPLIT PARTITION`), statement-level transition-table triggers for `market_data.guard_definition`, `market_data.guard_observation`, and `z_record_market_observation`, and D469 PG18→19 continuity updates (`LOCK TABLE` on `relkind IN ('r','p')` and `xid8` inventory classification). Managed [`CurveGridSlabCodec.cs`](../src/OpenEtrm.MarketData/CurveGridSlabCodec.cs) implements `ftr_slab_i64e6_v1` with immutable `EncodedCurveGridSlab.Payload`, expected-dimension checks, explicit `missing_grid_mark` refusal, and exact `ExactDecimal` parity; [`CurveGridSlabStore.cs`](../src/OpenEtrm.Api/CurveGridSlabStore.cs) and `PreviewDatabase.ReadObservationRows` (`ReadObservationPins`, `ReadObservationFacts`, `ReadObservationWindows`, `FactHistory` with `CommandBehavior.SequentialAccess`) use typed binary `NpgsqlDataReader` without `row_to_json`.
   - Predecessor ACL and trigger-identity inventories use explicit `C` collation,
     so installation locale cannot change their exact upgrade comparisons. The
     disposable storage checks use `en_US.UTF-8` to cover Linux locale ordering.
+  - *P48B API & sealed-cache follow-on implemented on pending PR branch `perf/p48ab-receipts-cache-api` (not merged, deployed, or qualified):* [`SealedCurveModelCache.cs`](../src/OpenEtrm.Api/SealedCurveModelCache.cs) provides a bounded thread-safe O(1) LRU cache for immutable sealed `CurveModel` revisions keyed by mandatory `(catalogId, definitionRevisionId, generation, referenceCatalogId, referenceRevisionId)` wired into `PreviewDatabase.Read` / `PreviewData` and shared across `RiskWorker` jobs (strictly post-RLS and complete-revision only; draft/partial reads never enter or read the cache). [`CurveGridSlabRoutes.cs`](../src/OpenEtrm.Api/CurveGridSlabRoutes.cs) (with matching 6 MiB / 12 MiB `POST` limits and `413` handlers in `deploy/nginx.conf.template`) exposes `POST/GET /api/market-data/curve-grids`, `POST /api/market-data/curve-grid-slabs`, `GET /api/market-data/curve-grid-slabs/headers`, and `GET /api/market-data/curve-grid-slabs/{slabId}?businessDate=YYYY-MM-DD` (backed by metadata-first single-payload-fetch `CurveGridSlabStore.ReadSlabById` and zero-array-allocation `CurveGridSlabCodec.InspectSummary`) enforcing session auth, D282 RLS, D238 idempotency/409 conflicts, D375 commit-certified cutoffs & working-mode `use_market_context` revision visibility, pre-allocation Base64 bounds, SHA-256 verification, historical-view write refusal, and strictly bounded paged/sliced reads (`MaxHeaderPageLimit = 200`, `MaxSliceNodes = 256`, `MaxSlicePoints = 4096`) with no unpaged point dump. `PreviewDatabase.ReadFrameObservations` still uses PostgreSQL `to_jsonb` and `COPY TO STDOUT (FORMAT BINARY)` streaming remains proposed.
 - **Optional edge analytics tier (deferred until needed):** Keep PostgreSQL as the sole database for forward FTR closes (2 years of 480k-pt daily closes fits in < 1 GiB LZ4). If multi-year 5-minute/hourly nodal LMP backtesting or multi-million-row risk-cube exploration later outgrows PG, add an immutable Arrow/Parquet read-only tier fed by **Polars** (ISO scrape ETL/TOU shaping into slabs) and queried by **DuckDB** or **Polars** strictly over PG-authorized manifests.
 
 ---
@@ -268,13 +310,13 @@ and P48A's explicit [`DeterministicBinary64`](../src/OpenEtrm.MarketData/Determi
 ## 6. Staged Delivery Plan and Acceptance Gates
 
 1. **Phase 0 (merged on `master` via PR #531; deployment qualification remains separate):** Fixed localized algorithmic/allocation regressions in the existing C# engine (`BookValuation` `Books`-mode scan, `MarketSnapshot.HasCoherentSelections` caching, `ExactMoney.Subtract`/`SignedRatio` fast paths, `ExactRepricing.Measure`, `CurveModel.QuoteFactors`/`WithShifts` and `ConnectedCurveExport.VariableSources()` indexing, `FixedSide`/`FloatingSide.GenerateSchedule` caching, `SidePaymentCash` $O(R^2)$ reset loop, `PortfolioRiskPreview.PresentSensitivity` $O(F^2)$ indexing). See [`docs/risk-benchmark.md`](risk-benchmark.md) for verified host, workload, counter and memory tables.
-2. **Phase 1 (P48C inverted CSR → P48B storage → P48A numerical modes — merged on `master` via PR #531; Slice 1D on pending PR #537; deployment qualification remains separate):**
+2. **Phase 1 (P48C inverted CSR → P48B storage → P48A numerical modes — core merged on `master` via PR #531; follow-ons on pending PRs #537 and #538; deployment qualification remains separate):**
    - **Slice 1A — P48C Inverted CSR Risk Dispatch (merged on `master` via PR #531):** Exposed sparse affected graph nodes from `GraphSession`, compiled 2-level inverted CSR `curveNode → scopes → bookHoldings` (`PortfolioRiskIndex`, `PVSparseBooks`, sparse-indexed `Holdings` `PV`), sparse `CurveModel.Materialize`, and incremental `RequireChildInputs` in `.NET 10`, preserving 100% generic black-box repricing and exact rational outputs. See [`docs/risk-benchmark.md`](risk-benchmark.md) and [`docs/verification.md`](verification.md) for verified checks and measurements.
    - **Slice 1A-ext — Curves, Graph Overlays & Parallel Bump Dispatch (merged on `master` via PR #531):** Replaced anonymous-object/JSON-tree SHA-256 hashing (`ConnectedCurvePlan.ManifestId`, `ConnectedScenario.Id`, `ConnectedIdentity`) with byte-identical streaming `Utf8JsonWriter` + `IncrementalHash` (`StreamingSha256Json`); added compact inline sparse `GraphSession<T>` overlays (`<= 64` affected nodes with zero `MemoPage`/`Dictionary` allocation, mid-BFS promotion at 65, single-node `WithOffset`, and inline `stackalloc Frame[8]` DFS stack); cached immutable `TargetIndex` and `ConnectedInputEvidence` on `ConnectedCurvePlan` (`Volatile.Read` acquire fences) and eliminated redundant compile/prepare/evaluate allocations (`ExactUnitPrice.ToExactDecimal`/`RequireQuoteExact`, empty-`sourceSnapshots` fast path, `ConnectedMarket` cleanup); and added deterministic parallel multi-bump execution in `RiskEngine.CalculateExact` (`totalBumps >= 8 && Environment.ProcessorCount > 1`, non-interval portfolios) with per-worker `ScopeFilterScratch`, pre-allocated output slots, deterministic index-order work reduction, and lowest-index first-exception propagation. See [`docs/verification.md`](verification.md) for executed checks.
-   - **Slice 1B — P48B PostgreSQL Storage & Hydration (merged on `master` via PR #531):** Shipped migration `0504_curve_grid_slabs_and_partitioning.sql` (`curve_grids`, RANGE-partitioned LZ4 `curve_grid_slabs` + `curve_grid_slab_knowledge_receipts`, D541 populated monthly RANGE+BRIN upgrades on `power_data.prices` & `market_data.interval_series_values`, locale-independent `C`-collation upgrade inventories, statement-level `guard_definition`/`guard_observation` triggers), `CurveGridSlabCodec` (`ftr_slab_i64e6_v1`), typed binary `CurveGridSlabStore`, typed binary `PreviewDatabase.ReadObservationRows`, and disposable PG19 suite `tools/check_curve_grid_slabs.py`. See [`docs/verification.md`](verification.md) for verified checks.
-   - **Slice 1C — P48A Managed Numerical Modes (merged on `master` via PR #531):** Managed `Int128` exact fast path (`ExactDecimal`, `SignedRatio`, `IntegerRounding`, `ExactMoney`/`ExactUnitPrice`/`ExactQuantity`) and explicit opt-in `deterministic_binary64_v1` primitives + `RiskEngine.CalculateBinary64`. Persisted risk-job receipt wiring, first-class persisted FTR Obligation / FTR Option `Side` definitions, and arm64 cross-arch CI verification remain planned.
+   - **Slice 1B — P48B PostgreSQL Storage & Hydration (merged on `master` via PR #531; API routes & sealed cache follow-on on pending PR branch `perf/p48ab-receipts-cache-api`, PR #538):** `master` includes migration `0504_curve_grid_slabs_and_partitioning.sql` (`curve_grids`, RANGE-partitioned LZ4 `curve_grid_slabs` + `curve_grid_slab_knowledge_receipts`, D541 populated monthly RANGE+BRIN upgrades on `power_data.prices` & `market_data.interval_series_values`, locale-independent `C`-collation upgrade inventories, statement-level `guard_definition`/`guard_observation` triggers), `CurveGridSlabCodec` (`ftr_slab_i64e6_v1`), typed binary `CurveGridSlabStore`, typed binary `PreviewDatabase.ReadObservationRows`, and disposable PG19 suite `tools/check_curve_grid_slabs.py`. Pending branch `perf/p48ab-receipts-cache-api` adds `SealedCurveModelCache` wired into `PreviewDatabase.Read` / `PreviewData` and `RiskWorker`, plus typed bounded HTTP `CurveGridSlabRoutes` with matching `deploy/nginx.conf.template` body limits. See [`docs/verification.md`](verification.md) for verified checks.
+   - **Slice 1C — P48A Managed Numerical Modes (merged on `master` via PR #531; API/PG19 receipt wiring follow-on on pending PR branch `perf/p48ab-receipts-cache-api`, PR #538):** `master` includes the managed `Int128` exact fast path (`ExactDecimal`, `SignedRatio`, `IntegerRounding`, `ExactMoney`/`ExactUnitPrice`/`ExactQuantity`) and explicit opt-in `deterministic_binary64_v1` primitives + `RiskEngine.CalculateBinary64`. Pending branch `perf/p48ab-receipts-cache-api` adds migration `0524_binary64_risk_receipts_and_policy.sql`, persisted `DeterministicBinary64Receipt` & opt-in `numericalPolicy` across `/api/portfolio/risk*` and `RiskWorker`, compile-only `RiskEngine.ValidateBinary64`, dated `RetainedSchedule` swap compilation, and disposable PG19 suite `tools/check_binary64_receipts_and_slabs.py`. First-class persisted FTR Obligation / FTR Option `Side` definitions, binomial-tree `binary64` solvers, and arm64 cross-arch CI verification remain planned.
    - **Slice 1D — P48C Side-Level CSR, Cancellation Skipping & Low-Rank Factor MC (implemented on PR branch `perf/p48c-side-csr-lowrank-mc`, PR #537, pending review and merge; not deployed or qualified):** Upgraded `PortfolioRiskIndex` to 3-level Side-level CSR (`curveNode → Side → unitScope → bookNetHoldings`) + leaf residual CSR and qualified zero-net-shift intra-hub cancellation skipping (`NodeEpoch` pre-filter, cached `BaseSideContexts` discounts and base price ratios, exact curve-bounds preservation); implemented `DeterministicCounterRng` (`philox4x32_10_polar_ieee754_v1`) and opt-in `LowRankFactorMonteCarlo` (`low_rank_factor_mc_binary64_v1`, $K \in [1, 100]$, $F \le 4\text{M}$, complete-pivoted $B \times B$ multi-book PSD idiosyncratic Cholesky, 8-path SIMD FMA + bit-identical AVX2 `BachelierOptionPrice8`/`KirkSpreadCallPrice8`, worker-local scratch reuse, scale-safe `StdDev`, and SoA canonical tree reduction). See [`docs/risk-benchmark.md`](risk-benchmark.md) and [`docs/verification.md`](verification.md) for verified checks and `--p48c-bench` measurements.
-3. **Phase 2 (P48D + Distributed Scale-Out):** The `.NET 10` SoA Curve DAG & FTR compute kernel (`CurveTopologyCodec`, `CurveDagSoa`, `MarketSlabView`, `PortfolioSoa`, `FtrSoaEngine` with black-box sparse CSR ladder, intra-hub cancellation skipping, and qualified Sparse Linear Incidence $J^T w$ accelerator) is **merged on `master` via PR #536** (deployment qualification remains separate). Remaining Phase 2 items: first-class persisted FTR `Side`s and API/worker persistence wiring for `low_rank_factor_mc_binary64_v1` and persisted slabs, distributed single-run factor/path sharding, server-side paged/searchable UI tables for 20k+ curves, and optional Rust native workers if multi-GB GC/CORE-MATH gates trigger.
+3. **Phase 2 (P48D + Distributed Scale-Out):** The `.NET 10` SoA Curve DAG & FTR compute kernel (`CurveTopologyCodec`, `CurveDagSoa`, `MarketSlabView`, `PortfolioSoa`, `FtrSoaEngine` with black-box sparse CSR ladder, intra-hub cancellation skipping, and qualified Sparse Linear Incidence $J^T w$ accelerator) is **merged on `master` via PR #536** (deployment qualification remains separate). Remaining Phase 2 items: first-class persisted FTR `Side`s, API/worker persistence wiring for `low_rank_factor_mc_binary64_v1` and persisted slabs into `FtrSoaEngine`, distributed single-run factor/path sharding, server-side paged/searchable UI tables for 20k+ curves, and optional Rust native workers if multi-GB GC/CORE-MATH gates trigger.
 4. **Phase 3 (Targeted Accelerators):** Reverse-mode AAD for heavy nonlinear books, optional GPU backend for 100k+ path MC / storage DP, and Polars/DuckDB edge pipelines if multi-year sub-hourly LMP backtesting requires it.
 
 ### Mandatory Verification Gates (Before Promoting Any P48 Slice to a D-Record)

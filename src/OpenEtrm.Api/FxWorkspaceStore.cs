@@ -95,7 +95,7 @@ public sealed record FxTablePathsRequest(
     string? KnownAt = null,
     string? KnowledgeMode = null);
 
-internal sealed class FxWorkspaceStore(PreviewDatabase database)
+public sealed class FxWorkspaceStore(PreviewDatabase database)
 {
     internal static readonly JsonSerializerOptions Json = CurveMarkEditorEndpoints.Json;
     private Guid Catalog => database.Manifest.CatalogId;
@@ -145,6 +145,44 @@ internal sealed class FxWorkspaceStore(PreviewDatabase database)
         Post<FxDatedCashRequest>("/dated-cash", "ReadMarketData", store.ProjectDatedCash);
     }
 
+    internal const string ReportingFxPinPurpose = "reporting_fx_v1";
+    internal const string CustomCurveFxPinPurpose = "custom_curve_fx_v1";
+    internal const string InstrumentFxPinPurpose = "instrument_fx_v1";
+
+    public sealed record RetainedFxTablePin(
+        string Purpose,
+        Guid TableId,
+        Guid TableRevisionId,
+        int Revision,
+        string Code,
+        Guid ReferenceCatalogId,
+        Guid ReferenceRevisionId);
+
+    public sealed record WorkerPinnedFxTable(
+        string Purpose,
+        Guid TableRevisionId,
+        JsonElement RawTable,
+        FxObservedTable Table)
+    {
+        public RetainedFxTablePin Pin => new(
+            Purpose, Table.TableId, TableRevisionId, Table.Revision, Table.Code,
+            Table.ReferenceRevision.CatalogId, Table.ReferenceRevision.RevisionId);
+    }
+
+    internal sealed record WorkerFxTableSet(
+        WorkerPinnedFxTable? ReportingTable,
+        ImmutableArray<WorkerPinnedFxTable> CustomCurveTables,
+        WorkerPinnedFxTable? InstrumentTable = null);
+
+    internal static bool RefusalCode(string code) => code is
+        "fx_denied" or "fx_table_request_conflict" or "fx_table_stale" or "fx_table_input" or
+        "fx_table_currency" or "fx_table_duplicate" or "fx_table_duplicate_pair" or "fx_table_context" or
+        "fx_table_immutable" or "fx_fixing_source" or "fx_fixing_request_conflict" or "fx_fixing_conflict" or
+        "fx_fixing_input" or "fx_fixing_lineage" or "currency_discount_source" or
+        "currency_discount_request_conflict" or "currency_discount_input" or "currency_discount_context" or
+        "fx_risk_mode_unsupported" or "fx_risk_input" or "fx_reporting_selection" or "fx_bump" or
+        "fx_bundle_missing" or "fx_bundle" or "fx_path" or "fx_table_coverage" or "scenario_fx";
+
     internal static string Refusal(string code) => code switch
     {
         "fx_denied" => "This FX operation requires current authorization and an editable working context.",
@@ -165,6 +203,15 @@ internal sealed class FxWorkspaceStore(PreviewDatabase database)
         "currency_discount_request_conflict" => "This request identity was already used for different currency discount default inputs. Retry the unchanged original request or use a new request identity.",
         "currency_discount_input" => "Supply valid currency, discount curve, definition revision and effective instant values.",
         "currency_discount_context" => "The selected currency discount default context is unavailable or later than the knowledge cutoff.",
+        "fx_risk_mode_unsupported" => "Reporting-currency FX translation and FX sensitivity bumps are supported on standard sensitivity risk reports only.",
+        "fx_risk_input" => "Select an explicit reporting currency or FX valuation table before requesting FX bumps.",
+        "fx_reporting_selection" => "Select an exact reporting currency, observed FX table revision, distinct currency paths, and supported numerical and declared-current-PV policies.",
+        "fx_bump" => "Supply valid FX bump pairs, positive bump sizes and explicit symmetric bump conventions within the job limits.",
+        "fx_bundle_missing" => "A pinned FX table revision is unavailable at this job's knowledge cutoff.",
+        "fx_bundle" => "The selected FX table revision does not match the job's currency reference revision.",
+        "fx_path" => "The selected FX conversion legs do not connect the exact source and target currencies.",
+        "fx_table_coverage" => "The selected FX table does not cover the required currency pair or value date under its extrapolation policy.",
+        "scenario_fx" => "A bumped FX rate left the strictly positive domain. Review the explicit FX bump sizes.",
         _ => "The FX operation was refused by the market data and authority rules."
     };
 
@@ -174,6 +221,45 @@ internal sealed class FxWorkspaceStore(PreviewDatabase database)
     {
         var raw = await LifecycleNative.Read(connection, "SELECT security.read_fx_tables($1,$2)", ct, catalogId, contextId);
         return raw.ValueKind == JsonValueKind.Array ? [.. raw.EnumerateArray().Select(e => e.Clone())] : [];
+    }
+
+    internal static async Task<WorkerFxTableSet> ReadWorkerFxTables(
+        NpgsqlConnection connection, Guid catalogId, Guid jobId, Guid lease, JsonNode? expectedPinned, CancellationToken ct)
+    {
+        JsonElement raw;
+        try
+        {
+            raw = await LifecycleNative.Read(connection, "SELECT risk.read_job_fx_tables($1,$2)::text", ct, jobId, lease);
+        }
+        catch (PostgresException p) when (p.SqlState == "P0001" && RefusalCode(p.MessageText))
+        {
+            throw new MarketDataException(p.MessageText, Refusal(p.MessageText), p);
+        }
+        var items = raw.ValueKind == JsonValueKind.Array
+            ? raw.EnumerateArray().Select(e => e.Clone()).ToImmutableArray()
+            : ImmutableArray<JsonElement>.Empty;
+        var parsed = items.Select(item => new WorkerPinnedFxTable(
+            item.Text("purpose"),
+            item.Id("tableRevisionId"),
+            item,
+            ParseObservedTable(catalogId, item))).ToImmutableArray();
+        var pins = parsed.Select(p => p.Pin).ToImmutableArray();
+        if (pins.IsEmpty)
+        {
+            if (expectedPinned is not null)
+                throw new MarketDataException("risk_job_input", "The retained job FX table pins differ from the admitted FX tables.");
+            return new(null, [], null);
+        }
+        if (expectedPinned is not JsonArray || !JsonNode.DeepEquals(expectedPinned, JsonSerializer.SerializeToNode(pins, RiskJobs.Json)))
+            throw new MarketDataException("risk_job_input", "The retained job FX table pins differ from the admitted FX tables.");
+        var reporting = parsed.Where(p => p.Purpose == ReportingFxPinPurpose).ToArray();
+        if (reporting.Length > 1)
+            throw new MarketDataException("risk_job_input", "A risk job may retain at most one reporting FX table pin.");
+        var instrument = parsed.Where(p => p.Purpose == InstrumentFxPinPurpose).ToArray();
+        if (instrument.Length > 1)
+            throw new MarketDataException("risk_job_input", "A risk job may retain at most one FX valuation table pin.");
+        var custom = parsed.Where(p => p.Purpose == CustomCurveFxPinPurpose).ToImmutableArray();
+        return new(reporting.Length == 1 ? reporting[0] : null, custom, instrument.Length == 1 ? instrument[0] : null);
     }
 
     internal static FxObservedTable ParseObservedTable(Guid catalogId, JsonElement item)

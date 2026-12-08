@@ -200,9 +200,16 @@ static class PerspectiveChecks
         if (!adminPresets.SequenceEqual(["all"]))
             throw new Exception($"Admin should only see All preset, saw: {string.Join(", ", adminPresets)}");
 
-        var traderPresets = Perspectives.BuiltInPresets(FullTraderPermissions).Select(p => p.Code).ToArray();
+        var traderBuiltIns = Perspectives.BuiltInPresets(FullTraderPermissions);
+        var traderPresets = traderBuiltIns.Select(p => p.Code).ToArray();
         if (!traderPresets.SequenceEqual(["all", "power", "gas", "crude", "lng", "risk_settlements"]))
             throw new Exception($"Full trader presets mismatch: {string.Join(", ", traderPresets)}");
+        var powerPresetPages = traderBuiltIns.Single(p => p.Code == "power").Groups.SelectMany(g => g.Entries).Select(e => e.Id).ToArray();
+        if (!powerPresetPages.Contains("iso-auctions"))
+            throw new Exception("Power & ISO preset must include ISO LMPs & auctions (iso-auctions).");
+        var riskPresetPages = traderBuiltIns.Single(p => p.Code == "risk_settlements").Groups.SelectMany(g => g.Entries).Select(e => e.Id).ToArray();
+        if (!riskPresetPages.Contains("fx-markets"))
+            throw new Exception("Risk & Settlements preset must include FX markets (fx-markets).");
 
         var tradeOnlyPresets = Perspectives.BuiltInPresets(["ReadMarketData", "ReadTrades"]).Select(p => p.Code).ToArray();
         if (tradeOnlyPresets.Contains("risk_settlements"))
@@ -279,7 +286,7 @@ static class PerspectiveChecks
         if (AssistantOperations.Find("perspectives.delete_v1") is not null)
             throw new Exception("Perspective deletion must stay outside the assistant operation catalog.");
 
-        var discover = AgentTools.Parse("discover_page_operations", Json(new { page = Perspectives.Page, operation = (string?)null }));
+        var discover = AgentTools.Parse("discover_page_operations", Json(new { page = Perspectives.Page, panelId = (string?)null, operation = (string?)null }));
         if (discover.Operation.Id != "workspace.discover_v1")
             throw new Exception("discover_page_operations must accept the perspectives page.");
 
