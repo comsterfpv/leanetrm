@@ -3,6 +3,49 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark"><title>LeanETRM · Market data</title><link rel="stylesheet" href="/vendor/tabulator.css"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/curve-mark.css"><script type="module" src="/app.js"></script><link rel="stylesheet" href="/end-of-day.css">
 </head>
 <body>
+<div id="startup-screen" class="startup-screen" data-own-controls role="region" aria-labelledby="startup-title">
+  <div class="startup-card">
+    <div class="startup-head">
+      <div class="startup-brand">
+        <span class="brand-icon" aria-hidden="true">L</span>
+        <div class="startup-heading-copy">
+          <div class="eyebrow">WORKSPACE INITIALIZATION</div>
+          <h2 id="startup-title">Preparing workspace</h2>
+        </div>
+      </div>
+      <div class="startup-spinner" aria-hidden="true"></div>
+    </div>
+    <div class="startup-progress-block">
+      <div class="startup-status-row">
+        <p id="startup-status" class="startup-status" role="status" aria-live="polite">Loading application modules…</p>
+        <span id="startup-percent" class="startup-percent">Starting</span>
+      </div>
+      <div id="startup-progress" class="startup-progress-track" data-mode="indeterminate" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-labelledby="startup-status" aria-valuetext="Loading application modules">
+        <span id="startup-progress-fill" class="startup-progress-fill"></span>
+      </div>
+    </div>
+    <div class="startup-log-panel">
+      <div class="startup-log-head">
+        <span>Activity log</span>
+        <span id="startup-elapsed" class="startup-elapsed">0.0 s</span>
+      </div>
+      <ol id="startup-log" class="startup-log" aria-label="Workspace initialization log">
+        <li class="startup-log-entry" data-step="modules" data-state="active">
+          <span class="startup-step-indicator startup-step-spinner" aria-hidden="true"></span>
+          <span class="startup-step-copy"><span class="startup-step-label">Application modules</span></span>
+          <span class="startup-step-time">In progress</span>
+        </li>
+      </ol>
+    </div>
+    <p id="startup-error" class="startup-error" hidden></p>
+    <div class="startup-foot">
+      <p id="startup-note" class="startup-note">Authorizing session and loading current workspace context.</p>
+      <div id="startup-actions" class="startup-actions" hidden>
+        <button id="startup-reload" type="button">Reload page</button>
+      </div>
+    </div>
+  </div>
+</div>
 <aside id="app-sidebar" class="sidebar" aria-label="Navigation">
   <div class="brand-row"><a class="brand" href="/" aria-label="LeanETRM home"><span class="brand-icon" aria-hidden="true">L</span><span class="brand-name">LeanETRM</span></a><button id="sidebar-toggle" type="button" class="sidebar-toggle" aria-expanded="true" aria-controls="sidebar-menus" aria-label="Collapse navigation" title="Collapse navigation">‹</button></div>
   <div id="perspective-bar" class="perspective-bar" hidden>

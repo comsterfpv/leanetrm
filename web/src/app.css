@@ -3748,3 +3748,68 @@ header>div:first-child{flex:1 1 160px}
 .margin-clearing-bar label{display:grid;gap:4px;font-size:12px;color:var(--text-2);min-width:0}
 .margin-clearing-bar select{width:100%;max-width:100%;min-width:0;box-sizing:border-box}
 .margin-clearing-compare{display:grid;gap:12px;min-width:0}
+
+/* Initial workspace startup wait screen: painted immediately when app.js is attached,
+   stays hidden in static layout fixtures without app.js, and drops inline on failure
+   so the page header, profile control and #error banner stay visible and reachable. */
+.startup-screen{display:none}
+head:has(>script[src^="/app.js"])+body:not([data-startup-state=ready]):not([data-startup-state=failed]) #startup-screen,
+body[data-startup-state=loading] #startup-screen{display:grid;position:fixed;inset:0;z-index:60;place-items:center;padding:24px;background:var(--bg);overflow-y:auto}
+body[data-startup-state=failed] #startup-screen{display:block;position:static;margin:0 0 20px;padding:0;background:transparent}
+.startup-card{width:100%;max-width:540px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);padding:28px 30px;box-shadow:0 18px 48px var(--shade-deep);display:grid;gap:20px;min-width:0}
+body[data-startup-state=failed] .startup-card{max-width:640px;box-shadow:var(--shadow);border-color:var(--danger-border)}
+.startup-head{display:flex;align-items:center;justify-content:space-between;gap:16px;min-width:0}
+.startup-brand{display:flex;align-items:center;gap:14px;min-width:0}
+.startup-brand .brand-icon{width:34px;height:36px;font-size:28px;flex-shrink:0}
+.startup-heading-copy{min-width:0}
+.startup-heading-copy .eyebrow{margin-bottom:2px}
+.startup-heading-copy h2{font-size:20px;line-height:1.25;margin:0;color:var(--text)}
+.startup-spinner{width:28px;height:28px;flex-shrink:0;border-radius:50%;border:2.5px solid var(--border-strong);border-top-color:var(--brand-cool);border-right-color:var(--accent);animation:startup-spin .85s linear infinite}
+.startup-spinner[data-state=failed]{display:grid;place-items:center;animation:none;border-color:var(--danger-border);background:var(--danger-soft);color:var(--danger);font-size:15px;font-weight:700;line-height:1}
+.startup-spinner[data-state=failed]::after{content:'!'}
+@keyframes startup-spin{to{transform:rotate(360deg)}}
+.startup-progress-block{display:grid;gap:10px;min-width:0}
+.startup-status-row{display:flex;align-items:baseline;justify-content:space-between;gap:12px;min-width:0}
+.startup-status{margin:0;font-size:13.5px;font-weight:500;color:var(--text-2);overflow-wrap:anywhere}
+.startup-percent{flex-shrink:0;font-family:var(--mono);font-size:12.5px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--accent-text)}
+body[data-startup-state=failed] .startup-percent{color:var(--danger)}
+.startup-progress-track{position:relative;height:7px;width:100%;overflow:hidden;border-radius:999px;background:var(--surface-3);border:1px solid var(--border)}
+.startup-progress-fill{display:block;height:100%;width:var(--startup-progress,0%);border-radius:999px;background:linear-gradient(90deg,var(--accent),var(--brand-cool));transition:width .24s cubic-bezier(.22,1,.36,1)}
+.startup-progress-track[data-mode=indeterminate] .startup-progress-fill{position:absolute;inset:0 auto 0 0;width:36%;transition:none;animation:startup-indeterminate 1.25s ease-in-out -.35s infinite}
+body[data-startup-state=failed] .startup-progress-fill{background:var(--danger)}
+@keyframes startup-indeterminate{from{transform:translateX(-100%)}to{transform:translateX(300%)}}
+.startup-log-panel{background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px;display:grid;gap:10px;min-width:0}
+.startup-log-head{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:11px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--text-3);padding-bottom:8px;border-bottom:1px solid var(--border)}
+.startup-elapsed{font-family:var(--mono);font-variant-numeric:tabular-nums;letter-spacing:0;text-transform:none}
+.startup-log{list-style:none;margin:0;padding:0;display:grid;gap:10px;max-height:360px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent}
+.startup-log-entry{display:grid;grid-template-columns:18px minmax(0,1fr) auto;align-items:start;gap:10px;font-size:12.5px;line-height:1.45;min-width:0}
+.startup-step-indicator{display:inline-grid;place-items:center;width:16px;height:16px;margin-top:1px;font-size:12px;font-weight:700;color:var(--text-3)}
+.startup-step-spinner{width:13px;height:13px;margin:3px 0 0 1px;border-radius:50%;border:2px solid var(--border-strong);border-top-color:var(--brand-cool);animation:startup-spin .8s linear infinite}
+.startup-log-entry[data-state=done] .startup-step-indicator{color:var(--gain-ink)}
+.startup-log-entry[data-state=failed] .startup-step-indicator{color:var(--danger)}
+.startup-step-copy{display:flex;flex-direction:column;gap:2px;min-width:0}
+.startup-step-label{color:var(--text-2);font-weight:500;overflow-wrap:anywhere}
+.startup-log-entry[data-state=active] .startup-step-label{color:var(--text);font-weight:600}
+.startup-log-entry[data-state=pending] .startup-step-label{color:var(--text-3)}
+.startup-log-entry[data-state=failed] .startup-step-label{color:var(--danger);font-weight:600}
+.startup-step-detail{font-size:11.5px;color:var(--text-3);overflow-wrap:anywhere}
+.startup-step-time{font-family:var(--mono);font-size:11.5px;font-variant-numeric:tabular-nums;color:var(--text-3);white-space:nowrap;padding-top:1px}
+.startup-log-entry[data-state=active] .startup-step-time{color:var(--accent-text)}
+.startup-log-entry[data-state=failed] .startup-step-time{color:var(--danger)}
+.startup-error{margin:0;padding:10px 12px;border-radius:var(--radius-sm);background:var(--danger-soft);border:1px solid var(--danger-border);color:var(--danger);font-size:12.5px;line-height:1.5;overflow-wrap:anywhere}
+.startup-foot{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding-top:2px;min-width:0}
+.startup-note{margin:0;font-size:12px;color:var(--text-3);line-height:1.45}
+.startup-actions{display:flex;align-items:center;gap:10px}
+@media(max-width:520px){
+  head:has(>script[src^="/app.js"])+body:not([data-startup-state=ready]):not([data-startup-state=failed]) #startup-screen,
+  body[data-startup-state=loading] #startup-screen{padding:16px}
+  .startup-card{padding:20px;gap:16px}
+  .startup-log{max-height:48vh}
+  .startup-log-entry{grid-template-columns:16px minmax(0,1fr);gap:2px 8px}
+  .startup-step-time{grid-column:2;padding-top:0}
+}
+@media(prefers-reduced-motion:reduce){
+  .startup-spinner,.startup-step-spinner{animation:none}
+  .startup-progress-fill{transition:none}
+  .startup-progress-track[data-mode=indeterminate] .startup-progress-fill{animation:none;width:100%;opacity:.55}
+}
