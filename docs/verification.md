@@ -1,5 +1,38 @@
 # Local verification and continuous integration
 
+## P48A/P48B end-to-end API, PostgreSQL migration `0524`, `SealedCurveModelCache` and `CurveGridSlabRoutes` (`perf/p48ab-receipts-cache-api`, PR branch)
+
+Verified on 7 December 2026 on PR branch `perf/p48ab-receipts-cache-api`
+(merged with `origin/master` `efc2bd9` after PR #531, PR #532, PR #534, PR #535,
+PR #536, and PR #539; pending review and merge; not deployed or qualified for
+production; architecture proposal
+[P48](decisions.md#proposed-architecture-p-records) /
+[ftr-scale-architecture-design.md](ftr-scale-architecture-design.md)), in a
+Linux x86-64 virtual machine with 2 vCPUs, stock PostgreSQL `19.0`
+(`--with-lz4`, `en_US.UTF-8` locale on storage/receipt upgrade clusters),
+Python `3.12`, and .NET 10 (host SDK `10.0.115` used via an external scratch
+`global.json`; repository `global.json` remains untouched at `10.0.402`). All
+checks below ran after merging `8f89bde`, renumbering to migration `0524`,
+applying locale-independent `COLLATE "C"` ACL ordering, and resolving every
+finding from independent adversarial code and security review against isolated
+disposable PostgreSQL 19 clusters with synthetic data.
+
+| Check | Result |
+| --- | --- |
+| Release builds (`OpenEtrm.Api`, `OpenEtrm.Api.Checks`, `OpenEtrm.MarketData.Checks` including transitive `OpenEtrm.Shared`, `OpenEtrm.Security`, `OpenEtrm.MarketData`, `OpenEtrm.Rates`, `OpenEtrm.Automation`) | Passed, 0 warnings, 0 errors |
+| `OpenEtrm.Api.Checks --p48ab-api` | **9/9** checks passed: `SealedCurveModelCache` positive-capacity & O(1) LRU eviction, strict refusal/bypass on draft/empty/non-sealed/invalid-key revisions, catalog/revision/generation and mandatory reference-catalog/reference-revision isolation, 8-thread concurrent `GetOrAdd` canonical identity & bounded capacity, `PreviewData` sealed `CurveModel` reuse and generation-bump invalidation, `Binary64ReceiptPayload` exact 6-key wire schema & `(0, 16]` threshold validation, `UnderStatedPricingPolicy` / `RiskPricingPolicies.StatedId` exclusion of `deterministic_binary64_v1` reports while preserving exact-rational & pre-0524 summaries, `PortfolioRiskPreview.PrepareParts` refusal of binary64 multipart batches, and `CurveGridSlabRoutes` `POST`-only 6 MiB / 12 MiB limits, pre-allocation Base64 bounds, SHA-256 digest, bounded point-slice (`null` vs `"0"`), partial/oversized-slice, explicit role, and plain-domain-language error checks |
+| `OpenEtrm.Api.Checks` regression suites (default suite, `--preview-data`, `--p48b-slab-store`) | Passed: default API checks (including 10/10 preview adapter checks), **46/46** `--preview-data` checks, and `--p48b-slab-store` typed binary wire parity & null guards |
+| `OpenEtrm.MarketData.Checks` (`--p48a-numerics`, `--p48b-slab-codec`) | Passed: `ExactDecimalInt128Checks` + `DeterministicBinary64Checks` (covering compile-only `RiskEngine.ValidateBinary64` with zero scenario graph evaluation on supported swaps and American-option refusal, exact `BigInteger` weight ratios, and both transient and `RetainedSideSchedules`-attached dated `FinancialSwapInstrument`s against `CalculateExact` with bit-identical multi-thread parity) and `CurveGridSlabCodecChecks` (`480k-pt` encode `18.25 ms`, decode+SHA-256 `18.46 ms`, zero-point-array `InspectSummary` `112 B` allocated with tamper refusal) |
+| Native PostgreSQL 19 (`en_US.UTF-8`) + live HTTP API + `RiskWorker` + live `SealedCurveModelCache` suite (`python3 tools/check_binary64_receipts_and_slabs.py --pg-bin /usr/lib/postgresql/19/bin --dotnet /usr/lib/dotnet/dotnet --no-build`) | **14/14** checks passed (exit 0): migration `0524` locale-independent (`COLLATE "C"`) D541 predecessor drift, caller `search_path`, and missing-helper refusals on all 5 guarded helpers (`risk.guard_inputs`, `risk.submit`, `risk.finish_inline_report`, `risk.summary_inline_report`, `risk.read`); clean populated `0523 -> 0524` upgrade preserving pre-existing completed & queued exact-rational `risk.jobs` rows with `numerical_policy='exact_rational_portfolio_repricing_v1'` and `NULL` `binary64_receipt`; table CHECK constraints, `risk.guard_inputs()` immutability/write-once enforcement, SQL `risk.submit`/`risk.finish` guards (`holdings`/`volatilityDynamics` refusal, `cancellationWarningDigitsThreshold > 16` rejection, and omission of `numericalPolicy` on non-portfolio `vol_surface_fit_v1` summaries); `/api/portfolio/risk/catalog` exact default + `deterministic_binary64_v1` opt-in advertisement; synchronous `POST /api/portfolio/risk` exact-oracle parity, valid 6-key `binary64Receipt` and cancellation diagnostics on booked `RetainedSchedule` swaps; HTTP 422 `unsupported_numerical_policy` refusals on null/unknown policies, `holdings`/omitted detail, queued binary64+FX requests, and `FuturesContract` holdings; queued `POST /api/portfolio/risk/jobs` D238 replay + HTTP 409 `risk_job_conflict` across differing policies; live `RiskWorker --once` executing both `deterministic_binary64_v1` and `exact_rational_portfolio_repricing_v1` jobs plus real 8 MiB+ staged `risk.report_chunks` binary64 job confirming `underStatedPricingPolicy=false` / `statedPricingPolicyId=null` on inline & chunked binary64 jobs and `true` / `"base"` on exact jobs; full `CurveGridSlabRoutes` HTTP API (RBAC 403, SHA-256 422, transposed payload 422 via PostgreSQL `publish_curve_grid_slab`, D238 replay/409, 404, preliminary-after-final refusal, required `businessDate` PK disambiguating identical `slabId` across dates, paged `/headers` & bounded node-slice `/{slabId}` with explicit `null` vs `"0"`, working-mode `?knownAt=` D375 cutoff & future-revision hiding, historical-view write refusal 422 `curve_grid_historical`); and live PG19 shared `SealedCurveModelCache` cross-instance reuse and draft-revision refusal |
+| Native PostgreSQL 19 regression suites (`tools/check_curve_grid_slabs.py --no-build`, `tools/check_reference_schema.py --market --security`, `tools/check_relation_grant_order.py`) | Passed (exit 0): **34/34** P48B storage/partitioning/live-store checks (`en_US.UTF-8`), **173/173** combined-schema checks, and deterministic `0519` relation-grant & cross-role complete schema fingerprint parity across all migrations through `0524` |
+| Python unit, standalone, lint & type checks (`python3 -m unittest tests/test_public_routes.py tests/test_check_all.py tests/test_migration_identity.py`, `python3 tools/check_standalone.py`, `uv run --locked ruff check` / `ruff format --check` / `ty check`) | **83/83** unit tests passed (including `deploy/nginx.conf.template` 6 MiB `/curve-grids` and 12 MiB `/curve-grid-slabs` gateway rendering checks); `check_standalone.py` passed (`13` managed projects); `tools/check_binary64_receipts_and_slabs.py` passed `ruff check`, `ruff format --check`, and `ty check` in full with 0 diagnostics; 0 diagnostics on touched ranges in `tests/test_public_routes.py`, `tools/check_all.py`, and `tests/test_check_all.py` |
+
+Remaining limits noted explicitly: full browser suites, `run_preview.py` full
+preview sweep, Docker PG18→19 copy upgrade (`check_postgresql_upgrade.py`),
+pinned SDK `10.0.402` CI, and cross-architecture arm64 hardware checks were not
+run in this worktree verification; first-class FTR `Side` definitions,
+binomial-tree `binary64` solvers, `COPY TO STDOUT (FORMAT BINARY)` streaming,
+and remaining P48C extensions remain planned.
 ## P48C Side-level CSR, qualified intra-hub cancellation skipping and Low-Rank Factor Monte Carlo (`perf/p48c-side-csr-lowrank-mc`, PR branch)
 
 Verified on 7 December 2026 on PR branch `perf/p48c-side-csr-lowrank-mc`

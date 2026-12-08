@@ -290,6 +290,31 @@ the backup taken before the upgrade.
   [coordinated cutover](#optional-retained-risk-workers) drains admitted work.
   A job still queued after it stays queued until it is cancelled; queue it
   again from this release.
+- **Persisted `deterministic_binary64_v1` risk receipts and numerical policy
+  (migration 0524, pending PR branch `perf/p48ab-receipts-cache-api`).**
+  Migration `0524_binary64_risk_receipts_and_policy.sql` is an additive schema
+  transition on `risk.jobs` guarded by `p48a_receipt_upgrade` across its five
+  predecessor risk helpers (`risk.guard_inputs`, `risk.submit`,
+  `risk.finish_inline_report`, `risk.summary_inline_report`, `risk.read`) using
+  locale-independent `C`-collation ACL comparisons.
+  Pre-existing `risk.jobs` rows receive `numerical_policy =
+  'exact_rational_portfolio_repricing_v1'` and `binary64_receipt = NULL` without
+  rewriting any retained result, request, or receipt; `numerical_policy` is
+  immutable after admission and `binary64_receipt` is write-once on completion.
+  Exact-rational portfolio repricing remains the default on
+  `/api/portfolio/risk/catalog`, while `deterministic_binary64_v1` is explicit
+  opt-in only for static curve-bump `books` runs over supported instruments and
+  refuses unsupported modes or instruments with `unsupported_numerical_policy`.
+  Prerequisite: none (no required intermediate stop). An installed API or worker
+  from before migration 0524 continues running exact-rational jobs on the
+  upgraded schema until cutover; queued jobs retain their engine fingerprint, so
+  only matching-release workers claim `deterministic_binary64_v1` runs. To return
+  to an earlier release after applying migration 0524, restore the pre-upgrade
+  backup. The hosted gateway template (`deploy/nginx.conf.template`) adds
+  matching `6m` (`6144 KiB`) and `12m` (`12288 KiB`) body limits and JSON `413`
+  responses for `POST /api/market-data/curve-grids` and
+  `POST /api/market-data/curve-grid-slabs`; re-render the gateway configuration
+  when deploying curve-grid write routes.
 
 ## Page assistant
 
