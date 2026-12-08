@@ -388,19 +388,24 @@ explicit. Planned delivery areas include:
   `FtrSoaEngine` with black-box sparse CSR ladder, qualified intra-hub
   zero-net-shift cancellation skipping, and qualified Sparse Linear Incidence
   $J^T w$ adjoint accelerator with `VerifyAcceleratorAgainstBlackBox`) is
-  **merged on `master` via PR #536** (benchmarked on a 20,000 × 24 grid with
-  50,000 FTR spreads; see [risk-benchmark.md](risk-benchmark.md) and
-  [verification.md](verification.md); deployment qualification remains separate).
-  Exact-rational persisted Slice 2 FTR obligation `Instrument`/`Side` booking/UI
-  compositions are implemented on pending PR #542 under D559, and Slice 3 FTR
-  option (`IsoPathCongestionOptionSide` / Bachelier / ERCOT §7.9.1.2) and ARR
-  (`IsoArrInstrument`/`IsoArrSide`) compositions, bid staging and ISO credit are
-  implemented locally on branch `iso-slice-3-options-arrs-credit` under D560.
-  Persisted P48A job-receipt storage/API wiring,
-  remaining P48C items (`ConnectedPortfolioRisk` Side-level CSR, reverse-mode
-  AAD, low-rank factor Monte Carlo), API/worker wiring to load persisted slabs
-  into `FtrSoaEngine`, distributed sharding, paged 20k+ curve UI tables, and
-  arm64 cross-arch CI remain planned.
+  **merged on `master` via PR #536**, and P48C Side-level CSR
+  (`curveNode -> Side -> unitScope -> bookNetHoldings`), qualified intra-hub
+  cancellation skipping (`NodeEpoch` pre-filter, cached `BaseSideContexts` discounts
+  and base price ratios, exact quote-bounds preservation), `DeterministicCounterRng`
+  (`philox4x32_10_polar_ieee754_v1`), and opt-in `LowRankFactorMonteCarlo`
+  (`low_rank_factor_mc_binary64_v1`, $K \in [1, 100]$, $F \le 4\text{M}$, complete-pivoted
+  $B \times B$ multi-book PSD idiosyncratic Cholesky, 8-path SIMD FMA + bit-identical
+  AVX2 `BachelierOptionPrice8`/`KirkSpreadCallPrice8`, worker-local scratch reuse,
+  scale-safe `StdDev`, and SoA canonical reduction) are **merged on `master` via
+  PR #537** (deployment qualification remains separate). Exact-rational persisted
+  Slice 2 FTR obligation `Instrument`/`Side` booking/UI compositions are implemented
+  on pending PR #542 under D559, and Slice 3 FTR option (`IsoOptionSide` / Bachelier
+  / ERCOT §7.9.1.2) and ARR (`IsoArrInstrument`/`IsoArrSide`) compositions, bid
+  staging, and ISO credit are implemented on pending PR branch
+  `iso-slice-3-options-arrs-credit` under D560. Persisted P48A/P48C job-receipt
+  storage/API wiring, API/worker wiring to load persisted slabs into `FtrSoaEngine`,
+  reverse-mode AAD, distributed sharding, paged 20k+ curve UI tables, arm64
+  cross-arch CI, and production qualification remain planned/pending.
 
 The remaining proposed delivery boundaries do not imply implemented modules
 or committed completion dates. First contracts, markets, methods and accounting
