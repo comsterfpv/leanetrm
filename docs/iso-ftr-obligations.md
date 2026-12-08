@@ -1,6 +1,6 @@
 # ISO FTR / CRR / TCR / TCC obligations
 
-Status: implemented on pending PR #542 (branch `iso-slice-2-ftr-obligations`, D559, migration `0524_iso_ftr_obligations.sql`, pending review, merge and deployment). Builds on Slice 1 ISO market topology, versioned pricing nodes, multi-component LMPs and auction clearing prices ([iso-topology-and-lmp.md](iso-topology-and-lmp.md), D548, merged on `master` in PR #531). See [the phased FTR and ISO products design](superpowers/specs/2026-12-05-ftr-and-iso-products-design.md) for the seven-slice architecture.
+Status: implemented on pending PR #542 (branch `iso-slice-2-ftr-obligations`, D561, migration `0527_iso_ftr_obligations.sql`, pending review, merge and deployment). Builds on Slice 1 ISO market topology, versioned pricing nodes, multi-component LMPs and auction clearing prices ([iso-topology-and-lmp.md](iso-topology-and-lmp.md), D548, merged on `master` in PR #531). See [the phased FTR and ISO products design](superpowers/specs/2026-12-05-ftr-and-iso-products-design.md) for the seven-slice architecture.
 
 This document defines the implemented Slice 2 contract for front-to-back North American ISO/RTO transmission congestion obligation trading (**PJM FTR**, **ERCOT CRR**, **MISO FTR**, **CAISO CRR**, **NYISO TCC**, **ISO-NE FTR**, **SPP TCR**): D417/D516 `SidedInstrument`/`Side` modeling and cross-book/cross-path reuse, nodal/path-spread/mark-to-auction valuation, generic scenario-shock risk, upfront and pro-rata acquisition billing with payment liquidation, reviewed CSV/JSON auction award intake, and native participant-account operating-hour congestion funding.
 
@@ -52,7 +52,7 @@ Every financial contract derives from `SidedInstrument` (D417), declares its eco
 
 ## 3. Database persistence, security, D238 and D375
 
-Migration `db/migrations/0524_iso_ftr_obligations.sql` upgrades directly from `0523` with zero conversion of pre-existing business data:
+Migration `db/migrations/0527_iso_ftr_obligations.sql` upgrades directly from `0526` with zero conversion of pre-existing business data:
 
 - **15 immutable operational tables**: `settlement_data.iso_accounts`, `trading.iso_ftr_account_book_mappings`, `trading.iso_ftr_sides`, `trading.iso_ftr_instruments`, `trading.iso_ftr_memberships`, `trading.iso_ftr_trade_revisions`, `trading.iso_ftr_award_intake_batches`, `trading.iso_ftr_award_intake_rows`, `trading.iso_ftr_award_bookings`, `settlement_data.iso_ftr_hourly_funding_factors`, `settlement_data.iso_ftr_account_hour_determinations`, `settlement_data.iso_ftr_trade_target_determinations`, `settlement_data.iso_ftr_period_excess_allocations`, `settlement_data.iso_ftr_payments`, and `trading.iso_ftr_requests`.
 - Every table is owned by `openetrm_security_owner`, enforces `ENABLE` + `FORCE ROW LEVEL SECURITY` with `owner_access` and deny-direct-read `private_storage` policies, and attaches `immutable_record` (`market_data.guard_knowledge_receipt()`).
@@ -104,7 +104,7 @@ All pricing, TOU schedules, funding arithmetic and payment totals execute in the
 
 ## 6. Explicit remaining limitations (Slices 3–7)
 
-- Slice 2 implements **obligation** FTR/CRR/TCR/TCC trades. **FTR/CRR options** (deterministic 30-digit Bachelier spread-option model, option MTA, ERCOT Hub/LZ vs. §7.9.1.2 RN derating), **LSE ARRs** with atomic `arr.convert_to_ftr`, **pre-auction bid staging**, and **clean-room PJM/ERCOT credit assessment** are implemented locally in **Slice 3** on branch `iso-slice-3-options-arrs-credit` ([iso-ftr-options-arrs-credit.md](iso-ftr-options-arrs-credit.md), D560, migration `0525_iso_ftr_options_arrs_bids_credit.sql`).
+- Slice 2 implements **obligation** FTR/CRR/TCR/TCC trades. **FTR/CRR options** (deterministic 30-digit Bachelier spread-option model, option MTA, ERCOT Hub/LZ vs. §7.9.1.2 RN derating), **LSE ARRs** with atomic `arr.convert_to_ftr`, **pre-auction bid staging**, and **clean-room PJM/ERCOT credit assessment** are implemented locally in **Slice 3** on branch `iso-slice-3-options-arrs-credit` ([iso-ftr-options-arrs-credit.md](iso-ftr-options-arrs-credit.md), D567, migration `0533_iso_ftr_options_arrs_bids_credit.sql`).
 - **Virtuals and convergence bids** (INCs, DECs, PJM UTC, ERCOT DAM PTP) remain **Slice 4**; **ISO settlement statements, charge-code reconciliation, resettlements and disputes** remain **Slice 5**; **capacity and ancillary services** remain **Slice 6**; **DA/RT physical energy schedules and IBTs** remain **Slice 7**.
 - Secondary entitlement trades (`iso_funded_passthrough_v1` and `gross_target_allocation_v1`) validate trade terms, pin the underlying primary trade reference, and provide the domain settlement calculator (`IsoFtrSecondaryEntitlementSettlement`), while full downstream bilateral invoice generation and statement matching remain follow-up settlement scope.
 - External live ISO portal scraping and AI assistant read/write tools for `blotter_new_ftr` / `blotter_iso_ftr` remain future work.

@@ -291,13 +291,13 @@ the backup taken before the upgrade.
   A job still queued after it stays queued until it is cancelled; queue it
   again from this release.
 
-### ISO FTR / CRR / TCR / TCC obligations (D559, migration 0524, pending PR #542)
+### ISO FTR / CRR / TCR / TCC obligations (D561, migration 0527, pending PR #542)
 
-Migration [0524_iso_ftr_obligations.sql](../db/migrations/0524_iso_ftr_obligations.sql)
+Migration [0527_iso_ftr_obligations.sql](../db/migrations/0527_iso_ftr_obligations.sql)
 adds Slice 2 ISO FTR/CRR/TCR/TCC obligation persistence and applies directly
-after `0523_presentation_perspectives.sql` with no intermediate stop and zero
+after `0526_bounded_trading_visibility_and_lifecycle_auth.sql` with no intermediate stop and zero
 conversion or rewrite of existing trades, positions, market data, closes or
-retained results. Prerequisites: schema through `0523`, a verified pre-upgrade
+retained results. Prerequisites: schema through `0526`, a verified pre-upgrade
 backup, and matching API, risk-worker and browser release artifacts (the
 migration also registers `blotter_new_ftr` and `blotter_iso_ftr` in
 `assistant.prompt_pages`).
@@ -318,21 +318,21 @@ migration also registers `blotter_new_ftr` and `blotter_iso_ftr` in
   `/api/iso/nodes/save`). An earlier rendered gateway refuses bodies over 32 KiB
   with nginx's own 413.
 - **Upgrade rehearsal and recovery:** `python3 tools/check_iso_ftr.py --pg-bin
-  <PG_BIN>` verifies a populated `0523 -> 0524` upgrade, all 15 RLS-enforced
+  <PG_BIN>` verifies a populated `0526 -> 0527` upgrade, all 15 RLS-enforced
   tables, the 14/3/3 RPC privilege split and untouched D542 trade-ledger
   invariants on a disposable PostgreSQL cluster; `tools/run_preview.py
   --iso-ftr-check --browser-check` exercises live API, generic `RiskEngine`
   async worker parity, funding from certified DA LMPs, D375 historical cutoffs
-  and Chrome UI flows. Returning to a pre-0524 release requires restoring the
+  and Chrome UI flows. Returning to a pre-0527 release requires restoring the
   backup taken before the upgrade.
 
-### ISO FTR / CRR options, ARRs, bid staging and ISO credit (D560, migration 0525)
+### ISO FTR / CRR options, ARRs, bid staging and ISO credit (D567, migration 0533)
 
-Migration [0525_iso_ftr_options_arrs_bids_credit.sql](../db/migrations/0525_iso_ftr_options_arrs_bids_credit.sql)
-adds Slice 3 persistence and applies directly after `0524_iso_ftr_obligations.sql`
+Migration [0533_iso_ftr_options_arrs_bids_credit.sql](../db/migrations/0533_iso_ftr_options_arrs_bids_credit.sql)
+adds Slice 3 persistence and applies directly after `0527_iso_ftr_obligations.sql`
 with no intermediate stop and zero conversion or rewrite of existing trades,
 positions, market data, closes or retained results. Prerequisites: schema
-through `0524`, a verified pre-upgrade backup, and matching API, risk-worker and
+through `0527`, a verified pre-upgrade backup, and matching API, risk-worker and
 browser release artifacts.
 
 - **Affected interfaces:** adds 12 `openetrm_security_owner` append-only tables
@@ -352,14 +352,14 @@ browser release artifacts.
   Slice 1–2 ISO intake routes. An earlier rendered gateway refuses payloads over
   32 KiB with HTTP 413.
 - **Upgrade rehearsal and recovery:** `python3 tools/check_iso_ftr_slice3.py
-  --pg-bin <PG_BIN>` verifies a populated `0524 -> 0525` upgrade, all 12
+  --pg-bin <PG_BIN>` verifies a populated `0527 -> 0533` upgrade, all 12
   RLS-enforced tables, the 8/6 RPC privilege split and untouched D542
   trade-ledger invariants on a disposable PostgreSQL cluster;
   `tools/run_preview.py --iso-ftr-slice3-check --browser-check` exercises live
   API, Bachelier positive Gamma & durable worker parity, ERCOT §7.9.1.2 RN
   derating, atomic ARR self-schedule conversion & D375 replay, merit-order bid
   reconciliation, `Risk → Margin` ISO credit estimates and Chrome UI flows.
-  Returning to a pre-0525 release requires restoring the backup taken before the
+  Returning to a pre-0533 release requires restoring the backup taken before the
   upgrade.
 
 ## Page assistant

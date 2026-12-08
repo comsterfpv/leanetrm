@@ -13,10 +13,10 @@
 > `Instrument`/`Side` compositions (`IsoTransmissionRightInstrument`,
 > `IsoNodeCongestionSide`, `IsoPathCongestionSide`, `IsoFtrAcquisitionSide`) and generic
 > `RiskEngine` repricing are implemented in Slice 2
-> ([iso-ftr-obligations.md](iso-ftr-obligations.md), D559, pending PR #542), and FTR
+> ([iso-ftr-obligations.md](iso-ftr-obligations.md), D561, pending PR #542), and FTR
 > option (`IsoOptionSide` / Bachelier / ERCOT §7.9.1.2) and ARR (`IsoArrInstrument`,
 > `IsoArrSide`) compositions are implemented in Slice 3
-> ([iso-ftr-options-arrs-credit.md](iso-ftr-options-arrs-credit.md), D560, pending PR
+> ([iso-ftr-options-arrs-credit.md](iso-ftr-options-arrs-credit.md), D567, pending PR
 > on branch `iso-slice-3-options-arrs-credit`).
 > Persisted `binary64` / low-rank MC job receipts,
 > API/worker wiring to load persisted slabs into `FtrSoaEngine`, distributed sharding,
@@ -67,8 +67,8 @@ arithmetic.
 > `DeterministicBinary64` with zero `libm` calls (**merged on `master` via PR #537**);
 > deployment qualification remains separate. Exact-rational persisted FTR obligation `Side`
 > definitions are implemented in Slice 2 ([iso-ftr-obligations.md](iso-ftr-obligations.md),
-> D559, pending PR #542), and FTR option/ARR `Side` definitions are implemented in Slice 3
-> ([iso-ftr-options-arrs-credit.md](iso-ftr-options-arrs-credit.md), D560, pending PR on
+> D561, pending PR #542), and FTR option/ARR `Side` definitions are implemented in Slice 3
+> ([iso-ftr-options-arrs-credit.md](iso-ftr-options-arrs-credit.md), D567, pending PR on
 > branch `iso-slice-3-options-arrs-credit`). Persisted database/API job-receipt wiring for
 > `deterministic_binary64_v1`, binomial-tree `binary64` solvers, and arm64
 > cross-architecture CI verification remain planned.

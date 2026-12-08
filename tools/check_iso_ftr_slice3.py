@@ -1,4 +1,4 @@
-"""PostgreSQL 19 migration upgrade and live HTTP/Risk/Worker verification for Slice 3 ISO FTR options, ARRs, bids, and credit (D560)."""
+"""PostgreSQL 19 migration upgrade and live HTTP/Risk/Worker verification for Slice 3 ISO FTR options, ARRs, bids, and credit (D567)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from typing import Any
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
-MIGRATION = "0525_iso_ftr_options_arrs_bids_credit.sql"
+MIGRATION = "0533_iso_ftr_options_arrs_bids_credit.sql"
 
 OPERATIONAL_TABLES = (
     ("trading", "iso_ftr_option_sides"),
@@ -1348,7 +1348,7 @@ def run_checks(
 
 
 def run_upgrade_check() -> None:
-    """Verify live PostgreSQL 19 migration upgrade from 0524 -> 0525 on a populated database."""
+    """Verify live PostgreSQL 19 migration upgrade from 0527 -> 0533 on a populated database."""
     import check_trade_ledger
     from check_reference_editing import main as run_with_cluster
     from preview_fixture import fixture as baseline
@@ -1366,7 +1366,7 @@ def run_upgrade_check() -> None:
         retained["manifest"] = manifest
 
     def after(query: Callable[[str], str], _manifest: dict[str, Any]) -> None:
-        assert "manifest" in retained, "Migration 0525 before-hook did not execute"
+        assert "manifest" in retained, "Migration 0533 before-hook did not execute"
 
         # 1. All 12 Slice 3 operational tables enforce owner, FORCE RLS, private_storage, and immutable_record trigger
         for schema_name, table_name in OPERATIONAL_TABLES:
@@ -1425,11 +1425,11 @@ def run_upgrade_check() -> None:
                 f"{schema_name}.{func_name}: {row}"
             )
 
-        # 4. Verify D542 official trade-ledger boundary remains 100% intact after 0525
+        # 4. Verify D542 official trade-ledger boundary remains 100% intact after 0533
         check_trade_ledger.structure_checks(query)
 
         print(
-            "PASS ISO FTR Slice 3 upgrade 0524 -> 0525: 12 RLS/append-only tables, "
+            "PASS ISO FTR Slice 3 upgrade 0527 -> 0533: 12 RLS/append-only tables, "
             "8 runtime + 6 risk-worker functions, and D542 official trade-ledger boundary verified",
             flush=True,
         )

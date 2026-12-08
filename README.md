@@ -113,9 +113,9 @@ are included in the implemented inventory.
 
 - **Trade capture:** futures, listed American and European options on futures,
   financial gas and power swaps, factor swaps, PPAs, (on pending PR #542,
-  [D559](docs/iso-ftr-obligations.md)) ISO FTR/CRR/TCR/TCC obligations, and
+  [D561](docs/iso-ftr-obligations.md)) ISO FTR/CRR/TCR/TCC obligations, and
   (locally on branch `iso-slice-3-options-arrs-credit`,
-  [D560](docs/iso-ftr-options-arrs-credit.md)) capability-gated ISO FTR/CRR
+  [D567](docs/iso-ftr-options-arrs-credit.md)) capability-gated ISO FTR/CRR
   options and LSE Auction Revenue Rights (ARRs) with exact party references and
   retained history. **New trade** groups instruments by product family. From a supported
   position in the Blotter, review an amendment or run trade risk; futures and
@@ -512,7 +512,7 @@ statement reconciliation and financial-accounting work for each.
   (`per_mw_hour`, `per_mw_period`, `per_mw_calendar_day`), and two
   presentation-only workspaces (**Reference Data → ISO markets & nodes** and
   **Markets → ISO LMPs & auctions**). See [ISO market topology and LMPs](docs/iso-topology-and-lmp.md).
-- **ISO FTR / CRR / TCR / TCC obligations (D559, pending PR #542, branch `iso-slice-2-ftr-obligations`, migration `0524_iso_ftr_obligations.sql`, pending review and merge):**
+- **ISO FTR / CRR / TCR / TCC obligations (D561, pending PR #542, branch `iso-slice-2-ftr-obligations`, migration `0527_iso_ftr_obligations.sql`, pending review and merge):**
   D417/D516 `SidedInstrument`/`Side` obligation booking and atomic cross-book /
   cross-path Side deduplication (`IsoTransmissionRightInstrument`,
   `IsoNodeCongestionSide`, `IsoPathCongestionSide`, `IsoFtrAcquisitionSide`),
@@ -525,7 +525,7 @@ statement reconciliation and financial-accounting work for each.
   excess congestion / annual true-up distributions), and presentation-only
   Blotter, New trade, Award intake and Account funding workflows. See
   [ISO FTR / CRR / TCR / TCC obligations](docs/iso-ftr-obligations.md).
-- **ISO FTR / CRR options, ARRs, auction bid staging and ISO credit (D560, local branch `iso-slice-3-options-arrs-credit`, migration `0525_iso_ftr_options_arrs_bids_credit.sql`, stacked on pending PR #542):**
+- **ISO FTR / CRR options, ARRs, auction bid staging and ISO credit (D567, local branch `iso-slice-3-options-arrs-credit`, migration `0533_iso_ftr_options_arrs_bids_credit.sql`, stacked on pending PR #542):**
   capability-gated FTR/CRR options (`IsoPathCongestionOptionSide` +
   `IsoTransmissionRightInstrument.CreateOption`, refusing options in non-option
   ISOs such as NYISO/ISO-NE/SPP), deterministic 30-digit Bachelier normal
@@ -836,13 +836,13 @@ unit-basis-aware auction clearing marks are implemented in this revision
 FTR/CRR/TCR/TCC obligation booking, valuation, generic scenario risk,
 acquisition billing, award intake and participant-account operating-hour
 funding are implemented on pending PR #542 (branch `iso-slice-2-ftr-obligations`,
-D559, migration `0524`, pending review and merge; see
+D561, migration `0527`, pending review and merge; see
 [ISO FTR / CRR / TCR / TCC obligations](docs/iso-ftr-obligations.md)). Slice 3
 FTR/CRR options (Bachelier spread-option engine, option MTA, ERCOT Hub/LZ vs.
 §7.9.1.2 RN derating), LSE ARRs with atomic self-schedule conversion,
 pre-auction bid staging with merit-order reconciliation, and clean-room
 PJM/ERCOT credit assessment in **Risk → Margin** are implemented locally on
-branch `iso-slice-3-options-arrs-credit` (D560, migration `0525`, stacked on
+branch `iso-slice-3-options-arrs-credit` (D567, migration `0533`, stacked on
 pending PR #542; see
 [ISO FTR / CRR options, ARRs, auction bid staging, and ISO credit assessment](docs/iso-ftr-options-arrs-credit.md)).
 INC/DEC bids and ISO virtual supply/demand trades (Slice 4), ISO charge-code

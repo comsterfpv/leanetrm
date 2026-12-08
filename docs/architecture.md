@@ -62,8 +62,8 @@ ERCOT single SPP), unit-basis-aware auction clearing normalization, and two
 presentation-only screens (**ISO markets & nodes** and **ISO LMPs & auctions**);
 see [ISO market topology and LMPs](iso-topology-and-lmp.md).
 
-D559, implemented on pending PR #542 (branch `iso-slice-2-ftr-obligations`,
-migration `0524_iso_ftr_obligations.sql`, pending review, merge and deployment), implements
+D561, implemented on pending PR #542 (branch `iso-slice-2-ftr-obligations`,
+migration `0527_iso_ftr_obligations.sql`, pending review, merge and deployment), implements
 Slice 2: FTR/CRR/TCR/TCC obligation trades (`IsoTransmissionRightInstrument`
 composing reusable `IsoNodeCongestionSide` / `IsoPathCongestionSide` and
 `IsoFtrAcquisitionSide` under D417/D516), nodal/path-spread/mark-to-auction
@@ -75,8 +75,8 @@ certified DA hourly LMP actuals, and presentation-only Blotter, New trade,
 Award intake and Account funding workflows; see
 [ISO FTR / CRR / TCR / TCC obligations](iso-ftr-obligations.md).
 
-D560, implemented locally on branch `iso-slice-3-options-arrs-credit`
-(migration `0525_iso_ftr_options_arrs_bids_credit.sql`, stacked on pending PR
+D567, implemented locally on branch `iso-slice-3-options-arrs-credit`
+(migration `0533_iso_ftr_options_arrs_bids_credit.sql`, stacked on pending PR
 #542; pending review, merge and deployment), implements Slice 3:
 capability-gated FTR/CRR options (`IsoPathCongestionOptionSide` +
 `IsoTransmissionRightInstrument.CreateOption`) priced by a deterministic

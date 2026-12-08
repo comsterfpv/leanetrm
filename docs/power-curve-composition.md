@@ -11,7 +11,7 @@ unit-basis-aware auction clearing marks are implemented in this revision
 `power_data.prices` and PPA settlement unchanged. Slice 2 FTR/CRR/TCR/TCC
 obligation booking, nodal/path-spread/MTA valuation, generic scenario risk,
 award intake and participant-account operating-hour funding are implemented on
-pending PR #542 (branch `iso-slice-2-ftr-obligations`, D559, migration `0524`,
+pending PR #542 (branch `iso-slice-2-ftr-obligations`, D561, migration `0527`,
 pending review and merge; see [ISO FTR / CRR / TCR / TCC obligations](iso-ftr-obligations.md)).
 FTR/CRR options, ARRs, bid staging and ISO credit (Slice 3), INC/DEC bids and
 ISO virtual supply/demand (Slice 4), ISO charge-code settlement reconciliation

@@ -399,10 +399,10 @@ explicit. Planned delivery areas include:
   scale-safe `StdDev`, and SoA canonical reduction) are **merged on `master` via
   PR #537** (deployment qualification remains separate). Exact-rational persisted
   Slice 2 FTR obligation `Instrument`/`Side` booking/UI compositions are implemented
-  on pending PR #542 under D559, and Slice 3 FTR option (`IsoOptionSide` / Bachelier
+  on pending PR #542 under D561, and Slice 3 FTR option (`IsoOptionSide` / Bachelier
   / ERCOT §7.9.1.2) and ARR (`IsoArrInstrument`/`IsoArrSide`) compositions, bid
   staging, and ISO credit are implemented on pending PR branch
-  `iso-slice-3-options-arrs-credit` under D560. Persisted P48A/P48C job-receipt
+  `iso-slice-3-options-arrs-credit` under D567. Persisted P48A/P48C job-receipt
   storage/API wiring, API/worker wiring to load persisted slabs into `FtrSoaEngine`,
   reverse-mode AAD, distributed sharding, paged 20k+ curve UI tables, arm64
   cross-arch CI, and production qualification remain planned/pending.
@@ -4307,7 +4307,7 @@ A shared, backend-evaluated trade selection (books or portfolios or explicit
 trades, statuses and typed criteria) for the Blotter, risk and P&L runs, the
 assistant and the programmatic API is proposed and has no decision record yet.
 
-### North American ISO/RTO products and FTRs (D548, D559, D560)
+### North American ISO/RTO products and FTRs (D548, D561, D567)
 
 Owner-approved seven-slice architecture (PR #500, merged on `master`;
 [design specification](superpowers/specs/2026-12-05-ftr-and-iso-products-design.md))
@@ -4317,8 +4317,8 @@ executable PJM and ERCOT acceptance suites:
 | Slice | Scope | Status |
 | --- | --- | --- |
 | 1 | Sealed 7-ISO market contracts (`ref_data.iso_markets`), TOU class bindings (5 modes incl. ERCOT 3-way split), versioned pnode registry, exact-rational acyclic node remaps, multi-component LMP storage/spreads/subhourly aggregation, unit-basis-aware auction clearing normalization, and presentation screens (`ISO markets & nodes`, `ISO LMPs & auctions`) | Implemented in this revision (D548, migration `0505_iso_topology_and_lmp_components.sql`; [contract](iso-topology-and-lmp.md)); deployment qualification remains separate |
-| 2 | FTR / CRR / TCR / TCC Obligations (`IsoTransmissionRightInstrument` + reusable `IsoNodeCongestionSide` / `IsoPathCongestionSide` / `IsoFtrAcquisitionSide`, nodal/MTA/path-spread valuation, generic scenario risk & async worker, upfront/pro-rata billing & payment conservation, reviewed CSV/JSON award intake, native participant-account operating-hour funding from certified DA LMPs, and Blotter / New trade / Award intake / Account funding UI) | Implemented on pending PR #542 (branch `iso-slice-2-ftr-obligations`, D559, migration `0524_iso_ftr_obligations.sql`; [contract](iso-ftr-obligations.md)); pending review, merge and deployment |
-| 3 | FTR / CRR Options (capability-gated PJM/ERCOT, deterministic 30-digit Bachelier spread-option engine, option MTA, ERCOT Hub/LZ vs. §7.9.1.2 RN derating determinants, generic RiskEngine positive Gamma & async worker parity), LSE ARRs & atomic MW-conserving `arr.convert_to_ftr`, pre-auction bid staging & live merit-order reconciliation, and clean-room `IsoPjmFtrCredit` / `IsoErcotCrrCredit` in `Risk → Margin` | Implemented locally on branch `iso-slice-3-options-arrs-credit` (D560, migration `0525_iso_ftr_options_arrs_bids_credit.sql`, stacked on pending PR #542; [contract](iso-ftr-options-arrs-credit.md)); pending review, merge and deployment |
+| 2 | FTR / CRR / TCR / TCC Obligations (`IsoTransmissionRightInstrument` + reusable `IsoNodeCongestionSide` / `IsoPathCongestionSide` / `IsoFtrAcquisitionSide`, nodal/MTA/path-spread valuation, generic scenario risk & async worker, upfront/pro-rata billing & payment conservation, reviewed CSV/JSON award intake, native participant-account operating-hour funding from certified DA LMPs, and Blotter / New trade / Award intake / Account funding UI) | Implemented on pending PR #542 (branch `iso-slice-2-ftr-obligations`, D561, migration `0527_iso_ftr_obligations.sql`; [contract](iso-ftr-obligations.md)); pending review, merge and deployment |
+| 3 | FTR / CRR Options (capability-gated PJM/ERCOT, deterministic 30-digit Bachelier spread-option engine, option MTA, ERCOT Hub/LZ vs. §7.9.1.2 RN derating determinants, generic RiskEngine positive Gamma & async worker parity), LSE ARRs & atomic MW-conserving `arr.convert_to_ftr`, pre-auction bid staging & live merit-order reconciliation, and clean-room `IsoPjmFtrCredit` / `IsoErcotCrrCredit` in `Risk → Margin` | Implemented locally on branch `iso-slice-3-options-arrs-credit` (D567, migration `0533_iso_ftr_options_arrs_bids_credit.sql`, stacked on pending PR #542; [contract](iso-ftr-options-arrs-credit.md)); pending review, merge and deployment |
 | 4 | Virtuals and convergence bids (INCs, DECs, PJM UTC, ERCOT DAM PTP) | Not started |
 | 5 | ISO settlement statements, charge-code reconciliation, resettlements and disputes ([iso-settlement-charges.md](iso-settlement-charges.md)) | Not started |
 | 6 | ISO capacity (RPM, ICAP, FCM, PRA, RA; ERCOT energy-only refusal) and ancillary services | Not started |

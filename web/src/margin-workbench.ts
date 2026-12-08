@@ -104,7 +104,7 @@ const fallbackMethodLabels:Record<string,string>={
 };
 
 /**
- * Interactive Futures Margin & ISO FTR Credit Analytics workbench (Risk -> Margin, D532, D560).
+ * Interactive Futures Margin & ISO FTR Credit Analytics workbench (Risk -> Margin, D532, D567).
  * Presentation-only: all valuations, scenario PV shocks, SPAN risk arrays, BCBS-IOSCO schedules,
  * ISO FTR/CRR credit assessments and deterministic SHA-256 audit receipts are produced by the managed backend.
  */

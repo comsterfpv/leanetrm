@@ -1,6 +1,6 @@
 -- Slice 3: ISO FTR / CRR Options (including ERCOT §7.9.1.2 Resource-Node derating),
 -- Auction Revenue Rights (ARRs) with atomic self-schedule conversion to zero-cost FTR
--- obligations, pre-auction bid portfolio staging, and ISO credit analytics support (D560).
+-- obligations, pre-auction bid portfolio staging, and ISO credit analytics support (D567).
 -- Current consumers: IsoFtrSlice3Store, IsoFtrSlice3Positions, IsoFtrSlice3Portfolio,
 -- IsoFtrSlice3Blotter, IsoFtrSlice3Routes, MarginAnalyticsStore,
 -- web/src/ftr-obligation-view.ts, web/src/iso-ftr-ops-view.ts,

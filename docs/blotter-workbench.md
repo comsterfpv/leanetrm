@@ -136,13 +136,13 @@ The default arrangement, top to bottom:
 - The summary strip replaces the large tiles. It shows the same backend
   figures with the same rules (separate currencies, swap PV and futures P&L
   never added, pending/unavailable flagged with reason). On pending PR #542
-  ([D559](iso-ftr-obligations.md)), booked ISO FTR/CRR/TCR/TCC obligations appear
+  ([D561](iso-ftr-obligations.md)), booked ISO FTR/CRR/TCR/TCC obligations appear
   with the `FTR` badge, display their own exact currency total in the
   `ISO FTR/CRR PV` summary strip tile (never added to swap PV or futures P&L),
   open a docked FTR detail pane (`Target allocation PV`, `Acquisition cost PV`,
   `Net present value`, settled/unsettled hour counts, recorded payments and
   payment entry), and book from **New trade → Power → ISO FTR/CRR obligation**.
-  On branch `iso-slice-3-options-arrs-credit` ([D560](iso-ftr-options-arrs-credit.md)),
+  On branch `iso-slice-3-options-arrs-credit` ([D567](iso-ftr-options-arrs-credit.md)),
   booked FTR/CRR options appear with the `FTR OPT` badge and
   `ISO FTR/CRR option PV` strip tile (docked detail showing option settlement,
   valuation, volatility mode, ERCOT sink SP type and §7.9.1.2 derating

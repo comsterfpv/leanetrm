@@ -14235,15 +14235,15 @@ force-pushes, weakening checks and changing branch protections are excluded.
 Cloud follow-up reduces local waiting without changing the required CI gate.
 See [the operational contract](feature-evidence.md).
 
-## D559 — ISO FTR / CRR / TCR / TCC obligations (Slice 2)
+## D561 — ISO FTR / CRR / TCR / TCC obligations (Slice 2)
 
 Implemented on pending PR #542 (branch `iso-slice-2-ftr-obligations`, migration
-`0524_iso_ftr_obligations.sql`, pending review, merge and deployment). Implements
+`0527_iso_ftr_obligations.sql`, pending review, merge and deployment). Implements
 Slice 2 of the seven-slice
 [FTR and ISO products design](superpowers/specs/2026-12-05-ftr-and-iso-products-design.md)
 on top of merged Slice 1 ([ISO market topology and LMPs](iso-topology-and-lmp.md),
 D548, PR #531). See [ISO FTR / CRR / TCR / TCC obligations](iso-ftr-obligations.md)
-and the [pilot operations upgrade record](hosted-pilot.md#iso-ftr--crr--tcr--tcc-obligations-d559-migration-0524-pending-pr-542).
+and the [pilot operations upgrade record](hosted-pilot.md#iso-ftr--crr--tcr--tcc-obligations-d561-migration-0527-pending-pr-542).
 
 Decision.
 - **Mandatory `Instrument`/`Side` composition (D417) and unit/Side reuse (D516).**
@@ -14289,7 +14289,7 @@ Decision.
   CSV/JSON auction award intake enforces a 1 MB raw UTF-8 cap, closed 14-column
   schema, SHA-256 verification, atomic reviewed booking under a parent D238
   receipt (`book_staged_awards`), and 4 MiB gateway/API body limits.
-- **Security, D238, D375, and D542.** Migration `0524_iso_ftr_obligations.sql`
+- **Security, D238, D375, and D542.** Migration `0527_iso_ftr_obligations.sql`
   adds 15 immutable `openetrm_security_owner` tables with `ENABLE`+`FORCE ROW
   LEVEL SECURITY` (`private_storage`), 14 runtime-only `SECURITY DEFINER` RPCs
   (explicitly denied to `PUBLIC` and `openetrm_risk_worker`), 3 risk-worker-admitted
@@ -14304,8 +14304,8 @@ Decision.
   `viewer` receives `403`. `trading_ledger.trades` (`D542`) remains untouched.
   `blotter_new_ftr` and `blotter_iso_ftr` are registered in `assistant.prompt_pages`
   and `PageReports.NotSupported` without AI tools or write grants.
-- **Upgrade path (D541).** Migration `0524_iso_ftr_obligations.sql` upgrades
-  directly from `0523` with no conversion of existing trades, positions, cash or
+- **Upgrade path (D541).** Migration `0527_iso_ftr_obligations.sql` upgrades
+  directly from `0526` with no conversion of existing trades, positions, cash or
   valuations; verified on a populated disposable PostgreSQL 19 cluster via
   `tools/check_iso_ftr.py` including D542 official trade-ledger boundary checks.
 
@@ -14322,17 +14322,17 @@ Slice 5; capacity and ancillary services remain Slice 6; DA/RT physical schedule
 and IBTs remain Slice 7; downstream bilateral secondary-entitlement invoicing,
 live ISO portal scraping and AI assistant FTR tools remain future work.
 
-## D560 — ISO FTR / CRR options, ARRs, auction bid staging, and ISO credit assessment (Slice 3)
+## D567 — ISO FTR / CRR options, ARRs, auction bid staging, and ISO credit assessment (Slice 3)
 
 Implemented locally on branch `iso-slice-3-options-arrs-credit` (migration
-`0525_iso_ftr_options_arrs_bids_credit.sql`, stacked on Slice 2 pending PR #542 /
-D559; pending review, merge and deployment). Implements Slice 3 of the
+`0533_iso_ftr_options_arrs_bids_credit.sql`, stacked on Slice 2 pending PR #542 /
+D561; pending review, merge and deployment). Implements Slice 3 of the
 seven-slice
 [FTR and ISO products design](superpowers/specs/2026-12-05-ftr-and-iso-products-design.md)
 on top of merged Slice 1 ([ISO market topology and LMPs](iso-topology-and-lmp.md),
 D548) and Slice 2 ([ISO FTR / CRR / TCR / TCC obligations](iso-ftr-obligations.md),
-D559). See [ISO FTR / CRR options, ARRs, auction bid staging, and ISO credit assessment](iso-ftr-options-arrs-credit.md)
-and the [pilot operations upgrade record](hosted-pilot.md#iso-ftr--crr-options-arrs-bid-staging-and-iso-credit-d560-migration-0525).
+D561). See [ISO FTR / CRR options, ARRs, auction bid staging, and ISO credit assessment](iso-ftr-options-arrs-credit.md)
+and the [pilot operations upgrade record](hosted-pilot.md#iso-ftr--crr-options-arrs-bid-staging-and-iso-credit-d567-migration-0533).
 
 Decision.
 - **Deterministic Bachelier normal spread-option pricing and D417/D516 option composition.**
@@ -14388,7 +14388,7 @@ Decision.
   `MarginResultKind.InternalEstimate` (`isOfficialClearingStatement = false`) with
   deterministic SHA-256 input/output digests via both `POST /api/margin/evaluate`
   and `POST /api/iso/ftr/credit/evaluate`.
-- **Security, D238, D375, and D542.** Migration `0525_iso_ftr_options_arrs_bids_credit.sql`
+- **Security, D238, D375, and D542.** Migration `0533_iso_ftr_options_arrs_bids_credit.sql`
   adds 12 immutable `openetrm_security_owner` tables with `ENABLE`+`FORCE ROW
   LEVEL SECURITY` (`private_storage`, `owner_access`, `immutable_record`), 8
   runtime-only `SECURITY DEFINER` RPCs (revoked from `PUBLIC` and
@@ -14398,8 +14398,8 @@ Decision.
   contexts isolate post-cutoff conversions, bids, and determinants and refuse
   writes. `deploy/nginx.conf.template` and `Program.cs` enforce a 4 MiB body cap
   on `/api/iso/ftr/bids/save` and `/api/iso/ftr/options/determinants/record`.
-- **Upgrade path (D541).** Migration `0525_iso_ftr_options_arrs_bids_credit.sql`
-  upgrades directly from `0524` with zero conversion of pre-existing business
+- **Upgrade path (D541).** Migration `0533_iso_ftr_options_arrs_bids_credit.sql`
+  upgrades directly from `0527` with zero conversion of pre-existing business
   data; verified on a populated disposable PostgreSQL 19 cluster via
   `tools/check_iso_ftr_slice3.py` including D542 official trade-ledger checks.
 
