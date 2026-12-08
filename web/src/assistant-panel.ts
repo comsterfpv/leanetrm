@@ -61,7 +61,7 @@ export function setupAssistant(options:PanelOptions){
   let source:EventSource|undefined,streamLast=0,live:EventSource|undefined,reopened=false,opened=false,unread=false,working=false,askable=false,lookedAt='';
   let note:{text:string;resume:boolean;reload:boolean}|undefined,consent:UsableAgent|undefined,error='',moving=Promise.resolve();
   // An identity change ends everything this panel started; a conversation change ends what started for the one it left.
-  let identity=0,conversationGeneration=0;
+  let identity=0,conversationGeneration=0,agentsGeneration=0;
   const stepsOpen=new Set<string>(),items=new Map<string,HTMLLIElement>();
   const stored=(kind:'agent'|'panel'|'ask')=>`openetrm.assistant.${kind}.${options.identity()}`;
   const latest=()=>views.at(-1);
@@ -141,18 +141,19 @@ export function setupAssistant(options:PanelOptions){
 
   // The usable versions and their vendors; the launcher shows only with one to choose.
   async function readAgents(){
-    const started=identity;
+    const started=identity,request=++agentsGeneration;
     try{
       const read=await options.api<{agents:UsableAgent[];vendors:Vendor[]}>('assistant/agents');
-      if(started!==identity)return;
+      if(started!==identity||request!==agentsGeneration)return;
       for(const agent of read.agents)agentChoice(agent,read.vendors);
       const keep=`${picker.value}`;agents=read.agents;vendors=read.vendors;agentsError='';
+      if(consent&&!agents.some(a=>a.id===consent!.id&&a.version===consent!.version))consent=undefined;
       let saved:string|null=null;try{saved=localStorage.getItem(stored('agent'));}catch{/* Nothing is preselected. */}
       const listed=agents.find(a=>`${a.id}:${a.version}`===keep);
       renderPicker(listed??(conversation?conversationChoice(agents,conversation.agentId,conversation.version):preselect(agents,saved)));
     }catch(caught){
-      if(started!==identity)return;
-      agents=[];agentsError=message(caught,'The agents you may use could not be read.');renderPicker(undefined);
+      if(started!==identity||request!==agentsGeneration)return;
+      agents=[];consent=undefined;agentsError=message(caught,'The agents you may use could not be read.');renderPicker(undefined);
     }
     sync();
   }
@@ -397,7 +398,10 @@ export function setupAssistant(options:PanelOptions){
       const code=(caught as {code?:string}).code;
       asking.failed(code,previouslyUncertain);keep();
       if(code==='grant_required'&&agent)consent=agent;
-      else{refuse(caught,'Your question could not be sent.');if(asking.command)error=unconfirmedAsk;}
+      else{
+        if(code==='agent_not_allowed'||code==='agent_retired'){consent=undefined;void readAgents();}
+        refuse(caught,'Your question could not be sent.');if(asking.command)error=unconfirmedAsk;
+      }
     }finally{if(started===identity){working=false;sync();}}
   }
   // An admitted ask is followed live: in the conversation shown, or in any other, a new one or the one a kept ask named,
@@ -433,7 +437,9 @@ export function setupAssistant(options:PanelOptions){
       if(started===identity&&shown===conversationGeneration){working=false;await ask(false);}
     }catch(caught){
       if(started!==identity)return;
-      granting.failed((caught as {code?:string}).code,previouslyUncertain);
+      const code=(caught as {code?:string}).code;
+      granting.failed(code,previouslyUncertain);
+      if(code==='agent_not_allowed'||code==='agent_retired'){consent=undefined;void readAgents();}
       refuse(caught,'The agent could not be allowed.');
       if(granting.command)error='We could not confirm the grant. Allow sends the same grant again.';
     }finally{if(started===identity){working=false;sync();}}
@@ -585,7 +591,7 @@ export function setupAssistant(options:PanelOptions){
     const agent=chosen();
     try{if(agent)localStorage.setItem(stored('agent'),JSON.stringify({agentId:agent.id,version:agent.version}));else localStorage.removeItem(stored('agent'));}
     catch{/* The choice holds for this visit. */}
-    consent=undefined;
+    consent=undefined;if(error&&!asking.command)error='';
     if(conversation&&agent&&agent.id!==conversation.agentId)startOver();else sync();
   };
   question.addEventListener('input',()=>{if(error&&!asking.command)error='';sync();});
@@ -606,6 +612,8 @@ export function setupAssistant(options:PanelOptions){
   get('assistant-reload').onclick=()=>location.reload();
 
   return {sync,working:()=>working,
+    /** Refreshes the usable agent list when an administrator saves, publishes, or retires an agent. */
+    refreshAgents(){if(options.available())void readAgents();},
     /** Opens the panel with `text` in the composer to start from, unless it already holds a question. */
     draft(text:string){
       if(!available())return;
@@ -615,7 +623,7 @@ export function setupAssistant(options:PanelOptions){
     },
     // An identity starts with nothing of the last one: its own agents, and the conversation and open panel this tab kept.
     reset(){
-      identity++;conversationGeneration++;walkthrough.clear();closeStream();presenting=undefined;actions.reset();
+      identity++;conversationGeneration++;agentsGeneration++;walkthrough.clear();closeStream();presenting=undefined;actions.reset();
       suppressed.clear();presented.clear();progress.clear();resumeReports.clear();takenOver.clear();
       agents=[];vendors=[];agentsError='';conversation=undefined;views=[];notices=new Map();askedHere=new Set();history.clear();stepsOpen.clear();
       granting.clear();consent=undefined;note=undefined;error='';unread=false;working=false;moving=Promise.resolve();live=undefined;

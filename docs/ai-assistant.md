@@ -1165,8 +1165,11 @@ credential entries read only "key replaced".
   Only enabled, qualified, priced models on enabled, qualified providers are offered;
   a save names the exact model version shown and fails with the §7.1 model and
   provider codes. Each save is a draft; Publish, with the expected version, publishes
-  the newest. An agent whose model version is no longer current shows "Model changed"
-  until a new version is published. Retire is permanent.
+  the newest. Copy agent creates a new agent under an explicitly entered name and
+  fills its draft form from the source agent's newest saved version (active or
+  retired) for review before saving and publishing. An agent whose model version is no
+  longer current shows "Model changed" until a new version is published. Retire is
+  permanent.
 
 ## 10. Assistant panel and cards
 
@@ -1187,8 +1190,10 @@ credential entries read only "key replaced".
 - **Header:** agent picker with provider, model, version and a Draft label; History;
   new conversation; close. The picker lists usable agents and preselects the last
   explicit choice (D45) only while it is listed, otherwise "Choose an agent" with the
-  composer disabled. A conversation is locked to its agent; another choice starts a
-  new conversation.
+  composer disabled. Saving, publishing or retiring an agent in Administration › AI,
+  or receiving `agent_not_allowed` or `agent_retired` from a turn or grant request,
+  refreshes the picker's usable agent list and clears any stale consent banner. A
+  conversation is locked to its agent; another choice starts a new conversation.
 - **Looking at:** the page, selection, the Blotter's layout where it reports one (D271)
   and context the next question will pin, or that the page is not supported. The ask
   sends exactly this.

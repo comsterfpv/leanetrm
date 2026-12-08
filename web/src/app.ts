@@ -1559,7 +1559,7 @@ const assistantPolicy=setupOperatingPolicy($('assistant-policy-page'),'assistant
 const issueReportPolicy=setupIssueReportPolicy($('issue-report-policy-page'),{api,act,zone:()=>prefs.timeZone,identity:()=>administrationScope+':'+currentProfile,can:()=>can('ManageIssueReporting'),busy:()=>busy});
 // Report an issue is reachable from every page, so it is a dialog and not a page of its own.
 const issueReports=setupIssueReports($('issue-report-dialog') as HTMLDialogElement,$('issue-report-open') as HTMLButtonElement,{api,identity:()=>administrationScope+':'+currentProfile,can:()=>issueTrackerConnected&&can('SubmitIssueReports')});
-const aiSettings=setupAiSettings({api,act,busy:()=>busy,zone:()=>prefs.timeZone,identity:()=>administrationScope+':'+currentProfile,tabs:()=>aiTabs(permissions)});
+const aiSettings=setupAiSettings({api,act,busy:()=>busy,zone:()=>prefs.timeZone,identity:()=>administrationScope+':'+currentProfile,tabs:()=>aiTabs(permissions),onAgentsChanged:()=>assistant.refreshAgents()});
 // Curve definitions preview at the header's selected close.
 const curveDefinitions=setupCurveDefinitionEditor(api,act,()=>{if(contextDirty)throw Error('Apply the changed market context first.');return select('snapshot').value;},
   ()=>prefs.timeZone,()=>busy,()=>contextDirty?'Apply the changed market context first.':historicalContext()?'Historical view is read-only. Return to current knowledge to edit.':null);

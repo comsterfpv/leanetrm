@@ -268,6 +268,7 @@ test('the panel says why an ask, a grant or a read was refused in plain words, a
   assert.equal(panelMessage('session_ended'),'Your session changed. Reload the page to continue.');
   assert.equal(panelMessage('access_changed'),'This agent no longer has the access an earlier answer in this conversation used, so it cannot continue it. '
     +'Start a new conversation, or ask an administrator to restore the agent\'s access.');
+  assert.equal(panelMessage('agent_not_allowed'),'This agent version is no longer available to you. A newer version may have been published, or your roles may not be allowed for it. Choose an available agent.');
   assert.equal(panelMessage('some_page_code'),undefined);
   assert.equal(panelMessage(undefined),undefined);
 });
