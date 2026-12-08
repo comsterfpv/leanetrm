@@ -44,6 +44,8 @@ public sealed record SurfaceExpiry(DateTimeOffset ExpiryAt, string UnderlyingCod
     public LatticeDecimal? YearFraction { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public LatticeDecimal? DiscountToExpiry { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public LatticeDecimal? AtTheMoneyVolatility { get; init; }
     public string? TimeLabel { get; init; }
     public ImmutableArray<SurfaceAxisNode> Nodes { get; init; } = [];
 }
@@ -69,6 +71,8 @@ public sealed record VolSurfaceResult(string ModelId, ImmutableArray<ExactDecima
     public SurfaceProjection? Projection { get; init; }
     public SurfaceDefinitionRef? SurfaceDefinition { get; init; }
     public SurfaceShockDefaultRef? ShockDefault { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SurfaceArbitrageReport? Arbitrage { get; init; }
 }
 
 public static class VolSurfaces
@@ -76,7 +80,8 @@ public static class VolSurfaces
     // Each strike contributes at most one fit point: the out-of-the-money right
     // (put below the futures price, call at or above it), and only when it solved.
     // An in-the-money series never stands in for a failed out-of-the-money one.
-    public static VolSurfaceResult Build(IVolModel model, ImmutableArray<SurfaceExpiryInput> expiries, ImmutableArray<SurfaceSeries> series, ExactDecimal strikeInterval)
+    public static VolSurfaceResult Build(IVolModel model, ImmutableArray<SurfaceExpiryInput> expiries, ImmutableArray<SurfaceSeries> series,
+        ExactDecimal strikeInterval, string? solverPolicy = null, string? arbitragePolicy = null)
     {
         if (strikeInterval.CompareTo(ExactDecimal.Parse("0")) <= 0)
             throw new MarketDataException("vol_surface_input", "The strike interval must be positive.");
@@ -98,7 +103,14 @@ public static class VolSurfaces
         }
         var live = builtExpiries.Where(e => e.Status != Expired).Select(e => e.ExpiryAt).ToHashSet();
         var axis = series.Where(s => live.Contains(s.ExpiryAt)).Select(s => s.Strike).Distinct().Order().ToImmutableArray();
-        return new VolSurfaceResult(model.Id, axis, [.. builtExpiries], [.. results]);
+        var result = new VolSurfaceResult(model.Id, axis, [.. builtExpiries], [.. results]);
+        if (arbitragePolicy is not null)
+        {
+            if (solverPolicy is null)
+                throw new MarketDataException("vol_surface_solver_policy", "Running volatility surface arbitrage checks requires an explicit option solver policy.");
+            result = result with { Arbitrage = VolSurfaceArbitrage.Check(result, model, solverPolicy, arbitragePolicy) };
+        }
+        return result;
     }
 
     private const string Expired = "option_expired";
@@ -115,24 +127,25 @@ public static class VolSurfaces
         ExactDecimal? atTheMoney = members.Count == 0 ? null : members.Select(m => m.Strike).Distinct().OrderBy(Distance).ThenByDescending(strike => strike).First();
         var moneyness = members.ToDictionary(m => m, m => (LatticeDecimal.From(m.Strike) / futures).Ln());
         var fitSeries = members.Where(m => m.MarketVolatility is not null && m.Right == OtmRight(m.Strike, futures)).ToList();
-        var fit = model.Fit([.. fitSeries.Select(m => new SmilePoint(moneyness[m], m.MarketVolatility!.Value))]);
+        var fit = model.Fit([.. fitSeries.Select(m => new SmilePoint(moneyness[m], m.MarketVolatility!.Value))], input.YearFraction);
 
         if (fit is not FittedSmile fitted)
             return (Gap(input, ((SmileGap)fit).Code, atTheMoney), [.. members.Select(m => new SurfaceSeriesResult(m, moneyness[m], null, null, false, InTheMoney(m)))]);
 
         var results = members.Select(m =>
         {
-            var fittedVol = m.MarketVolatility is null ? (LatticeDecimal?)null : model.Evaluate(fitted.Parameters, moneyness[m]);
+            var fittedVol = m.MarketVolatility is null ? (LatticeDecimal?)null : model.Evaluate(fitted.Parameters, moneyness[m], input.YearFraction);
             return new SurfaceSeriesResult(m, moneyness[m], fittedVol, m.MarketVolatility - fittedVol, fitSeries.Contains(m), InTheMoney(m));
         }).ToList();
         var grid = GridStrikes(fitSeries.Select(m => m.Strike).Order().ToList(), strikeInterval)
             .Select(strike =>
             {
                 var k = (LatticeDecimal.From(strike) / futures).Ln();
-                return new SurfaceGridPoint(strike, k, model.Evaluate(fitted.Parameters, k));
+                return new SurfaceGridPoint(strike, k, model.Evaluate(fitted.Parameters, k, input.YearFraction));
             }).ToImmutableArray();
+        var atmVolatility = model.RequiresYearFraction ? model.AtTheMoneyVolatility(fitted.Parameters, input.YearFraction) : (LatticeDecimal?)null;
         var expiry = new SurfaceExpiry(input.ExpiryAt, input.UnderlyingCode, futures, "fitted", fitted.Parameters, fitted.Points, fitted.RmsResidual, fitted.MaxAbsResidual, grid,
-            atTheMoney) { DaysToExpiry = input.DaysToExpiry, YearFraction = input.YearFraction, DiscountToExpiry = input.DiscountToExpiry };
+            atTheMoney) { DaysToExpiry = input.DaysToExpiry, YearFraction = input.YearFraction, DiscountToExpiry = input.DiscountToExpiry, AtTheMoneyVolatility = atmVolatility };
         return (expiry, results);
     }
 

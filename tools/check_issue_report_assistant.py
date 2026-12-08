@@ -58,11 +58,11 @@ def run_checks(
 
     # 1. Existing reviewed proposal workflow for public_repository.
     policy(0, 'review_required', 'public_repository', 15)
-    _, results, _ = ask([('discover_page_operations', {'page': 'issue_reports', 'operation': None})], operational=True)
+    _, results, _ = ask([("discover_page_operations", {"page": "issue_reports", "panelId": None, "operation": None})], operational=True)
     found = {operation['id']: operation for operation in results[0]['operations']}
     check('issue reports are discoverable from any page as one read and one command that needs the person\'s approval',
           list(found) == [READ, SUBMIT] and found[READ]['effect'] == 'read_or_preview' and found[SUBMIT]['effect'] == 'requires_user_approval')
-    _, results, _ = ask([('discover_page_operations', {'page': 'issue_reports', 'operation': SUBMIT})], operational=True)
+    _, results, _ = ask([("discover_page_operations", {"page": "issue_reports", "panelId": None, "operation": SUBMIT})], operational=True)
     contract = results[0]['operations'][0]['input']['body']
     check('the command\'s contract is the ordinary request: a kind, a title and a body, and no repository',
           contract['contract'] == 'SubmitIssueReportRequest' and sorted(contract['properties']) == ['body', 'kind', 'operationId', 'title'] and contract['additionalProperties'] is False)
@@ -214,7 +214,7 @@ def run_checks(
         'operationId': str(uuid4()), 'conversationId': None,
         'agentId': upgraded_v2['id'], 'version': upgraded_v2['publishedVersion'],
         'question': 'File a synthetic bug.',
-        'pageReport': {'page': 'users_access', 'selection': {}},
+        "pageReport": {"panels": [{"panelId": "main", "kind": "users_access", "selection": {}}], "focusedPanelId": "main"},
         'knowledge': {'mode': 'current', 'contextId': None, 'frameId': None},
     }, expected=403)
     check('adding submit_issue_report to a new agent version never widens an existing grant',

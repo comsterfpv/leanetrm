@@ -20,9 +20,11 @@ def rejected(work, code):
 
 
 def checks(query, manifest):
-    for page in ('facility_definitions','facility_activity'):
-        assert query(f"SELECT assistant.is_prompt_page('{page}');") == 't', 'Facility page identity must use the closed native prompt catalog: ' + page
-    assert query("SELECT assistant.is_prompt_page('synthetic_uninstalled_facility_page');") == 'f'
+    for page in ("facility_definitions", "facility_activity"):
+        assert (
+            query(f"SELECT EXISTS (SELECT 1 FROM assistant.prompt_panel_scopes WHERE panel_kind='{page}');") == "t"
+        ), "Facility page identity must use the closed native prompt catalog: " + page
+    assert query("SELECT EXISTS (SELECT 1 FROM assistant.prompt_panel_scopes WHERE panel_kind='synthetic_uninstalled_facility_page');") == "f"
     fixture = StorageFacilityFixture(query, manifest)
     catalog, point, at = fixture.catalog, fixture.point, fixture.at
     facility, port = str(uuid4()), str(uuid4())

@@ -397,11 +397,11 @@ public static class SyntheticScenarioMarginDemo
             (KnownAt: OriginalCutoffUtc, Settlement: new CapturedSettlementPrice(
                 provider, exchange, productCode, contractCode, "2040-12", ExecutionInstrumentKind.Future, null, null,
                 BusinessDate, MarketCutUtc, ObservationRole.DailySettlement, PublicationState.Final, 1,
-                ExactDecimal.Parse(originalPrice), "XTS", "UNIT", null, null, origDocSha)),
+                ExactDecimal.Parse(originalPrice), "XTS", "UNIT", ExactDecimal.Parse("1"), null, null, origDocSha)),
             (KnownAt: CorrectedCutoffUtc, Settlement: new CapturedSettlementPrice(
                 provider, exchange, productCode, contractCode, "2040-12", ExecutionInstrumentKind.Future, null, null,
                 BusinessDate, MarketCutUtc, ObservationRole.DailySettlement, PublicationState.Final, 2,
-                ExactDecimal.Parse(correctedPrice), "XTS", "UNIT", null, null, corrDocSha)));
+                ExactDecimal.Parse(correctedPrice), "XTS", "UNIT", ExactDecimal.Parse("1"), null, null, corrDocSha)));
 
         var visible = history.Where(h => h.KnownAt <= knowledgeCutoffUtc).OrderByDescending(h => h.KnownAt).ToArray();
         if (visible.Length == 0)

@@ -72,8 +72,19 @@ def run_checks(url, query, psql, manifest, temporary, environment, dotnet, admin
         'admit_issue_report_dispatch,admit_issue_report_resend,complete_issue_report,issue_report_status,admit_issue_report_lookup,abandon_issue_report,'
         'request_agent_issue_report,complete_agent_issue_report,workspace_issue_reports,admit_issue_report_publish,complete_workspace_issue_report,'
         'workspace_issue_report_status,admit_workspace_issue_report_lookup,admit_workspace_issue_report_resend,abandon_workspace_issue_report').split(','))
-    private_definers = {'ask_turn_core','pin_page_prompt','pin_market_turn','start_turn_without_page_prompt','start_turn_with_page_prompt',
-        'open_test_without_prompt','pin_installation_instructions','pin_page_settings','start_turn_without_page_settings','pin_operating_limits','turn_operating_limits','pin_agent_operating_policy','pin_grant_operating_policy'}
+    private_definers = {
+        "ask_turn_core",
+        "pin_market_turn",
+        "start_turn_without_page_prompt",
+        "open_test_without_prompt",
+        "guard_scope_version",
+        "pin_installation_instructions",
+        "pin_page_settings",
+        "pin_operating_limits",
+        "turn_operating_limits",
+        "pin_agent_operating_policy",
+        "pin_grant_operating_policy",
+    }
     check('runtime execution is limited to the named application operations and excludes private pin/trigger helpers',
           set(query(f"{functions} AND prosecdef;").split(',')) == public_operations | private_definers
           and set(query(f"{functions} AND has_function_privilege('preview_runtime',oid,'EXECUTE');").split(',')) == public_operations)

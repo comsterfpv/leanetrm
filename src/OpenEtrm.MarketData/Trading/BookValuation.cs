@@ -24,6 +24,10 @@ public sealed record ValuationSetup(ValuationMeasure Measure,
     public ImmutableDictionary<MeasureBinding,FuturesOptionCashValueBinding> CashOptionValueBindings{get;init;}=ImmutableDictionary<MeasureBinding,FuturesOptionCashValueBinding>.Empty;
     [System.Text.Json.Serialization.JsonIgnore]
     public ImmutableDictionary<MeasureBinding,ISideDiscounting> BindingDiscounting{get;init;}=ImmutableDictionary<MeasureBinding,ISideDiscounting>.Empty;
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Fx.FxValuationBinding? FxBinding{get;init;}
+    [System.Text.Json.Serialization.JsonIgnore]
+    public ImmutableDictionary<Guid,Fx.FxValuationBinding> InstrumentFxBindings{get;init;}=ImmutableDictionary<Guid,Fx.FxValuationBinding>.Empty;
     // A lifecycle component keeps one held consumer from a source portfolio;
     // unrelated instruments and bindings cannot travel into its ordinary PV.
     internal ValuationSetup ForPositions(ImmutableArray<RiskPosition> positions)
@@ -38,7 +42,7 @@ public sealed record ValuationSetup(ValuationMeasure Measure,
     }
     private ValuationSetup ForInputs(HashSet<Guid> instruments,HashSet<MeasureBinding> bindings)
     {
-        if(FuturesBindings is null||InstrumentDiscounting is null||OperatingQuantities is null||OptionBindings is null||BindingStates is null||AccountingFacts is null||FuturesValueBindings is null||PhysicalOptionValueBindings is null||CashOptionValueBindings is null||BindingDiscounting is null)
+        if(FuturesBindings is null||InstrumentDiscounting is null||OperatingQuantities is null||OptionBindings is null||BindingStates is null||AccountingFacts is null||FuturesValueBindings is null||PhysicalOptionValueBindings is null||CashOptionValueBindings is null||BindingDiscounting is null||InstrumentFxBindings is null)
             throw new MarketDataException("valuation_context","Retain complete explicit valuation inputs.");
         return this with{FuturesBindings=FuturesBindings.Where(p=>instruments.Contains(p.Key)).ToImmutableDictionary(),
             InstrumentDiscounting=InstrumentDiscounting.Where(p=>instruments.Contains(p.Key)).ToImmutableDictionary(),
@@ -49,7 +53,8 @@ public sealed record ValuationSetup(ValuationMeasure Measure,
             CashOptionValueBindings=CashOptionValueBindings.Where(p=>bindings.Contains(p.Key)).ToImmutableDictionary(),
             BindingDiscounting=BindingDiscounting.Where(p=>bindings.Contains(p.Key)).ToImmutableDictionary(),
             BindingStates=BindingStates.Where(p=>bindings.Contains(p.Key)).ToImmutableDictionary(),
-            AccountingFacts=AccountingFacts.Where(p=>bindings.Contains(p.Key)).ToImmutableDictionary()};
+            AccountingFacts=AccountingFacts.Where(p=>bindings.Contains(p.Key)).ToImmutableDictionary(),
+            InstrumentFxBindings=InstrumentFxBindings.Where(p=>instruments.Contains(p.Key)).ToImmutableDictionary()};
     }
 }
 
@@ -90,7 +95,8 @@ internal sealed class SideValuationContexts
         }
     }
     private sealed record SharedEntry(SideValuation Value,ImmutableArray<CurveRequest> PriceDependencies,
-        ImmutableArray<VolatilityInput> VolatilityDependencies,ImmutableArray<DiscountInput> DiscountInputs,ValuationTimeDependency TimeDependency);
+        ImmutableArray<VolatilityInput> VolatilityDependencies,ImmutableArray<DiscountInput> DiscountInputs,
+        ImmutableArray<Fx.FxRateInput> FxInputs,ValuationTimeDependency TimeDependency);
     private readonly Dictionary<Key,SideValuationContext> contexts=new(new Keys());
     private readonly Dictionary<SharedKey,SharedEntry> sharedSides=new(new SharedKeys());
     internal int Calculations=>contexts.Values.Sum(c=>c.EvaluatedSides);
@@ -110,6 +116,7 @@ internal sealed class SideValuationContexts
             caller.ArePermitted(entry.PriceDependencies)&&
             entry.TimeDependency==declaration.Time&&
             (entry.VolatilityDependencies.IsEmpty||entry.VolatilityDependencies.All(v=>declaration.Volatility.Contains(v)))&&
+            (entry.FxInputs.IsEmpty||entry.FxInputs.All(f=>declaration.FxInputs.Contains(f)))&&
             (entry.DiscountInputs.IsEmpty||entry.DiscountInputs.All(d=>declaration.DiscountInputs.Any(o=>o.Payment==d.Payment&&ReferenceEquals(o.Provider,d.Provider)&&d.SameSource(o)))))
         {
             value=entry.Value;
@@ -121,9 +128,12 @@ internal sealed class SideValuationContexts
     internal void RecordShared(SideValuationContext caller,Side side,DefinitionIdentity economics,UnitPricingContract declaration,SideValuation value)
     {
         var key=MakeKey(caller,side,economics);
-        var vol=side is FixedSide or FloatingSide?ImmutableArray<VolatilityInput>.Empty:declaration.Volatility;
-        var discounts=side is FixedSide or FloatingSide?ImmutableArray<DiscountInput>.Empty:declaration.DiscountInputs;
-        sharedSides.TryAdd(key,new(value,side.DependenciesAt(caller.Snapshot),vol,discounts,declaration.Time));
+        var vol=side is FixedSide or FloatingSide or CurrencyCashSide?ImmutableArray<VolatilityInput>.Empty:declaration.Volatility;
+        var discounts=side is FixedSide or FloatingSide?ImmutableArray<DiscountInput>.Empty
+            :side is CurrencyCashSide cashSide?(cashSide.NativeDiscounted?[..declaration.DiscountInputs.Where(d=>d.Payment==cashSide.Payment)]:ImmutableArray<DiscountInput>.Empty)
+            :declaration.DiscountInputs;
+        var fxInputs=side is FixedSide or FloatingSide or CurrencyCashSide?ImmutableArray<Fx.FxRateInput>.Empty:declaration.FxInputs;
+        sharedSides.TryAdd(key,new(value,side.DependenciesAt(caller.Snapshot),vol,discounts,fxInputs,declaration.Time));
     }
     internal bool TryGetPaymentValuation(Side side,ISideDiscounting provider,DateTimeOffset calculationAt,out PaymentSideValuation valuation)
     {
@@ -204,7 +214,7 @@ public sealed class UnitValuationContext
         ExerciseGroups = value.UnitExerciseGroups;
         // A shared swing period left unassessed by another binding names this binding's days of it on its swing source (D508).
         var shared=value.QuantitySwing?.SharedMissing??[];
-        Entries=[..value.Sides.Select((side,slot)=>new InstrumentEntryValue(slot,side.Contribution)
+        Entries=[..value.Sides.Select((side,slot)=>new InstrumentEntryValue(slot,side.ValuationContribution)
             {UnassessedDays=(side.Value is RetainedProgramValuation {Lifecycle: {} lifecycle}?lifecycle.UnassessedDays:0)+shared.Count(d=>d.SourceSlot==slot),
              MissingAssessments=[..side.Value is RetainedProgramValuation {Lifecycle: {} assessed}?assessed.MissingAssessments:[],..shared.Where(d=>d.SourceSlot==slot)]})];
     }
@@ -220,6 +230,8 @@ public sealed class UnitValuationContext
         throw new MarketDataException("side_context","Supply this instrument's explicit payment discount inputs.");
     public ISideDiscounting DiscountProvider=>BindingDiscounting??Setup.Discounting??(declaration is {} selected?PaymentDiscounting(selected.Id):
         throw new MarketDataException("side_context","Select this instrument before reading its payment discount inputs."));
+    public Fx.FxValuationBinding FxValuation(Guid instrument)=>Setup.InstrumentFxBindings.GetValueOrDefault(instrument)??Setup.FxBinding??
+        throw new MarketDataException("fx_table_not_selected","Select an explicit FX table and path binding to value this FX instrument.");
     internal FuturesMarginValueBinding? FuturesValue()=>BindingState is {} state?
         Setup.FuturesValueBindings.GetValueOrDefault(new(state.Owner,state.BindingId)):null;
     internal FuturesOptionPhysicalValueBinding? PhysicalOptionValue()=>PricingBinding is {} binding?
@@ -1065,7 +1077,7 @@ public sealed class ValuationPortfolio
             scratch.CandidateScopes.Clear();
             var nodeCount=nodeSideOffsets.Length-1;
             if(scratch.ScopeEpoch.Length<Portfolio.Scopes.Length||scratch.SideEpoch.Length<sideIds.Length||scratch.NodeEpoch.Length<nodeCount)return false;
-            if(market.LifecycleAt!=baseMarket.LifecycleAt||!market.SameRateScenario(baseMarket))return false;
+            if(market.LifecycleAt!=baseMarket.LifecycleAt||!market.SameRateScenario(baseMarket)||!market.SameFxScenario(baseMarket))return false;
             if(!market.TryGetAffectedGraphNodes(baseMarket,scratch.AffectedNodes))return false;
             HashSet<Guid>? changedVolInputs=null;
             HashSet<Guid>? changedVolSurfaces=null;
@@ -1197,10 +1209,11 @@ public sealed class ValuationPortfolio
             contract.Time.Require(market.LifecycleAt,market.CalculationAt);
             var timeChanged=contract.Time.Use!=ValuationTimeDependency.TimeUse.Independent&&market.CalculationAt!=baseMarket.CalculationAt;
             var discountChanged=!market.SameDiscounts(baseMarket,contract.DiscountInputs);
+            var fxChanged=!market.SameFxInputs(baseMarket,contract.FxInputs);
             var volChanged=!contract.Volatility.IsEmpty&&contract.Volatility.Any(v=>market.Volatility(v)!=baseMarket.Volatility(v));
-            var affected=timeChanged||discountChanged||volChanged||!market.Unchanged(baseMarket,contract.Dependencies,ct);
+            var affected=timeChanged||discountChanged||fxChanged||volChanged||!market.Unchanged(baseMarket,contract.Dependencies,ct);
             if(!affected)continue;
-            if(enableCancellationSkipping&&!timeChanged&&!discountChanged&&!volChanged&&
+            if(enableCancellationSkipping&&!timeChanged&&!discountChanged&&!fxChanged&&!volChanged&&
                 index.TrySkipCancelledScope(s,market,baseMarket,scratch,ct))
             {
                 skippedCancellations++;
@@ -1317,10 +1330,11 @@ public sealed class ValuationPortfolio
                 contract.Time.Require(market.LifecycleAt,market.CalculationAt);
                 var timeChanged=contract.Time.Use!=ValuationTimeDependency.TimeUse.Independent&&market.CalculationAt!=baseMarket!.CalculationAt;
                 var discountChanged=!market.SameDiscounts(baseMarket!,contract.DiscountInputs);
+                var fxChanged=!market.SameFxInputs(baseMarket!,contract.FxInputs);
                 var volChanged=!contract.Volatility.IsEmpty&&contract.Volatility.Any(v=>market.Volatility(v)!=baseMarket!.Volatility(v));
-                var affected=timeChanged||discountChanged||volChanged||!market.Unchanged(baseMarket!,contract.Dependencies,ct);
+                var affected=timeChanged||discountChanged||fxChanged||volChanged||!market.Unchanged(baseMarket!,contract.Dependencies,ct);
                 if(!affected){scratch.ScopeEpoch[n]=0;continue;}
-                if(enableCancellationSkipping&&!timeChanged&&!discountChanged&&!volChanged&&
+                if(enableCancellationSkipping&&!timeChanged&&!discountChanged&&!fxChanged&&!volChanged&&
                     index!.TrySkipCancelledScope(n,market,baseMarket!,scratch,ct))
                 {
                     skippedCancellations++;
@@ -1342,6 +1356,7 @@ public sealed class ValuationPortfolio
                 contract.Time.Require(market.LifecycleAt,market.CalculationAt);
                 var affected=baseMarket is null||
                     !market.SameDiscounts(baseMarket,contract.DiscountInputs)||
+                    !market.SameFxInputs(baseMarket,contract.FxInputs)||
                     contract.Time.Use!=ValuationTimeDependency.TimeUse.Independent&&market.CalculationAt!=baseMarket.CalculationAt||
                     contract.Volatility.Any(v=>market.Volatility(v)!=baseMarket!.Volatility(v))||
                     !market.Unchanged(baseMarket,contract.Dependencies,ct);

@@ -1,12 +1,15 @@
 # Exact currency and price units (D438)
 
-The [FX reporting design](fx-reporting-design.md) and
+The [FX reporting design](fx-reporting-design.md), merged
 [D552](decisions.md#d552--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace)
+and local Phase 4 decisions
+[D563–D565](decisions.md#d563--durable-fx-risk-job-table-pinning-and-persisted-fx_convert-custom-curve-nodes)
 add user-supplied observed FX tables, explicit conversion calculators,
-connected `fx_convert` recipes, table-backed Blotter/P&L/risk reporting
-translation and symmetric base/up/down FX Delta/Gamma alongside the managed
-zero-basis CIP FX curves. Bookable FX hedges, basis calibration and
-cross-currency commodity settlement remain later phases.
+persisted `fx_convert` custom curve nodes, durable `risk-worker` FX table
+pinning, table-backed Blotter/P&L/risk reporting translation, symmetric
+base/up/down FX Delta/Gamma and bookable FX Forward / FX Swap hedges alongside
+managed zero-basis CIP FX curves. Cross-currency commodity settlement, basis
+calibration and quanto/compo payoffs remain later phases.
 
 ## Implemented multi-currency scope and FX boundary
 
@@ -16,34 +19,54 @@ adds GBP, EUR and CAD examples alongside USD. Yield/zero-rate definitions retain
 explicit day count, compounding, interpolation and extrapolation; payments consume
 their own curve's discount factors.
 
-Implemented in this revision (D552–D553; deployment qualification remains separate):
+Merged on `master` (PR #531, D552–D553, migrations `0520`–`0521`; deployment qualification remains separate):
 - **Explicit FX translation and risk:** Users can author immutable observed FX
   spot/forward tables (JSON or backend-parsed CSV), convert money amounts and
   unit prices across currencies, units and quote multipliers (such as AECO
-  `CAD/GJ ↔ USD/MMBtu` and UK NBP `GBP/therm × 0.01 ↔ EUR/MWh`) under explicit
+  `CAD/GJ ↔ USD/MMBtu` and UK NBP `GBP/therm_ec × 0.01 ↔ EUR/MWh`) under explicit
   paths, and opt into reporting-currency totals and base/up/down FX Delta/Gamma
   on the Blotter, Trading P&L and Portfolio Risk previews without mutating
   native totals or instrument PV.
 - **Regional commodity foundations:** Positive sub-unit quote multipliers (for
-  example UK NBP `GBP/therm × 0.01`) are admitted across heat-rate calls,
+  example UK NBP `GBP/therm_ec × 0.01`) are admitted across heat-rate calls,
   certified LNG cargo cash/composition, crude indexed/receipt cash, gas
-  storage, curve/vol marks and power settlement previews (exchange intake
-  retains `quote_multiplier = 1` until staged feeds carry explicit multiplier
-  metadata). Captured IANA DST gas-day clocks (`ref_data.clock_captures`,
-  23h/24h/25h operating days) are admitted for physical gas and gas storage
-  alongside fixed-offset clocks (`America/Edmonton`, `America/Chicago`,
-  `Europe/London`, `Europe/Amsterdam`).
+  storage, curve/vol marks and power settlement previews. Captured IANA DST
+  gas-day clocks (`ref_data.clock_captures`, 23h/24h/25h operating days) are
+  admitted for physical gas and gas storage alongside fixed-offset clocks
+  (`America/Edmonton`, `America/Chicago`, `Europe/London`, `Europe/Amsterdam`).
 
-Cross-currency commodity settlement, quanto and compo products remain unsupported.
-A quanto fixes the contractual conversion into the payment currency. A composite
-(compo) option instead depends on the FX-converted underlying with a strike in
-the payment currency. See [quanto lecture notes](https://www.columbia.edu/~mh2078/ContinuousFE/FX_Quanto.pdf)
+Implemented on local branch `fx-phase4-worker-regional-hedges` (D563–D565,
+migrations `0529`–`0531`, pending review; not merged or deployed):
+- **Durable worker FX pinning & persisted `fx_convert` custom curves (D563, `0529`):**
+  `risk.job_fx_tables` pins exact D375-visible FX tables (`reporting_fx_v1`,
+  `custom_curve_fx_v1`, `instrument_fx_v1`) for `risk-worker` replay with
+  bit-for-bit parity, and `fx_convert` custom curve nodes persist and validate
+  converted price units in PostgreSQL.
+- **Regional exchange intake multipliers, exact therms & EPEX SPOT DST intervals (D564, `0530`):**
+  Exchange settlement and STP intake admit positive `quote_multiplier`, refuse
+  bare `"therm"` in favour of exact `therm_ec` (`52753/500000 GJ`) or
+  `therm_us` (`263701/2500000 GJ`), and add operator-retained regional CSV/JSON
+  parsers plus `POST /api/interval-series/import/regional-power` for 60m/15m
+  23h/24h/25h DST power interval series.
+- **Bookable FX Forward and FX Swap hedges (D565, `0531`):**
+  Cross-currency `SidedInstrument` legs (`CurrencyCashSide`) compose scalable
+  `FxForwardInstrument` (2 Sides) and `FxSwapInstrument` (4 Sides, exact
+  `FarBaseRatio`) hedges with D417/D516 cross-book unit reuse,
+  `MultiCurrencyDefaultDiscounting` (independent Base and Quote Rate Rho),
+  D542 `trading_ledger.fx_trade_revisions` + official view, `/api/fx/trades/*`,
+  Blotter explicit `fxValuation` (`fx_table_not_selected` refusal when omitted),
+  FX-only sensitivity risk and presentation-only deal ticket / inspection UI.
+
+Cross-currency commodity settlement, quanto and compo products (Phase 4A) remain
+unsupported. A quanto fixes the contractual conversion into the payment
+currency. A composite (compo) option instead depends on the FX-converted
+underlying with a strike in the payment currency. See [quanto lecture notes](https://www.columbia.edu/~mh2078/ContinuousFE/FX_Quanto.pdf)
 and [composite-option treatment](https://faculty.fordham.edu/rchen/afi.pdf).
 An index label plus a payment currency does not determine those terms; the exact
 FX fixing, payoff, units, cross-currency correlation and model would need a
-supported contract. Dedicated market-data feed collectors for AECO, UK NBP, TTF
-or European power exchanges are also separate future consumers; the regional
-foundations do not claim a qualified live Canadian or European feed setup.
+supported contract. Live licensed exchange/vendor API credentials, scheduled
+feed polling and FX maturity settlement lifecycle (`fx_delivery_due`) also
+remain separate future work.
 
 Currency identity is the full reference catalogue, revision and code. Display
 codes, names and symbols never establish equality. Native money aggregates only

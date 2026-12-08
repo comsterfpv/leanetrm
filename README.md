@@ -23,18 +23,39 @@ same retained business facts and explicit capability boundaries.
 For a worked PPA example, follow the [PPA tester guide](docs/experimental-ppa-testing.md)
 for synthetic booking, graphical break-even pricing and settlement previews.
 
-Implemented in this revision (deployment qualification remains separate): [P&L](docs/trading-pnl.md) supports original
-endpoint knowledge, common-cutoff restatement, table-backed FX reporting and
-North American/European reporting clocks; [D552](docs/decisions.md#d552--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace)
+Merged on `master` (PR #531; deployment qualification remains separate):
+[P&L](docs/trading-pnl.md) supports original endpoint knowledge, common-cutoff
+restatement, table-backed FX reporting and North American/European reporting
+clocks; [D552](docs/decisions.md#d552--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace)
 adds persisted user-supplied FX spot/forward tables (`0520`), explicit
 money/unit-price conversion, connected `fx_convert` curves, base/up/down FX
 Delta and Gamma, Blotter/P&L/Portfolio Risk reporting translation and the
-**Markets → FX markets** workspace; and [D553](docs/decisions.md#d553--positive-quote-multipliers-across-regional-commodity-modules-captured-iana-dst-gas-day-clocks-and-multi-currency-display-hygiene)
-admits positive sub-unit quote multipliers (such as UK NBP pence/therm) and
+**Markets → FX markets** workspace; and
+[D553](docs/decisions.md#d553--positive-quote-multipliers-across-regional-commodity-modules-captured-iana-dst-gas-day-clocks-and-multi-currency-display-hygiene)
+admits positive sub-unit quote multipliers (such as UK NBP pence/`therm_ec`) and
 captured IANA DST gas-day clocks (`0521`) across regional commodity modules.
-Cross-currency settlement, quanto/compo payoffs, durable `risk.jobs` FX
-overlays, full [lifecycle/population qualification](docs/pnl-lifecycle-qualification.md)
-and hosted deployment remain open. This branch is not a deployed capability
+
+Local implementation on branch `fx-phase4-worker-regional-hedges` (pending
+review; not merged or deployed):
+[D563](docs/decisions.md#d563--durable-fx-risk-job-table-pinning-and-persisted-fx_convert-custom-curve-nodes)
+adds durable `risk.jobs` / `risk-worker` FX table pinning and persisted
+`fx_convert` custom curve nodes (`0529`);
+[D564](docs/decisions.md#d564--regional-exchange-intake-quote-multipliers-exact-therms-and-dst-power-interval-import)
+adds positive `quote_multiplier` exchange intake, exact `therm_ec`/`therm_us`
+(refusing bare `"therm"`), regional CSV/JSON settlement parsers/proxies
+(AECO/NBP/TTF/EEX) and EPEX SPOT 60m/15m 23h/24h/25h DST power interval import
+(`0530`); and
+[D565](docs/decisions.md#d565--cross-currency-sidedinstrument-legs-and-bookable-fx-forward-and-fx-swap-hedges)
+adds cross-currency `SidedInstrument` legs (`CurrencyCashSide`), bookable
+`FxForwardInstrument` and `FxSwapInstrument` hedges with D417/D516 cross-book
+unit reuse, D542 `trading_ledger.fx_trade_revisions` + official view,
+`MultiCurrencyDefaultDiscounting`, Blotter explicit `fxValuation`, FX-only
+sensitivity risk with durable `instrument_fx_v1` worker pinning and the
+presentation-only FX deal ticket / inspection UI (`0531`). Cross-currency
+commodity settlement, quanto/compo/cross-currency HRCO payoffs (Phase 4A), FX
+maturity cash-settlement lifecycle, full
+[lifecycle/population qualification](docs/pnl-lifecycle-qualification.md) and
+hosted deployment remain open. This branch is not a deployed capability
 statement.
 
 The mandatory [instrument contract](docs/instrument-contracts.md) requires every
@@ -89,10 +110,10 @@ Four foundational contracts govern storage, pricing and risk across every desk:
 
 ## Feature inventory
 
-Inventory checked against this source tree on **2026-11-30**, with the graphical
-capability and roadmap matrix audited on **2026-12-07**. Implemented capabilities
-are grouped below. Hosted activation is qualified separately; each linked guide
-defines the supported contract and limits.
+Inventory checked against this source tree on **2026-12-07**, alongside the
+graphical capability and roadmap matrix audited on **2026-12-07**. Implemented
+capabilities are grouped below. Hosted activation is qualified separately; each
+linked guide defines the supported contract and limits.
 
 [![LeanETRM front-to-back capability and roadmap heatmap](docs/images/capability-roadmap.svg)](docs/roadmap.md)
 
@@ -112,12 +133,20 @@ are included in the implemented inventory.
 ### Trade capture and commercial controls
 
 - **Trade capture:** futures, listed American and European options on futures,
-  financial gas and power swaps, factor swaps and PPAs with exact party references and retained
-  history. **New trade** groups instruments by product family. From a supported
+  financial gas and power swaps, factor swaps, PPAs, (on pending PR #542,
+  [D561](docs/iso-ftr-obligations.md)) ISO FTR/CRR/TCR/TCC obligations, and
+  (locally on branch `iso-slice-3-options-arrs-credit`,
+  [D567](docs/iso-ftr-options-arrs-credit.md)) capability-gated ISO FTR/CRR
+  options and LSE Auction Revenue Rights (ARRs) and (on local branch
+  `fx-phase4-worker-regional-hedges`, D565) bookable FX Forwards and FX Swaps
+  with exact party references and
+  retained history. **New trade** groups
+  instruments by product family. From a supported
   position in the Blotter, review an amendment or run trade risk; futures and
   financial swaps also support close-out and quantity-adjustment drafts.
   General termination and novation remain open; PPA termination has its own
-  supported contract. See the [Blotter workbench](docs/blotter-workbench.md).
+  supported contract. See the [Blotter workbench](docs/blotter-workbench.md)
+  and [FX curves and reporting-currency P&L](docs/fx-reporting-design.md).
   Close-out creates an offsetting trade; it does not terminate the original.
   The supported futures, option, swap and PPA booking paths admit up to 100,000
   trades per workspace; the futures Blotter pivot admits up to 100,000 position
@@ -365,12 +394,14 @@ are included in the implemented inventory.
   movements**; see [crude parcels and measurement](docs/crude-parcels-and-measurement.md).
   See [the contract](docs/physical-crude.md) and [operations](docs/physical-crude-operations.md).
   Marine voyages/laytime/demurrage, pipeline apportionment/linefill, tank
-  blending, COGS and cost-based realised margins remain open. F1–F2 provide an
-  exact landed-cost/correction calculator and explicit receipt enrollment with
-  pending native dispatch participation. F3 on this branch adds reviewed acquisition
-  and incurred freight adoption, sale/stock allocations, invoice-void evidence repair
-  and [retained operational cost statements](docs/crude-parcel-cost.md).
-  Late freight replacements, financial UI, journals and close remain subsequent work.
+  blending, COGS and cost-based realised margins remain open. F1–F3 provide an
+  exact landed-cost/correction calculator, explicit receipt enrollment with
+  pending native dispatch participation, reviewed acquisition and incurred
+  freight adoption, sale/stock allocations, invoice-void evidence repair and
+  [retained operational cost statements](docs/crude-parcel-cost.md). F4 on
+  branch `crude-parcel-cost-f4` (pending integration) adds reviewed replacement
+  freight revisions and relational adjustment bridges while preserving earlier
+  statements; financial UI, journals and close remain subsequent work.
 - **Physical LNG:** future cargo booking with separate loading/discharge terms,
   explicit discharge-energy quantity or retained mass-to-energy conversion,
   Incoterms and fixed consideration. Retained trading views and interactive/queued
@@ -437,14 +468,27 @@ statement reconciliation and financial-accounting work for each.
   log and reads at a chosen knowledge time. Shaped interval curves consume price
   shapes; PPA quantity/valuation consumes forecast and meter series; see
   [the implementation record](docs/implementation.md#audited-interval-series)
-- **Multi-currency valuation and yield curves:** supported trades can use separate
-  currency-denominated forward/index inputs and their own yield/zero-rate curves
-  for payment-date discounting. USD, GBP, EUR and CAD have synthetic working
-  examples. Curves retain explicit day-count, compounding, interpolation and
-  extrapolation policies. Amounts, prices, risk and reports preserve exact currency
-  and quantity units, with currency-specific rounding. Currency totals remain
-  separate: FX translation, cross-currency settlement, quanto/compo pricing and
-  an AECO product are not implemented. See [currency contracts](docs/currency-and-price-units.md),
+- **Multi-currency valuation, FX markets and yield curves:** supported trades can
+  use separate currency-denominated forward/index inputs and their own
+  yield/zero-rate curves for payment-date discounting, with synthetic working
+  examples in USD, GBP (NBP), EUR (TTF/EEX/EPEX) and CAD (AECO). Curves retain
+  explicit day-count, compounding, interpolation and extrapolation policies, and
+  amounts, prices, risk and reports preserve exact currency and quantity units
+  with currency-specific rounding. Merged on `master` (PR #531, D552–D553,
+  migrations `0520`–`0521`), persisted user-supplied FX spot/forward tables,
+  explicit direct/triangulated money and unit-price conversion, connected
+  `fx_convert` curves, symmetric FX Delta/Gamma, Blotter/P&L/Risk reporting
+  translation, **Markets → FX markets**, positive sub-unit quote multipliers
+  (such as UK NBP pence/`therm_ec`) and captured IANA DST gas-day clocks are
+  implemented. On local branch `fx-phase4-worker-regional-hedges` (D563–D565,
+  migrations `0529`–`0531`, pending review/merge), durable `risk-worker` FX
+  table pinning, persisted `fx_convert` custom curve nodes, regional intake
+  multipliers/exact therms/EPEX DST power import and bookable FX Forward / FX
+  Swap hedges are implemented. Cross-currency commodity settlement,
+  quanto/compo/cross-currency HRCO pricing (Phase 4A) and FX maturity
+  cash-settlement lifecycle remain open. See
+  [currency contracts](docs/currency-and-price-units.md),
+  [FX curves and reporting-currency P&L](docs/fx-reporting-design.md),
   [yield curves](docs/curve-definitions.md#interest-rate-curves-d358-d359) and
   [regional examples](docs/regional-seed.md).
 - **Calendars, schedules and contract sequences:** versioned market clocks,
@@ -459,7 +503,7 @@ statement reconciliation and financial-accounting work for each.
   and assisted external lookup remain separate work. See
   [reference data](docs/reference-data.md) and
   [workspace scope](docs/reference-data-workspace.md).
-- **Exchange connectors, persisted intake workspace and margin analytics (D519 merged PR #468; D527 merged PR #471; D529 merged PR #477; D532 in this revision):**
+- **Exchange connectors, persisted intake workspace and margin analytics (D519 merged PR #468; D527 merged PR #471; D529 merged PR #477; D532 in this revision; D564 local branch):**
   unified managed interfaces, centralized contract-enforcement facades
   (`ExchangeConnectors`, `MarginAssessment`) and clean-room wire adapters for CME
   STP (FIXML), ICE Trade Capture (FIX 4.4), generic broker drop-copy, CME/ICE
@@ -490,7 +534,13 @@ statement reconciliation and financial-accounting work for each.
   `0491_exchange_execution_amendments.sql`): later exchange revisions of a
   booked stream are listed under **Changes after booking** and an amended
   revision is applied to the booked futures trade after review; cancellations
-  and busts are listed until booked trades can be cancelled. STP booking for options/swaps,
+  and busts are listed until booked trades can be cancelled. On local branch
+  `fx-phase4-worker-regional-hedges` (D564, migration `0530`), settlement/STP
+  intake and promotion support positive `quote_multiplier` values, exact
+  `therm_ec` and `therm_us` (refusing bare `"therm"`), regional CSV/JSON
+  settlement parsers and synthetic loopback proxies for AECO/NBP/TTF/EEX, and
+  `POST /api/interval-series/import/regional-power` for EPEX SPOT 60m/15m
+  23h/24h/25h DST power intervals. STP booking for options/swaps,
   persisted margin calls/collateral and live exchange/clearing qualification
   remain planned. See [exchange connectors](docs/exchange-connectors.md) and
   [margin adapters](docs/margin-adapters.md).
@@ -507,20 +557,53 @@ statement reconciliation and financial-accounting work for each.
   retained-file import, unit-basis-aware auction clearing normalization
   (`per_mw_hour`, `per_mw_period`, `per_mw_calendar_day`), and two
   presentation-only workspaces (**Reference Data → ISO markets & nodes** and
-  **Markets → ISO LMPs & auctions**). FTR/CRR/TCR/TCC trading, virtuals, ISO
-  charge-code statements, capacity/ancillary products and DA/RT physical
-  schedules remain Slices 2–7. See [ISO market topology and LMPs](docs/iso-topology-and-lmp.md).
+  **Markets → ISO LMPs & auctions**). See [ISO market topology and LMPs](docs/iso-topology-and-lmp.md).
+- **ISO FTR / CRR / TCR / TCC obligations (D561, pending PR #542, branch `iso-slice-2-ftr-obligations`, migration `0527_iso_ftr_obligations.sql`, pending review and merge):**
+  D417/D516 `SidedInstrument`/`Side` obligation booking and atomic cross-book /
+  cross-path Side deduplication (`IsoTransmissionRightInstrument`,
+  `IsoNodeCongestionSide`, `IsoPathCongestionSide`, `IsoFtrAcquisitionSide`),
+  explicit nodal-curve / path-spread / mark-to-auction valuation (with NYISO `-1`
+  congestion sign and DST-safe actual fixing), generic scenario-shock risk and
+  durable async risk worker parity, upfront and TOU-weighted pro-rata
+  acquisition billing with atomic SQL payment conservation, reviewed CSV/JSON
+  auction award intake, native participant-account operating-hour congestion
+  funding computed strictly from certified DA hourly LMP actuals (plus separate
+  excess congestion / annual true-up distributions), and presentation-only
+  Blotter, New trade, Award intake and Account funding workflows. See
+  [ISO FTR / CRR / TCR / TCC obligations](docs/iso-ftr-obligations.md).
+- **ISO FTR / CRR options, ARRs, auction bid staging and ISO credit (D567, local branch `iso-slice-3-options-arrs-credit`, migration `0533_iso_ftr_options_arrs_bids_credit.sql`, stacked on pending PR #542):**
+  capability-gated FTR/CRR options (`IsoPathCongestionOptionSide` +
+  `IsoTransmissionRightInstrument.CreateOption`, refusing options in non-option
+  ISOs such as NYISO/ISO-NE/SPP), deterministic 30-digit Bachelier normal
+  spread-option pricing (`BachelierSpreadCall`, `NormalDistribution.Pdf`),
+  option MTA and path option marks, explicit ERCOT Hub/LZ vs. Protocols §7.9.1.2
+  derated Resource-Node admission and certified hourly billing determinants,
+  generic `RiskEngine` positive Gamma and durable async risk worker parity, LSE
+  Auction Revenue Rights (`IsoArrInstrument`/`IsoArrSide`) with atomic
+  MW-conserving self-schedule conversion into zero-cost FTR obligations
+  (`POST /api/iso/ftr/arrs/convert`), immutable pre-auction bid portfolios with
+  live merit-order reconciliation, clean-room `IsoPjmFtrCredit` (`pjm_ftr_credit_v1`)
+  and `IsoErcotCrrCredit` (`ercot_crr_credit_v1`) `InternalEstimate`
+  methodologies in **Risk → Margin**, and presentation-only **Bid portfolios**,
+  **ARRs & conversions**, and **FTR options & ERCOT §7.9.1.2** workflows.
+  Virtuals (Slice 4), ISO charge-code statements (Slice 5), capacity/ancillary
+  products (Slice 6) and DA/RT physical schedules/IBTs (Slice 7) remain
+  unimplemented. See [ISO FTR / CRR options, ARRs, auction bid staging, and ISO credit assessment](docs/iso-ftr-options-arrs-credit.md).
 
 ### P&L, scenarios and portfolio risk
 
 - **P&L and risk:** futures execution P&L and swap/PPA PV using pinned actuals
   and projections. [Trading P&L](docs/trading-pnl.md) compares two retained close
-  contexts with attribution and an explicit Run then Save workflow; unsupported
-  scope refuses rather than silently excluding holdings. Connected quote and
-  computed-output scenarios calculate
-  delta and gamma from shared scenario PV evaluations; generated-close jobs retain
-  mixed futures-and-swaps reports. Interactive and queued portfolio risk also cover
-  supported PPA, gas, crude and LNG bindings; generated gas, crude and LNG closes refuse.
+  contexts with attribution, table-backed FX reporting (D552, merged) and an
+  explicit Run then Save workflow; unsupported scope refuses rather than silently
+  excluding holdings. Connected quote, computed-output and FX scenarios (`FxShift`,
+  D552 merged; durable `risk.job_fx_tables` pinning under D563 and FX-only
+  sensitivity runs with `bumps = []` plus bookable FX Forward/Swap holdings under
+  D565 on local branch `fx-phase4-worker-regional-hedges`) calculate delta and
+  gamma from shared scenario PV evaluations; generated-close jobs retain mixed
+  futures-and-swaps reports. Interactive and queued portfolio risk also cover
+  supported PPA, gas, crude, LNG and FX hedge bindings; generated gas, crude and
+  LNG closes refuse.
   A delta ladder shows each shocked contract's totals by book and measure, see
   [the delta ladder](docs/delta-ladder.md). P&L explain currently attributes price
   delta/gamma, supported volatility and mixed effects, and explicit parallel-rate
@@ -681,11 +764,15 @@ statement reconciliation and financial-accounting work for each.
   [Side inspection limits](docs/side-schedules.md#implementer-contract-d353)
 - **Dashboard:** account-owned layouts, curve levels/history and positions from
   saved risk run definitions; see [implemented widgets and limits](docs/market-dashboard.md)
-- **Perspectives (D545, Phase 1 on PR branch):** account-owned sidebar curation
-  strictly within one workspace (built-in permission-filtered desk presets
-  `All`, `Power & ISO`, `Gas`, `Crude`, `LNG` and `Risk & Settlements`, plus
-  personal sidebar groupings, pinned Blotter views, landing views and
-  review-and-confirm AI assistant proposals); see
+- **Perspectives (D545 Phase 1 merged; D562 Phase 2A on PR branch):** account-owned
+  sidebar curation strictly within one workspace (built-in permission-filtered
+  desk presets `All`, `Power & ISO` including ISO LMPs & auctions, `Gas`,
+  `Crude`, `LNG`, and `Risk & Settlements` including FX markets, plus personal
+  sidebar groupings, pinned Blotter views, landing views and review-and-confirm
+  AI assistant proposals), backed by panel-scoped assistant prompt governance
+  (`assistant.prompt_panel_scopes`, 18,000-character combined open-panel prompt
+  budget) and canonical composite `page_report` (`turns_v24`, `panelId` tool
+  targeting); see
   [desk perspectives design](docs/superpowers/specs/2026-12-06-desk-perspectives-and-skins-design.md)
 - **History:** browse supported market and trade history at explicit business and
   knowledge times; trading-history cutover boundaries refuse earlier trade contexts.
@@ -804,12 +891,24 @@ implemented inventory above and do not establish deployed capabilities.
 exact-rational node remaps, multi-component LMP validation/spreads and
 unit-basis-aware auction clearing marks are implemented in this revision
 (D548; deployment qualification remains separate; see
-[ISO market topology and LMPs](docs/iso-topology-and-lmp.md)). FTR/CRR/TCR/TCC
-booking, valuation, risk and settlement (Slices 2–3), INC/DEC bids and ISO
-virtual supply/demand trades (Slice 4), capacity/ancillary products (Slice 6)
-and DA/RT physical schedules/IBTs (Slice 7) remain outside current product
-coverage. Virtual PPAs are a separate, supported contract type. Transmission
-scheduling is explicitly TBD in the [Scheduling roadmap](docs/scheduling-roadmap.md).
+[ISO market topology and LMPs](docs/iso-topology-and-lmp.md)). Slice 2
+FTR/CRR/TCR/TCC obligation booking, valuation, generic scenario risk,
+acquisition billing, award intake and participant-account operating-hour
+funding are implemented on pending PR #542 (branch `iso-slice-2-ftr-obligations`,
+D561, migration `0527`, pending review and merge; see
+[ISO FTR / CRR / TCR / TCC obligations](docs/iso-ftr-obligations.md)). Slice 3
+FTR/CRR options (Bachelier spread-option engine, option MTA, ERCOT Hub/LZ vs.
+§7.9.1.2 RN derating), LSE ARRs with atomic self-schedule conversion,
+pre-auction bid staging with merit-order reconciliation, and clean-room
+PJM/ERCOT credit assessment in **Risk → Margin** are implemented locally on
+branch `iso-slice-3-options-arrs-credit` (D567, migration `0533`, stacked on
+pending PR #542; see
+[ISO FTR / CRR options, ARRs, auction bid staging, and ISO credit assessment](docs/iso-ftr-options-arrs-credit.md)).
+INC/DEC bids and ISO virtual supply/demand trades (Slice 4), ISO charge-code
+settlement reconciliation (Slice 5), capacity/ancillary products (Slice 6) and
+DA/RT physical schedules/IBTs (Slice 7) remain outside current product coverage.
+Virtual PPAs are a separate, supported contract type. Transmission scheduling
+is explicitly TBD in the [Scheduling roadmap](docs/scheduling-roadmap.md).
 The implementation records do not establish performance as the sole remaining
 FTR blocker.
 
@@ -837,10 +936,17 @@ component accounting, processing/fractionation, residue gas/fuel/shrinkage,
 processor statements and inventory costs are intended scope requiring their own
 contracts and independent examples; see [NGL coverage](docs/parcel-cargo-accounting.md#ngls-component-and-processing-accounting).
 
-**FX-linked products and fuller P&L attribution:** currency-specific yield curves
-are implemented, but FX translation, cross-currency commodity settlement and
-quanto/compo products are not. A CAD-linked index payable in USD needs explicit
-FX terms; a currency label alone selects no payoff. Governed volatility surface
+**FX-linked products and fuller P&L attribution:** currency-specific yield curves,
+user-supplied FX spot/forward tables, explicit direct/triangulated conversion,
+connected `fx_convert` curves, reporting-currency translation and symmetric FX
+Delta/Gamma are merged on `master` (PR #531, [D552](docs/decisions.md#d552--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace)),
+and durable `risk-worker` FX table pinning ([D563](docs/decisions.md#d563--durable-fx-risk-job-table-pinning-and-persisted-fx_convert-custom-curve-nodes))
+plus bookable FX Forward and FX Swap hedges ([D565](docs/decisions.md#d565--cross-currency-sidedinstrument-legs-and-bookable-fx-forward-and-fx-swap-hedges))
+are implemented on local branch `fx-phase4-worker-regional-hedges` (pending
+review/merge). Cross-currency commodity settlement, quanto/compo/cross-currency
+HRCO products (Phase 4A) and FX maturity cash-settlement lifecycle remain open.
+A CAD-linked index payable in USD needs explicit FX terms; a currency label alone
+selects no payoff. Governed volatility surface
 definitions, dated default shocks driving D408 option analytics
 ([D513](docs/decisions.md#d513--volatility-surface-definitions-and-dated-absolute-default-shocks))
 and certified per-product surface bindings with explicit opt-in surface-backed
@@ -861,14 +967,21 @@ not yet deployed), and per-slice parallel shocks plus model-parameter (`a`, `b`,
 not yet deployed). First-class curve volatility term structures, opt-in ATM
 (`k = 0`) curve-to-surface bindings, HRCO unified curve marks, lifted
 portfolio-wide pinning, and Joint Risk volatility axes / `surfaceVolatility`
-scenarios (Increment 8 Slice 8A) are implemented on the local integration under review
+scenarios (Increment 8 Slice 8A) are merged on `master`
 ([D537](docs/decisions.md#d537--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a),
-pending review, merge and deployment). SVI/arbitrage checks (Increment 6), OTC
-off-anchor strike/time interpolation (Increment 7), extrinsic gas storage and
-thermal tolling `Side` pricers (Increment 8 Slices 8B–8C), and fuller vomma,
-skew-slope, correlation and rate effects in P&L explain remain planned
-increments in [D512](docs/decisions.md#d512--volatility-surfaces-as-priced-market-objects).
+not yet deployed). Gatheral Raw SVI smiles (`smile_svi_raw_v1`, five shockable
+parameters) and explicit static-arbitrage check policies (`report` | `refuse`:
+discrete strike monotonicity/butterfly, European OTM parity and continuous
+`g(k)` / Roger Lee wing checks, and same-underlying calendar monotonicity)
+(Increment 6) are implemented on branch `vol-surface-svi-arbitrage`
+([D559](docs/decisions.md#d559--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6),
+pending review, merge and deployment). OTC off-anchor strike/time interpolation
+(Increment 7), extrinsic gas storage and thermal tolling `Side` pricers
+(Increment 8 Slices 8B–8C), and fuller vomma, skew-slope, correlation and rate
+effects in P&L explain remain planned increments in
+[D512](docs/decisions.md#d512--volatility-surfaces-as-priced-market-objects).
 See [currency scope](docs/currency-and-price-units.md),
+[FX curves and reporting-currency P&L](docs/fx-reporting-design.md),
 [volatility surfaces](docs/vol-surfaces.md) and
 [P&L scope](docs/trading-pnl.md#current-explain-and-volatility-policy).
 
@@ -969,9 +1082,10 @@ To develop in VS Code with the toolchains and PostgreSQL in a container, use the
 [development container](docs/dev-container.md).
 
 Add `--with-regional-seed` for [regional currency examples](docs/regional-seed.md):
-NYC and UK closes plus working GBP, EUR and CAD swaps with independent discount
-curves. The preset uses explicitly synthetic 2020 history and preserves the
-original USD examples.
+NYC and UK closes plus working USD, GBP (NBP), EUR (TTF/EEX/EPEX) and CAD (AECO)
+curves, swaps, independent discount curves and synthetic user-supplied FX tables.
+The preset uses explicitly synthetic 2020 history and preserves the original USD
+examples.
 
 For swap payment netting, follow the [workspace walkthrough](docs/cross-trade-swap-netting.md#workspace-walkthrough).
 It requires explicit netting-role grants, an agreement, recorded swap determinations
@@ -989,10 +1103,14 @@ automatically enrolled or ready to net.
 - [Front-to-back workflow and commodity coverage](docs/front-to-back-coverage.md)
 - [Crude parcel, LNG cargo and NGL accounting](docs/parcel-cargo-accounting.md)
 - [ISO market topology, pricing nodes, multi-component LMPs and auction clearing marks](docs/iso-topology-and-lmp.md)
+- [ISO FTR / CRR / TCR / TCC obligations](docs/iso-ftr-obligations.md)
+- [ISO FTR / CRR options, ARRs, auction bid staging, and ISO credit assessment](docs/iso-ftr-options-arrs-credit.md)
 - [ISO/RTO settlement charges and reconciliation](docs/iso-settlement-charges.md)
 - [Accounting coverage and policy boundary](docs/accounting-policy-boundary.md)
 - [Netting, margin methodologies and collateral design](docs/cross-trade-netting-margin-design.md)
-- [Multi-currency valuation and remaining accounting scope](docs/currency-and-price-units.md)
+- [Multi-currency valuation, FX tables, hedges and remaining accounting scope](docs/currency-and-price-units.md)
+- [FX curves, user-supplied tables, hedges and reporting-currency P&L](docs/fx-reporting-design.md)
+- [Regional currency examples (USD, GBP/NBP, EUR/TTF/EEX/EPEX, CAD/AECO)](docs/regional-seed.md)
 
 **Design**
 
@@ -1012,7 +1130,7 @@ automatically enrolled or ready to net.
 - [Current implementation and verification](docs/implementation.md)
 - [Asynchronous workbench reads: coverage, protocol and limits](docs/async-reads.md)
 - [Blotter workbench](docs/blotter-workbench.md)
-- [Description-driven deal ticket (physical gas)](docs/deal-ticket.md)
+- [Description-driven deal ticket (physical gas) and FX hedge ticket](docs/deal-ticket.md)
 - [Scheduled financial swaps](docs/financial-swap-quantities.md)
 - [Financial swap settlement and P&L](docs/swap-settlement.md)
 - [Cross-trade swap payment netting and shared-table workflow](docs/cross-trade-swap-netting.md)
@@ -1027,6 +1145,7 @@ automatically enrolled or ready to net.
 - [Booked executable schedule storage and remaining cutover](docs/booked-side-programs.md)
 - [Business scenarios, settlement gaps and shared scenarios](docs/business-scenarios.md)
 - [Market-data contracts](docs/market-data.md)
+- [Exchange connectors, regional settlement intake and DST power import](docs/exchange-connectors.md)
 - [Reference data and futures](docs/reference-data.md)
 - [CME/ICE futures example](docs/exchange-futures.md)
 - [Listed American and European options on futures](docs/futures-options.md)
@@ -1039,6 +1158,7 @@ automatically enrolled or ready to net.
 - [Risk calculation benchmark](docs/risk-benchmark.md)
 - [Connected curve calculation, booked projections and scenarios](docs/connected-calculation.md)
 - [Large dependency-graph benchmark](docs/connected-graph-benchmark.md)
+- [Curve risk settings, parallel rate attribution and FX risk](docs/curve-risk-settings.md)
 - [Nested market scenarios and durable risk jobs](docs/risk-engine.md)
 - [Native one-session parametric VaR/ES](docs/parametric-risk.md)
 - [Full-PV historical simulation VaR/ES](docs/historical-risk.md)

@@ -149,8 +149,10 @@ does not outlive a disabled policy.
 `submit_issue_report` to an agent version in **AI settings → Agents** requires
 each user to grant that exact version explicitly (`assistant.covering_grant`
 never widens an earlier grant). D549 page settings can also deny
-`submit_issue_report` globally or on specific pages. When invoked during a
-running turn:
+`submit_issue_report` globally or on specific pages. On a multi-panel turn
+(D562) the report's page is the focused panel's page: it is recorded as
+`source_page` and its setting, or else the application's, decides the
+recheck. When invoked during a running turn:
 
 - the tool input accepts only `kind`, `title` and `body` (no repository or
   destination) within the 8,192-byte tool-step bound;

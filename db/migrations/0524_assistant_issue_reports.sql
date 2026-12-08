@@ -307,7 +307,7 @@ BEGIN
    OR(proposal_body->>'kind',proposal_body->>'title',proposal_body->>'body') IS DISTINCT FROM(category,subject,description) THEN
    RAISE EXCEPTION 'issue_report_input';
   END IF;
-  page:=nullif(t.page_report->>'page','');
+  page:=nullif(assistant.focused_panel(t.page_report)->>'kind','');
   IF page IS NULL OR page!~'^[a-z][a-z0-9_]{0,63}$' THEN RAISE EXCEPTION 'issue_report_input';END IF;
   origin:='assistant_reviewed';
  END IF;
@@ -432,7 +432,7 @@ BEGIN
   OR NOT 'submit_issue_report'=ANY(v.tools) THEN
   RAISE EXCEPTION 'No current agent issue report permission' USING ERRCODE='42501';
  END IF;
- page:=nullif(t.page_report->>'page','');
+ page:=nullif(assistant.focused_panel(t.page_report)->>'kind','');
  IF step IS NULL OR step<1 OR request IS NULL OR request='00000000-0000-0000-0000-000000000000'
   OR page IS NULL OR page!~'^[a-z][a-z0-9_]{0,63}$'
   OR NOT assistant.is_issue_report_content(category,subject,description,tracker) THEN

@@ -144,10 +144,10 @@ public static class Perspectives
             "Power & ISO",
             "power",
             h => All(h, "ReadMarketData"),
-            ["physical-power", "futures", "delivery", "market"],
+            ["physical-power", "futures", "iso-auctions", "delivery", "market"],
             [
                 ("Trading", ["physical-power", "new-trade", "futures", "options", "lifecycle"]),
-                ("Markets", ["delivery", "interval-series", "market", "vol-surfaces"]),
+                ("Markets", ["iso-auctions", "delivery", "interval-series", "market", "vol-surfaces"]),
                 ("Scheduling", ["rec-inventory"]),
                 ("Risk", ["risk", "risk-scenarios", "margin"]),
                 ("Settlements", ["settlement-statements", "settlement-documents"]),
@@ -204,6 +204,7 @@ public static class Perspectives
             ["risk", "settlement-statements", "dashboard", "futures"],
             [
                 ("Overview", ["dashboard", "futures"]),
+                ("Markets", ["fx-markets"]),
                 ("Risk", ["risk", "risk-pnl", "risk-scenarios", "risk-var", "margin", "risk-runs"]),
                 ("Settlements", ["settlement-statements", "settlement-documents"]),
                 ("Operations", ["end-of-day", "jobs"]),
