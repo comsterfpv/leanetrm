@@ -219,7 +219,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
     "/· Historical · Intraday not configured$/.test(document.querySelector('.level-tiles-footer').textContent)&&/· Historical$/m.test(document.querySelector('.price-chart').innerText)","document.querySelector('#dashboard-widgets').innerText");
   await click('#current-view-context');
   await revealAll();await positionsReady();
-  await wait("document.querySelector('#dashboard-scope').textContent.startsWith('Your dashboard')&&document.querySelectorAll('.level-tile').length===2");
+  await wait("document.querySelector('#dashboard-scope').textContent==='Drag a header to move a widget. Drag its corner to resize.'&&document.querySelectorAll('.level-tile').length===2");
   await check('returning to working data offers Run now again',`[...${positions}.querySelectorAll('button')].some(b=>b.textContent==='Run now'&&!b.hidden&&!b.disabled)`);
   await command('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
   await check('at 390 pixels the Dashboard does not widen the page',fitsWidth);
