@@ -26,15 +26,15 @@ See [feature evidence and remote follow-up](feature-evidence.md).
 
 This revision integrates the scope of consolidation PR #531 and Desk Perspectives
 PR #532, with contiguous migrations through `0523_presentation_perspectives.sql`
-on `master` plus `0524_bounded_trading_visibility_and_lifecycle_auth.sql` (D558)
+on `master` plus `0526_bounded_trading_visibility_and_lifecycle_auth.sql` (D560)
 on PR branch `fix/bounded-trading-visibility-lifecycle-auth`. Deployment
 qualification remains separate. Personal perspectives include the integrated FX
 and ISO auction pages under their existing market-data permission.
 
-D558 (implemented and locally verified on PR branch
+D560 (implemented and locally verified on PR branch
 `fix/bounded-trading-visibility-lifecycle-auth`; merge, updated full CI and
 deployment qualification remain separate): migration
-`0524_bounded_trading_visibility_and_lifecycle_auth.sql` eliminates per-row
+`0526_bounded_trading_visibility_and_lifecycle_auth.sql` eliminates per-row
 catalog/authorization re-evaluation in `security.visible_trading_publications()`,
 `visible_reference_revisions()`, `visible_market_revisions()`,
 `visible_curve_grid_slabs()`, `security.ppa_visible_at(...)` and
@@ -44,8 +44,8 @@ lifecycle loops with single-pass set-based `security.grants_until` /
 deduplicates `settlement_data.read_futures_margin_state` to once per distinct
 matched trade so D493 close-triggered `futures.margin` sweeps stay inside
 `OpenEtrm.Worker`'s unchanged 5-second SQL command budget. See
-[D558](decisions.md#d558--bounded-trading-and-reference-visibility-single-pass-lifecycle-authorization-and-per-trade-futures-margin-discovery)
-and [verification](verification.md#bounded-trading-visibility-and-lifecycle-authorization-d558).
+[D560](decisions.md#d560--bounded-trading-and-reference-visibility-single-pass-lifecycle-authorization-and-per-trade-futures-margin-discovery)
+and [verification](verification.md#bounded-trading-visibility-and-lifecycle-authorization-d560).
 
 Gas portfolio preparation reuses bounded composition reads within each resolved
 source, preserving exact binding revisions, retained cutoffs and per-binding

@@ -14348,11 +14348,11 @@ time interpolation), Increment 8 Slices 8B–8C (extrinsic gas storage and
 thermal tolling `Side` pricers), SABR/local/stochastic volatility models, and
 hosted production deployment remain separate work.
 
-## D558 — Bounded trading and reference visibility, single-pass lifecycle authorization and per-trade futures margin discovery
+## D560 — Bounded trading and reference visibility, single-pass lifecycle authorization and per-trade futures margin discovery
 
 Status: implemented and locally verified on PR branch
 `fix/bounded-trading-visibility-lifecycle-auth` (migration
-`0524_bounded_trading_visibility_and_lifecycle_auth.sql`); merge, updated full
+`0526_bounded_trading_visibility_and_lifecycle_auth.sql`); merge, updated full
 CI and deployment qualification remain separate gates.
 
 Multi-month catalogs with over a hundred trading publications hit the unchanged
@@ -14388,7 +14388,7 @@ Multi-month catalogs with over a hundred trading publications hit the unchanged
    occurrence row only to project `->> 'version'`, multiplying repeated trade
    state reads by the number of due occurrences per trade.
 
-Migration `0524_bounded_trading_visibility_and_lifecycle_auth.sql` locks
+Migration `0526_bounded_trading_visibility_and_lifecycle_auth.sql` locks
 `security.epoch FOR UPDATE` and `pg_advisory_xact_lock(730849102)`, and fails
 closed unless all 21 replaced or depended helpers match their exact reviewed
 SHA-256 definitions (`COLLATE "C"`), `openetrm_security_owner` ownership,
@@ -14449,6 +14449,6 @@ Remaining limitations: updated full multi-group CI execution, PR review/merge
 and any hosted deployment qualification remain separate gates. Local disposable
 PostgreSQL 19.0 checks establish $O(1)$ per-call visibility/auth evaluation and
 sub-5-second synthetic worker execution rather than a general production latency
-SLA. See [the context contract](context.md#bounded-trading-and-reference-visibility-and-lifecycle-authorization-d558)
-and [verification](verification.md#bounded-trading-visibility-and-lifecycle-authorization-d558).
+SLA. See [the context contract](context.md#bounded-trading-and-reference-visibility-and-lifecycle-authorization-d560)
+and [verification](verification.md#bounded-trading-visibility-and-lifecycle-authorization-d560).
 

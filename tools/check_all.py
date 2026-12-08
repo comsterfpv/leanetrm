@@ -270,7 +270,7 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
         suite="database",
     )
     check(
-        "bounded trading visibility and lifecycle authorization (0524)",
+        "bounded trading visibility and lifecycle authorization (0526)",
         [
             sys.executable,
             "tools/check_trading_visibility_and_lifecycle_auth.py",

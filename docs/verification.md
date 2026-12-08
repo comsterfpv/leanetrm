@@ -1,19 +1,19 @@
 # Local verification and continuous integration
 
-## Bounded trading visibility and lifecycle authorization (D558)
+## Bounded trading visibility and lifecycle authorization (D560)
 
 Local verification ran on PR branch
 `fix/bounded-trading-visibility-lifecycle-auth` (merged with `master`
 `f14545c0`, 524 migrations through
-`0524_bounded_trading_visibility_and_lifecycle_auth.sql`) on Ubuntu 24.04 with
+`0526_bounded_trading_visibility_and_lifecycle_auth.sql`) on Ubuntu 24.04 with
 stock PostgreSQL 19.0 (`/usr/lib/postgresql/19/bin`) and .NET SDK `10.0.402`:
 
-- **TDD baseline reproduction:** Before applying migration `0524`,
+- **TDD baseline reproduction:** Before applying migration `0526`,
   `tools/check_trading_visibility_and_lifecycle_auth.py --skip-upgrade-guards`
   failed on `visible_trading_publications` with `lifecycle_context_until=138`
   for `131` publications (confirming `O(N_publications)` per-row authorization).
 - **New qualification suite (`tools/check_trading_visibility_and_lifecycle_auth.py`, `127/127` PASS):**
-  - Migration `0524` upgrade guard tamper probes across all **21** guarded
+  - Migration `0526` upgrade guard tamper probes across all **21** guarded
     helpers and all **3** guarded views (`security.operation_read_inputs`,
     `security.operation_knowledge` and `security.operation_trading`):
     function body drift (including catalog helpers like `trading_catalogs`),
@@ -24,7 +24,7 @@ stock PostgreSQL 19.0 (`/usr/lib/postgresql/19/bin`) and .NET SDK `10.0.402`:
     `GRANT SELECT (catalog_id) ... TO PUBLIC`, column `SET DEFAULT`,
     `security_barrier`/`security_invoker` drift, owner drift, view body drift,
     extra `pg_rewrite` rule, and `INSTEAD OF` trigger drift across all 3 views.
-  - Post-`0524` metadata and ACL verification across all 11 new/replaced
+  - Post-`0526` metadata and ACL verification across all 11 new/replaced
     functions, including explicit `REVOKE ALL` denial for `public`,
     `openetrm_runtime`, `openetrm_risk_worker`, `openetrm_scheduler` and
     `openetrm_authenticator` on all 7 internal owner-only helpers
@@ -41,7 +41,7 @@ stock PostgreSQL 19.0 (`/usr/lib/postgresql/19/bin`) and .NET SDK `10.0.402`:
     `grants_until == 20` with zero per-permission loops, and 10
     `security.ppa_visible_at` calls reading `security.operation_read_inputs`
     once each (`market_access == 22` including `register_read_source`, down from
-    `32` pre-`0524`).
+    `32` pre-`0526`).
   - Security, temporal and edge-case semantics: midpoint knowledge cutoff
     exclusion, unbound context returning 0 rows, immediate `ReadTrades` and
     `ReadMarketData` revocation (both on `visible_trading_publications` and
@@ -93,7 +93,7 @@ stock PostgreSQL 19.0 (`/usr/lib/postgresql/19/bin`) and .NET SDK `10.0.402`:
   - `tools/check_futures_margin_adoption.py` (including full historical migration
     upgrade guards and deferred commit-admission expiry checks)
 - **Independent adversarial security and temporal reviews:** Two independent
-  adversarial reviews covered `0524`, `FuturesLifecycleActions.cs` and
+  adversarial reviews covered `0526`, `FuturesLifecycleActions.cs` and
   `check_trading_visibility_and_lifecycle_auth.py`. All findings from both
   passes (restoring `authorized_pre_pilot(j)` parity on non-current `checked_at`
   callers, replacing `NOT IN` with fail-closed `NOT EXISTS`, guarding all 21
@@ -105,7 +105,7 @@ stock PostgreSQL 19.0 (`/usr/lib/postgresql/19/bin`) and .NET SDK `10.0.402`:
   multi-role `REVOKE ALL`, certifying post-cutoff rev 2 receipts, unmasked
   keyset-cursor ordering assertions, and positive-baseline revocation probes)
   were resolved and re-verified (`127/127` PASS; re-review reported 0 remaining
-  findings in `0524`).
+  findings in `0526`).
 - **Remaining gates:** Updated full 20-group Linux CI on the PR, PR review/merge
   and deployment qualification remain separate gates.
 

@@ -1,6 +1,6 @@
-"""Qualify 0524 bounded visibility, lifecycle authorization and margin discovery.
+"""Qualify 0526 bounded visibility, lifecycle authorization and margin discovery.
 
-Covers migration ``0524_bounded_trading_visibility_and_lifecycle_auth.sql`` and
+Covers migration ``0526_bounded_trading_visibility_and_lifecycle_auth.sql`` and
 ``FuturesLifecycleActions.Discover``.
 """
 
@@ -17,7 +17,7 @@ from pathlib import Path
 from uuid import uuid4
 
 SOURCE = Path(__file__).resolve().parents[1]
-MIGRATION = "0524_bounded_trading_visibility_and_lifecycle_auth.sql"
+MIGRATION = "0526_bounded_trading_visibility_and_lifecycle_auth.sql"
 
 GUARDED_FUNCTIONS = (
     "security.visible_trading_publications()",
@@ -45,7 +45,7 @@ GUARDED_FUNCTIONS = (
 
 parser = argparse.ArgumentParser(
     description=(
-        "Qualify 0524 bounded trading/reference visibility, single-pass lifecycle "
+        "Qualify 0526 bounded trading/reference visibility, single-pass lifecycle "
         "authorization and per-trade futures margin discovery."
     )
 )
@@ -136,14 +136,14 @@ def expect_guard_failure(
     body: str,
     expected_object: str | None = None,
 ) -> None:
-    """Verify migration 0524 rejects an unexpected database precondition."""
+    """Verify migration 0526 rejects an unexpected database precondition."""
     r = query_raw(f"BEGIN;{mutation}\n{body}\nROLLBACK;")
     assert (
         r.returncode != 0
         and "trading_visibility_lifecycle_auth_upgrade" in r.stderr
         and (expected_object is None or expected_object in r.stderr)
     ), f"{label}: rc={r.returncode} stderr={r.stderr!r}"
-    print("PASS migration 0524 refuses " + label, flush=True)
+    print("PASS migration 0526 refuses " + label, flush=True)
 
 
 def func_calls(schema: str, func_name: str) -> int:
@@ -235,12 +235,12 @@ try:
 
         # 1. Fail-closed upgrade guards on every guarded helper.
         if not ARGS.skip_upgrade_guards:
-            sql_0524 = target_path.read_text()
-            body_0524 = migration_body(sql_0524)
+            sql_0526 = target_path.read_text()
+            body_0526 = migration_body(sql_0526)
             check_guard(
                 query,
-                sql_0524,
-                "0524",
+                sql_0526,
+                "0526",
                 "trading_visibility_lifecycle_auth_upgrade",
                 [
                     (f"ALTER FUNCTION {sig} SET work_mem='64kB';", sig)
@@ -250,105 +250,105 @@ try:
             expect_guard_failure(
                 "GRANT EXECUTE ON FUNCTION security.visible_trading_publications() TO PUBLIC;",
                 "PUBLIC execute grant on visible_trading_publications",
-                body_0524,
+                body_0526,
             )
             expect_guard_failure(
                 "REVOKE EXECUTE ON FUNCTION security.visible_trading_publications() FROM openetrm_runtime;",
                 "revoked runtime grant on visible_trading_publications",
-                body_0524,
+                body_0526,
             )
             expect_guard_failure(
                 "ALTER FUNCTION security.visible_trading_publications() OWNER TO CURRENT_USER;",
                 "owner drift on visible_trading_publications",
-                body_0524,
+                body_0526,
             )
             expect_guard_failure(
                 "ALTER FUNCTION security.visible_trading_publications() SECURITY INVOKER;",
                 "SECURITY INVOKER drift on visible_trading_publications",
-                body_0524,
+                body_0526,
             )
             expect_guard_failure(
                 "ALTER FUNCTION security.visible_trading_publications() STRICT;",
                 "STRICT drift on visible_trading_publications",
-                body_0524,
+                body_0526,
             )
             expect_guard_failure(
                 "ALTER FUNCTION security.visible_trading_publications() STABLE;",
                 "volatility drift on visible_trading_publications",
-                body_0524,
+                body_0526,
             )
             expect_guard_failure(
                 "ALTER FUNCTION security.visible_trading_publications() PARALLEL SAFE;",
                 "parallelism drift on visible_trading_publications",
-                body_0524,
+                body_0526,
             )
             expect_guard_failure(
                 "ALTER FUNCTION security.visible_trading_publications() LEAKPROOF;",
                 "LEAKPROOF drift on visible_trading_publications",
-                body_0524,
+                body_0526,
             )
             expect_guard_failure(
                 "CREATE OR REPLACE FUNCTION security.trading_catalogs(permission text) "
                 "RETURNS SETOF uuid LANGUAGE plpgsql VOLATILE SECURITY DEFINER "
                 "SET search_path=pg_catalog AS $$ BEGIN RETURN; END $$;",
                 "body drift on trading_catalogs",
-                body_0524,
+                body_0526,
             )
             expect_guard_failure(
                 "DROP FUNCTION automation.lifecycle_context_until(uuid,text);",
                 "missing guarded helper lifecycle_context_until",
-                body_0524,
+                body_0526,
             )
             expect_guard_failure(
                 "GRANT EXECUTE ON FUNCTION automation.lifecycle_context_until(uuid,text) TO openetrm_runtime;",
                 "runtime execute grant on lifecycle_context_until",
-                body_0524,
+                body_0526,
             )
             expect_guard_failure(
                 "ALTER FUNCTION automation.lifecycle_until(automation.jobs,uuid,timestamp with time zone) OWNER TO CURRENT_USER;",
                 "owner drift on lifecycle_until",
-                body_0524,
+                body_0526,
             )
             expect_guard_failure(
                 "GRANT SELECT ON security.operation_read_inputs TO PUBLIC;",
                 "PUBLIC select grant on operation_read_inputs",
-                body_0524,
+                body_0526,
                 "unexpected view security.operation_read_inputs",
             )
             expect_guard_failure(
                 "REVOKE SELECT ON security.operation_read_inputs FROM openetrm_runtime;",
                 "revoked runtime select grant on operation_read_inputs",
-                body_0524,
+                body_0526,
                 "unexpected view security.operation_read_inputs",
             )
             expect_guard_failure(
                 "GRANT SELECT (catalog_id) ON security.operation_read_inputs TO PUBLIC;",
                 "column-level select grant on operation_read_inputs",
-                body_0524,
+                body_0526,
                 "unexpected view security.operation_read_inputs",
             )
             expect_guard_failure(
                 "ALTER VIEW security.operation_read_inputs ALTER COLUMN trading_prefix SET DEFAULT 0;",
                 "column default on operation_read_inputs",
-                body_0524,
+                body_0526,
                 "unexpected view security.operation_read_inputs",
             )
             expect_guard_failure(
                 "ALTER VIEW security.operation_read_inputs SET (security_barrier = true);",
                 "security_barrier drift on operation_read_inputs",
-                body_0524,
+                body_0526,
                 "unexpected view security.operation_read_inputs",
             )
             expect_guard_failure(
                 "ALTER VIEW security.operation_read_inputs SET (security_invoker = true);",
                 "security_invoker drift on operation_read_inputs",
-                body_0524,
+                body_0526,
                 "unexpected view security.operation_read_inputs",
             )
             expect_guard_failure(
                 "ALTER VIEW security.operation_read_inputs OWNER TO CURRENT_USER;",
                 "owner drift on operation_read_inputs",
-                body_0524,
+                body_0526,
                 "unexpected view security.operation_read_inputs",
             )
             expect_guard_failure(
@@ -356,13 +356,13 @@ try:
                 "SELECT s.* FROM security.request_contexts q "
                 "CROSS JOIN LATERAL unnest(q.read_sources) s WHERE false;",
                 "view body drift on operation_read_inputs",
-                body_0524,
+                body_0526,
                 "unexpected view security.operation_read_inputs",
             )
             expect_guard_failure(
                 "CREATE RULE tamper_del AS ON DELETE TO security.operation_read_inputs DO INSTEAD NOTHING;",
                 "extra pg_rewrite rule on operation_read_inputs",
-                body_0524,
+                body_0526,
                 "unexpected view security.operation_read_inputs",
             )
             expect_guard_failure(
@@ -370,7 +370,7 @@ try:
                 "CREATE TRIGGER tamper_trig INSTEAD OF DELETE ON security.operation_read_inputs "
                 "FOR EACH ROW EXECUTE FUNCTION pg_temp.tamper_view_trig();",
                 "INSTEAD OF trigger on operation_read_inputs",
-                body_0524,
+                body_0526,
                 "unexpected view security.operation_read_inputs",
             )
             for sibling_view, sibling_body in (
@@ -394,19 +394,19 @@ try:
                 expect_guard_failure(
                     f"ALTER VIEW {sibling_view} SET (security_invoker = false);",
                     f"security_invoker drift on {sibling_view}",
-                    body_0524,
+                    body_0526,
                     f"unexpected view {sibling_view}",
                 )
                 expect_guard_failure(
                     f"GRANT SELECT ON {sibling_view} TO PUBLIC;",
                     f"PUBLIC select grant on {sibling_view}",
-                    body_0524,
+                    body_0526,
                     f"unexpected view {sibling_view}",
                 )
                 expect_guard_failure(
                     sibling_body,
                     f"view body drift on {sibling_view}",
-                    body_0524,
+                    body_0526,
                     f"unexpected view {sibling_view}",
                 )
 
@@ -1556,7 +1556,7 @@ try:
     )
 
     # 8. security.ppa_visible_at single-cut parity & automation.close_sweep_candidates multi-trade O(1) bounds.
-    # 8a. ppa_visible_at reads security.operation_read_inputs once (2 market_access calls per call vs 3 pre-0524)
+    # 8a. ppa_visible_at reads security.operation_read_inputs once (2 market_access calls per call vs 3 pre-0526)
     #     and enforces cutoff, effective_at, UTC date, all NULL inputs, and ReadTrades/ReadMarketData revocation.
     ppa_ctx = capture_ctx("2020-12-18")
     ppa_tok = issue_human("trader")
@@ -1648,7 +1648,7 @@ try:
             """
         ).splitlines()[-1]
     )
-    # register_read_source (2) + 10 * (trading_access (1) + single operation_read_inputs (1)) = 22 (vs 32 pre-0524).
+    # register_read_source (2) + 10 * (trading_access (1) + single operation_read_inputs (1)) = 22 (vs 32 pre-0526).
     ppa_ma_calls = func_calls("security", "market_access")
     check(
         "10 ppa_visible_at calls read operation_read_inputs once each (market_access == 22, down from 32)",
