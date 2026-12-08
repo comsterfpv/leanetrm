@@ -234,7 +234,7 @@ setup hold `RecordGasOwnedHoldings`, and Gas service setup holds
 role. Migration 0414 adds the two [issue report](issue-reports.md) capabilities (D467):
 the six human role templates of migration 0003 hold `SubmitIssueReports`, Access
 administrator holds `ManageIssueReporting`, and no agent role holds either.
-Migration 0524 grants `SubmitIssueReports` to `agent_reader` (D559) solely so
+Migration 0534 grants `SubmitIssueReports` to `agent_reader` (D568) solely so
 an agent version that explicitly enables `submit_issue_report` can hold a
 user's explicit delegated grant for automatic bug reporting under workspace
 automatic policy; `ManageIssueReporting` remains administrator-only, existing

@@ -18,12 +18,12 @@ def link(number: int, repository: str = REPOSITORY) -> str:
 
 
 def check_upgrade(query: Callable[[str], str], migration: Path) -> None:
-    """Verify D541 upgrade conversion for migration 0524.
+    """Verify D541 upgrade conversion for migration 0534.
 
-    Pre-0524 policy revisions convert representation cleanly, command receipts remain
+    Pre-0534 policy revisions convert representation cleanly, command receipts remain
     unmodified evidence, and retained issue reports keep all fields and identity.
     """
-    if migration.name != "0524_assistant_issue_reports.sql":
+    if migration.name != "0534_assistant_issue_reports.sql":
         return
     body = migration_body(migration.read_text())
     tenant, workspace, admin_id, user_id = (
@@ -49,9 +49,9 @@ def check_upgrade(query: Callable[[str], str], migration: Path) -> None:
         f"('{tenant}','{workspace}','{admin_id}','{cmd1}',0,'review_required',7,1),"
         f"('{tenant}','{workspace}','{admin_id}','{cmd2}',1,'disabled',NULL,2);"
         f"INSERT INTO assistant.issue_reports VALUES"
-        f"('{rep1}','{tenant}','{workspace}','{user_id}','{req1}','bug','Pre-0524 submitted','Submitted before 0524.','{REPOSITORY}',1,'{marker1}',"
+        f"('{rep1}','{tenant}','{workspace}','{user_id}','{req1}','bug','Pre-0534 submitted','Submitted before 0534.','{REPOSITORY}',1,'{marker1}',"
         f"'submitted',1,'2026-11-28T10:05:00Z',42,'{link(42)}',NULL,'2026-11-28T10:04:00Z','2026-11-28T10:05:05Z',NULL),"
-        f"('{rep2}','{tenant}','{workspace}','{user_id}','{req2}','request','Pre-0524 uncertain','Uncertain before 0524.','{REPOSITORY}',3,'{marker2}',"
+        f"('{rep2}','{tenant}','{workspace}','{user_id}','{req2}','request','Pre-0534 uncertain','Uncertain before 0534.','{REPOSITORY}',3,'{marker2}',"
         f"'uncertain',1,'2026-11-28T12:05:00Z',NULL,NULL,'outcome_unknown','2026-11-28T12:04:00Z',NULL,NULL);"
     )
     verify = (
@@ -70,7 +70,7 @@ def check_upgrade(query: Callable[[str], str], migration: Path) -> None:
         {"v": 3, "m": "review_required", "d": "public_repository", "l": 12},
     ], out["versions"]
     assert out["cmd_destinations"] == 0, (
-        "Pre-0524 D238 command receipts must stay unmodified"
+        "Pre-0534 D238 command receipts must stay unmodified"
     )
     assert out["reports"] == [
         {
@@ -90,7 +90,7 @@ def check_upgrade(query: Callable[[str], str], migration: Path) -> None:
             "repo": REPOSITORY,
         },
     ], out["reports"]
-    print('PASS migration 0524 D541 upgrade: policy revisions converted without new revision, command receipts preserved unmodified, retained reports intact', flush=True)
+    print('PASS migration 0534 D541 upgrade: policy revisions converted without new revision, command receipts preserved unmodified, retained reports intact', flush=True)
 
 
 def run_checks(query, manifest):

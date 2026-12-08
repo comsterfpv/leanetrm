@@ -14971,11 +14971,11 @@ Option with Refund, option installment payment recording, persisted historical
 credit runs, and live ISO portal scraping remain future work.
 
 
-## D559 — Assistant bug reporting, local workspace storage and administrator publication
+## D568 — Assistant bug reporting, local workspace storage and administrator publication
 
 Status: implemented locally on branch (2026-12-07) at the product owner's request;
 not yet merged or deployed. Extends [D467](#d467--people-send-issue-reports-to-the-installations-tracker)
-via migration `0524_assistant_issue_reports.sql`. [Issue reports](issue-reports.md)
+via migration `0534_assistant_issue_reports.sql`. [Issue reports](issue-reports.md)
 is the contract.
 
 ### Why
@@ -15015,7 +15015,7 @@ optional publication of local reports later.
      widens an earlier grant);
   4. D549 page settings do not deny `submit_issue_report` on the current page
      (on a multi-panel turn, D562, the focused panel's page).
-  Migration `0524` grants `SubmitIssueReports` to `agent_reader` solely to
+  Migration `0534` grants `SubmitIssueReports` to `agent_reader` solely to
   enable this delegated tool; `ManageIssueReporting` remains administrator-only,
   and all human/admin issue-report operations still refuse delegated agent
   contexts. Automatic submissions count toward the user's shared 24-hour
@@ -15039,9 +15039,9 @@ optional publication of local reports later.
   text may be posted publicly), plus admin reconcile, resend and abandon for
   unconfirmed dispatches. First-dispatch time (`first_dispatched_at`) anchors
   marker lookup windows for locally stored reports published later.
-- **D541 transition.** Migration `0524` converts existing `review_required`
+- **D541 transition.** Migration `0534` converts existing `review_required`
   policy versions to `destination = 'public_repository'` without adding a new
-  revision, leaves pre-0524 `issue_report_policy_commands` receipts unmodified
+  revision, leaves pre-0534 `issue_report_policy_commands` receipts unmodified
   as received evidence, records `destination = 'public_repository'` and
   `submitted_by = 'human'` on existing `issue_reports` rows, and replaces the
   4-argument `save_issue_report_policy` and 5-argument `request_issue_report`

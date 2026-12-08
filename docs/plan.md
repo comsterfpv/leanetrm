@@ -692,8 +692,8 @@ workstream (status updated 2026-11-30); its proposed contracts are not runtime q
 
 D467 adds [issue reports](issue-reports.md): a signed-in person sends a reviewed
 report to the installation's one configured tracker and receives the issue's
-number and link. D559 (implemented locally on branch, pending merge; migration
-`0524`) extends this with explicit destination selection (`local_database` for
+number and link. D568 (implemented locally on branch, pending merge; migration
+`0534`) extends this with explicit destination selection (`local_database` for
 workspace-local PostgreSQL storage without an external tracker, or
 `public_repository`), an `automatic` policy mode, the opt-in
 `submit_issue_report` agent tool (requiring explicit agent-version enablement,

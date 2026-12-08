@@ -1,4 +1,4 @@
--- Assistant bug reporting and local database storage (D559).
+-- Assistant bug reporting and local database storage (D568).
 -- Extends D467 issue reporting with:
 --  - explicit policy destination (local_database or public_repository) and automatic mode;
 --  - an opt-in submit_issue_report agent tool gated by agent version, user grant and workspace automatic policy;
@@ -82,7 +82,7 @@ ALTER TABLE assistant.tool_read_access DROP CONSTRAINT tool_read_access_check, A
  ELSE false END);
 
 -- Extend issue reporting policy with explicit destination and automatic mode (D541 one-time representation conversion).
--- Pre-0524 command receipts in issue_report_policy_commands are retained unmodified as received evidence.
+-- Pre-0534 command receipts in issue_report_policy_commands are retained unmodified as received evidence.
 ALTER TABLE assistant.issue_report_policy_versions ADD COLUMN destination text;
 ALTER TABLE assistant.issue_report_policy_commands ADD COLUMN destination text;
 

@@ -221,7 +221,7 @@ before metadata work and between operations; the configured read bound is unchan
 | Interval/delivery data | Source/series catalogs, selected windows, corrections and supported curve/quantity previews |
 | Jobs/infrastructure | Existing directory, job creation/update/control and typed node operations |
 | Administration/AI | Account, provider/model configuration, agent creation, Publish and Retire, usage and page guidance |
-| [Issue reports](issue-reports.md#the-assistant) | The person's own reports (`issue-reports_v1`), a drafted report for their authorization (`issue-reports_command_v1`, D467), and the opt-in `submit_issue_report` agent tool (`issue_reports.submit_v1`, D559, local branch) gated by agent version, explicit user grant, D549 page settings and workspace automatic policy |
+| [Issue reports](issue-reports.md#the-assistant) | The person's own reports (`issue-reports_v1`), a drafted report for their authorization (`issue-reports_command_v1`, D467), and the opt-in `submit_issue_report` agent tool (`issue_reports.submit_v1`, D568, local branch) gated by agent version, explicit user grant, D549 page settings and workspace automatic policy |
 | Desk perspectives (D545, PR branch) | Current-only catalog read (`perspectives.catalog_v1`) and human-approved personal perspective save/select (`perspectives.save_v1`, `perspectives.select_v1`) with a backend-validated plain-language review preview; deletion is excluded |
 
 The browser reports selected retained risk jobs and displayed delivery/interval

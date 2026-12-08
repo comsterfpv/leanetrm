@@ -16,7 +16,7 @@ public sealed partial class AgentTools
     internal GitHubIssues? IssueTracker {get;init;}
     internal AgentWorker? Worker {get;init;}
 
-    // Explicit opt-in tool for automatic assistant bug submission (D559). It exposes no repository or destination
+    // Explicit opt-in tool for automatic assistant bug submission (D568). It exposes no repository or destination
     // parameter: the workspace policy and installation configuration decide where a report goes.
     static AgentTool IssueReportTool=>Tool("submit_issue_report",
         """

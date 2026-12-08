@@ -3,7 +3,7 @@
 A signed-in person—or, when explicitly enabled, an authorized assistant—can
 submit a report about the software either to the workspace's local PostgreSQL
 database or to the installation's one configured public issue tracker, with
-retained status and issue links (D467, D559). This document records what is
+retained status and issue links (D467, D568). This document records what is
 implemented, its contracts and what remains.
 
 "Ticket" already means the deal ticket in this application, so the feature is
@@ -13,16 +13,16 @@ named for what it creates: an issue report.
 
 | Part | State |
 | --- | --- |
-| Workspace policy: `disabled`, `review_required` or `automatic`, with explicit `destination` (`local_database` or `public_repository`) and a daily limit per person | Implemented (migrations 0414, 0524) |
-| Local workspace storage in PostgreSQL (`stored_locally`), working without an external tracker connection | Implemented (D559, local branch) |
+| Workspace policy: `disabled`, `review_required` or `automatic`, with explicit `destination` (`local_database` or `public_repository`) and a daily limit per person | Implemented (migrations 0414, 0534) |
+| Local workspace storage in PostgreSQL (`stored_locally`), working without an external tracker connection | Implemented (D568, local branch) |
 | Retained requests with replay, conflict and a shared daily bound across human and assistant submissions | Implemented |
 | One admitted dispatch per attempt; uncertain outcomes; lookup, resend and abandon | Implemented |
 | GitHub App adapter: scoped token, create issue, find issue by marker | Implemented |
 | HTTP operations for people and workspace administrators (including reviewed local-to-public publication) | Implemented |
 | Assistant drafting a report for the person's review and authorization (`propose_page_action`) | Implemented |
-| Opt-in `submit_issue_report` agent tool for automatic assistant submission with local-only provenance | Implemented (D559, local branch) |
+| Opt-in `submit_issue_report` agent tool for automatic assistant submission with local-only provenance | Implemented (D568, local branch) |
 | Browser screens: policy form, workspace administrator reports table with row details and publish controls, and Report an issue dialog | Implemented |
-| Shared browser acceptance and feature-video flow (`tests/browser/issue-reports-flow.mjs`) | Implemented (D559, local branch) |
+| Shared browser acceptance and feature-video flow (`tests/browser/issue-reports-flow.mjs`) | Implemented (D568, local branch) |
 | Hosted installation wiring for the external tracker connection | Not implemented |
 
 Local checks use a loopback synthetic tracker and disposable databases. No real
@@ -110,7 +110,7 @@ agent's delegated context is refused on every human and administrator route.
 | `POST /api/issue-reports/resolve` | owner of the report; `resend` also needs `SubmitIssueReports` | `resend` or `abandon` a public report that is not settled |
 
 The six human role templates hold `SubmitIssueReports`. Access administrator
-holds `ManageIssueReporting`. Migration `0524` grants `SubmitIssueReports` to
+holds `ManageIssueReporting`. Migration `0534` grants `SubmitIssueReports` to
 `agent_reader` solely so an opt-in agent version enabling `submit_issue_report`
 can receive an explicit user grant covering `SubmitIssueReports`;
 `ManageIssueReporting` stays administrator-only and human/administrator routes
@@ -132,7 +132,7 @@ The assistant reaches issue reports in two distinct ways:
 | --- | --- | --- |
 | `issue-reports_v1` (via `read_page_operation` under `issue_reports`) | Reads the person's own reports, current mode and destination | `UseAssistantWorkspace` + `SubmitIssueReports` |
 | `issue-reports_command_v1` (via `propose_page_action` under `issue_reports`) | Drafts a report for human review and authorization; sends nothing on its own | `UseAssistantWorkspace` + `SubmitIssueReports` + separate human authorization |
-| `submit_issue_report` (`issue_reports.submit_v1`, D559) | Submits a report directly to the workspace policy's destination | Agent version explicitly enables `submit_issue_report` + explicit user grant covering that exact version and `SubmitIssueReports` + D549 page settings allow it + workspace policy is `automatic` |
+| `submit_issue_report` (`issue_reports.submit_v1`, D568) | Submits a report directly to the workspace policy's destination | Agent version explicitly enables `submit_issue_report` + explicit user grant covering that exact version and `SubmitIssueReports` + D549 page settings allow it + workspace policy is `automatic` |
 
 **Drafting for review (`propose_page_action`).** The assistant prepares the
 draft and nothing is stored or sent. The person opens **Review assistant
@@ -393,7 +393,7 @@ Run from the repository root with stock PostgreSQL 19 and the pinned .NET SDK.
 
 | Check | Covers |
 | --- | --- |
-| `tools/check_issue_reports.py --pg-bin …` | D541 pre-0524 upgrade conversion and unmodified command receipts, policy revisions with destination and automatic mode, authority, content rules, request replay and conflict, single admission, local storage and workspace admin publish/reconcile/resend/abandon lifecycle, outcomes and link rules, stale dispatch, wait before resend, bounded lookups, daily bound, recheck at dispatch, immutable revisions, no direct table or helper access |
+| `tools/check_issue_reports.py --pg-bin …` | D541 pre-0534 upgrade conversion and unmodified command receipts, policy revisions with destination and automatic mode, authority, content rules, request replay and conflict, single admission, local storage and workspace admin publish/reconcile/resend/abandon lifecycle, outcomes and link rules, stale dispatch, wait before resend, bounded lookups, daily bound, recheck at dispatch, immutable revisions, no direct table or helper access |
 | `dotnet run --project tests/OpenEtrm.Api.Checks -- --issue-tracker` | Key and settings admission, adapter requests, signed assertion, token scope, exact issue text, answer classification on first and later attempts, and lookup ordering, bounds and refusals |
 | `tools/run_preview.py … --issue-report-check` | Policy, personal, local-database and workspace administrator HTTP routes against a loopback synthetic tracker, including lost answers, reconciliation and reviewed local-to-public publication |
 | `tools/run_preview.py … --check --assistant-check` | Schema forced row security, runtime-executable operation set, `submit_issue_report` agent tool catalog and grant coverage, and delegated-agent refusal on human/admin issue-report routes |
