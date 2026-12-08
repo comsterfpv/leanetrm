@@ -1,3 +1,4 @@
+-- module: core
 -- Earlier turns that read the workspace stay in a follow-up's history (§7.6).
 -- A workspace source records the owner's own access (a permission, catalog scope or installation capability), which
 -- the agent reaches only through UseAssistantWorkspace (assistant.agent_access). The history check required the current
