@@ -3,7 +3,7 @@
 Status: F0 selections and review corrections merged through PR #514; F1–F2 merged
 in PR #518 (D544, migration 0492); F3 merged in PR #531 (D554, migration 0522;
 deployment qualification remains separate).
-F4 late freight revisions and adjustment bridges (D559, migration 0524) are
+F4 late freight revisions and adjustment bridges (D566, migration 0532) are
 implemented on branch `crude-parcel-cost-f4`, pending integration; F5–F11 remain planned.
 PR #511 merged the F0 design from PR #499; both #499 and the earlier #493 are
 closed as superseded. PR #514 resolved the five #499 review gaps.
@@ -273,9 +273,9 @@ all component totals reconcile exactly and estimate/actual status is visible.
 
 ### F4 — Apply and explain late freight
 
-Implemented on branch `crude-parcel-cost-f4`, pending integration (D559,
-migration `0524_crude_parcel_freight_corrections.sql`). The
-[late-freight contract](crude-parcel-cost.md#f4-late-freight-revisions-and-adjustment-bridges-d559)
+Implemented on branch `crude-parcel-cost-f4`, pending integration (D566,
+migration `0532_crude_parcel_freight_corrections.sql`). The
+[late-freight contract](crude-parcel-cost.md#f4-late-freight-revisions-and-adjustment-bridges-d566)
 documents `revise_freight`, relational adjustment bridges, statement history,
 lifetime multi-claim revision limits and wire bounds. This is not financial-close
 qualification or delivery of the F5 human workspace.

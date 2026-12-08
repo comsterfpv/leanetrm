@@ -167,7 +167,7 @@ allocation/corrections, accepted book coverage, enrollment, structural guards an
 native dispatch participation. F3 merged in PR #531 (deployment qualification
 remains separate): source adoption, invoice/void participation, equal evidence
 repair and immutable cost statements (D554). F4 late freight revisions and
-adjustment bridges (D559) are implemented on branch `crude-parcel-cost-f4`,
+adjustment bridges (D566) are implemented on branch `crude-parcel-cost-f4`,
 pending integration. F5–F11 remain planned. PR #511 merged #499's F0
 design. PR #492 integrated the earlier #493 design. F0 selections are approved
 for the explicit synthetic book/profile, account map and roles. Runtime
@@ -178,7 +178,7 @@ qualification and live-book activation remain separate gates.
 | F0 | Completed design selection: named synthetic USD book, Jan–Dec/Chicago fiscal calendar, opening/account map, authority, visible structural constraints, permitted native void/equal evidence repair and explicit exception boundaries. No runtime or production approval implied. |
 | F1–F2 | Merged (PR #518, D544): preserve D533/native baselines; pin explicit accounting/trading-book coverage, enroll the owned receipt and sequence each native dispatch ID without duplicate physical facts or added scheduler finance rights. |
 | F3 | Merged (PR #531, D554; deployment qualification remains separate): reviewed acquisition/freight adoption, exact retained costs, native void participation and equal acquisition evidence repair. |
-| F4 | Implemented on branch `crude-parcel-cost-f4`, pending integration (D559): replacement freight revisions, relational adjustment bridges over one complete current quantity manifest, immutable statement adjustment history and lifetime revision/wire bounds while preserving earlier statements. |
+| F4 | Implemented on branch `crude-parcel-cost-f4`, pending integration (D566): replacement freight revisions, relational adjustment bridges over one complete current quantity manifest, immutable statement adjustment history and lifetime revision/wire bounds while preserving earlier statements. |
 | F5–F6 | Deliver cost components in shared human workflows and qualify the cost phase through CP01–CP26. This alone is not back-office completion. |
 | F7 | Extend F2 book coverage with journals/accruals and fresh openings; deliver required P46 C/P47 shared typed adapter/read contracts and native source participation once. |
 | F8 | Deliver shared P46 C/D/E open items, cash and matching; qualify service-vendor/native grain, accrual clearing and AP/accrual reconciliation for acquisition void/evidence repair. |

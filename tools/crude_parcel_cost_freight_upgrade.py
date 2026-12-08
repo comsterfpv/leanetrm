@@ -33,10 +33,10 @@ def _refused(work: Callable[[], str], code: str) -> None:
 def run_checks(
     query: Query, manifest: dict[str, object], report: dict[str, object]
 ) -> None:
-    """Populate real F3 history at 0522, verify 0524 guards/preservation, then run F4."""
+    """Populate real F3 history at 0522, verify 0532 guards/preservation, then run F4."""
     migration = (
         Path(__file__).resolve().parents[1]
-        / "db/migrations/0524_crude_parcel_freight_corrections.sql"
+        / "db/migrations/0532_crude_parcel_freight_corrections.sql"
     )
     catalog, tenant, workspace = (
         str(manifest[key]) for key in ("catalogId", "tenantId", "workspaceId")
@@ -105,7 +105,7 @@ def run_checks(
     guard_checks(
         query,
         migration,
-        number="0524",
+        number="0532",
         guard="crude_cost_freight_upgrade",
         signatures=(
             "accounting.crude_cost_command(jsonb)",
@@ -231,7 +231,7 @@ def run_checks(
     ]
     assert s1_before["assessment"]["remainingCost"] == "1775000"
 
-    # Snapshot every predecessor table before applying 0524.
+    # Snapshot every predecessor table before applying 0532.
     tables = json.loads(
         query("""
         SELECT jsonb_agg(quote_ident(schemaname)||'.'||quote_ident(tablename))::text
@@ -250,11 +250,11 @@ def run_checks(
     original = {table: snapshot(table) for table in tables}
     freight_rev_before = snapshot("accounting.crude_freight_revisions")
 
-    # Apply 0524!
+    # Apply 0532!
     query(migration.read_text())
 
     for table, expected in original.items():
-        assert snapshot(table) == expected, f"0524 altered predecessor rows in {table}"
+        assert snapshot(table) == expected, f"0532 altered predecessor rows in {table}"
     assert (
         query("""
         SELECT jsonb_agg(to_jsonb(t)-'cause'-'reason'-'document_date'
@@ -262,21 +262,21 @@ def run_checks(
         FROM accounting.crude_freight_revisions t;
         """)
         == freight_rev_before
-    ), "0524 altered existing revision-1 freight rows"
+    ), "0532 altered existing revision-1 freight rows"
     assert (
         query("""
         SELECT count(*) FROM accounting.crude_freight_revisions
         WHERE cause IS NOT NULL OR reason IS NOT NULL OR document_date IS NOT NULL;
         """)
         == "0"
-    ), "0524 invented cause/reason/document_date on existing estimate/actual rev-1 rows"
+    ), "0532 invented cause/reason/document_date on existing estimate/actual rev-1 rows"
     assert query("SELECT count(*) FROM accounting.crude_freight_adjustments;") == "0"
     assert (
         query("SELECT count(*) FROM accounting.crude_freight_adjustment_allocations;")
         == "0"
     )
 
-    # Verify S1 reads identically after 0524 with empty adjustment bridge/history.
+    # Verify S1 reads identically after 0532 with empty adjustment bridge/history.
     s1_after = json.loads(
         call(
             f"SELECT security.use_market_context('{catalog}','{s1_ctx}');"
@@ -294,7 +294,7 @@ def run_checks(
         "acceptedKnownAt",
         "statementKnownAt",
     ):
-        assert s1_after[key] == s1_before[key], f"S1 {key} changed across 0524"
+        assert s1_after[key] == s1_before[key], f"S1 {key} changed across 0532"
     assert s1_after["freightAdjustment"] is None
     assert s1_after["freightAdjustments"] == []
 

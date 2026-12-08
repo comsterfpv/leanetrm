@@ -13527,7 +13527,7 @@ clone with original-row and sequence preservation. All 34 disposable PostgreSQL
 preview check also passed. A fresh complete rehearsal and exact-release
 qualification remain required before activation.
 
-### F4 parcel late freight revisions and adjustment bridges (D559) — 2026-12-07
+### F4 parcel late freight revisions and adjustment bridges (D566) — 2026-12-07
 
 Implemented on branch `crude-parcel-cost-f4`, pending integration. Checks ran on
 Ubuntu 24.04 (2-vCPU VM) using isolated disposable stock PostgreSQL 19.0, stock
@@ -13574,14 +13574,14 @@ synthetic fixtures only.
     subprocess timeout and passed in 18.96s under a 90s outer wrapper with
     PostgreSQL's `statement_timeout='25s'` and every assertion enforced.
 - `tools/check_crude_parcel_costs.py --upgrade --no-build` passes populated
-  F2→F3 (`0492`→`0522`) and F3→F4 (`0522`→`0524`) upgrades after rebasing onto
+  F2→F3 (`0492`→`0522`) and F3→F4 (`0522`→`0532`) upgrades after rebasing onto
   `master` (`efc2bd9`): all 10 replaced `0522` helper identity/privilege/
   search-path drift guards (`preserve_identity`, locale-independent `COLLATE "C"`
   ACL sorting), zero invented estimate/actual rev-1 metadata (D541), exact S1
   statement preservation and post-upgrade F4 actualization + `actual_correction`
   bridges.
 - Stock PostgreSQL 18.7 (`postgres:18.7-bookworm`) applies `db/bootstrap.sql`
-  and all 524 migrations through `0524_crude_parcel_freight_corrections.sql`.
+  and all 524 migrations through `0532_crude_parcel_freight_corrections.sql`.
 - `tools/check_crude_parcel_cost_upgrade.py`, `tools/check_trade_ledger.py`,
   `tools/check_standalone.py`, all repository Python unit tests, pinned
   `uv run --locked` Ruff check/format and ty check on all added/edited Python

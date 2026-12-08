@@ -30,7 +30,7 @@ in the merged text. This follow-up resolves those contracts before implementatio
 The synthetic F0 scope and 56 acceptance cases are retained with explicit edge
 cases. This design correction is merged and grants no live financial authority.
 D544 records merged F1–F2 (PR #518); D554 records merged F3 (PR #531,
-deployment qualification remains separate); D559 records F4 implemented on
+deployment qualification remains separate); D566 records F4 implemented on
 branch `crude-parcel-cost-f4`, pending integration. F5–F11 remain planned.
 The older F0 record below remains history where this correction supersedes it.
 
@@ -14030,7 +14030,7 @@ F3 extends the session operations and adds no separate human screen. Count, work
 canonical-input and whole-wire limits are explicit refusals, never truncation or
 native physical/cash admission rules. See the [F3 contract](crude-parcel-cost.md#f3-source-adoption-and-statements-d554).
 
-F4 (D559) owns replacement freight totals and adjustment bridges; F5/F11 own consolidated
+F4 (D566) owns replacement freight totals and adjustment bridges; F5/F11 own consolidated
 human/assistant workflows. F7–F10 own AP/accruals, financial recognition, journals
 and close. F3 costs and evidence repair establish no book-completeness or
 production-accounting qualification.
@@ -14802,10 +14802,10 @@ Black-76 quanto and compo options, cross-currency heat-rate call options
 date settlement), and hosted deployment qualification remain separate future
 work.
 
-## D559 — Late freight revisions, adjustment bridges and lifetime revision bounds
+## D566 — Late freight revisions, adjustment bridges and lifetime revision bounds
 
 Date: 2026-12-07. Status: implemented on branch `crude-parcel-cost-f4`, pending
-integration (migration `0524_crude_parcel_freight_corrections.sql`).
+integration (migration `0532_crude_parcel_freight_corrections.sql`).
 
 Context. F3 (D554) admitted initial incurred freight claims and retained cost
 statements, leaving replacement freight totals and adjustment explanations to F4.
@@ -14816,7 +14816,7 @@ against concurrent dispatches, source reuse and policy/source head changes.
 
 Decision.
 - **Additive schema and D541 zero-invented-data upgrade.** Migration
-  `0524_crude_parcel_freight_corrections.sql` guards all ten replaced `0522`
+  `0532_crude_parcel_freight_corrections.sql` guards all ten replaced `0522`
   helper/security functions by exact body digest, signature, volatility, defaults,
   argument names and `COLLATE "C"` locale-independent ACLs before altering
   `accounting.crude_freight_revisions` with nullable `cause`, `reason` and
@@ -14863,7 +14863,7 @@ Decision.
   (retries, semantic no-ops and rollbacks consume none), and complete retained
   statement payloads exceeding the 16 MiB wire budget refuse `crude_cost_budget`
   atomically before commit. Native dispatch stays decoupled from financial heads
-  and budgets. See the [F4 contract](crude-parcel-cost.md#f4-late-freight-revisions-and-adjustment-bridges-d559).
+  and budgets. See the [F4 contract](crude-parcel-cost.md#f4-late-freight-revisions-and-adjustment-bridges-d566).
 
 Rejected. Additive incremental freight rows; overwriting earlier dispatch costs
 or retained statements; inventing synthetic cause/reason/date values on upgraded

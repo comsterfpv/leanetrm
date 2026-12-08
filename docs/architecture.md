@@ -155,8 +155,8 @@ F0 review corrections. PR #518 merged F1–F2: exact
 cost allocation, accepted accounting-book coverage, enrollment and native dispatch
 participation. PR #531 merged F3: source adoption, invoice/void participation,
 equal evidence repair and retained cost statements (deployment qualification
-remains separate). F4 late freight revisions and adjustment bridges (D559,
-migration 0524) are implemented on branch `crude-parcel-cost-f4`, pending
+remains separate). F4 late freight revisions and adjustment bridges (D566,
+migration 0532) are implemented on branch `crude-parcel-cost-f4`, pending
 integration. Shared financial UI, journals and close remain F5–F11 work. The named synthetic book, account map, authority and exception
 boundaries are approved design selections; production-book applicability and
 activation remain separate gates. PR #511 merged #499's F0 design, and PR #492
@@ -304,14 +304,14 @@ migration 0522) adds
 reviewed acquisition/freight adoption, independent native cost validation,
 immutable determinations/statements and invoice/void participation with explicit
 equal-total evidence repair. Native facts remain governed by native authority.
-D559 (**implemented on branch `crude-parcel-cost-f4`, pending integration**;
-migration 0524) adds closed `revise_freight` replacement totals, relational
+D566 (**implemented on branch `crude-parcel-cost-f4`, pending integration**;
+migration 0532) adds closed `revise_freight` replacement totals, relational
 adjustment bridges over one current dispatch manifest, immutable cumulative
 statement adjustment history, 10,000 lifetime multi-claim revision bounds and
 pre-commit 16 MiB statement wire enforcement, without inventing F3 revision-1
 metadata or changing earlier retained statements.
 See the [F3 boundary](crude-parcel-cost.md#f3-source-adoption-and-statements-d554),
-[F4 boundary](crude-parcel-cost.md#f4-late-freight-revisions-and-adjustment-bridges-d559)
+[F4 boundary](crude-parcel-cost.md#f4-late-freight-revisions-and-adjustment-bridges-d566)
 and [remaining phases](crude-parcel-plan.md).
 
 D531 (**merged on master in PR #484**, deployment qualification is separate;

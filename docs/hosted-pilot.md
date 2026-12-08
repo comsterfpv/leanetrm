@@ -905,10 +905,10 @@ and Nginx configuration together, and reopen writes. To revert before accepting
 post-upgrade writes, restore the pre-upgrade backup rather than editing schema
 rows in place.
 
-### Crude parcel late freight corrections schema release (0524, D559)
+### Crude parcel late freight corrections schema release (0532, D566)
 
-Migration `0524_crude_parcel_freight_corrections.sql` upgrades directly from
-migration `0523` (with `0522` already applied) with no intermediate stop and no
+Migration `0532_crude_parcel_freight_corrections.sql` upgrades directly from
+migration `0531` (with `0522` already applied) with no intermediate stop and no
 stored business-data conversion. It guards all ten replaced `0522` helper and
 security functions by exact signature, body digest, volatility, defaults,
 argument names and locale-independent `COLLATE "C"` ACLs before extending
@@ -922,7 +922,7 @@ receipts and dispatch ordinals remain untouched with no invented revision-1
 metadata and no automatic role grants. Rehearse against an isolated restored
 backup (or verify via `tools/check_crude_parcel_costs.py --upgrade`), stop the
 updater, drain and stop API/workers, retain a verified final backup, apply
-`0524`, promote the matching API release image and schema fingerprint together,
+`0532`, promote the matching API release image and schema fingerprint together,
 and reopen writes. If an installation must revert before accepting post-upgrade
 writes, restore the pre-upgrade backup rather than editing schema rows in place.
 
