@@ -144,8 +144,8 @@ bindings (`listed_surface_atm_v1`) pinned across worker replay via
 marks for HRCOs, and Joint Risk volatility derivative axes (`Vega`, `Volga`,
 `Vanna`, `Cross-volga`) plus named `surfaceVolatility` scenarios. On branch
 `vol-surface-svi-arbitrage`
-([D558](decisions.md#d558--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6),
-Increment 6, migration `0524_vol_surface_svi_and_arbitrage.sql`; pending
+([D559](decisions.md#d559--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6),
+Increment 6, migration `0525_vol_surface_svi_and_arbitrage.sql`; pending
 review, merge and deployment), portfolio Risk additionally supports Gatheral
 Raw SVI (`smile_svi_raw_v1`) five-parameter shocks (`a`, `b`, `rho`, `m`,
 `sigma`) in sensitivity and joint derivative risk and enforces clean arbitrage

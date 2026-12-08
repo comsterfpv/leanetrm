@@ -69,13 +69,13 @@ lifts surface/curve-vol pinning portfolio-wide across worker replay, and Joint
 Risk admits volatility derivative axes (Vega, Volga, Vanna, Cross-volga) and
 named `surfaceVolatility` scenarios.
 On branch `vol-surface-svi-arbitrage`
-([D558](decisions.md#d558--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6),
-Increment 6, migration `0524_vol_surface_svi_and_arbitrage.sql`; pending
+([D559](decisions.md#d559--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6),
+Increment 6, migration `0525_vol_surface_svi_and_arbitrage.sql`; pending
 review, merge and deployment), surface definitions and fitting additionally
 support the Gatheral Raw SVI volatility smile (`smile_svi_raw_v1`, pure
 `LatticeDecimal` calibration with five shockable parameters `a`, `b`, `rho`,
 `m`, `sigma`) and explicit nullable `arbitrage_policy` (`report` or `refuse`,
-required on Raw SVI, zero backfill on pre-0524 quadratic definitions), running
+required on Raw SVI, zero backfill on pre-0525 quadratic definitions), running
 discrete strike monotonicity/butterfly, European OTM parity and continuous
 `g(k)` / Roger Lee wing checks (never on American CRR), and strictly
 same-underlying calendar monotonicity checks enforced across fitting, SQL
@@ -133,11 +133,11 @@ PR #466; not yet deployed); Increment 5 model-parameter and per-slice vegas (D52
 migration `0479_vol_surface_slice_and_model_shocks.sql`) is merged on `master`
 (not yet deployed); Increment 8 Slice 8A (D537, migration
 `0489_curve_volatility_term_structures.sql`) is merged on `master` (not yet
-deployed); Increment 6 Raw SVI and static-arbitrage policies (D558, migration
-`0524_vol_surface_svi_and_arbitrage.sql`) is implemented on branch
+deployed); Increment 6 Raw SVI and static-arbitrage policies (D559, migration
+`0525_vol_surface_svi_and_arbitrage.sql`) is implemented on branch
 `vol-surface-svi-arbitrage` (pending review, merge and deployment), verified as
 recorded in
-[D558 verification](verification.md#raw-svi-smile-model-and-static-arbitrage-policies-d558),
+[D559 verification](verification.md#raw-svi-smile-model-and-static-arbitrage-policies-d559),
 [D537 verification](verification.md#curve-volatility-term-structures-opt-in-atm-surface-bindings-and-joint-volatility-risk-d537),
 [D528 verification](verification.md#model-parameter-and-per-slice-volatility-surface-vegas-d528),
 [D522 verification](verification.md#sticky-moneyness-volatility-dynamics-and-pl-option-volatility-attribution-d522-local),
@@ -177,7 +177,7 @@ model-parameter (`a`, `b`, `c`) vegas and stress layers;
 Slice 8A of D512) adds curve volatility term structures, opt-in ATM (`k = 0`)
 curve-to-surface bindings, HRCO unified curve marks, lifted portfolio-wide
 surface pinning, and Joint Risk volatility axes & `surfaceVolatility` scenarios;
-[D558](decisions.md#d558--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6)
+[D559](decisions.md#d559--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6)
 (implemented on branch `vol-surface-svi-arbitrage`, Increment 6 of D512) adds
 Gatheral Raw SVI (`smile_svi_raw_v1`), five shockable SVI parameters and
 explicit `report` | `refuse` static-arbitrage enforcement.
@@ -192,7 +192,7 @@ under `option_implied_volatility_held_v1`, as described in
 series' anchor volatility or intrinsic-fallback status from the product's bound
 fitted surface revision instead.
 
-## Surface definitions, dated default shocks and product bindings (D513 / D514 / D518 / D522 / D558)
+## Surface definitions, dated default shocks and product bindings (D513 / D514 / D518 / D522 / D559)
 
 **Surface definitions** live under **Reference Data → Curves → Surface definitions**
 (`market_data.vol_surface_definitions`, `vol_surface_definition_versions`,
@@ -202,11 +202,11 @@ fitted surface revision instead.
 shock admission, migration `0470_vol_surface_shocks.sql`; explicit nullable
 `transport_wing_rule` and sticky-moneyness admission, migration
 `0473_vol_surface_sticky_moneyness.sql`; Raw SVI and nullable `arbitrage_policy`,
-migration `0524_vol_surface_svi_and_arbitrage.sql`). They govern the model,
+migration `0525_vol_surface_svi_and_arbitrage.sql`). They govern the model,
 solver policy, optional sticky-moneyness transport wing rule
 (`model_continuation_v1` or `refuse`, nullable with zero backfill on pre-0473
 rows), static-arbitrage check policy (`report` or `refuse`, required on
-`smile_svi_raw_v1` and nullable with zero backfill on pre-0524 quadratic rows),
+`smile_svi_raw_v1` and nullable with zero backfill on pre-0525 quadratic rows),
 default volatility shock (`absolute` `(0, 1)` or `relative`
 `(0, 0.5)`, exact half-divisible) and certified per-product valuation surface
 binding independently of trade visibility:
@@ -228,7 +228,7 @@ binding independently of trade visibility:
   refuses with `vol_dynamics_wing_rule_missing`), and an explicit nullable
   `arbitrage_policy` (`report` or `refuse`; required on `smile_svi_raw_v1`
   where omission refuses with `vol_arbitrage_policy_required`, optional on
-  quadratic definitions with zero synthetic backfill on pre-0524 rows).
+  quadratic definitions with zero synthetic backfill on pre-0525 rows).
   Publishing requires an explicit positive, half-divisible `absolute` or
   `relative` default volatility shock (at most 18 fractional digits,
   canonicalized). Subsequent shock changes append dated revisions (`effectiveAt`,
@@ -256,11 +256,11 @@ binding independently of trade visibility:
 - **Populated upgrade continuity.** Migrations `0465_vol_surface_definitions.sql`,
   `0466_vol_surface_bindings.sql`, `0470_vol_surface_shocks.sql`,
   `0473_vol_surface_sticky_moneyness.sql` and
-  `0524_vol_surface_svi_and_arbitrage.sql` fabricate no synthetic definitions,
+  `0525_vol_surface_svi_and_arbitrage.sql` fabricate no synthetic definitions,
   defaults, wing rules, arbitrage policies or bindings and add zero new `xid8`
   columns. Pre-0465 stored revisions remain immutable legacy history labeled
   explicitly as legacy on read, pre-0473 definitions keep
-  `transport_wing_rule = NULL`, and pre-0524 quadratic definitions keep
+  `transport_wing_rule = NULL`, and pre-0525 quadratic definitions keep
   `arbitrage_policy = NULL` with byte-identical D238 save replay digests;
   preview seeding publishes explicit synthetic demo definitions separately.
 
@@ -355,7 +355,7 @@ every stored revision records it, and an unknown model is refused with
 (`IVolModel` in `OpenEtrm.MarketData`) has an identifier, a fit of one expiry's
 points, shockable model parameters and an evaluation of fitted parameters. Two
 models ship: `smile_quadratic_log_moneyness_v1` and (on branch
-`vol-surface-svi-arbitrage`, D558) `smile_svi_raw_v1`.
+`vol-surface-svi-arbitrage`, D559) `smile_svi_raw_v1`.
 
 - **Coordinate.** k = ln(K / F), with F the expiry's underlying futures settlement
   from the same snapshot. Different expiries may have different underlyings.
@@ -364,7 +364,7 @@ models ship: `smile_quadratic_log_moneyness_v1` and (on branch
   weights. The 3×3 normal equations are solved by Gaussian elimination with
   partial pivoting in `LatticeDecimal` (30 fractional digits, half-even, with
   the project's own `ln` and `sqrt`). No numerical library is used.
-- **Raw SVI smile (`smile_svi_raw_v1`, D558).** Total implied variance
+- **Raw SVI smile (`smile_svi_raw_v1`, D559).** Total implied variance
   `w(k) = a + b·(ρ·(k − m) + sqrt((k − m)² + σ²))` with
   `σ̂(k) = sqrt(w(k) / T)` in `LatticeDecimal`, subject to `b ≥ 0`, `|ρ| < 1`,
   `σ > 0`, `a + b·σ·sqrt(1 − ρ²) > 0`, and `T > 0`. Fitted deterministically
@@ -937,10 +937,10 @@ stress layers:
   parallel shocks on a gap expiry and per-slice model-parameter shocks on fitted
   sibling slices remain allowed.
 
-## Raw SVI volatility smile model and static-arbitrage checks (D558)
+## Raw SVI volatility smile model and static-arbitrage checks (D559)
 
 Implemented on branch `vol-surface-svi-arbitrage` (Increment 6 of D512,
-migration `0524_vol_surface_svi_and_arbitrage.sql`; pending review, merge and
+migration `0525_vol_surface_svi_and_arbitrage.sql`; pending review, merge and
 deployment):
 
 - **Gatheral Raw SVI (`smile_svi_raw_v1`).** Each fitted expiry stores total
@@ -964,7 +964,7 @@ deployment):
 - **Static-arbitrage check policies (`report` | `refuse`).** `smile_svi_raw_v1`
   surface definitions require an explicit `arbitragePolicy` (`report` or
   `refuse`; omission refuses with `vol_arbitrage_policy_required`), while
-  quadratic definitions leave `arbitragePolicy` optional (`NULL` on pre-0524
+  quadratic definitions leave `arbitragePolicy` optional (`NULL` on pre-0525
   definitions with zero backfill):
   - *Discrete listed strikes (American and European):* call/put monotonicity
     (`discrete_call_monotonicity`, `discrete_put_monotonicity`) and non-uniform
@@ -1006,15 +1006,15 @@ reads scenario-resolved volatilities through `PricingInputs.Volatility(Guid)`.
 
 | Product | Current valuation mode | Volatility source today | Surface / curve-vol wiring status |
 | --- | --- | --- | --- |
-| **Listed futures options** (`FuturesOptionInstrument`) | Extrinsic American CRR / European Black-76 | `option_implied_volatility_held_v1` (default) or opt-in `vol_surface_bound_v1` | Wired end-to-end: certified bindings, parallel/per-slice/model-parameter vegas, sticky moneyness, P&L vol attribution, Joint Vanna/Volga (D513–D537), plus Raw SVI & static-arbitrage policies on branch `vol-surface-svi-arbitrage` (D558) |
-| **Heat-rate call options** (D431, `HeatRateCallSchedule` / `KirkSpreadCall`) | Extrinsic daily European spark-spread calls | Published pair-specific spread marks; portfolio Risk can explicitly select unified monthly curve marks or opted-in `listed_surface_atm_v1` | Merged on `master` (D537): curve-vol whole-curve & monthly-bucket vegas, opt-in ATM surface binding (including Raw SVI surfaces under D558), Joint Vanna/Volga/Cross-volga |
-| **Gas exercise & swing rights** (D448 / D457, `HolderChoice` / `gas_swing_one_factor_lognormal_v1`) | Extrinsic Black-76/Kirk & 1-factor trinomial lattice (zero mean reversion) | Monthly `trading.volatility_marks` (`CurveMarkStore`, or opt-in `listed_surface_atm_v1` ATM `k = 0`) | Merged on `master` (D537): curve-vol whole-curve & monthly-bucket vegas, opt-in ATM surface binding (including Raw SVI surfaces under D558), Joint Vanna/Volga |
+| **Listed futures options** (`FuturesOptionInstrument`) | Extrinsic American CRR / European Black-76 | `option_implied_volatility_held_v1` (default) or opt-in `vol_surface_bound_v1` | Wired end-to-end: certified bindings, parallel/per-slice/model-parameter vegas, sticky moneyness, P&L vol attribution, Joint Vanna/Volga (D513–D537), plus Raw SVI & static-arbitrage policies on branch `vol-surface-svi-arbitrage` (D559) |
+| **Heat-rate call options** (D431, `HeatRateCallSchedule` / `KirkSpreadCall`) | Extrinsic daily European spark-spread calls | Published pair-specific spread marks; portfolio Risk can explicitly select unified monthly curve marks or opted-in `listed_surface_atm_v1` | Merged on `master` (D537): curve-vol whole-curve & monthly-bucket vegas, opt-in ATM surface binding (including Raw SVI surfaces under D559), Joint Vanna/Volga/Cross-volga |
+| **Gas exercise & swing rights** (D448 / D457, `HolderChoice` / `gas_swing_one_factor_lognormal_v1`) | Extrinsic Black-76/Kirk & 1-factor trinomial lattice (zero mean reversion) | Monthly `trading.volatility_marks` (`CurveMarkStore`, or opt-in `listed_surface_atm_v1` ATM `k = 0`) | Merged on `master` (D537): curve-vol whole-curve & monthly-bucket vegas, opt-in ATM surface binding (including Raw SVI surfaces under D559), Joint Vanna/Volga |
 | **Commercial gas storage** (D432 / D433, `GasStorageInstrument`) | Supplied plan / deterministic intrinsic lattice search (`gas_storage_inventory_lattice_search_v1`) | None (`Volatility = []`) | Planned Slice 8B (3 explicit models: `gas_storage_1f_trinomial_dp_v1`, `gas_storage_2f_lsmc_v1`, `gas_storage_rolling_intrinsic_cso_v1`) |
 | **Power tolling & batteries** (D412 / D417, `ThermalToll`, `BatteryOperatingPlans`) | Supplied plan (`SidedInstrument` with shared operating plan) | None (`Volatility = []`) | Planned Slice 8C (3 explicit models: `thermal_toll_2f_lattice_dp_v1`, `thermal_toll_2f_lsmc_v1`, `thermal_toll_1f_spark_lattice_dp_v1`) |
 
 ### How volatility surfaces and curve volatility models become available to power tolling and gas storage
 
-Because Increment 5 (D528), Increment 8 Slice 8A (D537) and Increment 6 (D558) keep
+Because Increment 5 (D528), Increment 8 Slice 8A (D537) and Increment 6 (D559) keep
 `SurfaceSliceKey`, `CurveVolatilityTermStructures`, `IVolModel`,
 `VolatilityShift` and `ConnectedScenario` instrument-agnostic, any structured
 extrinsic `Side` (HRCO, gas rights/swing today; planned extrinsic thermal-toll
@@ -1029,8 +1029,8 @@ Status of D512 increments beyond Increment 5 (with zero silent inference from li
 
 1. **Increment 6 — Raw SVI and static-arbitrage checks (`report` vs `refuse`)
    (implemented on branch `vol-surface-svi-arbitrage`,
-   [D558](decisions.md#d558--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6),
-   migration `0524_vol_surface_svi_and_arbitrage.sql`; pending review, merge
+   [D559](decisions.md#d559--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6),
+   migration `0525_vol_surface_svi_and_arbitrage.sql`; pending review, merge
    and deployment):** adds Gatheral Raw SVI (`smile_svi_raw_v1`, five shockable
    parameters), discrete call/put monotonicity and butterfly checks across
    listed strikes, European OTM parity and continuous Gatheral density
@@ -1108,8 +1108,8 @@ migration `0489_curve_volatility_term_structures.sql`) are **merged on
 `master`** (not yet deployed). **Increment 6** (Gatheral Raw SVI
 `smile_svi_raw_v1`, five shockable parameters and explicit `report` | `refuse`
 static-arbitrage enforcement,
-[D558](decisions.md#d558--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6),
-migration `0524_vol_surface_svi_and_arbitrage.sql`) is **implemented on branch
+[D559](decisions.md#d559--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6),
+migration `0525_vol_surface_svi_and_arbitrage.sql`) is **implemented on branch
 `vol-surface-svi-arbitrage`** (pending review, merge and deployment). Default
 Risk, close automation and lifecycle projections continue to use
 `option_implied_volatility_held_v1`; Increment 7 and Increment 8 Slices 8B–8C

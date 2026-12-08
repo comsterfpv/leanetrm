@@ -13,7 +13,7 @@ public sealed record VolSurfaceProductRef(
     [property: JsonRequired] Guid ReferenceRevisionId,
     [property: JsonRequired] string Code);
 
-/// <summary>Immutable whole-term settings of a volatility surface definition version (D512, Increment 1; D522 transport wing rule; D558 arbitrage policy).</summary>
+/// <summary>Immutable whole-term settings of a volatility surface definition version (D512, Increment 1; D522 transport wing rule; D559 arbitrage policy).</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record VolSurfaceDefinitionTerms(
     [property: JsonRequired] string Code,

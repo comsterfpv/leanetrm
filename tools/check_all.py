@@ -203,7 +203,7 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
         suite="database",
     )
     check(
-        "native Raw SVI and static-arbitrage policies (0524)",
+        "native Raw SVI and static-arbitrage policies (0525)",
         [
             sys.executable,
             "tools/check_vol_surface_svi_arbitrage.py",

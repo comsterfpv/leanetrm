@@ -13321,10 +13321,10 @@ clone with original-row and sequence preservation. All 34 disposable PostgreSQL
 preview check also passed. A fresh complete rehearsal and exact-release
 qualification remain required before activation.
 
-### Raw SVI smile model and static-arbitrage policies (D558)
+### Raw SVI smile model and static-arbitrage policies (D559)
 
 Implemented on branch `vol-surface-svi-arbitrage` (migration
-`0524_vol_surface_svi_and_arbitrage.sql`; pending review, merge and deployment).
+`0525_vol_surface_svi_and_arbitrage.sql`; pending review, merge and deployment).
 All checks ran against isolated disposable stock PostgreSQL 19, .NET 10, Node
 and headless Chrome using synthetic market fixtures only.
 
@@ -13361,8 +13361,8 @@ and headless Chrome using synthetic market fixtures only.
     (7/7 passed).
 - **Native PostgreSQL 19 migration & SQL check
   (`tools/check_vol_surface_svi_arbitrage.py --pg-bin /usr/lib/postgresql/19/bin`):**
-  19/19 passed — predecessor SHA-256 drift guard, clean 0524 upgrade over
-  pre-0524 definitions with `openetrm_security_owner` ownership across all 12
+  19/19 passed — predecessor SHA-256 drift guard, clean 0525 upgrade over
+  pre-0525 definitions with `openetrm_security_owner` ownership across all 12
   patched functions, zero synthetic backfill (`arbitragePolicy = null`) and
   D238 save replay continuity/conflict, `vol_arbitrage_policy_required` and
   `vol_surface_definition` refusals, `finish_vol_surface_fit` refusal of

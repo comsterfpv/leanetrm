@@ -863,7 +863,7 @@ parameters) and explicit static-arbitrage check policies (`report` | `refuse`:
 discrete strike monotonicity/butterfly, European OTM parity and continuous
 `g(k)` / Roger Lee wing checks, and same-underlying calendar monotonicity)
 (Increment 6) are implemented on branch `vol-surface-svi-arbitrage`
-([D558](docs/decisions.md#d558--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6),
+([D559](docs/decisions.md#d559--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6),
 pending review, merge and deployment). OTC off-anchor strike/time interpolation
 (Increment 7), extrinsic gas storage and thermal tolling `Side` pricers
 (Increment 8 Slices 8B–8C), and fuller vomma, skew-slope, correlation and rate

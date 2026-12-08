@@ -624,7 +624,7 @@ The sensitivities are the option model's own; Risk reports keep theirs.
   check policies (`report` | `refuse`: discrete strike monotonicity/butterfly,
   European OTM parity and continuous `g(k)` / Roger Lee wing checks, and
   same-underlying calendar monotonicity) (Increment 6,
-  [D558](decisions.md#d558--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6))
+  [D559](decisions.md#d559--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6))
   are implemented on branch `vol-surface-svi-arbitrage` (pending review, merge
   and deployment). Interpolated values for unsettled/OTC series (Increment 7)
   and extrinsic gas storage / thermal tolling `Side` pricers (Increment 8 Slices
@@ -639,7 +639,7 @@ The sensitivities are the option model's own; Risk reports keep theirs.
   smooth-model sticky-moneyness transport (D522, merged on `master`), per-slice
   and model-parameter shifts (D528, merged on `master`), curve-vol monthly
   buckets and ATM (`k = 0`) coordinates (D537, merged on `master`), Raw SVI
-  5-parameter shifts and `refuse` arbitrage enforcement (D558, on branch
+  5-parameter shifts and `refuse` arbitrage enforcement (D559, on branch
   `vol-surface-svi-arbitrage`), and
   weighted-node shocks with explicit annualized-volatility units. See
   [valuation layers](valuation-context-layers.md).

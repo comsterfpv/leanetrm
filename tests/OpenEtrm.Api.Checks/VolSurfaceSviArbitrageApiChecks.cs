@@ -10,7 +10,7 @@ using OpenEtrm.MarketData.Risk;
 using OpenEtrm.MarketData.Trading;
 using OpenEtrm.Shared.Numerics;
 
-// D512 Increment 6 (D558) API-layer contract checks without a database:
+// D512 Increment 6 (D559) API-layer contract checks without a database:
 // - VolSurfaceDefinitionStore.NormalizeSave enforces explicit arbitragePolicy on Raw SVI while omitting null on quadratic,
 // - VolSurfaceBindingStore and VolSurfaceStore map vol_arbitrage_policy_required and vol_surface_arbitrage_refused,
 // - VolSurfaceStore.Encode / DecodeContent / ProjectContent round-trip Raw SVI ({a,b,rho,m,sigma}, atTheMoneyVolatility, arbitrage)
@@ -50,7 +50,7 @@ internal static class VolSurfaceSviArbitrageApiChecks
         Require(sviNorm.Definition.ArbitragePolicy == VolArbitragePolicies.Refuse && sviJson.Contains("\"arbitragePolicy\":\"refuse\"", StringComparison.Ordinal),
             $"Raw SVI normalized save must include arbitragePolicy: {sviJson}");
 
-        // Quadratic without arbitragePolicy omits arbitragePolicy key to preserve pre-0524 JSON byte identity.
+        // Quadratic without arbitragePolicy omits arbitragePolicy key to preserve pre-0525 JSON byte identity.
         var quadNorm = VolSurfaceDefinitionStore.NormalizeSave(
             new(reqId, new("quad_on", "Quad ON", product, VolModels.QuadraticLogMoneyness, OptionNumericalPolicies.CoxRossRubinstein, null, null)));
         var quadJson = JsonSerializer.Serialize(quadNorm, VolSurfaceDefinitionStore.Json);
@@ -121,7 +121,7 @@ internal static class VolSurfaceSviArbitrageApiChecks
         };
         var quadJson = VolSurfaceStore.Encode(quadBuilt);
         Require(!quadJson.Contains("atTheMoneyVolatility", StringComparison.Ordinal) && !quadJson.Contains("arbitrage", StringComparison.Ordinal),
-            "Quadratic surface without arbitragePolicy omits atTheMoneyVolatility and arbitrage to preserve pre-0524 digests");
+            "Quadratic surface without arbitragePolicy omits atTheMoneyVolatility and arbitrage to preserve pre-0525 digests");
         var stripped = JsonNode.Parse(quadJson)!;
         stripped["expiries"]![0]!["parameters"]!.AsObject().Remove("c");
         Refused("vol_axis_inputs_missing", () => VolSurfaceStore.ProjectContent(stripped, new(SurfaceAxes.LogMoneyness, ["0"])));
@@ -173,7 +173,7 @@ internal static class VolSurfaceSviArbitrageApiChecks
         Require(violatedProjected["projection"]?["x"]?["id"]?.GetValue<string>() == SurfaceAxes.LogMoneyness,
             "ProjectContent projects report-policy surface carrying non-empty arbitrage violations");
 
-        Console.WriteLine("PASS VolSurfaceStore encodes, decodes and projects Raw SVI surfaces while keeping pre-0524 quadratic checks intact");
+        Console.WriteLine("PASS VolSurfaceStore encodes, decodes and projects Raw SVI surfaces while keeping pre-0525 quadratic checks intact");
     }
 
     private static void PortfolioSviModelParameterVegas()

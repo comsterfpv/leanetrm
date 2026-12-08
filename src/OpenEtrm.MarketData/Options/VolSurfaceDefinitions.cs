@@ -163,7 +163,7 @@ public sealed record BoundVolSurface(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? TransportWingRule { get; init; }
 
-    /// <summary>Optional explicit static-arbitrage check policy from the published surface definition (D512 Increment 6). Null on pre-0524 quadratic definitions.</summary>
+    /// <summary>Optional explicit static-arbitrage check policy from the published surface definition (D512 Increment 6). Null on pre-0525 quadratic definitions.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ArbitragePolicy { get; init; }
 }

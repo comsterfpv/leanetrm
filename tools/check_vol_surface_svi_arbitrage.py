@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Native PostgreSQL 19 qualification for D512 Increment 6 (D558, migration 0524).
+"""Native PostgreSQL 19 qualification for D512 Increment 6 (D559, migration 0525).
 
 Verifies the Raw SVI volatility smile model (smile_svi_raw_v1), explicit nullable
-arbitrage_policy ('report' | 'refuse') with zero synthetic backfill on pre-0524
+arbitrage_policy ('report' | 'refuse') with zero synthetic backfill on pre-0525
 quadratic definitions, D238 save replay continuity, refuse-policy enforcement across
 recording and bound/worker pricing reads, and SVI 5-parameter (a, b, rho, m, sigma)
 shock validation.
@@ -30,10 +30,10 @@ SOURCE = Path(__file__).resolve().parents[1]
 QUAD = "smile_quadratic_log_moneyness_v1"
 SVI = "smile_svi_raw_v1"
 CRR = "american_futures_option_crr_v1"
-MIGRATION = "0524_vol_surface_svi_and_arbitrage.sql"
+MIGRATION = "0525_vol_surface_svi_and_arbitrage.sql"
 
 parser = argparse.ArgumentParser(
-    description="Qualify 0524 Raw SVI and arbitrage policy migration."
+    description="Qualify 0525 Raw SVI and arbitrage policy migration."
 )
 parser.add_argument("--pg-bin", type=Path, required=True)
 PG = parser.parse_args().pg_bin.resolve()
@@ -171,8 +171,8 @@ try:
     all_migrations = sorted(
         (SOURCE / "db/migrations").glob("[0-9][0-9][0-9][0-9]_*.sql")
     )
-    mig_0524 = next((p for p in all_migrations if p.name == MIGRATION), None)
-    assert mig_0524 is not None, f"Missing migration {MIGRATION}"
+    mig_0525 = next((p for p in all_migrations if p.name == MIGRATION), None)
+    assert mig_0525 is not None, f"Missing migration {MIGRATION}"
     pre_migs = [p for p in all_migrations if p.name < MIGRATION]
     post_migs = [p for p in all_migrations if p.name >= MIGRATION]
     qstr(
@@ -181,9 +181,9 @@ try:
         + "\n".join(p.read_text() for p in pre_migs)
     )
 
-    # 1. Verify predecessor drift refusal before applying 0524!
-    # Test in a sub-transaction that mutates a guarded function then tries to apply 0524: must reject with vol_surface_svi_arbitrage_upgrade.
-    drift_body = mig_0524.read_text().replace("BEGIN;\n", "", 1).rsplit("COMMIT;", 1)[0]
+    # 1. Verify predecessor drift refusal before applying 0525!
+    # Test in a sub-transaction that mutates a guarded function then tries to apply 0525: must reject with vol_surface_svi_arbitrage_upgrade.
+    drift_body = mig_0525.read_text().replace("BEGIN;\n", "", 1).rsplit("COMMIT;", 1)[0]
     drift_test = (
         "BEGIN;\n"
         "CREATE OR REPLACE FUNCTION trading.vol_surface_key(product jsonb, business_date date, model text) "
@@ -193,7 +193,7 @@ try:
     drift_res = query(drift_test, checked=False)
     assert isinstance(drift_res, subprocess.CompletedProcess)
     check(
-        "0524 predecessor SHA-256 guard refuses drifted helper cleanly",
+        "0525 predecessor SHA-256 guard refuses drifted helper cleanly",
         drift_res.returncode != 0
         and "vol_surface_svi_arbitrage_upgrade" in drift_res.stderr,
         drift_res.stderr,
@@ -284,13 +284,13 @@ try:
         """Bind market and trading contexts for subsequent security calls."""
         return f"SELECT security.use_market_context('{catalog}','{ctx}');SELECT security.use_trading_context('{catalog}','{frame_at}');"
 
-    # 2. Seed a pre-0524 quadratic published definition BEFORE applying 0524!
+    # 2. Seed a pre-0525 quadratic published definition BEFORE applying 0525!
     pre_req_id = str(uuid4())
     pre_save_body = {
         "requestId": pre_req_id,
         "definition": {
-            "code": "on_pre_0524",
-            "name": "ON Pre 0524",
+            "code": "on_pre_0525",
+            "name": "ON Pre 0525",
             "product": product_on,
             "model": QUAD,
             "solverPolicy": CRR,
@@ -312,13 +312,13 @@ try:
         f"{jlit({'requestId': str(uuid4()), 'id': pre_saved['id'], 'version': pre_saved['version'], 'generation': pre_saved['generation'], 'shockDefault': {'basis': 'absolute', 'amount': '0.01'}})})::text;",
     )
 
-    # Apply 0524 (and any subsequent migrations) as preview_owner.
+    # Apply 0525 (and any subsequent migrations) as preview_owner.
     qstr(
         "SET SESSION AUTHORIZATION preview_owner;\n"
         + "\n".join(p.read_text() for p in post_migs)
     )
     check(
-        "0524_vol_surface_svi_and_arbitrage.sql applies cleanly over pre-0524 definitions",
+        "0525_vol_surface_svi_and_arbitrage.sql applies cleanly over pre-0525 definitions",
         True,
     )
 
@@ -345,16 +345,16 @@ try:
         bad_owners,
     )
 
-    # 3. Verify pre-0524 row keeps arbitragePolicy null (zero backfill) & exact D238 replay!
+    # 3. Verify pre-0525 row keeps arbitragePolicy null (zero backfill) & exact D238 replay!
     defs_after = json.loads(
         as_user(
             "editor",
             f"SELECT security.read_vol_surface_definitions('{catalog}',NULL)::text;",
         )
     )
-    pre_row = next(d for d in defs_after if d["code"] == "on_pre_0524")
+    pre_row = next(d for d in defs_after if d["code"] == "on_pre_0525")
     check(
-        "pre-0524 quadratic definition keeps arbitragePolicy null (zero backfill)",
+        "pre-0525 quadratic definition keeps arbitragePolicy null (zero backfill)",
         pre_row["arbitragePolicy"] is None,
         pre_row,
     )
@@ -376,7 +376,7 @@ try:
         )
     )
     check(
-        "D238 pre-0524 save replays identically with omitted or null arbitragePolicy",
+        "D238 pre-0525 save replays identically with omitted or null arbitragePolicy",
         replayed_omitted == pre_saved and replayed_null == pre_saved,
         (replayed_omitted, replayed_null),
     )
@@ -1220,7 +1220,7 @@ try:
             True,
         )
 
-    print("All 0524 Raw SVI and arbitrage policy PostgreSQL checks passed.")
+    print("All 0525 Raw SVI and arbitrage policy PostgreSQL checks passed.")
 finally:
     if startup_attempted:
         subprocess.run(

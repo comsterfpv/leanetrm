@@ -452,7 +452,7 @@ while enforcing `transport_wing_rule = refuse` outside `[k_min, k_max]`), and
 per-source `volatilityDynamics` scoping so mixed portfolios combining
 sticky-moneyness listed options and direct curve-vol structured instruments
 evaluate cleanly in one scenario graph. On branch `vol-surface-svi-arbitrage`
-([D558](decisions.md#d558--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6),
+([D559](decisions.md#d559--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6),
 Increment 6 of D512; pending review, merge and deployment), `IVolModel`
 additionally supports Gatheral Raw SVI (`smile_svi_raw_v1`) with five shockable
 parameters (`a`, `b`, `rho`, `m`, `sigma`), sticky-moneyness and ATM (`k = 0`)

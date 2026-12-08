@@ -1,6 +1,6 @@
--- D512 Increment 6 (D558): Gatheral Raw SVI volatility smile model (smile_svi_raw_v1),
+-- D512 Increment 6 (D559): Gatheral Raw SVI volatility smile model (smile_svi_raw_v1),
 -- explicit nullable arbitrage_policy ('report' | 'refuse') on volatility surface definitions
--- (zero synthetic backfill on pre-0524 quadratic definitions; explicitly required on Raw SVI),
+-- (zero synthetic backfill on pre-0525 quadratic definitions; explicitly required on Raw SVI),
 -- refuse-policy enforcement on surface recording and pricing/worker reads, and SVI 5-parameter
 -- (a, b, rho, m, sigma) shock bounds on risk admission and worker replay.
 BEGIN;
@@ -61,7 +61,7 @@ DO $guard$ DECLARE spec record; p pg_proc; BEGIN
  END LOOP;
 END$guard$;
 
--- 1. Admit smile_svi_raw_v1 and add nullable arbitrage_policy (zero synthetic backfill on pre-0524 quadratic rows;
+-- 1. Admit smile_svi_raw_v1 and add nullable arbitrage_policy (zero synthetic backfill on pre-0525 quadratic rows;
 --    explicitly required for Raw SVI).
 ALTER TABLE market_data.vol_surface_definition_versions
  DROP CONSTRAINT vol_surface_definition_versions_model_id_check,
@@ -77,7 +77,7 @@ ALTER TABLE trading.vol_surface_revisions
  ADD CONSTRAINT vol_surface_revisions_model_id_check
   CHECK(model_id IN('smile_quadratic_log_moneyness_v1','smile_svi_raw_v1'));
 
--- 2. Save optional arbitragePolicy (required on smile_svi_raw_v1) while preserving pre-0524 D238 canonical command
+-- 2. Save optional arbitragePolicy (required on smile_svi_raw_v1) while preserving pre-0525 D238 canonical command
 --    digests byte-identically when arbitragePolicy is omitted or null.
 CREATE OR REPLACE FUNCTION security.save_vol_surface_definition(catalog uuid,body jsonb) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog SET TimeZone='UTC' AS $$

@@ -14236,11 +14236,11 @@ force-pushes, weakening checks and changing branch protections are excluded.
 Cloud follow-up reduces local waiting without changing the required CI gate.
 See [the operational contract](feature-evidence.md).
 
-## D558 — Raw SVI volatility smile model and explicit static-arbitrage check policies (Increment 6)
+## D559 — Raw SVI volatility smile model and explicit static-arbitrage check policies (Increment 6)
 
 Implemented on branch `vol-surface-svi-arbitrage` (Increment 6 of
 [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects),
-migration `0524_vol_surface_svi_and_arbitrage.sql`; pending review, merge and
+migration `0525_vol_surface_svi_and_arbitrage.sql`; pending review, merge and
 deployment). Adds the Gatheral Raw SVI volatility smile parameterization
 (`smile_svi_raw_v1`) and explicit, opt-in static-arbitrage check policies
 (`report` or `refuse`) across surface definitions, fitting, bound option
@@ -14274,16 +14274,16 @@ Decision:
   in `σ̂(k) = sqrt(w(k) / T)`, so `a` has no false collinearity with parallel
   `absolute` annualized volatility bumps.
 - **Explicit nullable `arbitrage_policy` with zero synthetic backfill.**
-  Migration `0524_vol_surface_svi_and_arbitrage.sql` adds nullable
+  Migration `0525_vol_surface_svi_and_arbitrage.sql` adds nullable
   `arbitrage_policy text CHECK (arbitrage_policy IN ('report', 'refuse'))` to
   `market_data.vol_surface_definition_versions` and
-  `market_data.vol_surface_definition_commands` with zero backfill on pre-0524
+  `market_data.vol_surface_definition_commands` with zero backfill on pre-0525
   quadratic definitions. `smile_svi_raw_v1` definitions require an explicit
   `arbitragePolicy` (`report` or `refuse`); omitting it refuses with
   `vol_arbitrage_policy_required` across domain, API and SQL. Pre-0524
   quadratic definitions retain `arbitrage_policy = NULL` (no check run) while
   new quadratic definitions may also explicitly opt into `report` or `refuse`;
-  pre-0524 D238 save request digests remain byte-identical when
+  pre-0525 D238 save request digests remain byte-identical when
   `arbitragePolicy` is omitted.
 - **Discrete, continuous and same-underlying calendar checks
   (`VolSurfaceArbitrage`).** Every surface fitted under `report` or `refuse`
@@ -14330,10 +14330,10 @@ Decision:
   `m`/vertex landmarks) with `LatticeDecimal` bisection and explicit multi-root
   ambiguity refusal (`vol_axis_ambiguous_root`) rather than unbounded
   extrapolation or silent root picking.
-- **Upgrade path (D541).** Migration `0524_vol_surface_svi_and_arbitrage.sql`
-  upgrades directly from `0523` with predecessor-hash/fingerprint guards across
+- **Upgrade path (D541).** Migration `0525_vol_surface_svi_and_arbitrage.sql`
+  upgrades directly from `0524` with predecessor-hash/fingerprint guards across
   all twelve patched SQL functions, adds zero `xid8` columns, fabricates zero
-  definitions or policies, and preserves all pre-0524 definitions and surfaces
+  definitions or policies, and preserves all pre-0525 definitions and surfaces
   unchanged.
 
 Rejected: Silent default `arbitragePolicy` on `smile_svi_raw_v1`; applying

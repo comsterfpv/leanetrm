@@ -3780,14 +3780,14 @@ curves that have none. Related increments and remaining scope:
      Risk volatility derivative axes (`Vega`, `Volga`, `Vanna`, `Cross-volga`)
      and named `surfaceVolatility` scenarios, and presentation-only Workbench UI.
    - **Increment 6 (implemented on branch `vol-surface-svi-arbitrage`,
-     [D558](decisions.md#d558--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6),
-     migration `0524_vol_surface_svi_and_arbitrage.sql`; pending review, merge
+     [D559](decisions.md#d559--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6),
+     migration `0525_vol_surface_svi_and_arbitrage.sql`; pending review, merge
      and deployment):** Gatheral Raw SVI volatility smile model
      (`smile_svi_raw_v1`) in pure `LatticeDecimal` with five model-declared
      shockable parameters (`a`, `b`, `rho`, `m`, `sigma`), fitted-range
      Quick-Delta root solving with ambiguity detection (`vol_axis_ambiguous_root`),
      and explicit nullable `arbitrage_policy` (`report` | `refuse`, required on
-     Raw SVI with zero backfill on pre-0524 quadratic definitions) enforcing
+     Raw SVI with zero backfill on pre-0525 quadratic definitions) enforcing
      discrete strike monotonicity/butterfly, European OTM parity and continuous
      Gatheral `g(k)` / Roger Lee wing bounds (European only), and strictly
      same-underlying calendar monotonicity across fit, persistence, bound

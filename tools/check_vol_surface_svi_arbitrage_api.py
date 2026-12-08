@@ -1,4 +1,4 @@
-"""End-to-end HTTP + risk-worker checks for D512 Increment 6 (D558 — Raw SVI & Arbitrage Checks).
+"""End-to-end HTTP + risk-worker checks for D512 Increment 6 (D559 — Raw SVI & Arbitrage Checks).
 
 Verifies:
 - Surface definition HTTP authoring enforces explicit arbitragePolicy on smile_svi_raw_v1
