@@ -1,32 +1,5 @@
 # Decisions and unresolved choices
 
-## D559 — Registered dashboard widgets, docking and assistant creation
-
-Extend the account-owned version 1 layout with Market data, Trades, Delivery
-schedule, Power tools and News & status alongside the three existing widgets.
-Use shared paged tables and native context-bearing reads for records; the
-browser owns presentation only. Delivery requires an explicit supported desk.
-Power links and status topics are selected explicitly. External headlines state
-that no source is connected until a collection consumer exists.
-
-Board gestures snap to the existing grid, push obstructed cards down and save
-once on release; cancellation saves nothing. Reuse the shared dock for splits,
-tab groups, dividers and narrow-screen grouping. Optional dock state retains
-every exact widget id once, with bounded depth and ratios. Board and Morning
-placement survive switching arrangements. Historical or unapplied contexts
-permit inspection but no persisted layout edits.
-
-Expose catalog/layout reads and an add-or-replace widget command to the page
-assistant. Its existing proposal and approval flow invokes the same authorized
-native operation. Reuse the account transaction lock, expected version and
-immutable request outcomes; retries return their first outcome after later
-edits. A single-widget command preserves unrelated widgets and dock groups and
-fits the bounded assistant input. The renderer accepts registered configurations,
-not model-authored code, arbitrary URLs, SQL or financial values. Arbitrary
-custom renderers and headline collection remain future work. See
-[the contract and verification](market-dashboard.md). Implemented on this PR branch on
-2026-12-07; pending merge and deployment.
-
 ## Parcel F0 review corrections — merged in PR #514, 2026-12-06
 
 PR #511 integrated the F0 design from #499, whose five review findings remained
@@ -15089,3 +15062,29 @@ optional publication of local reports later.
   publication review view, which would hide sensitive identifiers from the
   person confirming public publication.
 
+## D569 — Registered dashboard widgets, docking and assistant creation
+
+Extend the account-owned version 1 layout with Market data, Trades, Delivery
+schedule, Power tools and News & status alongside the three existing widgets.
+Use shared paged tables and native context-bearing reads for records; the
+browser owns presentation only. Delivery requires an explicit supported desk.
+Power links and status topics are selected explicitly. External headlines state
+that no source is connected until a collection consumer exists.
+
+Board gestures snap to the existing grid, push obstructed cards down and save
+once on release; cancellation saves nothing. Reuse the shared dock for splits,
+tab groups, dividers and narrow-screen grouping. Optional dock state retains
+every exact widget id once, with bounded depth and ratios. Board and Morning
+placement survive switching arrangements. Historical or unapplied contexts
+permit inspection but no persisted layout edits.
+
+Expose catalog/layout reads and an add-or-replace widget command to the page
+assistant. Its existing proposal and approval flow invokes the same authorized
+native operation. Reuse the account transaction lock, expected version and
+immutable request outcomes; retries return their first outcome after later
+edits. A single-widget command preserves unrelated widgets and dock groups and
+fits the bounded assistant input. The renderer accepts registered configurations,
+not model-authored code, arbitrary URLs, SQL or financial values. Arbitrary
+custom renderers and headline collection remain future work. See
+[the contract and verification](market-dashboard.md). Implemented on this PR branch on
+2026-12-07; pending merge and deployment.

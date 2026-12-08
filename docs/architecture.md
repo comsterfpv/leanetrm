@@ -1,6 +1,6 @@
 # Architecture and domain contracts
 
-D559 expands the [dashboard renderer](market-dashboard.md) with registered market,
+D569 expands the [dashboard renderer](market-dashboard.md) with registered market,
 trade, delivery, power and status widgets, pointer placement and shared docking.
 Account-owned layout commands remain current-only presentation state. The
 assistant discovers the catalog and proposes one validated widget through the

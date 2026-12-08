@@ -1,7 +1,7 @@
 # Market dashboard
 
 Status: the expanded widget catalog, pointer controls, docking and assistant
-widget commands are implemented on this PR branch (D559), pending merge and deployment.
+widget commands are implemented on this PR branch (D569), pending merge and deployment.
 Phase 1 was implemented in the local mainline preview. The adversarial review
 AGENTS.md requires was done once for the whole phase; its findings are fixed
 here, and a focused re-review of the changed temporal paths (the context the
@@ -11,7 +11,7 @@ Positions widget reads in, and tied runs) found two more labelling defects, also
 phases 2 to 4 and the other follow-ups are under [Remaining work](#remaining-work)
 and in [plan.md](plan.md).
 
-## Widget workspace (D559)
+## Widget workspace (D569)
 
 The catalog offers eight widget types with consistent headers, compact controls,
 explicit empty states and independent errors. Existing saved level, history and
@@ -82,7 +82,7 @@ proposals remain subject to that smaller tool-input bound.
 
 ## Original phase 1 behavior
 
-This section records the original baseline; D559 above extends its arrangements,
+This section records the original baseline; D569 above extends its arrangements,
 catalog and controls. The temporal and financial contracts remain in force.
 
 A **Dashboard** entry heads a new Overview navigation group for accounts with
@@ -104,7 +104,7 @@ the other market pages, and adds a Board / Morning switch.
   widget's Arrange control moves it a column or row (left, up, down, right) and
   sizes it a step (narrower, wider, shorter, taller), within the twelve columns
   and the stored bounds; these are keyboard-operable buttons, keep the focus
-  across the save; D559 adds pointer movement and resizing. In Morning a widget can be moved to
+  across the save; D569 adds pointer movement and resizing. In Morning a widget can be moved to
   another section; any widget can be removed.
 - **Reads.** Opening the page makes one curve-shapes read for the curves of
   every Latest levels and Price chart widget. A layout edit (arranging, moving,

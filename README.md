@@ -762,7 +762,7 @@ statement reconciliation and financial-accounting work for each.
   for swaps, PPAs, gas, crude and LNG; unsupported values retain explicit reasons.
   See [the workbench](docs/blotter-workbench.md) and
   [Side inspection limits](docs/side-schedules.md#implementer-contract-d353)
-- **Dashboard (D559, PR branch):** clickable market-data and trade tables, delivery
+- **Dashboard (D569, PR branch):** clickable market-data and trade tables, delivery
   schedules, selected power tools and news/status sections alongside curve
   levels/history and saved risk ladders. Drag, resize, dock and group widgets;
   the assistant can propose new widgets from the catalog. External headlines

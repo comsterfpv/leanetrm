@@ -1,6 +1,6 @@
 # Delivery plan and acceptance criteria
 
-## Dashboard widget workspace (D559, implemented on this branch)
+## Dashboard widget workspace (D569, implemented on this branch)
 
 The [dashboard](market-dashboard.md) now includes paged market-data and trade
 tables, native delivery inspection for an explicit Gas/Crude/LNG desk, selected
@@ -3142,7 +3142,7 @@ Extend only after the baseline contracts are demonstrated:
   - Lateness of an expected close against its business calendar.
   - Running a saved risk run definition from the Blotter.
   - Custom widget renderers and arbitrary report queries beyond the registered
-    catalog. D559 implements Board dragging/resizing, docking and assistant
+    catalog. D569 implements Board dragging/resizing, docking and assistant
     creation of catalog widgets on this branch.
   - Measuring publication-lock contention from definition runs before a hosted
     release (verification.md).
@@ -3887,7 +3887,7 @@ Resume and Replay. Page navigation highlights visible destination content;
 conversation/identity teardown clears prior narration. Disposable browser
 regressions cover live updates, delayed verification, cross-turn controls,
 completion reopening and identity reset. Hosted rollout remains separate.
-D559 admits dashboard catalog/layout reads and approved widget/layout commands.
+D569 admits dashboard catalog/layout reads and approved widget/layout commands.
 Layout discovery does not certify displayed financial values; these need their
 native authorized readers. D550 separately admits volatility and option readers.
 D327 adds native physical reads. Arbitrary generated executable UI and

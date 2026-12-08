@@ -39,7 +39,7 @@ The implementation anchors are [turn execution](../src/OpenEtrm.Api/TurnWorker.c
 
 ## Page observation and verified presentation
 
-D559 implements a bounded dashboard consumer on this PR branch: catalog and layout reads,
+D569 implements a bounded dashboard consumer on this PR branch: catalog and layout reads,
 plus approved add-or-replace widget and full-layout commands. The dashboard
 renders registered configurations using native authorized data readers. This
 does not implement arbitrary DOM authoring, generated executable UI, new report
