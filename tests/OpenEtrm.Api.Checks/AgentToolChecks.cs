@@ -585,7 +585,7 @@ static class AgentToolChecks
         Require(Code(()=>PageReports.Require(default))=="page_report_invalid","ask refuses a missing page report");
         Console.WriteLine("PASS ask refuses any other page report page_report_invalid, before admission");
 
-        // Read current page (§7.3, D559): panelId (or null for focusedPanelId), then the target panel, then the version's tools.
+        // Read current page (§7.3, D562): panelId (or null for focusedPanelId), then the target panel, then the version's tools.
         var working=Pin("current",Guid.NewGuid(),Working);
         TurnReads Turn(string report,params string[] tools)=>new(working,new("agent",Guid.NewGuid()),Json(report),[..tools],Guid.NewGuid(),TimeSpan.FromSeconds(15),new(500,65536));
         var curve=Report("curves","""{"view":"curve","curve":"future"}""");

@@ -25,8 +25,8 @@ duplicate commodity screens or a second demo suite.
 See [feature evidence and remote follow-up](feature-evidence.md).
 
 This revision builds on consolidation PR #531 and Desk Perspectives Phase 1
-PR #532 with Desk Perspectives Phase 2A (D559, PR branch) and contiguous
-migrations through `0524_assistant_panel_scopes.sql`. Deployment qualification
+PR #532 with Desk Perspectives Phase 2A (D562, PR branch) and contiguous
+migrations through `0528_assistant_panel_scopes.sql`. Deployment qualification
 remains separate. Built-in desk presets include `iso-auctions` in `Power & ISO`
 and `fx-markets` in `Risk & Settlements`, and personal perspectives continue to
 include both under their existing market-data permission.
@@ -77,7 +77,7 @@ weighted minute rollover, with controlled-clock checks preserving exact
 threshold and decay expectations. Repository CI, attested release publication
 and hosted deployment retain their separate evidence gates.
 
-D545 (Phase 1, merged PR #532) and D559 (Phase 2A, implemented on PR branch;
+D545 (Phase 1, merged PR #532) and D562 (Phase 2A, implemented on PR branch;
 deployment qualification remains separate): account-owned **Desk perspectives**
 strictly within one `security.workspace` (`0523_presentation_perspectives.sql`,
 `src/OpenEtrm.Api/Perspectives.cs`, top-of-sidebar Perspective switcher,
@@ -86,7 +86,7 @@ built-in presets including `iso-auctions` in `Power & ISO` and `fx-markets` in
 preserving D461 `#scheduling-desks`, and workspace assistant
 `perspectives.catalog_v1`, `perspectives.save_v1` and `perspectives.select_v1`),
 plus the panel-scoped assistant prompt and composite `page_report` cutover
-(`0524_assistant_panel_scopes.sql`, `turns_v24`, `assistant.prompt_panel_scopes`,
+(`0528_assistant_panel_scopes.sql`, `turns_v24`, `assistant.prompt_panel_scopes`,
 unified `assistant.turn_instruction_pins`, 18,000-character open-panel prompt
 budget, `pg_dump`-safe `scope_check` triggers, and per-panel `panelId` /
 `"mounted"` tool dispatch with live D549 isolation). Remaining in Phases 2B–3:

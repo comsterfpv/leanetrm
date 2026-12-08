@@ -137,7 +137,7 @@ public sealed class TurnWorker:IAsyncDisposable
 
     // Optional installation guidance is omitted when unconfigured. No application prose is appended.
     // Mounted panel prompts follow focused-panel-first, then mount-order, deduplicated by panel kind, omitting
-    // unmounted keys and any panel closed by pinned PageSettings (D549, D559).
+    // unmounted keys and any panel closed by pinned PageSettings (D549, D562).
     internal static string Instructions(JsonElement started,JsonElement pageReport=default)
     {
         var parts=new List<string>();

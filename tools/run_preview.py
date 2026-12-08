@@ -874,7 +874,7 @@ def main():
                 args.assistant_check
                 or args.assistant_runtime_check
                 or args.assistant_workspace_check
-            ) and migration.name == "0524_assistant_panel_scopes.sql":
+            ) and migration.name == "0528_assistant_panel_scopes.sql":
                 from check_assistant_panel_scopes_upgrade import (
                     run_checks as check_panel_scopes_upgrade,
                 )

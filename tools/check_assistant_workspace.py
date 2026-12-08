@@ -764,7 +764,7 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
     finally:
         owner.call('market/current', {})
 
-    # Phase 2A (D559): multi-panel composite report pins distinct panel prompts focused-first, enforces per-panel targeting
+    # Phase 2A (D562): multi-panel composite report pins distinct panel prompts focused-first, enforces per-panel targeting
     # and PageSettings isolation, supports discover_page_operations(page="mounted"), and enforces the 18,000-char prompt budget.
     def prompt_version(scope: str) -> int:
         return next((p["version"] for p in admin.call(prompt_path)["configuration"]["prompts"] if p["page"] == scope), 0)

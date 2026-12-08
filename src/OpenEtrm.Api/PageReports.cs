@@ -10,10 +10,10 @@ namespace OpenEtrm.Api;
 // A panel's page kind, the read its selection names once parsed, any Blotter layout it states, and its mounted panelId.
 sealed record PageRead(string Page,ToolCall? Call,BlotterLayout? Layout,bool SupportsRead=true,string PanelId="main");
 
-// One mounted panel inside a canonical composite page report (D559).
+// One mounted panel inside a canonical composite page report (D562).
 sealed record MountedPanel(string PanelId,string Kind,JsonElement Selection,JsonElement Raw,ToolCall? Call,BlotterLayout? Layout,DateOnly? BusinessDate,bool SupportsRead=true);
 
-// Canonical composite page report (D559): 1..6 mounted panels with distinct panelIds and an explicit focusedPanelId.
+// Canonical composite page report (D562): 1..6 mounted panels with distinct panelIds and an explicit focusedPanelId.
 sealed record CompositePageReport(ImmutableArray<MountedPanel> Panels,string FocusedPanelId)
 {
     public MountedPanel Focused=>Panels.Single(p=>p.PanelId==FocusedPanelId);
@@ -27,7 +27,7 @@ sealed record CompositePageReport(ImmutableArray<MountedPanel> Panels,string Foc
 // open, each the shown tab of its group in the panes as drawn and not put away, and whether it was in a window of its own.
 sealed record BlotterLayout(bool Details,bool Charts,bool PoppedOut);
 
-// The mounted panels a question was asked from (docs/ai-assistant.md §7.3, §8, D559): exactly {"panels","focusedPanelId"}
+// The mounted panels a question was asked from (docs/ai-assistant.md §7.3, §8, D562): exactly {"panels","focusedPanelId"}
 // with 1..6 panels (standalone pages emit a 1-element array with panelId "main"), each carrying {"panelId","kind","selection"}
 // and optional Blotter/operating fields. Ask refuses any other report (including legacy flat reports) before admission,
 // and multi-panel tools dispatch the stored report with the same parser.
@@ -370,7 +370,7 @@ static partial class PageReports
         return(members.Has("curve")?members.Id("curve"):null,members.Flag("unsaved"));
     }
 
-    // Whether any mounted Curve builder panel holds this curve open with unsaved edits (D260, D559).
+    // Whether any mounted Curve builder panel holds this curve open with unsaved edits (D260, D562).
     internal static bool HoldsUnsaved(JsonElement report,Guid curve)=>
         ParseComposite(report) is {} composite&&composite.Panels.Any(p=>p.Kind=="custom_curves"&&p.Call is not null
             &&OpenCurve(p.Selection) is {Unsaved:true} open&&open.Curve==curve);

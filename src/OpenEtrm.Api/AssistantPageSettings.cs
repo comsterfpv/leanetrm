@@ -52,7 +52,7 @@ internal sealed class PageSettings
 
     // On a composite turn: turn-global search_chat_history requires every mounted panel to allow it; mounted-only tools
     // (read_current_page, read_page_digest) require at least one open mounted panel to allow them; all other tools are
-    // offered if any mounted panel allows them and are rechecked against the exact target page/panel at execution (D549, D559).
+    // offered if any mounted panel allows them and are rechecked against the exact target page/panel at execution (D549, D562).
     public bool Offers(IEnumerable<string> pages,string tool)=>tool switch
     {
         "search_chat_history"=>pages.All(page=>Offers(page,tool)),

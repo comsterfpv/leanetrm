@@ -50,7 +50,7 @@ internal static partial class WalkthroughPlans
         ["narration"]=JsonSerializer.SerializeToNode(Narration),["fillEvidence"]=FillEvidence};
     internal static JsonArray Validate(JsonElement steps,JsonElement report,string question,TurnTargets targets,TurnPin pin,PageSettings? settings=null)
     {
-        // A page the installation's settings close or deny present_walkthrough on is neither walked to nor shown in a step (D549, D559).
+        // A page the installation's settings close or deny present_walkthrough on is neither walked to nor shown in a step (D549, D562).
         settings??=PageSettings.None;
         void Open(string shown){if(!settings.Opens(shown)||!settings.Offers(shown,"present_walkthrough"))throw new ToolRefusal("page_setting_denied");}
         if(steps.ValueKind!=JsonValueKind.Array||steps.GetArrayLength() is <1 or >12)throw Invalid();

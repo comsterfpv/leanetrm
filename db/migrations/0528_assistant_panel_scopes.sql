@@ -1,4 +1,4 @@
--- D559: Panel-scoped assistant prompt governance and canonical composite page_report cutover (turns_v24).
+-- D562: Panel-scoped assistant prompt governance and canonical composite page_report cutover (turns_v24).
 -- Retires string-patched assistant.is_prompt_page(text) and single-row assistant.turn_prompt_pins in favor of the
 -- relational catalog table assistant.prompt_panel_scopes(panel_kind, module_code) and unified multi-scope
 -- assistant.turn_instruction_pins(turn_id, scope). Adopts the canonical composite page_report shape

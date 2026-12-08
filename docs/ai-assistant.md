@@ -7,7 +7,7 @@ question retains a structured page report, and native readers supply business
 facts under its explicit context.
 
 Current extension: [workspace operations and page guidance](assistant-workspace.md)
-(runtime `turns_v24`, migration 0524, D559). Deploy the complete ordered
+(runtime `turns_v24`, migration 0528, D562). Deploy the complete ordered
 migration sequence with matching API/worker/browser assets. Lifecycle actions,
 explicit financial-context acquisition, installation-owned application/panel/tool
 guidance, canonical composite page reports, per-panel `PageSettings` (D549) and
@@ -933,7 +933,7 @@ The tool set is fixed; each tool is switched on per agent version.
 - Text from reads, providers and tool results is untrusted and cannot change the
   agent's tools, authority, provider, context or targets.
 
-- **Assistant settings (D549, D559).** Administration → AI → Prompts also holds the
+- **Assistant settings (D549, D562).** Administration → AI → Prompts also holds the
   installation's assistant settings, for all pages and for each registered panel:
   whether the assistant opens the panel, whether it reads and previews there,
   whether it prepares proposals there, and a choice for each agent tool and each
@@ -958,7 +958,7 @@ The tool set is fixed; each tool is switched on per agent version.
 ### 7.6 Prompt and conversation memory
 
 - Administration → AI → Prompts configures application, panel (`assistant.prompt_panel_scopes`,
-  D559) and tool guidance for the installation. Dynamic perspectives/skins are
+  D562) and tool guidance for the installation. Dynamic perspectives/skins are
   never prompt scopes. The system prompt contains only the admitted application
   guidance, agent-version instructions and open mounted panel guidance (ordered
   focused-panel-first then mount order, deduplicated by panel kind, with closed

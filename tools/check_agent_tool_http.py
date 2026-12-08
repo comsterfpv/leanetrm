@@ -804,7 +804,7 @@ def run_checks(url, query, psql, manifest, environment, log, fake, trap, admin, 
           (orphaned['state'], orphaned_steps, orphaned_calls) == ('interrupted', [], 1) and settled(ask()['turn'])[0]['state'] == 'completed',
           (orphaned, orphaned_steps))
 
-    # Page reports (§8, D559): ask refuses an invalid or legacy flat report before admission, writing and sending nothing.
+    # Page reports (§8, D562): ask refuses an invalid or legacy flat report before admission, writing and sending nothing.
     since, asked = len(fake.received), query("SELECT count(*) FROM assistant.turns;")
     for invalid in (
         {"page": "curves"},

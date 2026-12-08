@@ -138,7 +138,7 @@ the backup taken before the upgrade.
   on the upgraded schema. Prerequisite: no `turns_v22` turn is queued, running
   or cancelling. The migration refuses until then; starting the installed
   release once and stopping it ends such turns as interrupted.
-- **Single-page assistant prompts, flat `page_report` and `turns_v23` (migration 0524, D559).**
+- **Single-page assistant prompts, flat `page_report` and `turns_v23` (migration 0528, D562).**
   Asks require the canonical composite `pageReport`
   (`{"panels":[...],"focusedPanelId":"..."}`, 1–6 panels, ≤ 12,288 bytes in
   PostgreSQL `jsonb::text` form) and run only under `turns_v24`. Legacy flat
@@ -147,7 +147,7 @@ the backup taken before the upgrade.
   18,000 characters are refused atomically with `panel_prompt_budget_exceeded`
   (HTTP 409). Tool inputs require explicit `panelId` (`string | null`) on
   `read_current_page`, `read_page_digest` and `discover_page_operations`.
-  Migration `0524` backfills `assistant.turn_prompt_pins` into
+  Migration `0528` backfills `assistant.turn_prompt_pins` into
   `assistant.turn_instruction_pins`, installs `assistant.prompt_panel_scopes`
   and `pg_dump`-safe `scope_check` triggers, and drops
   `assistant.turn_prompt_pins`, `assistant.is_prompt_page(text)`,
@@ -155,13 +155,13 @@ the backup taken before the upgrade.
   and `assistant.start_turn_without_page_settings(uuid,bytea)`. Finished
   `turns_v22` and `turns_v23` turns, prompt/setting versions and command
   receipts stay as recorded without conversion. Any API or worker from a release
-  carrying `turns_v23` (before `0524`) will fail asks and `start_turn` while
+  carrying `turns_v23` (before `0528`) will fail asks and `start_turn` while
   serving on the upgraded schema; deploy matching `turns_v24` API, worker and
   browser assets together. Prerequisite: no non-`turns_v24` turn is `queued`,
   `running` or `cancel_requested`. The migration refuses with SQLSTATE `55000`
   until then; starting the installed release once and stopping it ends
   unfinished earlier-runtime turns as `interrupted`. Recovery: take a verified
-  backup before applying `0524`; returning to an earlier release requires
+  backup before applying `0528`; returning to an earlier release requires
   restoring that pre-upgrade backup.
 - **Agent-version save without an operating role (migration 0495).**
   `POST /api/settings/ai/agents/save` and the original
@@ -953,7 +953,7 @@ installation or private configuration is modified by these sources.
    work through the existing worker-generation contract. D302 introduced
    `turns_v12` admission; subsequent reviewed migrations advance the required
    runtime to [the current workspace contract](assistant-workspace.md),
-   `turns_v24` (migration 0524, D559). A retried request in its current form replays its first
+   `turns_v24` (migration 0528, D562). A retried request in its current form replays its first
    outcome; one kept in a form a later release removed is refused.
 4. Render a private gateway file using the same target `host.json` and a private
    JSON file containing the seven operator placeholders:

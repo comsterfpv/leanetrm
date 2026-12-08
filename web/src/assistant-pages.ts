@@ -105,7 +105,7 @@ function singlePanel(state:PageState):Omit<PanelReport,'panelId'>{
   }
 }
 
-// The canonical composite report an ask sends (D559): standalone pages emit a 1-element panels array with panelId "main".
+// The canonical composite report an ask sends (D562): standalone pages emit a 1-element panels array with panelId "main".
 export function pageReport(state:PageState):PageReport{
   return {panels:[{panelId:'main',...singlePanel(state)}],focusedPanelId:'main'};
 }

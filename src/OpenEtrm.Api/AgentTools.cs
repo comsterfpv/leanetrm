@@ -218,7 +218,7 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
 
     // What a started turn's reads run with (§7.1, §7.2), from start_turn's answer: its pin, rebuilt from its record for
     // this scope's catalog, the agent and grant it was asked under, its stored page report and its version's tools.
-    // The version's switched-on tools are offered less those the installation's settings deny across all mounted panels (D549, D559).
+    // The version's switched-on tools are offered less those the installation's settings deny across all mounted panels (D549, D562).
     public TurnReads Reads(JsonElement turn,JsonElement started,TurnPin? selection=null)
     {
         var settings=PageSettings.From(started);
@@ -503,7 +503,7 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
                 throw new ToolRefusal("context_required");
             if(call.Arguments is SaveCurveArguments draft&&DraftRefusal(turn,draft) is {} refusal)throw new ToolRefusal(refusal);
             if(turn.Pin.BusinessDate is not null&&call.Arguments is NavigateArguments or WalkthroughArguments)throw new ToolRefusal("page_selection_unavailable");
-            // A page/panel the installation's settings close or deny for a tool is not read, whether targeted by panelId, focused or named (D549, D559).
+            // A page/panel the installation's settings close or deny for a tool is not read, whether targeted by panelId, focused or named (D549, D562).
             if(dispatched is not null)
             {
                 if(!turn.Settings.Opens(dispatched.Page)||!turn.Settings.Offers(dispatched.Page,"read_current_page"))
@@ -682,7 +682,7 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
         dispatched&&operation.SelectionRefusals.Contains(code)?"page_selection_unavailable":code;
 
     // The call a request names: its own read, or for Read current page the read the target mounted panel in the stored
-    // composite page report dispatches (defaulting to focusedPanelId), enforcing per-panel PageSettings (D549, D559).
+    // composite page report dispatches (defaulting to focusedPanelId), enforcing per-panel PageSettings (D549, D562).
     internal static (ToolCall Call,PageRead? Dispatched) Requested(TurnReads turn,ModelToolRequest request)
     {
         // The adapter fails a call that requests a tool it did not offer, so this is defense in depth: such a request

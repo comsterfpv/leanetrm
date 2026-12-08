@@ -25,10 +25,10 @@ static class RuntimeSet
     // turns_v22 acquires financial context only on an explicit tool request and uses installation-owned guidance.
     // turns_v23 adds opt-in personal chat-history search, which follows the person's saved preference (D427).
     // turns_v24 adopts panel-scoped prompt governance, canonical composite page_report (1..6 mounted panels),
-    // multi-panel tool dispatch, and an explicit 18,000-character combined panel-prompt budget (D559).
+    // multi-panel tool dispatch, and an explicit 18,000-character combined panel-prompt budget (D562).
     public const string Turns="turns_v24";
     // Composite page_report bounds: at most 6 mounted panels and 12 KiB JSON so an ask stays under the 32 KiB body limit
-    // beside a 4,000-character UTF-8 question, and at most 18,000 combined characters of pinned panel guidance (D559).
+    // beside a 4,000-character UTF-8 question, and at most 18,000 combined characters of pinned panel guidance (D562).
     public const int MaxMountedPanels=6;
     public const int PageReportBytes=12288;
     public const int PanelPromptBudget=18000;

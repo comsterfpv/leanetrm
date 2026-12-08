@@ -1,4 +1,4 @@
-"""Pre-0524 upgrade checks for panel-scoped assistant prompts and composite page reports (D559)."""
+"""Pre-0524 upgrade checks for panel-scoped assistant prompts and composite page reports (D562)."""
 
 import json
 from collections.abc import Callable, Mapping
@@ -28,7 +28,7 @@ def _turn_insert_sql(
     page_report: Mapping[str, object],
     knowledge_mode: str = "current",
 ) -> str:
-    """Builds a synthetic assistant.turns row insert for pre-0524 upgrade probes."""
+    """Builds a synthetic assistant.turns row insert for pre-0528 upgrade probes."""
     identities = {
         "id": f"'{turn_id}'",
         "conversation_id": f"'{uuid4()}'",
@@ -69,7 +69,7 @@ def _turn_insert_sql(
 
 
 def _check_unfinished_turns(query: Callable[[str], str], body: str) -> None:
-    """Verifies 0524 refuses unfinished earlier-runtime turns and allows finished or turns_v24 turns."""
+    """Verifies 0528 refuses unfinished earlier-runtime turns and allows finished or turns_v24 turns."""
     cases = [
         *(("turns_v23", state, REPORT) for state in STATE_VALUES),
         ("turns_v22", "queued", REPORT),
@@ -96,17 +96,17 @@ def _check_unfinished_turns(query: Callable[[str], str], body: str) -> None:
             ), error
         else:
             assert not refuses, (
-                f"Migration 0524 applied over a {state} {runtime_set} turn"
+                f"Migration 0528 applied over a {state} {runtime_set} turn"
             )
     print(
-        "PASS migration 0524 refuses, naming the remedy, while an earlier-runtime turn is queued, "
+        "PASS migration 0528 refuses, naming the remedy, while an earlier-runtime turn is queued, "
         "running or cancelling, and applies over finished turns_v23 turns and an unfinished turns_v24 turn",
         flush=True,
     )
 
 
 def _check_populated_upgrade(query: Callable[[str], str], body: str) -> None:
-    """Verifies populated pre-0524 prompt, setting, and turn pin data migrates losslessly."""
+    """Verifies populated pre-0528 prompt, setting, and turn pin data migrates losslessly."""
     tenant, workspace, actor = str(uuid4()), str(uuid4()), str(uuid4())
     current_turn, operational_turn = str(uuid4()), str(uuid4())
     req_app, req_tool, req_curves, req_setting = (str(uuid4()) for _ in range(4))
@@ -371,7 +371,7 @@ def _check_populated_upgrade(query: Callable[[str], str], body: str) -> None:
         "report_checks": True,
     }, report
     print(
-        "PASS populated migration 0524 preserves prompt/setting/turn history, backfills turn_prompt_pins "
+        "PASS populated migration 0528 preserves prompt/setting/turn history, backfills turn_prompt_pins "
         "into turn_instruction_pins, installs pg_dump-safe scope triggers, drops superseded objects, "
         "and enforces composite page_report contracts",
         flush=True,
@@ -379,13 +379,13 @@ def _check_populated_upgrade(query: Callable[[str], str], body: str) -> None:
 
 
 def run_checks(query: Callable[[str], str], migration: Path) -> None:
-    """Runs pre-0524 helper-drift, drain-guard, and populated-database upgrade checks."""
+    """Runs pre-0528 helper-drift, drain-guard, and populated-database upgrade checks."""
     text = migration.read_text()
     contracts = json.loads(text.split("$assistant_helpers$")[1])
     check_helpers(
         query,
         migration,
-        number="0524",
+        number="0528",
         guard="assistant_panel_scopes_upgrade",
         signatures=tuple(c["signature"] for c in contracts),
     )

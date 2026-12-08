@@ -1631,8 +1631,8 @@ permitted pages (`perspectives.catalog_v1`) and propose human-approved saves or
 switches (`perspectives.save_v1`, `perspectives.select_v1`) with a
 backend-validated plain-language preview.
 
-D559 (Phase 2A, implemented on PR branch; deployment qualification remains
-separate) completes the panel-scoped assistant cutover (`0524_assistant_panel_scopes.sql`,
+D562 (Phase 2A, implemented on PR branch; deployment qualification remains
+separate) completes the panel-scoped assistant cutover (`0528_assistant_panel_scopes.sql`,
 runtime `turns_v24`): `assistant.prompt_panel_scopes(panel_kind, module_code)`
 replaces string-patched `assistant.is_prompt_page(text)`, unified
 `assistant.turn_instruction_pins` replaces single-row `assistant.turn_prompt_pins`

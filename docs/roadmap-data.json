@@ -175,7 +175,7 @@
       "stage": "capture",
       "status": "built",
       "title": "Blotter Workbench, Desk Perspectives & Page Assistant",
-      "built": "Filterable/pivotable Blotter with docked trade details, cross-month Side schedules, account-owned Desk Perspectives (Phase 1) and panel-scoped Page Assistant (Phase 2A, D559, PR branch) with ticket-filling walkthroughs (OpenAI, Anthropic, Google, xAI, Meta).",
+      "built": "Filterable/pivotable Blotter with docked trade details, cross-month Side schedules, account-owned Desk Perspectives (Phase 1) and panel-scoped Page Assistant (Phase 2A, D562, PR branch) with ticket-filling walkthroughs (OpenAI, Anthropic, Google, xAI, Meta).",
       "gap": "Multi-pane composed docks and shared workspace templates (Phases 2B-3) plus sandboxed browser/Python assistant tools are in flight.",
       "doc": "docs/assistant-workspace.md"
     },
@@ -205,7 +205,7 @@
       "stage": "capture",
       "status": "active",
       "title": "Assistant Browser & Python Tools + Desk Perspectives Phases 2B-3",
-      "built": "Delegated read tools, presentation walkthroughs, Phase 1 Desk Perspectives and Phase 2A panel-scoped assistant prompts / composite page reports (D559, PR branch) are implemented.",
+      "built": "Delegated read tools, presentation walkthroughs, Phase 1 Desk Perspectives and Phase 2A panel-scoped assistant prompts / composite page reports (D562, PR branch) are implemented.",
       "gap": "Sandboxed browser/Python execution tools under human approval, composed multi-pane docks and workspace-shared templates.",
       "doc": "docs/assistant-tools-design.md"
     },

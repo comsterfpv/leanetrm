@@ -3,7 +3,7 @@ using System.Text.Json;
 using OpenEtrm.Api;
 using OpenEtrm.MarketData;
 
-// D559: Panel-scoped assistant prompt governance and canonical composite page_report cutover.
+// D562: Panel-scoped assistant prompt governance and canonical composite page_report cutover.
 static class AssistantPanelScopeChecks
 {
     static readonly Guid CurveId=Guid.Parse("71000000-0000-4000-8000-000000000010");

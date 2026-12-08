@@ -14539,7 +14539,7 @@ Slice 5; capacity and ancillary services remain Slice 6; DA/RT physical schedule
 and IBTs remain Slice 7; downstream bilateral secondary-entitlement invoicing,
 live ISO portal scraping and AI assistant FTR tools remain future work.
 
-## D559 — Panel-scoped assistant prompt governance and canonical composite page report (`turns_v24`)
+## D562 — Panel-scoped assistant prompt governance and canonical composite page report (`turns_v24`)
 
 Status: proposed on PR branch (2026-12-07), implementing Phase 2A of
 [desk perspectives and skins](superpowers/specs/2026-12-06-desk-perspectives-and-skins-design.md#72-panel--and-capability-scoped-prompts-and-composite-page_report)
@@ -14559,7 +14559,7 @@ an explicit upgrade transition.
 ### The decision
 
 - **Relational panel catalog (`assistant.prompt_panel_scopes`).** Migration
-  `0524_assistant_panel_scopes.sql` replaces `assistant.is_prompt_page(text)`
+  `0528_assistant_panel_scopes.sql` replaces `assistant.is_prompt_page(text)`
   with `assistant.prompt_panel_scopes(panel_kind, module_code)` (58 registered
   panel kinds, owned by `openetrm_security_owner`, forced RLS, zero runtime
   table privileges, immutable trigger). Future modules register panel kinds by
@@ -14606,13 +14606,13 @@ an explicit upgrade transition.
 - **Built-in desk preset alignment.** Built-in presets in `Perspectives.cs`
   include `iso-auctions` (`ISO LMPs & auctions`) in `Power & ISO` and
   `fx-markets` (`FX markets`) in `Risk & Settlements`.
-- **D541 upgrade transition and recovery.** Migration `0524` pins all 25 SQL
+- **D541 upgrade transition and recovery.** Migration `0528` pins all 25 SQL
   helpers it modifies, drops, or relies on, locks `assistant.turns` in `SHARE`
   mode, and refuses with `assistant_panel_scopes_upgrade: unfinished
   earlier-runtime turns` (SQLSTATE `55000`) while any non-`turns_v24` turn is
   `queued`, `running`, or `cancel_requested`. Prerequisite: start the installed
   release once and stop it so its assistant worker interrupts unfinished
-  earlier-runtime turns, take a verified pre-upgrade backup, then apply `0524`
+  earlier-runtime turns, take a verified pre-upgrade backup, then apply `0528`
   and deploy matching `turns_v24` API, worker, and browser assets together. All
   finished earlier-runtime turns, prompt/setting versions, and command receipts
   stay as recorded without conversion. Returning to an earlier release requires

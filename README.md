@@ -696,7 +696,7 @@ statement reconciliation and financial-accounting work for each.
   [Side inspection limits](docs/side-schedules.md#implementer-contract-d353)
 - **Dashboard:** account-owned layouts, curve levels/history and positions from
   saved risk run definitions; see [implemented widgets and limits](docs/market-dashboard.md)
-- **Perspectives (D545 Phase 1 merged; D559 Phase 2A on PR branch):** account-owned
+- **Perspectives (D545 Phase 1 merged; D562 Phase 2A on PR branch):** account-owned
   sidebar curation strictly within one workspace (built-in permission-filtered
   desk presets `All`, `Power & ISO` including ISO LMPs & auctions, `Gas`,
   `Crude`, `LNG`, and `Risk & Settlements` including FX markets, plus personal

@@ -10,7 +10,7 @@ general browser or terminal runtime. Execution contracts, admission and local/
 installation qualification must be recorded before that scope is advertised as
 available.
 
-## Page identity and observation (D468, D559)
+## Page identity and observation (D468, D562)
 
 The rendered `data-assistant-*` attributes locate presentation targets, review
 controls and modal sheets for walkthroughs. They are not a hidden page-data feed.
@@ -19,7 +19,7 @@ The browser builds an explicit canonical composite `pageReport`
 1–6 mounted panels, unique `panelId`s, ≤ 12,288 bytes in PostgreSQL `jsonb::text`
 form; standalone pages emit a 1-element `panels` array with `panelId: "main"`)
 from each controller's state when a question is sent (`turns_v24`, migration
-0524, D559). Legacy flat `{"page","selection"}` reports are refused
+0528, D562). Legacy flat `{"page","selection"}` reports are refused
 (`page_report_invalid`, HTTP 422). The server validates and retains that report.
 Page reads use authorized native operations, not the rendered HTML or unsaved
 form values.
