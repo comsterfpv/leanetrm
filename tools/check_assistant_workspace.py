@@ -273,7 +273,15 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
           'admin.update_v1' in {o['id'] for o in cleared_results[0]['operations']} and 'navigate' in {t['name'] for t in cleared_calls[0]['tools']}
           and query(f"SELECT string_agg(scope||':'||version,',' ORDER BY scope) FROM assistant.turn_page_setting_pins WHERE turn_id='{narrowed['id']}';") == 'application:1,users_access:2')
 
-    for page in ('dashboard', 'rec_inventory', 'facility_outlook', 'facility_trades', 'curve_definitions'):
+    # The Dashboard is a workspace page (D569), so its current page is read; the other pages are identity-only and refuse it.
+    identity_pages = (
+        ("dashboard", True),
+        ("rec_inventory", False),
+        ("facility_outlook", False),
+        ("facility_trades", False),
+        ("curve_definitions", False),
+    )
+    for page, reads in identity_pages:
         admin.call(prompt_path + '/save', {'operationId': str(uuid4()), 'page': page, 'expectedVersion': 0, 'instructions': 'Synthetic identity-only guidance.'})
         identity_turn, identity_results, _ = ask([("read_page_digest", {"mode": "overview", "panelId": None}), ("read_current_page", {"panelId": None})], page=page)
         check(
@@ -284,7 +292,7 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
             and identity_results[0]["result"]["pageStateSource"] == "question"
             and identity_results[0]["result"]["coverage"] == "identity_and_selection"
             and identity_results[0]["result"]["targets"] == []
-            and identity_results[1]["code"] == "page_not_supported",
+            and ("code" not in identity_results[1] if reads else identity_results[1]["code"] == "page_not_supported"),
         )
     # Vol surfaces and Options are read and opened; Surface definitions is read where it is shown; their commands are proposals (D550).
     _, surface_results, _ = ask(

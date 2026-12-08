@@ -929,7 +929,7 @@ static class AgentToolChecks
 
         var names=new Dictionary<string,string>{["curves"]="Curves & prices",["contract_definitions"]="Contract definitions",["schedules"]="Schedules",
             ["power_tous"]="Power TOUs",["reference_data"]="Reference data",["parties"]="Entities & counterparties",["blotter"]="Blotter",["custom_curves"]="Curve builder",
-            ["jobs"]="Jobs",["risk_jobs"]="Risk",["delivery_prices"]="Delivery prices",["interval_series"]="Interval data",
+            ["dashboard"]="Dashboard",["jobs"]="Jobs",["risk_jobs"]="Risk",["delivery_prices"]="Delivery prices",["interval_series"]="Interval data",
             ["interval_curves"]="Hourly / sub-hourly curves",["users_access"]="Users & access",["settings_ai"]="AI settings",
             ["blotter_risk"]="Blotter risk",["blotter_risk_lens"]="Blotter risk lens",["blotter_new_trade"]="New trade",
             ["blotter_new_future"]="New futures trade",["blotter_new_swap"]="New swap",["blotter_new_option"]="New futures option trade",["vol_surfaces"]="Vol surfaces",["options"]="Options",["lifecycle"]="Lifecycle",["physical_operations"]="Physical operations",["gas_setup"]="Gas delivery setup",["crude_setup"]="Crude delivery setup"};
