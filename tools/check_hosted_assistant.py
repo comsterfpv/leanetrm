@@ -17,7 +17,7 @@ from check_turn_stream_http import Stream, events
 from fake_model_provider import recording, stream, tool_use
 from preview_client import initial_frame
 
-REPORT = {'page': 'curves', 'selection': {'view': 'curve', 'curve': 'future'}}
+REPORT = {"panels": [{"panelId": "main", "kind": "curves", "selection": {"view": "curve", "curve": "future"}}], "focusedPanelId": "main"}
 
 
 class HostedStream(Stream):
@@ -136,7 +136,7 @@ def run_checks(Client, provision, query, manifest, fake, trap, origin, tls, keys
 
     grant(administrator)
     reached = len(fake.received)
-    fake.respond(stream(tool_use(identifier, [('toolu_hosted_read', 'read_current_page', {})])), stream(recording(identifier, text='Hosted answer.')))
+    fake.respond(stream(tool_use(identifier, [("toolu_hosted_read", "read_current_page", {"panelId": None})])), stream(recording(identifier, text="Hosted answer.")))
     answered = ask(administrator)
     outcome = ended(answered['id'])
     steps = query(f"SELECT string_agg(kind||':'||coalesce(payload->>'code','-'),',' ORDER BY sequence) FROM assistant.turn_events "
@@ -162,7 +162,8 @@ def run_checks(Client, provision, query, manifest, fake, trap, origin, tls, keys
     fake.respond(stream(tool_use(identifier, [('toolu_hosted_curve', 'prepare_custom_curve', arguments)])),
                  stream(tool_use(identifier, [('toolu_hosted_review', 'navigate', {'page': None, 'target': 'n1'})])),
                  stream(recording(identifier, text='Review the proposed curve.')))
-    proposed = ask(administrator, {'page': 'custom_curves', 'selection': {'curve': None, 'unsaved': False}})
+    proposed = ask(administrator, {'panels': [{'panelId': 'main', 'kind': 'custom_curves', 'selection': {'curve': None, 'unsaved': False}}],
+                                   'focusedPanelId': 'main'})
     assert ended(proposed['id']) == 'completed:-'
     captured = query(f"SELECT context_id::text FROM assistant.turns WHERE id='{proposed['id']}';")
     target = json.loads(query(f"SELECT payload->'target' FROM assistant.turn_events WHERE turn_id='{proposed['id']}' AND kind='navigation';"))

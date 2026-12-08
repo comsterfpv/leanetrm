@@ -638,9 +638,17 @@ public sealed record SideContribution
     public ExactDecimal Coefficient { get; }
     public SideValuation Value { get; }
     public ExactMoney Contribution { get; }
+    public ExactMoney ValuationContribution { get; init; }
+    public SignedRatio? FxFactor { get; init; }
     public OpenEtrm.Shared.Numerics.ExactRatio QuantityRatio { get; }
     internal SideContribution(SideMembership membership, SideValuation value)
-    { Coefficient = membership.Coefficient; QuantityRatio=membership.QuantityRatio??OpenEtrm.Shared.Numerics.ExactRatio.One; Value = value; Contribution = value.PresentValue.Scale(QuantityRatio).Scale(Coefficient); }
+    {
+        Coefficient = membership.Coefficient;
+        QuantityRatio = membership.QuantityRatio ?? OpenEtrm.Shared.Numerics.ExactRatio.One;
+        Value = value;
+        Contribution = value.PresentValue.Scale(QuantityRatio).Scale(Coefficient);
+        ValuationContribution = Contribution;
+    }
 }
 
 public sealed record InstrumentValuation
@@ -693,16 +701,27 @@ public sealed record InstrumentValuation
             ? Policy + "/" + RetainedExerciseValuation.ModelPolicy : Policy) +
             (quantitySwing is null ? "" : "/" + quantitySwing.Pricing.NumericalPolicy))
     {
+        var crossCurrency = instrument.AllowsCrossCurrencySides;
         if (values.IsDefault || values.Length != instrument.Sides.Length || values.Where((v, n) => v is null ||
-            v.SideId != instrument.Sides[n].Side.Id || v.Currency != instrument.Currency ||
-            v.UnitQuantity != (instrument is CrossCommodityScheduledSwap ? ((FloatingSide)instrument.Sides[n].Side).UnitQuantity : instrument.UnitQuantity)).Any())
+            v.SideId != instrument.Sides[n].Side.Id ||
+            (!crossCurrency && v.Currency != instrument.Currency) ||
+            (crossCurrency && v.Currency.Revision != instrument.Currency.Revision) ||
+            (!crossCurrency && v.UnitQuantity != (instrument is CrossCommodityScheduledSwap ? ((FloatingSide)instrument.Sides[n].Side).UnitQuantity : instrument.UnitQuantity))).Any())
             throw new MarketDataException("instrument_contribution", "Every membership requires its own exact side valuation in the instrument currency and unit basis.");
         if (values.Where((v,slot) => !ReferenceEquals(context, v.Context) &&
                 !(instrument is IRetainedSideComposition && context.OwnsRetainedOccurrence(v.Context, slot, instrument.Sides[slot].Side)) &&
                 !context.OwnsSharedSide(v)).Any())
             throw new MarketDataException("instrument_context", "All side PVs must belong to this valuation operation, including its exact scenario and discount inputs.");
-        Sides = values.Select((v, n) => new SideContribution(instrument.Sides[n], v)).ToImmutableArray();
-        var sideTotal = Sides.Select(s => s.Contribution).Aggregate((a, b) => a.Add(b));
+        Sides = values.Select((v, n) =>
+        {
+            var native = new SideContribution(instrument.Sides[n], v);
+            if (!crossCurrency) return native;
+            var (valuationAmount, fxFactor) = instrument.TranslateContribution(n, native, context);
+            if (valuationAmount is null || valuationAmount.Currency != instrument.Currency)
+                throw new MarketDataException("instrument_contribution", "Cross-currency side translation must retain the instrument's exact valuation currency.");
+            return native with { ValuationContribution = valuationAmount, FxFactor = fxFactor };
+        }).ToImmutableArray();
+        var sideTotal = Sides.Select(s => s.ValuationContribution).Aggregate((a, b) => a.Add(b));
         Groups = groups.IsDefault ? [] : groups;
         QuantitySwing = quantitySwing;
         if (!Groups.IsEmpty || quantitySwing is not null)

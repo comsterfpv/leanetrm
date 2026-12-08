@@ -187,8 +187,12 @@ public sealed class CmeStpTradeCaptureAdapter : IExchangeTradeCaptureConnector
 
         var lastQty = ParseDec(Attr(rpt, "LastQty"));
         var lastPx = ParseDec(Attr(rpt, "LastPx"));
-        var ccy = Attr(rpt, "Ccy");
+        var rawCcy = Attr(rpt, "Ccy");
         var unit = Attr(rpt, "PxUOM");
+        RegionalMarketIntakeParsers.RejectAmbiguousTherm(unit, "connector_response");
+        ExactDecimal? rawMult = rpt.Attribute("PxMult")?.Value is { Length: > 0 } pm ? ParseDec(pm) : null;
+        var (ccy, quoteMult) = RegionalMarketIntakeParsers.ResolveQuoteCurrencyAndMultiplier(
+            rawCcy, rawMult, requireExplicitMultiplier: false, "connector_response");
         var clearingHouse = Attr(rpt, "ClrHouse");
 
         var instElems = rpt.Elements().Where(e => e.Name.LocalName == "Instrmt").ToArray();
@@ -260,7 +264,7 @@ public sealed class CmeStpTradeCaptureAdapter : IExchangeTradeCaptureConnector
         return new(
             "CME", exchangeCode, clearingHouse, execId, rev, supersedes,
             tradeDate, txnUtc, kind, productCode, contractCode, mmy, right, strike,
-            side, lastQty, lastPx, ccy, unit, posEffect, acct, clearingFirm, executingBroker, counterparty,
+            side, lastQty, lastPx, ccy, unit, quoteMult, posEffect, acct, clearingFirm, executingBroker, counterparty,
             status, docSha);
     }
 

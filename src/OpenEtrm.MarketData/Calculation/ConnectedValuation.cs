@@ -16,10 +16,26 @@ public sealed class ConnectedValuation
     public MarketSnapshot Snapshot{get;}
     public ImmutableArray<MarketSnapshot> SourceSnapshots{get;}
     public ContractObservationPricing? ContractObservations { get; private init; }
+    public ImmutableDictionary<(Guid TableId,int Revision),Fx.FxObservedTable> FxTables { get; private init; } = ImmutableDictionary<(Guid TableId,int Revision),Fx.FxObservedTable>.Empty;
     public ConnectedValuation WithContractObservations(ContractObservationPricing pricing)
     {
         foreach(var lookup in pricing.Points.Keys)pricing.Resolve(lookup,Scenario);
-        return new(Scenario,Snapshot,SourceSnapshots){ContractObservations=pricing};
+        return new(Scenario,Snapshot,SourceSnapshots){ContractObservations=pricing,FxTables=FxTables};
+    }
+    public ConnectedValuation WithFxTables(IEnumerable<Fx.FxObservedTable> tables)
+    {
+        if(tables is null)throw new MarketDataException("fx_bundle","Supply explicit FX tables.");
+        var builder=ImmutableDictionary.CreateBuilder<(Guid TableId,int Revision),Fx.FxObservedTable>();
+        foreach(var table in tables)
+        {
+            if(table is null)throw new MarketDataException("fx_bundle","Every bound FX table must be explicit.");
+            if(Snapshot.Knowledge is {} knowledge&&table.KnownAt>knowledge.KnownAt)
+                throw new MarketDataException("fx_bundle_knowledge","Bound FX table revision is not known at the valuation knowledge cutoff.");
+            if(builder.TryGetValue((table.TableId,table.Revision),out var prior)&&!ReferenceEquals(prior,table))
+                throw new MarketDataException("fx_bundle","Duplicate FX table revision binding.");
+            builder[(table.TableId,table.Revision)]=table;
+        }
+        return new(Scenario,Snapshot,SourceSnapshots){ContractObservations=ContractObservations,FxTables=builder.ToImmutable()};
     }
     private ConnectedValuation(ConnectedScenario scenario,MarketSnapshot snapshot,ImmutableArray<MarketSnapshot> sourceSnapshots)
     {Scenario=scenario;Snapshot=snapshot;SourceSnapshots=sourceSnapshots;}
@@ -138,7 +154,7 @@ public sealed class ConnectedValuation
     {
         if(scenario is null||!ReferenceEquals(scenario.Plan,Scenario.Plan))
             throw new MarketDataException("instrument_context","Scenario reuse requires the exact prepared plan and retained context.");
-        return new(scenario,Snapshot,SourceSnapshots){ContractObservations=ContractObservations};
+        return new(scenario,Snapshot,SourceSnapshots){ContractObservations=ContractObservations,FxTables=FxTables};
     }
 
     internal PreparedValuationEnvironment Market(ImmutableDictionary<CurveRequest,CurvePointKey> bindings,CurveBuild? authority,CancellationToken cancellation,CurveBuild? nativeScenario=null)
@@ -209,6 +225,30 @@ public sealed class ConnectedValuation
                     foreach(var shift in current.RateShifts)curves.Add(shift.Curve);
                 return curves.ToImmutable();
             }
+        }
+        internal override bool SameFxScenario(PreparedValuationEnvironment prior)=>
+            prior is ConnectedMarket connected&&valuation.Scenario.SameFxScenario(connected.valuation.Scenario);
+        internal override OpenEtrm.Shared.Numerics.SignedRatio FxRate(Fx.FxRateInput input)
+        {
+            if(input is null)throw new MarketDataException("fx_rate_input","Supply an explicit FX input.");
+            input.Validate();
+            if(!valuation.FxTables.TryGetValue((input.TableId,input.TableRevision),out var table))
+                throw new MarketDataException("fx_bundle_missing",$"FX table '{input.TableCode}' revision {input.TableRevision} is not bound on this valuation environment.");
+            if(!string.Equals(table.Code,input.TableCode,StringComparison.Ordinal)||table.ReferenceRevision!=input.FromCurrency.Revision)
+                throw new MarketDataException("fx_bundle","The bound FX table does not match the declared FX input identity or currency reference revision.");
+            if(Snapshot.Knowledge is {} knowledge&&table.KnownAt>knowledge.KnownAt)
+                throw new MarketDataException("fx_bundle_knowledge","The bound FX table revision is not known at this valuation knowledge cutoff.");
+            if(input.FromCurrency==input.ToCurrency)return new(1,1);
+            Func<ReferenceKey,ReferenceKey,OpenEtrm.Shared.Numerics.SignedRatio,DateOnly,string,OpenEtrm.Shared.Numerics.SignedRatio>? shift=
+                valuation.Scenario.HasFxShifts
+                    ?(b,q,r,d,src)=>valuation.Scenario.ApplyFxRate(b,q,r,d,src)
+                    :null;
+            return input.RateKind switch
+            {
+                Fx.FxRateKind.Spot=>table.SpotRate(input.FromCurrency,input.ToCurrency,input.Path,shift).Factor,
+                Fx.FxRateKind.Forward=>table.Rate(input.FromCurrency,input.ToCurrency,input.Path,input.ValueDate!.Value,shift).Factor,
+                _=>throw new MarketDataException("fx_rate_input","Unsupported FX rate kind.")
+            };
         }
         internal override OpenEtrm.Shared.Numerics.SignedRatio Volatility(VolatilityInput input)=>
             valuation.Scenario.ApplyVolatility(input,request=>Price(request,default));
@@ -299,6 +339,7 @@ public sealed class ConnectedValuation
             ReferenceEquals(authority,connected.authority)&&Snapshot.HasSameInputs(connected.Snapshot)&&
             valuation.Scenario.VolatilityDynamics==connected.valuation.Scenario.VolatilityDynamics&&
             ReferenceEquals(valuation.ContractObservations,connected.valuation.ContractObservations)&&
+            ReferenceEquals(valuation.FxTables,connected.valuation.FxTables)&&
             (valuation.SourceSnapshots.Equals(connected.valuation.SourceSnapshots)||
                 valuation.SourceSnapshots.Length==connected.valuation.SourceSnapshots.Length&&
                 valuation.SourceSnapshots.Zip(connected.valuation.SourceSnapshots).All(pair=>pair.First.HasSameInputs(pair.Second)));
@@ -328,15 +369,18 @@ public sealed class ConnectedValuation
 
     public InstrumentValuation PV(Instrument instrument,ImmutableDictionary<CurveRequest,CurvePointKey> bindings,
         ISideDiscounting? discounting=null,CancellationToken cancellation=default)
-        =>PV(instrument,bindings,null,discounting,cancellation);
+        =>PV(instrument,bindings,null,discounting,null,cancellation);
     public InstrumentValuation PV(Instrument instrument,ImmutableDictionary<CurveRequest,CurvePointKey> bindings,
         CurveBuild? authority,ISideDiscounting? discounting,CancellationToken cancellation=default)
+        =>PV(instrument,bindings,authority,discounting,null,cancellation);
+    public InstrumentValuation PV(Instrument instrument,ImmutableDictionary<CurveRequest,CurvePointKey> bindings,
+        CurveBuild? authority,ISideDiscounting? discounting,Fx.FxValuationBinding? fxBinding,CancellationToken cancellation=default)
     {
         cancellation.ThrowIfCancellationRequested();
         if(instrument is null||bindings is null)
             throw new MarketDataException("instrument_context","Supply an exact instrument and its declared connected pricing bindings.");
         var scenario=Scenario;var snapshot=Snapshot;
-        var setup=new ValuationSetup(ValuationMeasure.PresentValue,ImmutableDictionary<Guid,FuturesMarketBinding>.Empty,discounting);
+        var setup=new ValuationSetup(ValuationMeasure.PresentValue,ImmutableDictionary<Guid,FuturesMarketBinding>.Empty,discounting){FxBinding=fxBinding};
         var declaration=instrument.Declare(new UnitValuationContext(snapshot,setup));
         if(declaration is null||declaration.Time is null||declaration.Id!=instrument.Id||string.IsNullOrWhiteSpace(declaration.ModelVersion)||
             declaration.Currency!=instrument.Currency||declaration.Quantity!=instrument.UnitQuantity.Specification||
@@ -351,7 +395,8 @@ public sealed class ConnectedValuation
         if(discounting is not null)SideValuationContext.Validate(snapshot,discounting);
         var environment=Market(bindings,authority,cancellation);
         environment.RequireInputs([declaration]);
-        var context=environment.Context(discounting,declaration.Dependencies,cancellation,new(environment,declaration,cancellation));
+        var context=environment.Context(discounting,declaration.Dependencies,cancellation,new(environment,declaration,cancellation))
+            .WithUnitEvaluation(environment.CalculationAt,environment.IsLifecycleProjection,ValuationMeasure.PresentValue,cancellation);
         var value=instrument.PV(context);
         cancellation.ThrowIfCancellationRequested();
         if(value is null||value.InstrumentId!=instrument.Id||value.Currency!=instrument.Currency||

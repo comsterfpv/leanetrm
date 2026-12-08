@@ -73,6 +73,6 @@ test('ISO markets console entry and assistant page reports stay closed and consi
  assert.deepEqual(entry.alsoTables,['iso_markets']);
  assert.ok(reportedPages.includes('iso_markets'));
  assert.ok(reportedPages.includes('iso_auctions'));
- assert.deepEqual(pageReport({page:'iso-markets'}),{page:'iso_markets',selection:{}});
- assert.deepEqual(pageReport({page:'iso-auctions'}),{page:'iso_auctions',selection:{}});
+ assert.deepEqual(pageReport({page:'iso-markets'}),{panels:[{panelId:'main',kind:'iso_markets',selection:{}}],focusedPanelId:'main'});
+ assert.deepEqual(pageReport({page:'iso-auctions'}),{panels:[{panelId:'main',kind:'iso_auctions',selection:{}}],focusedPanelId:'main'});
 });

@@ -30,20 +30,22 @@ public static class SurfaceAxes
     public static bool TryDeclare(VolSurfaceResult? surface, out ImmutableArray<SurfaceAxisPolicy> axes)
     {
         axes = [];
-        if (surface?.ModelId != VolModels.QuadraticLogMoneyness ||
+        if (!VolModels.IsSupported(surface?.ModelId) ||
             // A fit states the policy of its product's exercise style: the rebuilt tree for American, the formula for European.
-            surface.PlotInputs is not { OptionPolicy: OptionNumericalPolicies.CoxRossRubinstein or OptionNumericalPolicies.Black76, AxisNumericalPolicy: NumericalPolicy,
+            surface!.PlotInputs is not { OptionPolicy: OptionNumericalPolicies.CoxRossRubinstein or OptionNumericalPolicies.Black76, AxisNumericalPolicy: NumericalPolicy,
                 NormalImplementation: NormalDistribution.ImplementationId } inputs || string.IsNullOrWhiteSpace(inputs.StrikeUnit) ||
             surface.StrikeAxis.IsDefault || surface.Expiries.IsDefault || surface.Series.IsDefault)
             return false;
 
+        var model = VolModels.Require(surface.ModelId);
         var expiries = new HashSet<DateTimeOffset>();
         foreach (var expiry in surface.Expiries)
         {
             if (expiry is null || string.IsNullOrWhiteSpace(expiry.Status) || !expiries.Add(expiry.ExpiryAt)) return false;
             if (expiry.Status == "option_expired") continue;
             if (expiry.YearFraction is not { } time || time.CompareTo(Zero) <= 0) return false;
-            if (expiry.Status == "fitted" && (expiry.Parameters is null || expiry.Futures is not { } forward || forward.CompareTo(Zero) <= 0 ||
+            if (expiry.Status == "fitted" && (expiry.Parameters is null || !model.HasValidParameters(expiry.Parameters) ||
+                expiry.Futures is not { } forward || forward.CompareTo(Zero) <= 0 ||
                 expiry.Grid.IsDefaultOrEmpty || expiry.Grid.Any(p => p is null))) return false;
         }
         if (surface.Series.Any(s => s?.Series is not { } series || !expiries.Contains(series.ExpiryAt))) return false;
@@ -93,7 +95,7 @@ public static class SurfaceAxes
             if (e.Status != "fitted" || s.LogMoneyness is not { } k) return s with { AxisValue = null };
             // A listed series beyond the OTM fit's bounds never acquires extrapolated coordinates or a stalk.
             if (!Inside(e, k)) return s with { AxisValue = null };
-            var sigma = model.Evaluate(e.Parameters!, k);
+            var sigma = model.Evaluate(e.Parameters!, k, e.YearFraction);
             return s with { AxisValue = request.Axis switch
             {
                 Strike => LatticeDecimal.From(s.Series.Strike), LogMoneyness => k,
@@ -127,19 +129,28 @@ public static class SurfaceAxes
             k = p.Value.Ln() - e.Futures!.Value.Ln();
             return Gap("vol_axis_outside_fit", "The strike is outside this expiry's fitted range; extrapolation is prohibited.");
         }
+        string? rootGapCode = null, rootGapMessage = null;
         try
         {
-            k = axis switch
-            {
-                Strike => (p.Value / e.Futures!.Value).Ln(), LogMoneyness => p.Value,
-                QuickDelta => DeltaRoot(e.Parameters!, e.YearFraction!.Value, p.Value), _ => null,
-            };
+            if (axis == QuickDelta)
+                (k, rootGapCode, rootGapMessage) = DeltaRoot(model, e, p.Value);
+            else
+                k = axis switch
+                {
+                    Strike => (p.Value / e.Futures!.Value).Ln(),
+                    LogMoneyness => p.Value,
+                    _ => null,
+                };
         }
         catch (MarketDataException error) when (error.Code is "numeric_range" or "numeric_division")
         {
             return Gap("vol_axis_root_range", "The quick-delta root exceeds the supported numerical range.");
         }
-        if (k is null) return Gap("vol_axis_no_real_root", "The selected quick delta has no finite real root on the branch continuous from zero curvature.");
+        if (k is null)
+            return Gap(rootGapCode ?? "vol_axis_no_real_root",
+                rootGapMessage ?? (model.Id == VolModels.QuadraticLogMoneyness
+                    ? "The selected quick delta has no finite real root on the branch continuous from zero curvature."
+                    : "The selected quick delta has no unique log-moneyness root inside the fitted range."));
         try
         {
             var implied = k.Value == Zero ? e.Futures!.Value : (e.Futures!.Value.Ln() + k.Value).Exp();
@@ -148,13 +159,13 @@ public static class SurfaceAxes
         catch (MarketDataException error) when (error.Code == "numeric_range") { /* The k coordinate can still state an outside-fit gap. */ }
         if (!Inside(e, k.Value)) return Gap("vol_axis_outside_fit", "The point is outside this expiry's fitted strike range; extrapolation is prohibited.");
         if (strike is null) return Gap("vol_axis_root_range", "The implied strike exceeds the supported numerical range.");
-        var sigma = model.Evaluate(e.Parameters!, k.Value);
+        var sigma = model.Evaluate(e.Parameters!, k.Value, e.YearFraction);
         if (sigma.CompareTo(Zero) <= 0) return Gap("vol_axis_nonpositive_volatility", "The fitted volatility is not positive at this point.");
         if (axis == QuickDelta)
         {
             var reproduced = QuickDeltaAt(k.Value, sigma, e.YearFraction!.Value);
             if (LatticeDecimal.Max(reproduced - p.Value, p.Value - reproduced).CompareTo(L(Tolerance)) > 0)
-                return Gap("vol_axis_invalid_root", "The quadratic root does not reproduce the selected quick delta under the numerical policy.");
+                return Gap("vol_axis_invalid_root", "The quick-delta root does not reproduce the selected quick delta under the numerical policy.");
         }
         return new(p.Id, p.Value, p.Label, k, strike, sigma, true, null);
     }
@@ -171,11 +182,18 @@ public static class SurfaceAxes
     private static bool Inside(SurfaceExpiry e, LatticeDecimal k) =>
         k.CompareTo(e.Grid[0].LogMoneyness) >= 0 && k.CompareTo(e.Grid[^1].LogMoneyness) <= 0;
 
-    private static LatticeDecimal? DeltaRoot(SmileParameters p, LatticeDecimal t, LatticeDecimal delta)
+    private static (LatticeDecimal? Root, string? GapCode, string? GapMessage) DeltaRoot(IVolModel model, SurfaceExpiry e, LatticeDecimal delta)
     {
-        if (delta == L("0.5")) return Zero;
+        if (delta == L("0.5")) return (Zero, null, null);
+        if (model.Id == VolModels.QuadraticLogMoneyness)
+            return (QuadraticDeltaRoot(e.Parameters!, e.YearFraction!.Value, delta), null, null);
+        return BracketedTotalVarianceDeltaRoot(model, e, delta);
+    }
+
+    private static LatticeDecimal? QuadraticDeltaRoot(SmileParameters p, LatticeDecimal t, LatticeDecimal delta)
+    {
         var zt = NormalDistribution.Inverse(delta) * t.Sqrt();
-        var a = zt * p.C; var b = One + zt * p.B; var c = zt * p.A;
+        var a = zt * p.C!.Value; var b = One + zt * p.B; var c = zt * p.A;
         // b=0 has no finite C→0 solution. Never select a different branch implicitly.
         if (b == Zero) return null;
         if (a == Zero) return (Zero - c) / b;
@@ -184,6 +202,92 @@ public static class SurfaceAxes
         // Rationalized root avoids cancellation for small C, with the sign of b
         // selecting the branch that tends to -c/b as C tends to zero.
         return (Zero - Two * c) / (b + (b.CompareTo(Zero) > 0 ? discriminant.Sqrt() : Zero - discriminant.Sqrt()));
+    }
+
+    // Deterministically scans the expiry's fitted log-moneyness range [kMin, kMax] (including SVI vertex / m probes)
+    // for roots of f(k) = k + z * sqrt(w(k)) = 0. Refuses ambiguous multi-root smiles rather than picking an arbitrary branch,
+    // and bisects a unique bracket for 100 steps (~10^-30 width) in pure LatticeDecimal.
+    private static (LatticeDecimal? Root, string? GapCode, string? GapMessage) BracketedTotalVarianceDeltaRoot(
+        IVolModel model, SurfaceExpiry e, LatticeDecimal delta)
+    {
+        var p = e.Parameters!;
+        var t = e.YearFraction!.Value;
+        var kMin = e.Grid[0].LogMoneyness;
+        var kMax = e.Grid[^1].LogMoneyness;
+        var z = NormalDistribution.Inverse(delta);
+        LatticeDecimal Eval(LatticeDecimal k) => k + z * model.EvaluateTotalVariance(p, k, t).Sqrt();
+
+        var probeSet = new SortedSet<LatticeDecimal> { kMin, kMax };
+        const int steps = 64;
+        var dk = (kMax - kMin) / LatticeDecimal.Parse(steps.ToString(CultureInfo.InvariantCulture));
+        for (var i = 1; i < steps; i++)
+            probeSet.Add(kMin + dk * LatticeDecimal.Parse(i.ToString(CultureInfo.InvariantCulture)));
+        if (Zero.CompareTo(kMin) >= 0 && Zero.CompareTo(kMax) <= 0) probeSet.Add(Zero);
+        foreach (var g in e.Grid)
+            if (g.LogMoneyness.CompareTo(kMin) >= 0 && g.LogMoneyness.CompareTo(kMax) <= 0)
+                probeSet.Add(g.LogMoneyness);
+        if (model.Id == VolModels.SviRaw && p.M is { } mVal && p.Sigma is { } sigVal && p.Rho is { } rhoVal)
+        {
+            void AddIfInside(LatticeDecimal x)
+            {
+                if (x.CompareTo(kMin) >= 0 && x.CompareTo(kMax) <= 0) probeSet.Add(x);
+            }
+            AddIfInside(mVal);
+            foreach (var frac in new[] { L("0.05"), L("0.25"), One })
+            {
+                AddIfInside(mVal - frac * sigVal);
+                AddIfInside(mVal + frac * sigVal);
+            }
+            AddIfInside(mVal - rhoVal * sigVal / (One - rhoVal * rhoVal).Sqrt());
+        }
+
+        var probes = probeSet.ToArray();
+        var values = new LatticeDecimal[probes.Length];
+        for (var i = 0; i < probes.Length; i++) values[i] = Eval(probes[i]);
+
+        var brackets = new List<(LatticeDecimal Lo, LatticeDecimal Hi, bool Exact)>();
+        for (var i = 0; i < probes.Length; i++)
+        {
+            if (values[i] == Zero)
+            {
+                brackets.Add((probes[i], probes[i], true));
+                continue;
+            }
+            if (i + 1 < probes.Length && values[i + 1] != Zero &&
+                ((values[i].CompareTo(Zero) < 0 && values[i + 1].CompareTo(Zero) > 0) ||
+                 (values[i].CompareTo(Zero) > 0 && values[i + 1].CompareTo(Zero) < 0)))
+            {
+                brackets.Add((probes[i], probes[i + 1], false));
+            }
+        }
+
+        if (brackets.Count == 0)
+            return (null, "vol_axis_outside_fit", "The point is outside this expiry's fitted strike range; extrapolation is prohibited.");
+        if (brackets.Count > 1)
+            return (null, "vol_axis_ambiguous_root", "Multiple log-moneyness roots inside the fitted strike range match this quick delta.");
+
+        var (lo, hi, exact) = brackets[0];
+        if (exact) return (lo, null, null);
+
+        var fLo = Eval(lo);
+        for (var i = 0; i < 100; i++)
+        {
+            var mid = (lo + hi) / Two;
+            if (mid == lo || mid == hi) break;
+            var fMid = Eval(mid);
+            if (fMid == Zero) return (mid, null, null);
+            if ((fLo.CompareTo(Zero) < 0 && fMid.CompareTo(Zero) < 0) ||
+                (fLo.CompareTo(Zero) > 0 && fMid.CompareTo(Zero) > 0))
+            {
+                lo = mid;
+                fLo = fMid;
+            }
+            else
+            {
+                hi = mid;
+            }
+        }
+        return ((lo + hi) / Two, null, null);
     }
 
     private static SurfaceAxisPoint Point(string axis, LatticeDecimal value)

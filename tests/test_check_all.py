@@ -1,16 +1,18 @@
 """Behavior checks for the local/CI verification entry point."""
-from contextlib import redirect_stderr, redirect_stdout
 import hashlib
 import io
 import os
-from pathlib import Path
-import subprocess
 import re
+import subprocess
 import sys
 import tempfile
+import threading
 import unittest
-from unittest.mock import patch
 import xml.etree.ElementTree as ET
+from collections.abc import Callable
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
@@ -904,18 +906,66 @@ class CheckAllTests(unittest.TestCase):
 
     def test_futures_option_checks_run_in_the_gate(self) -> None:
         commands = []
-        run_checks(Path('/stock postgres/bin'), Path('/managed sdk/dotnet'), Path('/browser executable'),
-                   run=lambda command, **options: commands.append(command))
-        market = 'tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj'
-        runs = [c for c in commands if '--project' in c and c[c.index('--project') + 1] == market]
-        self.assertEqual([c[c.index('--project') + 2:] for c in runs],
-                         [[], ['--', '--futures-options'], ['--', '--spread-options'], ['--', '--unit-reuse'], ['--', '--exercise-rights'],
-                          ['--', '--gas-swing'], ['--', '--vol-surface'], ['--', '--curve-shock-defaults'], ['--', '--vol-surface-definitions'], ['--', '--vol-surface-valuation'], ['--', '--vol-surface-shocks'], ['--', '--vol-surface-sticky-moneyness'], ['--', '--vol-surface-model-slice-vegas'], ['--', '--curve-vol-term-structures'], ['--', '--calendar-policy'], ['--', '--payment-date-policy'],
-                          ['--', '--schedule-pivot'], ['--', '--fx-reporting'], ['--', '--regional'], ['--', '--hybrid-monte-carlo-risk'], ['--', '--execution-commissions'],
-                          ['--', '--exchange-connectors'], ['--', '--margin-adapters'], ['--', '--p48b-slab-codec'], ['--', '--iso-topology'],
-                          *[['--', flag] for flag in ('--power-flat', '--power-atc', '--power-product-averages',
-                                                      '--power-interval-quantities', '--ppa-sides')]])
-        restores = [c for c in commands if 'restore' in c and c[c.index('restore') + 1] == market]
+        run_checks(
+            Path("/stock postgres/bin"),
+            Path("/managed sdk/dotnet"),
+            Path("/browser executable"),
+            run=lambda command, **options: commands.append(command),
+        )
+        market = "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj"
+        runs = [
+            c
+            for c in commands
+            if "--project" in c and c[c.index("--project") + 1] == market
+        ]
+        self.assertEqual(
+            [c[c.index("--project") + 2 :] for c in runs],
+            [
+                [],
+                ["--", "--futures-options"],
+                ["--", "--spread-options"],
+                ["--", "--unit-reuse"],
+                ["--", "--exercise-rights"],
+                ["--", "--gas-swing"],
+                ["--", "--vol-surface"],
+                ["--", "--curve-shock-defaults"],
+                ["--", "--vol-surface-definitions"],
+                ["--", "--vol-surface-valuation"],
+                ["--", "--vol-surface-shocks"],
+                ["--", "--vol-surface-sticky-moneyness"],
+                ["--", "--vol-surface-model-slice-vegas"],
+                ["--", "--vol-surface-svi-arbitrage"],
+                ["--", "--curve-vol-term-structures"],
+                ["--", "--calendar-policy"],
+                ["--", "--payment-date-policy"],
+                ["--", "--schedule-pivot"],
+                ["--", "--fx-reporting"],
+                ["--", "--regional"],
+                ["--", "--hybrid-monte-carlo-risk"],
+                ["--", "--execution-commissions"],
+                ["--", "--exchange-connectors"],
+                ["--", "--margin-adapters"],
+                ["--", "--p48b-slab-codec"],
+                ["--", "--iso-topology"],
+                ["--", "--iso-ftr"],
+                ["--", "--iso-ftr-slice3"],
+                *[
+                    ["--", flag]
+                    for flag in (
+                        "--power-flat",
+                        "--power-atc",
+                        "--power-product-averages",
+                        "--power-interval-quantities",
+                        "--ppa-sides",
+                    )
+                ],
+            ],
+        )
+        restores = [
+            c
+            for c in commands
+            if "restore" in c and c[c.index("restore") + 1] == market
+        ]
         self.assertEqual(len(restores), 1)
 
     def test_fx_and_regional_checks_run_in_gate(self) -> None:
@@ -1115,12 +1165,14 @@ class CheckAllTests(unittest.TestCase):
                     "--vol-surface-close-sweeps",
                     "--vol-surface-sticky-moneyness",
                     "--vol-surface-model-slice-vegas",
+                    "--vol-surface-svi-arbitrage",
                     "--curve-vol-term-structures",
                     "--programmatic-api",
                     "--p48b-slab-store",
                     "--p48ab-api",
                     "--iso-topology",
                     "--perspectives",
+                    "--iso-ftr",
                     "--close-risk",
                     "--automation",
                     "--live-calculation",
@@ -1515,6 +1567,411 @@ class CheckAllTests(unittest.TestCase):
             self.assertEqual(upgrade, [[sys.executable, 'tools/check_unit_reuse_upgrade.py', '--pg-bin', '/pg']]
                 if group in ('all', 'database') else [], group)
 
+    def concurrent(
+        self,
+        group: str,
+        jobs: int,
+        run: Callable[..., object],
+    ) -> list[Path]:
+        roots: list[Path] = []
+        lock = threading.Lock()
+
+        def record_checkout(destination: Path) -> None:
+            with lock:
+                roots.append(destination)
+
+        run_checks(
+            Path("/pg"),
+            Path("/dotnet"),
+            Path("/browser"),
+            group=group,
+            jobs=jobs,
+            run=run,
+            checkout=record_checkout,
+        )
+        return roots
+
+    def test_concurrent_lanes_prepare_private_checkouts_and_run_each_check_once(
+        self,
+    ) -> None:
+        def prepares(command: tuple[str, ...]) -> bool:
+            return "restore" in command or "build" in command or "ci" in command
+
+        for group in ("frontend", "managed", "database", *GROUPS):
+            with self.subTest(group=group), redirect_stdout(io.StringIO()):
+                serial: list[tuple[str, ...]] = []
+                run_checks(
+                    Path("/pg"),
+                    Path("/dotnet"),
+                    Path("/browser"),
+                    group=group,
+                    run=lambda command, **options: serial.append(tuple(command)),
+                )
+                preparation = [command for command in serial if prepares(command)]
+                checks = [command for command in serial if not prepares(command)]
+                ran: dict[Path, list[tuple[str, ...]]] = {}
+                lock = threading.Lock()
+
+                def run(command: list[str], *, cwd: Path, **options: object) -> None:
+                    with lock:
+                        ran.setdefault(cwd, []).append(tuple(command))
+
+                roots = self.concurrent(group, 3, run)
+                if len(checks) == 1:
+                    # A single check gains nothing from a copy and runs in place.
+                    self.assertEqual((roots, ran), ([], {ROOT: serial}))
+                    continue
+                self.assertEqual(len(set(roots)), min(3, len(checks)))
+                self.assertNotIn(ROOT, roots)
+                self.assertLessEqual(set(ran), set(roots))
+                for commands in ran.values():
+                    # Every lane prepares its own checkout before its first check
+                    # and keeps the gate's order among the checks it takes.
+                    self.assertEqual(commands[: len(preparation)], preparation)
+                    taken = commands[len(preparation) :]
+                    self.assertEqual(
+                        taken, [command for command in checks if command in taken]
+                    )
+                    if any("--no-build" in command for command in taken):
+                        self.assertTrue(
+                            any("build" in command for command in preparation),
+                            f"Lane in {group} ran --no-build without build preparation.",
+                        )
+                    if any(
+                        part
+                        in (
+                            "tools/check_monte_carlo_numerics.py",
+                            "tools/check_gas_swing_unit_numerics.py",
+                        )
+                        for command in taken
+                        for part in command
+                    ):
+                        self.assertIn(
+                            (
+                                "/dotnet",
+                                "build",
+                                "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+                                "--no-restore",
+                            ),
+                            preparation,
+                        )
+                self.assertEqual(
+                    sorted(
+                        command
+                        for commands in ran.values()
+                        for command in commands[len(preparation) :]
+                    ),
+                    sorted(checks),
+                )
+
+    def test_concurrent_failure_starts_no_further_check_and_never_claims_completion(
+        self,
+    ) -> None:
+        for raised in (
+            subprocess.CalledProcessError(17, ["required"]),
+            KeyboardInterrupt(),
+        ):
+            with self.subTest(raised=type(raised).__name__):
+                started: list[list[str]] = []
+                lock = threading.Lock()
+
+                def run(command: list[str], **options: object) -> None:
+                    if "--pg-bin" in command:
+                        with lock:
+                            started.append(command)
+                        raise raised
+
+                output = io.StringIO()
+                with (
+                    redirect_stdout(output),
+                    self.assertRaises(type(raised)) as failure,
+                ):
+                    self.concurrent("lifecycle", 2, run)
+                if isinstance(raised, subprocess.CalledProcessError):
+                    self.assertIsInstance(
+                        failure.exception, subprocess.CalledProcessError
+                    )
+                    assert isinstance(failure.exception, subprocess.CalledProcessError)
+                    self.assertEqual(failure.exception.returncode, 17)
+                self.assertLessEqual(len(started), 2)
+                self.assertIn("FAIL ", output.getvalue())
+                self.assertNotIn(
+                    "verification group lifecycle passed", output.getvalue()
+                )
+
+    def test_concurrent_interrupt_takes_precedence_over_command_failure(self) -> None:
+        ready = threading.Barrier(2, timeout=5)
+        lock = threading.Lock()
+        first_seen = False
+
+        def run(command: list[str], **options: object) -> None:
+            nonlocal first_seen
+            if "--pg-bin" not in command:
+                return
+            ready.wait()
+            with lock:
+                is_first = not first_seen
+                first_seen = True
+            if is_first:
+                raise subprocess.CalledProcessError(17, command)
+            raise KeyboardInterrupt("cancelled")
+
+        output = io.StringIO()
+        with (
+            redirect_stdout(output),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            self.concurrent("lifecycle", 2, run)
+        self.assertNotIn("verification group lifecycle passed", output.getvalue())
+
+    def test_concurrent_checkout_failure_stops_group_without_claiming_completion(
+        self,
+    ) -> None:
+        started: list[list[str]] = []
+        lock = threading.Lock()
+
+        def failing_checkout(destination: Path) -> None:
+            raise RuntimeError(f"checkout failed for {destination.name}")
+
+        def run(command: list[str], **options: object) -> None:
+            with lock:
+                started.append(command)
+
+        output = io.StringIO()
+        with (
+            redirect_stdout(output),
+            self.assertRaisesRegex(RuntimeError, "checkout failed"),
+        ):
+            run_checks(
+                Path("/pg"),
+                Path("/dotnet"),
+                Path("/browser"),
+                group="lifecycle",
+                jobs=2,
+                run=run,
+                checkout=failing_checkout,
+            )
+        self.assertEqual(started, [])
+        self.assertIn("FAIL checkout", output.getvalue())
+        self.assertNotIn("verification group lifecycle passed", output.getvalue())
+
+    def test_concurrent_checks_print_their_output_whole(self) -> None:
+        def run(
+            command: list[str],
+            *,
+            stdout: io.BufferedIOBase,
+            stderr: int,
+            **options: object,
+        ) -> None:
+            self.assertEqual(stderr, subprocess.STDOUT)
+            stdout.writelines(
+                [
+                    f"first line of {' '.join(command)}\n".encode(),
+                    f"second line of {' '.join(command)}".encode(),
+                ]
+            )
+
+        output = io.StringIO()
+        with redirect_stdout(output):
+            self.concurrent("physical", 3, run)
+        lines = [
+            line
+            for line in output.getvalue().splitlines()
+            if not line.startswith("START ")
+        ]
+        headings = [
+            index for index, line in enumerate(lines) if line.startswith("CHECK ")
+        ]
+        self.assertEqual(len(lines), 3 * len(headings) + 1)
+        for index in headings:
+            first, second = lines[index + 1 : index + 3]
+            self.assertTrue(first.startswith("first line of "), first)
+            self.assertEqual(second, first.replace("first", "second", 1))
+        self.assertEqual(lines[-1], "Synthetic verification group physical passed.")
+
+    def test_concurrency_is_explicit_and_defaults_to_one_checkout(self) -> None:
+        with self.assertRaisesRegex(ValueError, "jobs"):
+            run_checks(
+                Path("/pg"),
+                Path("/dotnet"),
+                Path("/browser"),
+                jobs=0,
+                run=lambda *args, **kwargs: self.fail("Started an unchecked run"),
+            )
+        for disallowed in ("all", "repository"):
+            with (
+                self.subTest(disallowed=disallowed),
+                self.assertRaisesRegex(ValueError, disallowed),
+            ):
+                run_checks(
+                    Path("/pg"),
+                    Path("/dotnet"),
+                    Path("/browser"),
+                    group=disallowed,
+                    jobs=2,
+                    run=lambda *args, **kwargs: self.fail(
+                        f"Started concurrent run for {disallowed}"
+                    ),
+                    checkout=lambda root: self.fail(
+                        f"Started lane checkout for {disallowed}: {root}"
+                    ),
+                )
+        with tempfile.TemporaryDirectory(prefix="openetrm-ci-tools-") as temporary:
+            root = Path(temporary)
+            dotnet, browser = root / "dotnet", root / "browser"
+            dotnet.touch()
+            browser.touch()
+            for extra, expected in (([], 1), (["--jobs", "3"], 3)):
+                with (
+                    self.subTest(extra=extra),
+                    patch.object(
+                        sys,
+                        "argv",
+                        [
+                            "check_all.py",
+                            "--group",
+                            "managed",
+                            "--pg-bin",
+                            str(root / "missing-pg"),
+                            "--dotnet",
+                            str(dotnet),
+                            "--browser",
+                            str(browser),
+                            *extra,
+                        ],
+                    ),
+                    patch.object(
+                        check_all.subprocess,
+                        "check_output",
+                        return_value="v" + (ROOT / ".node-version").read_text().strip(),
+                    ),
+                    patch.object(check_all, "run_checks") as selected,
+                ):
+                    self.assertEqual(check_all.main(), 0)
+                    self.assertEqual(selected.call_args.kwargs["jobs"], expected)
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        # Groups without a database queue keep one checkout; the others run two lanes.
+        self.assertIn(
+            "LANES: ${{ (matrix.group == 'repository' || matrix.group == 'frontend' || matrix.group == 'managed')"
+            " && '1' || '2' }}\n",
+            workflow,
+        )
+        self.assertIn(
+            'tools/check_all.py --group "${{ matrix.group }}" --jobs "$LANES" \\\n',
+            workflow,
+        )
+
+    def test_lane_checkout_copies_source_without_build_outputs_or_history(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory(prefix="openetrm-ci-tools-") as temporary:
+            source, destination = Path(temporary) / "source", Path(temporary) / "lane"
+            (source / "tools").mkdir(parents=True)
+            (source / "web/dist").mkdir(parents=True)
+            (source / ".gitignore").write_text("**/dist/\n")
+            (source / "tools/tracked.py").write_text("tracked")
+            (source / "tools/removed.py").write_text("removed")
+            (source / "web/dist/bundle.js").write_text("built")
+            git = [
+                "git",
+                "-c",
+                "user.name=Synthetic",
+                "-c",
+                "user.email=synthetic@example.invalid",
+            ]
+            for command in (
+                ["init", "-q"],
+                ["add", "."],
+                ["commit", "-q", "-m", "Synthetic source"],
+            ):
+                subprocess.run([*git, *command], cwd=source, check=True)
+            (source / "tools/tracked.py").write_text("edited")
+            (source / "tools/removed.py").unlink()
+            (source / "tools/new.py").write_text("new")
+            with patch.dict(
+                os.environ,
+                {"GIT_DIR": str(ROOT / ".git"), "GIT_WORK_TREE": str(ROOT)},
+            ):
+                check_all.copy_checkout(destination, source=source)
+            copied = sorted(
+                path.relative_to(destination).as_posix()
+                for path in destination.rglob("*")
+                if path.is_file()
+            )
+            self.assertEqual(copied, [".gitignore", "tools/new.py", "tools/tracked.py"])
+            self.assertEqual((destination / "tools/tracked.py").read_text(), "edited")
+
+    def test_physical_option_admission_probe_verifies_original_grant_and_waits_past_deadline(
+        self,
+    ) -> None:
+        import physical_option_admission_fixture
+
+        with tempfile.TemporaryDirectory(prefix="openetrm-admission-") as temporary:
+            root = Path(temporary)
+            packet = root / "packet.json"
+            packet.write_text(
+                '{"contextId":"ctx","at":"2026-12-07T00:00:00Z","tradeId":"t1","bindingId":"b1"}'
+            )
+            packet.with_suffix(".economic-worker.json").write_text(
+                '{"engineVersion":"v1"}'
+            )
+            queries: list[str] = []
+            remaining_values = iter(["12.0", "4.0"])
+            original_until = "2026-12-07T00:01:00+00:00"
+            minimum = (
+                " IF source_until IS NULL OR history_until IS NULL OR NOT isfinite(source_until) OR NOT isfinite(history_until)\n"
+                "  OR clock_timestamp()>=least(source_until,history_until)\n"
+                " THEN RAISE EXCEPTION 'lifecycle_denied' USING ERRCODE='42501';END IF;"
+            )
+            probe_calls = 0
+
+            def fake_query(sql: str) -> str:
+                nonlocal probe_calls
+                queries.append(sql)
+                if "has_function_privilege" in sql or "principal_has_permission" in sql:
+                    return "t"
+                if (
+                    "pg_get_functiondef" in sql
+                    and "require_admitted_business_source" in sql
+                ):
+                    return "CREATE FUNCTION x() RETURNS void LANGUAGE plpgsql AS $$ BEGIN END $$;"
+                if "pg_get_functiondef" in sql:
+                    return f"CREATE FUNCTION y() RETURNS void LANGUAGE plpgsql AS $$ BEGIN {minimum} END $$;"
+                if "CREATE TEMP SEQUENCE synthetic_source_calls" in sql:
+                    probe_calls += 1
+                    if probe_calls == 1:
+                        raise RuntimeError("synthetic_read_was_accepted")
+                    return ""
+                if sql.startswith("SELECT extract(epoch FROM"):
+                    return next(remaining_values)
+                return ""
+
+            with (
+                redirect_stdout(io.StringIO()),
+                patch.object(physical_option_admission_fixture.time, "sleep") as sleep,
+            ):
+                physical_option_admission_fixture.check(
+                    fake_query,
+                    {"catalogId": "cat"},
+                    "worker_login",
+                    packet,
+                    {"tradeId": "f1", "optionInstrumentId": "o1"},
+                    original_until,
+                )
+            sleep.assert_called_once_with(7.0)
+            deadline_probe = next(
+                sql for sql in queries if "capture_physical_valuation_read()" in sql
+            )
+            self.assertIn(
+                f"IF (captured->>'authorityUntil')::timestamptz IS DISTINCT FROM '{original_until}'::timestamptz"
+                " THEN RAISE EXCEPTION 'synthetic_original_grant_missed';END IF;",
+                deadline_probe,
+            )
+            self.assertIn(
+                f"PERFORM pg_sleep(greatest(extract(epoch FROM '{original_until}'::timestamptz-clock_timestamp()),0)+1);",
+                deadline_probe,
+            )
+
     def test_risk_definition_dynamics_upgrade_runs_in_database_gate(self) -> None:
         for group in ("all", *ALL_GROUPS):
             commands = []
@@ -1651,6 +2108,67 @@ class CheckAllTests(unittest.TestCase):
                 group,
             )
 
+    def test_vol_surface_svi_arbitrage_checks_run_in_gate(self) -> None:
+        for group in ("all", *ALL_GROUPS):
+            commands: list[list[str]] = []
+            run_checks(
+                Path("/pg"),
+                Path("/sdk"),
+                Path("/browser"),
+                group=group,
+                run=lambda command, **options: commands.append(command),
+            )
+            managed = [
+                command
+                for command in commands
+                if "--vol-surface-svi-arbitrage" in command
+            ]
+            self.assertEqual(
+                managed,
+                [
+                    [
+                        "/sdk",
+                        "run",
+                        "--no-restore",
+                        "--project",
+                        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+                        "--",
+                        "--vol-surface-svi-arbitrage",
+                    ],
+                    [
+                        "/sdk",
+                        "run",
+                        "--no-restore",
+                        "--project",
+                        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+                        "--",
+                        "--vol-surface-svi-arbitrage",
+                    ],
+                ]
+                if group in ("all", "managed")
+                else [],
+                group,
+            )
+            native = [
+                command
+                for command in commands
+                if "tools/check_vol_surface_svi_arbitrage.py" in command
+            ]
+            self.assertEqual(
+                native,
+                [
+                    [
+                        sys.executable,
+                        "tools/check_vol_surface_svi_arbitrage.py",
+                        "--pg-bin",
+                        "/pg",
+                    ]
+                ]
+                if group in ("all", "database")
+                else [],
+                group,
+            )
+
     def test_single_pass_permission_dispatch_check_runs_in_gate(self):
         for group in ('all', *ALL_GROUPS):
             commands = []
@@ -1731,6 +2249,41 @@ class CheckAllTests(unittest.TestCase):
                         "tools/check_close_visibility_scale.py",
                         "--pg-bin",
                         "/pg",
+                    ]
+                ]
+                if group in ("all", "database")
+                else [],
+                group,
+            )
+
+    def test_bounded_trading_visibility_and_lifecycle_auth_check_runs_in_gate(
+        self,
+    ) -> None:
+        for group in ("all", *ALL_GROUPS):
+            commands = []
+            run_checks(
+                Path("/pg"),
+                Path("/sdk"),
+                Path("/browser"),
+                group=group,
+                run=lambda command, **options: commands.append(command),
+            )
+            native = [
+                command
+                for command in commands
+                if "tools/check_trading_visibility_and_lifecycle_auth.py" in command
+            ]
+            self.assertEqual(
+                native,
+                [
+                    [
+                        sys.executable,
+                        "tools/check_trading_visibility_and_lifecycle_auth.py",
+                        "--pg-bin",
+                        "/pg",
+                        "--dotnet",
+                        "/sdk",
+                        "--no-build",
                     ]
                 ]
                 if group in ("all", "database")
@@ -1982,6 +2535,144 @@ class CheckAllTests(unittest.TestCase):
                 else [],
                 group,
             )
+
+    def test_iso_ftr_checks_run_in_gate(self) -> None:
+        for group in ("all", *ALL_GROUPS):
+            commands: list[list[str]] = []
+            run_checks(
+                Path("/pg"),
+                Path("/sdk"),
+                Path("/browser"),
+                group=group,
+                run=lambda command, **options: commands.append(command),
+            )
+            managed = [command for command in commands if "--iso-ftr" in command]
+            self.assertEqual(
+                managed,
+                [
+                    [
+                        "/sdk",
+                        "run",
+                        "--no-restore",
+                        "--project",
+                        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+                        "--",
+                        "--iso-ftr",
+                    ],
+                    [
+                        "/sdk",
+                        "run",
+                        "--no-restore",
+                        "--project",
+                        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+                        "--",
+                        "--iso-ftr",
+                    ],
+                ]
+                if group in ("all", "managed")
+                else [],
+                group,
+            )
+            upgrade = [
+                command for command in commands if "tools/check_iso_ftr.py" in command
+            ]
+            self.assertEqual(
+                upgrade,
+                [[sys.executable, "tools/check_iso_ftr.py", "--pg-bin", "/pg"]]
+                if group in ("all", "database")
+                else [],
+                group,
+            )
+            preview = [command for command in commands if "--iso-ftr-check" in command]
+            self.assertEqual(
+                preview,
+                [
+                    [
+                        sys.executable,
+                        "tools/run_preview.py",
+                        "--pg-bin",
+                        "/pg",
+                        "--dotnet",
+                        "/sdk",
+                        "--no-build",
+                        "--check",
+                        "--iso-ftr-check",
+                        "--browser-check",
+                        "--browser",
+                        "/browser",
+                    ]
+                ]
+                if group in ("all", "ppa")
+                else [],
+                group,
+            )
+
+    def test_iso_ftr_slice3_checks_run_in_gate(self) -> None:
+        for group in ("all", *ALL_GROUPS):
+            commands: list[list[str]] = []
+            run_checks(
+                Path("/pg"),
+                Path("/sdk"),
+                Path("/browser"),
+                group=group,
+                run=lambda command, **options: commands.append(command),
+            )
+            managed = [command for command in commands if "--iso-ftr-slice3" in command]
+            self.assertEqual(
+                managed,
+                [
+                    [
+                        "/sdk",
+                        "run",
+                        "--no-restore",
+                        "--project",
+                        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+                        "--",
+                        "--iso-ftr-slice3",
+                    ],
+                ]
+                if group in ("all", "managed")
+                else [],
+                group,
+            )
+            upgrade = [
+                command
+                for command in commands
+                if "tools/check_iso_ftr_slice3.py" in command
+            ]
+            self.assertEqual(
+                upgrade,
+                [[sys.executable, "tools/check_iso_ftr_slice3.py", "--pg-bin", "/pg"]]
+                if group in ("all", "database")
+                else [],
+                group,
+            )
+            preview = [
+                command for command in commands if "--iso-ftr-slice3-check" in command
+            ]
+            self.assertEqual(
+                preview,
+                [
+                    [
+                        sys.executable,
+                        "tools/run_preview.py",
+                        "--pg-bin",
+                        "/pg",
+                        "--dotnet",
+                        "/sdk",
+                        "--no-build",
+                        "--check",
+                        "--iso-ftr-slice3-check",
+                        "--browser-check",
+                        "--browser",
+                        "/browser",
+                    ]
+                ]
+                if group in ("all", "ppa")
+                else [],
+                group,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

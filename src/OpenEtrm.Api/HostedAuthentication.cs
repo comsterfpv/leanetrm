@@ -107,14 +107,47 @@ public sealed class HostedAuthentication : IAsyncDisposable
             return Results.Content(Page(csrf,policy.GetProperty("values").GetProperty("passwordMinimum").GetInt32()), "text/html; charset=utf-8");
         });
         auth.MapGet("/script.js", () => Results.Content("""
+            const signin=document.getElementById('signin'),claim=document.getElementById('claim'),message=document.getElementById('message'),wait=document.getElementById('auth-wait'),waitTitle=document.getElementById('wait-title'),waitStatus=document.getElementById('wait-status'),waitLog=document.getElementById('wait-log');
+            let mode='signin',pending=false;
             const token=location.hash.startsWith('#invite=')?location.hash.slice(8):'';
-            if(token){document.getElementById('invitation').value=token;document.getElementById('claim').hidden=false;document.getElementById('signin').hidden=true;history.replaceState(null,'','/auth');}
-            if(location.search==='?claimed=1')document.getElementById('message').textContent='Password set. Sign in with your chosen login.';
-            if(location.search==='?failed=1')document.getElementById('message').textContent='Sign-in or invitation could not be verified. Check your details or request a new invitation.';
+            if(token){document.getElementById('invitation').value=token;mode='claim';claim.hidden=false;signin.hidden=true;history.replaceState(null,'','/auth');}
+            if(location.search==='?claimed=1')message.textContent='Password set. Sign in with your chosen login.';
+            if(location.search==='?failed=1')message.textContent='Sign-in or invitation could not be verified. Check your details or request a new invitation.';
+            function showWait(title,status,steps){
+              pending=true;signin.hidden=true;claim.hidden=true;message.hidden=true;
+              waitTitle.textContent=title;waitStatus.textContent=status;
+              waitLog.replaceChildren(...steps.map(([state,label])=>{
+                const li=document.createElement('li'),mark=document.createElement('span'),text=document.createElement('span');
+                li.dataset.state=state;mark.className=state==='active'?'step-mark step-spin':'step-mark';mark.setAttribute('aria-hidden','true');
+                if(state==='done')mark.textContent='✓';else if(state==='pending')mark.textContent='·';
+                text.textContent=label;li.append(mark,text);return li;
+              }));
+              wait.hidden=false;
+            }
+            signin.addEventListener('submit',event=>{
+              if(pending){event.preventDefault();return;}
+              showWait('Signing in','Verifying credentials and establishing session…',[
+                ['done','Credentials submitted'],
+                ['active','Verifying credentials and access policy'],
+                ['pending','Opening authenticated workspace'],
+              ]);
+            });
+            claim.addEventListener('submit',event=>{
+              if(pending){event.preventDefault();return;}
+              showWait('Setting up account','Verifying invitation and saving credentials…',[
+                ['done','Invitation details submitted'],
+                ['active','Validating invitation and password policy'],
+                ['pending','Returning to sign-in'],
+              ]);
+            });
+            window.addEventListener('pageshow',event=>{
+              if(!event.persisted||!pending)return;
+              pending=false;wait.hidden=true;message.hidden=false;signin.hidden=mode!=='signin';claim.hidden=mode!=='claim';
+            });
             """, "text/javascript"));
         auth.MapGet("/style.css",()=>Results.Content("""
             /* The application's theme (web/src/app.css), whose stylesheet this page is served without: its colours are that theme's tokens. */
-            :root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#070a13;color:#f3f5fa;font:16px/1.5 "Avenir Next","Segoe UI",system-ui,-apple-system,sans-serif;min-height:100vh;display:grid;place-items:center;padding:24px}main{width:100%;max-width:440px;background:#0d1220;border:1px solid #1e2740;border-radius:14px;padding:36px;box-shadow:0 12px 40px rgb(0 0 0/.6)}h1{display:flex;align-items:center;gap:10px;font-size:27px;font-weight:650;margin:0 0 12px;letter-spacing:-.7px}.mark{display:inline-grid;place-items:center;width:27px;height:30px;padding-right:2px;border-radius:6px;background:linear-gradient(135deg,#8bb6ff,#ffb267);color:#070a13;font:italic 25px/1 "Iowan Old Style","Palatino Linotype",Georgia,serif;letter-spacing:0}#message{font-size:14px;color:#b9c1d6;margin-bottom:24px}label{display:grid;gap:7px;font-size:14px;font-weight:600;color:#b9c1d6}input{width:100%;padding:11px 12px;border:1px solid #2f3b5c;border-radius:6px;background:#111728;color:#f3f5fa;font:inherit}input:focus,button:focus-visible{outline:2px solid #8bb6ff;outline-offset:2px}button{width:100%;border:0;border-radius:6px;background:#3462ff;color:#fff;padding:12px;font:600 15px system-ui;cursor:pointer;margin-top:10px}button:hover{background:#2a54e6}[hidden]{display:none!important}
+            :root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#070a13;color:#f3f5fa;font:16px/1.5 "Avenir Next","Segoe UI",system-ui,-apple-system,sans-serif;min-height:100vh;display:grid;place-items:center;padding:24px}main{width:100%;max-width:440px;background:#0d1220;border:1px solid #1e2740;border-radius:14px;padding:36px;box-shadow:0 12px 40px rgb(0 0 0/.6)}h1{display:flex;align-items:center;gap:10px;font-size:27px;font-weight:650;margin:0 0 12px;letter-spacing:-.7px}.mark{display:inline-grid;place-items:center;width:27px;height:30px;padding-right:2px;border-radius:6px;background:linear-gradient(135deg,#8bb6ff,#ffb267);color:#070a13;font:italic 25px/1 "Iowan Old Style","Palatino Linotype",Georgia,serif;letter-spacing:0}#message{font-size:14px;color:#b9c1d6;margin-bottom:24px}label{display:grid;gap:7px;font-size:14px;font-weight:600;color:#b9c1d6}input{width:100%;padding:11px 12px;border:1px solid #2f3b5c;border-radius:6px;background:#111728;color:#f3f5fa;font:inherit}input:focus,button:focus-visible{outline:2px solid #8bb6ff;outline-offset:2px}button{width:100%;border:0;border-radius:6px;background:#3462ff;color:#fff;padding:12px;font:600 15px system-ui;cursor:pointer;margin-top:10px}button:hover{background:#2a54e6}.wait{display:grid;gap:16px;margin-top:12px;padding-top:18px;border-top:1px solid #1e2740}.wait-head{display:flex;align-items:center;justify-content:space-between;gap:12px}.eyebrow{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#a9c8ff;margin-bottom:2px}.wait h2{font-size:18px;font-weight:600;margin:0;color:#f3f5fa}.spinner{width:24px;height:24px;flex-shrink:0;border-radius:50%;border:2.5px solid #2f3b5c;border-top-color:#8bb6ff;border-right-color:#3462ff;animation:auth-spin .85s linear infinite}.wait-status{margin:0;font-size:13.5px;color:#b9c1d6}.progress{position:relative;height:6px;width:100%;overflow:hidden;border-radius:999px;background:#182035;border:1px solid #1e2740}.progress-bar{position:absolute;inset:0 auto 0 0;width:38%;border-radius:999px;background:linear-gradient(90deg,#3462ff,#8bb6ff);animation:auth-progress 1.2s ease-in-out -.35s infinite}.wait-log{list-style:none;margin:0;padding:12px 14px;background:#111728;border:1px solid #1e2740;border-radius:8px;display:grid;gap:9px;font-size:13px;line-height:1.45;color:#b9c1d6}.wait-log li{display:grid;grid-template-columns:16px minmax(0,1fr);gap:10px;align-items:start}.wait-log li[data-state=active]{color:#f3f5fa;font-weight:600}.wait-log li[data-state=pending]{color:#8d97b0}.step-mark{display:inline-grid;place-items:center;width:14px;height:14px;margin-top:2px;font-size:12px;font-weight:700;color:#8d97b0}.wait-log li[data-state=done] .step-mark{color:#8fe0b4}.step-spin{width:12px;height:12px;margin:4px 0 0 1px;border-radius:50%;border:2px solid #2f3b5c;border-top-color:#8bb6ff;animation:auth-spin .8s linear infinite}@keyframes auth-spin{to{transform:rotate(360deg)}}@keyframes auth-progress{from{transform:translateX(-100%)}to{transform:translateX(280%)}}@media(prefers-reduced-motion:reduce){.spinner,.step-spin{animation:none}.progress-bar{animation:none;width:100%;opacity:.55}}[hidden]{display:none!important}
             ""","text/css"));
         auth.MapPost("/claim", async (HttpContext c) =>
         {
@@ -199,6 +232,7 @@ public sealed class HostedAuthentication : IAsyncDisposable
         <body><main><h1><span class="mark" aria-hidden="true">L</span>LeanETRM</h1><p id="message">Private workspace. Sign in with your invited account.</p>
         <form id="signin" method="post" action="/auth/login"><input type="hidden" name="__RequestVerificationToken" value="{{csrf}}"><p><label>Login <input name="login" autocomplete="username" required maxlength="48"></label></p><p><label>Password <input name="password" type="password" autocomplete="current-password" required maxlength="1024"></label></p><button>Sign in</button></form>
         <form id="claim" method="post" action="/auth/claim" hidden><input type="hidden" name="__RequestVerificationToken" value="{{csrf}}"><input id="invitation" type="hidden" name="invitation"><p><label>Login <input name="login" autocomplete="username" pattern="[a-z][a-z0-9_]{0,47}" required maxlength="48"></label></p><p><label>Display name <input name="name" autocomplete="name" required maxlength="80"></label></p><p><label>Choose password <input name="password" type="password" autocomplete="new-password" required minlength="{{minimum}}" maxlength="1024"></label></p><button>Set password</button></form>
+        <section id="auth-wait" class="wait" hidden aria-live="polite"><div class="wait-head"><div><div class="eyebrow">AUTHENTICATION</div><h2 id="wait-title">Signing in</h2></div><span class="spinner" aria-hidden="true"></span></div><p id="wait-status" class="wait-status" role="status">Verifying credentials and establishing session…</p><div class="progress" role="progressbar" aria-labelledby="wait-status" aria-valuetext="In progress"><span class="progress-bar"></span></div><ol id="wait-log" class="wait-log" aria-label="Sign-in activity log"></ol></section>
         </main><script src="/auth/script.js"></script></body></html>
         """;
     public async ValueTask DisposeAsync() { await source.DisposeAsync(); hashWork.Dispose(); }

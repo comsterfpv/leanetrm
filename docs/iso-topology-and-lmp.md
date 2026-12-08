@@ -1,6 +1,6 @@
 # ISO market topology, versioned pricing nodes, multi-component LMPs and auction clearing prices
 
-Status: implemented in this revision (D548, migration `0505_iso_topology_and_lmp_components.sql`); deployment qualification remains separate. See [the phased FTR and ISO products design](superpowers/specs/2026-12-05-ftr-and-iso-products-design.md) for the broader seven-slice architecture.
+Status: implemented in this revision (D548, migration `0505_iso_topology_and_lmp_components.sql`); deployment qualification remains separate. See [the phased FTR and ISO products design](superpowers/specs/2026-12-05-ftr-and-iso-products-design.md) for the broader seven-slice architecture and [ISO FTR / CRR / TCR / TCC obligations](iso-ftr-obligations.md) for Slice 2.
 
 This document defines the implemented Slice 1 contract for North American ISO/RTO market definitions, versioned pricing-node (pnode / settlement point) registries, exact-rational node remappings, multi-component LMP interval storage and signed path-spread evaluation, and unit-basis-aware ISO auction clearing price normalization.
 
@@ -82,7 +82,7 @@ Both pages are classified as unsupported by the AI assistant (`PageReports.NotSu
 
 ## 6. Explicit remaining limitations (Slices 2–7)
 
-- Slice 1 establishes topology, node remaps, multi-component LMPs, signed path spreads, and MTA clearing-price normalization. It does **not** implement FTR/CRR/TCR/TCC trade booking, valuation, risk, or funding proration (Slices 2–3), virtual/convergence bids (Slice 4), ISO settlement statements/charge codes/disputes (Slice 5), capacity or ancillary-service trading (Slice 6), or DA/RT physical energy scheduling and IBTs (Slice 7).
+- Slice 1 establishes topology, node remaps, multi-component LMPs, signed path spreads, and MTA clearing-price normalization. FTR/CRR/TCR/TCC obligation booking, valuation, risk, award intake, and participant-account funding are implemented in Slice 2 on pending PR #542 (branch `iso-slice-2-ftr-obligations`, D561, migration `0527_iso_ftr_obligations.sql`, pending review and merge; see [iso-ftr-obligations.md](iso-ftr-obligations.md)). FTR/CRR options (Bachelier model, option MTA, ERCOT Hub/LZ vs. §7.9.1.2 RN derating), LSE ARRs with atomic self-schedule conversion, bid staging and ISO credit are implemented locally in Slice 3 on branch `iso-slice-3-options-arrs-credit` (D567, migration `0533_iso_ftr_options_arrs_bids_credit.sql`; see [iso-ftr-options-arrs-credit.md](iso-ftr-options-arrs-credit.md)). Virtual/convergence bids (Slice 4), ISO settlement statements/charge codes/disputes (Slice 5), capacity or ancillary-service trading (Slice 6), and DA/RT physical energy scheduling and IBTs (Slice 7) remain unimplemented.
 - Authoring forms for TOU class binding, batch pricing node registration, node remap recording, location linking, and component LMP source registration are currently exposed via the authenticated HTTP API endpoints and remain follow-up UI work.
 - External live HTTP scraping against ISO portals is not enabled in hosted mode; operators import retained files (`OperatorRetainedFile`) or use the opt-in protocol parsers under explicit feed authority.
 - AI assistant read/write tools for `iso_markets` and `iso_auctions` remain future work.

@@ -6,15 +6,19 @@ import {readCurveShapes,curvesPerRead} from './curve-shapes.js';
 import {setupAddWidget} from './dashboard-add.js';
 import {setupPositions} from './dashboard-positions.js';
 import {chartBody} from './dashboard-chart.js';
+import {widgetInfo} from './dashboard-catalog.js';
+import {curveBrowserBody,tradesBody,powerToolsBody,systemStatusBody} from './dashboard-records.js';
+import {boardPointer} from './dashboard-pointer.js';
+import {setupDock,type Dock} from './dock.js';
 import {levelsBody,refusalNote,type DashboardMarket,type SharedShapes} from './dashboard-levels.js';
-import {addWidget,newWidget,arrange,removeWidget,moveToSection,moveOnBoard,nudged,configuredCurves,morningSections,endOfSection,
+import {addWidget,newWidget,arrange,removeWidget,moveToSection,moveOnBoard,nudged,configuredCurves,morningSections,endOfSection,dashboardDock,dashboardDockRules,saveDock,
   type Arrangement,type DashboardLayout,type DashboardWidget,type Nudge,type Section,type WidgetKind} from './dashboard-layout.js';
 
 type Stored={version:string|null;layout:DashboardLayout|null};
 // A drawn widget body, kept by widget id while its content is unchanged: the close and context it was read at, what states its freshness
 // again and what releases it.
-type Drawn={content:string;readAt:string;body:HTMLElement;freshen?:(market:DashboardMarket)=>void;dispose?:()=>void};
-const kindNames:Record<WidgetKind,string>={latest_levels:'Latest levels',price_chart:'Price chart',positions:'Positions by month'};
+type Drawn={content:string;readAt:string;body:HTMLElement;freshen?:(market:DashboardMarket)=>void;workspaceRefresh?:()=>void;dispose?:()=>void};
+const kindName=(kind:WidgetKind)=>widgetInfo(kind).name;
 const knownRejections=new Set(['dashboard_layout','dashboard_layout_conflict','dashboard_request_conflict','access_denied','request_format','request_too_large','request_token']);
 // An account that has saved no dashboard starts from an empty Board.
 const empty:DashboardLayout={version:1,arrangement:'board',widgets:[]};
@@ -30,19 +34,24 @@ function element<K extends keyof HTMLElementTagNameMap>(tag:K,className='',text=
   const node=document.createElement(tag);node.className=className;node.textContent=text;return node;
 }
 
-export function setupDashboard(options:{api:<T>(path:string,body?:unknown)=>Promise<T>;act:(work:()=>Promise<void>)=>Promise<void>;busy:()=>boolean;historical:()=>boolean;market:()=>DashboardMarket}){
+export function setupDashboard(options:{api:<T>(path:string,body?:unknown)=>Promise<T>;act:(work:()=>Promise<void>)=>Promise<void>;busy:()=>boolean;historical:()=>boolean;market:()=>DashboardMarket;available:(page:string)=>boolean;open:(page:string)=>void;curve:(code:string,contractId:string|null)=>void}){
   const get=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
   const pending=new PendingCommand(code=>!!code&&knownRejections.has(code));
   const positions=setupPositions(options.api);
   let version:string|null=null,layout:DashboardLayout|undefined,conflict=false,generation=0;
   // Bodies are drawn once for a market and kept across layout edits; a new close, context or reload draws them again.
   let drawn=new Map<string,Drawn>();
+  let dock:Dock|undefined;
+  const gestures=new Set<()=>void>();
+  const editable=()=>!options.historical()&&!options.busy()&&!conflict&&!pending.command;
+  function releaseLayout(){for(const dispose of gestures)dispose();gestures.clear();dock?.destroy();dock=undefined;}
+  const resizeObserver=new ResizeObserver(()=>dock?.relayout());resizeObserver.observe(get('dashboard-widgets'));
   // The Board controls open for arranging, and the one to focus again once the saved layout is drawn.
   const arranging=new Set<string>();
   let refocus:{id:string;nudge:Nudge}|undefined;
 
   const shapeReaders=new Set<()=>void>();
-  function forget(){generation++;for(const cancel of shapeReaders)cancel();shapeReaders.clear();for(const {dispose} of drawn.values())dispose?.();drawn=new Map();}
+  function forget(){generation++;releaseLayout();for(const cancel of shapeReaders)cancel();shapeReaders.clear();for(const {dispose} of drawn.values())dispose?.();drawn=new Map();}
 
   function sharedShapes(market:DashboardMarket){
     const started=generation;
@@ -59,11 +68,16 @@ export function setupDashboard(options:{api:<T>(path:string,body?:unknown)=>Prom
       case 'latest_levels':return levelsBody(widget.config,market,shapes());
       case 'price_chart':return chartBody(widget.config,market,shapes(),options.api);
       case 'positions':return positions.body(widget.config,market);
+      case 'curve_browser':return curveBrowserBody(widget.id,market,options.api,options);
+      case 'trades':return tradesBody(widget.id,market,options.api,{...options,zone:()=>options.market().zone});
+      case 'flows':return tradesBody(widget.id,market,options.api,{...options,zone:()=>options.market().zone},widget.config.desk);
+      case 'power_tools':return powerToolsBody(widget.config.items,options);
+      case 'system_status':return systemStatusBody(widget.config.topics,options.market);
     }
   }
 
   function boardControls(widget:DashboardWidget){
-    const name=kindNames[widget.kind],controls=element('details','dashboard-arrange');
+    const name=kindName(widget.kind),controls=element('details','dashboard-arrange');
     controls.open=arranging.has(widget.id);
     controls.ontoggle=()=>{if(controls.open)arranging.add(widget.id);else arranging.delete(widget.id);};
     const group=element('div','dashboard-arrange-buttons');group.setAttribute('role','group');group.setAttribute('aria-label',`Arrange ${name}`);
@@ -80,24 +94,26 @@ export function setupDashboard(options:{api:<T>(path:string,body?:unknown)=>Prom
 
   // A widget that throws shows its own refusal in place of its body; the other widgets and the page are unaffected.
   function widgetElement(widget:DashboardWidget,body:HTMLElement):HTMLElement {
-    const card=element('article','card dashboard-widget'),title=element('h3','',kindNames[widget.kind]),actions=element('div','dashboard-widget-actions');
-    const remove=element('button','secondary dashboard-edit','Remove');remove.type='button';remove.setAttribute('aria-label',`Remove ${kindNames[widget.kind]}`);
+    const card=element('article','card dashboard-widget'),title=element('h3','',kindName(widget.kind)),actions=element('div','dashboard-widget-actions');card.dataset.widgetId=widget.id;
+    const remove=element('button','secondary dashboard-edit','×');remove.type='button';remove.title='Remove widget';remove.setAttribute('aria-label',`Remove ${kindName(widget.kind)}`);
     remove.onclick=()=>void options.act(()=>save(removeWidget(layout!,widget.id)));
     if(layout!.arrangement==='morning'){
-      const section=element('select','dashboard-edit');section.setAttribute('aria-label',`${kindNames[widget.kind]} section`);
+      const section=element('select','dashboard-edit');section.setAttribute('aria-label',`${kindName(widget.kind)} section`);
       for(const {section:value,label} of morningSections(layout!))section.add(new Option(label,value,false,value===widget.morning.section));
       section.onchange=()=>void options.act(()=>save(moveToSection(layout!,widget.id,section.value as Section,endOfSection(layout!,section.value as Section))));
       actions.append(section);
-    }else actions.append(boardControls(widget));
+    }else if(layout!.arrangement==='board')actions.append(boardControls(widget));
     actions.append(remove);
-    const header=element('div','card-heading');header.append(title,actions);card.append(header,body);
+    const header=element('div','card-heading dashboard-widget-heading'),name=element('div','dashboard-widget-name');
+    name.append(element('span','dashboard-widget-icon',widgetInfo(widget.kind).icon),title);header.append(name,actions);card.append(header,body);
     return card;
   }
   function render(){
     const host=get('dashboard-widgets');
+    releaseLayout();
     get('dashboard-conflict').hidden=!conflict;
     if(!layout){forget();host.replaceChildren();return;}
-    for(const [id,arrangement] of [['dashboard-board','board'],['dashboard-morning','morning']] as const)get(id).setAttribute('aria-pressed',String(layout.arrangement===arrangement));
+    for(const arrangement of ['board','morning','dock'] as const)get('dashboard-'+arrangement).setAttribute('aria-pressed',String(layout.arrangement===arrangement));
     // A widget no longer on the layout, or whose content changed, is released; one unchanged keeps its drawn body.
     const contents=new Map(layout.widgets.map(w=>[w.id,JSON.stringify([w.kind,w.config])]));
     for(const [id,{content,dispose}] of drawn)if(contents.get(id)!==content){dispose?.();drawn.delete(id);}
@@ -107,6 +123,10 @@ export function setupDashboard(options:{api:<T>(path:string,body?:unknown)=>Prom
       if(kept)return [widget.id,kept.body];
       const body=element('div','dashboard-deferred');body.append(element('p','muted','Scroll to load this widget.'));
       try{
+        if(widget.kind==='power_tools'||widget.kind==='system_status'){
+          const made:{body:HTMLElement;freshen?:()=>void}=widget.kind==='power_tools'?powerToolsBody(widget.config.items,options):systemStatusBody(widget.config.topics,options.market);
+          body.replaceChildren(made.body);drawn.set(widget.id,{body,workspaceRefresh:made.freshen,content:contents.get(widget.id)!,readAt:'workspace'});return [widget.id,body];
+        }
         const now=market??=options.market();
         let made:ReturnType<typeof draw>|undefined;
         const cancel=whenVisible(body,()=>{
@@ -118,14 +138,22 @@ export function setupDashboard(options:{api:<T>(path:string,body?:unknown)=>Prom
       }catch(error){body.replaceChildren(refusalNote(error));}
       return [widget.id,body];
     }));
-    if(layout.widgets.length===0){host.replaceChildren(element('p','empty-state','No widgets have been added to this dashboard.'));return;}
+    if(layout.widgets.length===0){const emptyState=element('div','dashboard-empty');const add=element('button','','Add your first widget');add.type='button';add.classList.add('dashboard-edit');add.onclick=()=>adding.open();emptyState.append(element('span','dashboard-empty-icon','▦'),element('h3','','No widgets configured'),element('p','','Add a widget to display markets, trades, delivery schedules or status.'),add);host.replaceChildren(emptyState);sync();return;}
     if(layout.arrangement==='board'){
       const grid=element('div','dashboard-board');
       for(const widget of layout.widgets){
         const card=widgetElement(widget,bodies.get(widget.id)!),{x,y,w,h}=widget.board;
         card.style.gridColumn=`${x+1} / span ${w}`;card.style.gridRow=`${y+1} / span ${h}`;grid.append(card);
+        const handle=card.querySelector<HTMLElement>('.dashboard-widget-heading')!,resize=element('button','dashboard-resize dashboard-edit','⌟');resize.type='button';resize.setAttribute('aria-label',`Resize ${kindName(widget.kind)}`);resize.title='Drag to resize · arrow keys to adjust';card.append(resize);
+        const commit=(box:typeof widget.board)=>void options.act(()=>save(moveOnBoard(layout!,widget.id,box)));
+        gestures.add(boardPointer(grid,card,handle,widget.board,'move',editable,commit));gestures.add(boardPointer(grid,card,resize,widget.board,'resize',editable,commit));
+        resize.onkeydown=event=>{const nudge=({ArrowLeft:'narrower',ArrowRight:'wider',ArrowUp:'shorter',ArrowDown:'taller'} as const)[event.key as 'ArrowLeft'];if(!nudge||!editable())return;event.preventDefault();const box=nudged(widget.board,nudge);if(box)commit(box);};
       }
       host.replaceChildren(grid);
+    }else if(layout.arrangement==='dock'){
+      const dockHost=element('div','dashboard-dock');dockHost.id='dashboard-dock-layout';host.replaceChildren(dockHost);
+      dock=setupDock(dockHost,{tabs:layout.widgets.map(widget=>({id:widget.id,label:kindName(widget.kind),body:widgetElement(widget,bodies.get(widget.id)!)})),initial:dashboardDock(layout),rules:dashboardDockRules,narrow:()=>host.clientWidth<760,label:'Dashboard widgets',maximizable:true,editable,
+        changed:next=>{if(editable())void options.act(()=>save(saveDock(layout!,next)));}});
     }else host.replaceChildren(...morningSections(layout).map(({label,widgets})=>{
       const section=element('section','dashboard-section');
       section.append(element('h3','',label),...(widgets.length?widgets.map(w=>widgetElement(w,bodies.get(w.id)!)):[element('p','muted','Nothing in this section.')]));
@@ -135,9 +163,12 @@ export function setupDashboard(options:{api:<T>(path:string,body?:unknown)=>Prom
   }
   function sync(){
     const readOnly=options.historical();
-    get('dashboard-scope').textContent=readOnly?'Read only in a historical view. Return to working data to change the dashboard.':'Your dashboard follows you between browsers.';
-    for(const control of document.querySelectorAll<HTMLButtonElement|HTMLSelectElement>('#dashboard-page .dashboard-edit'))control.disabled=readOnly||options.busy()||control.dataset.bound==='true';
-    for(const id of ['dashboard-board','dashboard-morning'])get<HTMLButtonElement>(id).disabled=readOnly||options.busy()||!layout;
+    get('dashboard-scope').textContent=readOnly?'Historical view · layout is read only.':layout?.arrangement==='dock'?'Drag tabs to dock, group or split. Drag dividers to resize.':layout?.arrangement==='morning'?'Choose a section in each widget’s header to organize your morning view.':'Drag a header to move a widget. Drag its corner to resize.';
+    for(const control of document.querySelectorAll<HTMLButtonElement|HTMLSelectElement>('#dashboard-page .dashboard-edit'))control.disabled=!editable()||control.dataset.bound==='true';
+    for(const id of ['dashboard-board','dashboard-morning','dashboard-dock'])get<HTMLButtonElement>(id).disabled=!editable()||!layout;
+    get('dashboard-recovery').hidden=!pending.command;
+    get<HTMLButtonElement>('dashboard-retry').disabled=readOnly||options.busy()||!pending.command;
+    get<HTMLButtonElement>('dashboard-reload').disabled=options.busy();
     // A Board control keeps the keyboard focus across the save it made, once the controls can be used again.
     const target=refocus&&document.querySelector<HTMLButtonElement>(`#dashboard-widgets button[data-widget="${refocus.id}"][data-nudge="${refocus.nudge}"]`);
     if(target&&!target.disabled){target.focus();refocus=undefined;}
@@ -146,27 +177,33 @@ export function setupDashboard(options:{api:<T>(path:string,body?:unknown)=>Prom
     const command=pending.command!,previouslyUncertain=pending.sending();
     try{
       const saved=await options.api<{version:string;layout:DashboardLayout}>(command.path,{...command.body,requestId:command.operationId});
+      if(pending.command!==command)return;
       ({version,layout}=saved);pending.clear();conflict=false;
     }catch(error){
+      if(pending.command!==command)return;
       pending.failed((error as {code?:string}).code,previouslyUncertain);
       if((error as {code?:string}).code!=='dashboard_layout_conflict')throw error;
       conflict=true;
     }
     render();
   }
-  async function save(next:DashboardLayout){pending.begin('dashboard/layout',{layout:next,expectedVersion:version});await send();}
+  async function save(next:DashboardLayout){pending.begin('dashboard/layout',{layout:next,expectedVersion:version});try{await send();}catch(error){render();throw error;}}
   // The widgets drawn before are released and cleared before the layout is read, so a read that fails leaves none of their figures on the page.
   async function load(){
     forget();get('dashboard-widgets').replaceChildren();
+    const epoch=generation;
     const saved=await options.api<Stored>('dashboard/layout');
+    if(epoch!==generation)return;
     pending.clear();conflict=false;version=saved.version;layout=saved.layout??empty;adding.refresh();render();
   }
-  const adding=setupAddWidget(get('dashboard-add'),{market:options.market,api:options.api,positions:positions.configurator(options.market),
+  const adding=setupAddWidget(get('dashboard-add'),{market:options.market,api:options.api,available:options.available,positions:positions.configurator(options.market),
     add:content=>options.act(()=>save(addWidget(layout!,newWidget(layout!,crypto.randomUUID(),content))))});
   const switchTo=(arrangement:Arrangement)=>()=>void options.act(()=>save(arrange(layout!,arrangement)));
   get('dashboard-board').onclick=switchTo('board');
   get('dashboard-morning').onclick=switchTo('morning');
+  get('dashboard-dock').onclick=switchTo('dock');
   get('dashboard-reload').onclick=()=>void options.act(load);
+  get('dashboard-retry').onclick=()=>void options.act(send);
   return {
     load,sync,
     // The live-correction refresh (D188): the widgets read again, and the add control offers the refreshed navigation. Only a live context calls it.
@@ -175,11 +212,13 @@ export function setupDashboard(options:{api:<T>(path:string,body?:unknown)=>Prom
     // freshness again, with no read. A widget read at another close or context, or with no close to read at, refuses and is drawn again by
     // the next render.
     closeChanged(){
+      for(const item of drawn.values())item.workspaceRefresh?.();
       let market:DashboardMarket;
       try{market=options.market();}
-      catch(error){for(const {body} of drawn.values())body.replaceChildren(refusalNote(error));forget();return;}
+      catch(error){for(const [id,item] of drawn){if(item.readAt==='workspace')continue;item.body.replaceChildren(refusalNote(error));item.dispose?.();drawn.delete(id);}return;}
       const now=readAt(market);
       for(const [id,{readAt:at,body,freshen,dispose}] of drawn){
+        if(at==='workspace')continue;
         if(at!==now){body.replaceChildren(refusalNote(Error('This widget was read at another close or context. Reload the dashboard.')));dispose?.();drawn.delete(id);continue;}
         try{freshen?.(market);}catch(error){body.replaceChildren(refusalNote(error));}
       }

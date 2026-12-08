@@ -20,12 +20,18 @@ type PerspectivePreview = {
   unauthorizedPages?: string[];
   note?: string;
 };
-type Review={operation:string;page:string;publishesTo?:string|null;perspectivePreview?:PerspectivePreview;body:unknown;parameters:Record<string,string>;context:{mode:string;cutoff:string|null;frameId:string|null};status:string};
+type Review={operation:string;page:string;issueReportDestination?:'local_database'|'public_repository'|'disabled'|'no_permission';publishesTo?:string|null;perspectivePreview?:PerspectivePreview;body:unknown;parameters:Record<string,string>;context:{mode:string;cutoff:string|null;frameId:string|null};status:string};
 
 // Only explicit button activation sends an authorization. Nothing in a model response, stream event, automatic
 // navigation, rendered request or earlier chat text can call it. The server re-reads the immutable proposal.
-/** What authorizing a drafted issue report does that no other reviewed command does: it posts the text publicly. */
-export function publicationNotice(review:{publishesTo?:string|null}):string|null{
+/** What authorizing a drafted issue report does: saves to the local database, posts publicly, or sends nothing when disabled. */
+export function publicationNotice(review:{issueReportDestination?:string;publishesTo?:string|null}):string|null{
+  if(review.issueReportDestination==='local_database')
+    return 'Authorizing saves this report to this workspace’s local database. It is not posted to a public repository.';
+  if(review.issueReportDestination==='no_permission')
+    return 'You do not currently have permission to submit issue reports, so authorizing this report sends nothing.';
+  if(review.issueReportDestination==='disabled')
+    return 'Issue reporting is not enabled for this workspace, so authorizing this report sends nothing.';
   if(review.publishesTo===undefined)return null;
   return review.publishesTo===null?'This installation has no issue tracker connection, so authorizing this report sends nothing.'
     :`Authorizing posts this report to ${review.publishesTo}, where anyone can read it. Check that it leaves out trades, counterparties, prices and account details.`;

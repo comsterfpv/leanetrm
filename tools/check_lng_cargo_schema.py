@@ -22,7 +22,7 @@ def run_schema_checks(query):
     for table in required:
         assert query(f"SELECT to_regclass('ref_data.{table}') IS NOT NULL;") == 't', table
     assert query("SELECT to_regprocedure('security.book_physical_lng(uuid,jsonb,timestamp with time zone)') IS NOT NULL;") == 't'
-    assert query("SELECT assistant.is_prompt_page('blotter_new_lng');") == 't'
+    assert query("SELECT assistant.is_prompt_scope('blotter_new_lng');") == "t"
     for table in required:
         assert query(f"SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid='ref_data.{table}'::regclass;") == 't', table
     print('PASS LNG schema: typed reference and booking consumers with forced row security', flush=True)

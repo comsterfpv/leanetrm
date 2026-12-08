@@ -24,7 +24,8 @@ const states:Record<string,string>={active:'Active',retired:'Retired'};
 const toolNames:Record<string,string>={read_page_digest:'Read page digest',present_walkthrough:'Present walkthrough',navigate:'Navigate',read_current_page:'Read current page',read_market_data:'Read market data',read_reference_data:'Read reference data',
   read_schedules:'Read schedules',read_trade_parties:'Read trade parties',read_trades:'Read trades',futures_option_catalog:'Read futures option catalog',read_custom_curves:'Read curve ingredients',prepare_custom_curve:'Prepare proposed curve',
   read_jobs:'Read jobs',save_custom_curve_draft:'Legacy curve save (requires approval)',read_workspace_page:'Read workspace page',
-  discover_page_operations:'Discover page operations',read_page_operation:'Read and preview page operations',propose_page_action:'Propose changes for authorization'};
+  discover_page_operations:'Discover page operations',read_page_operation:'Read and preview page operations',propose_page_action:'Propose changes for authorization',
+  submit_issue_report:'Submit issue report'};
 const limitNames:[keyof Limits,string][]=[['toolSteps','tool steps per turn'],['inputTokens','input tokens per turn'],['outputTokens','output tokens per call'],
   ['elapsedSeconds','time per turn in seconds'],['readSeconds','time per read in seconds'],['retries','retries per call'],
   ['historyTurns','earlier turns sent per turn']];
@@ -128,7 +129,7 @@ export function agentMessage(code:string|undefined,path:string){
 }
 
 // The Agents tab of Administration › AI (docs/ai-assistant.md §9).
-export function setupAgentSettings(options:{api:Api;act:(work:()=>Promise<void>)=>Promise<void>;busy:()=>boolean;zone:()=>string;identity:()=>string}){
+export function setupAgentSettings(options:{api:Api;act:(work:()=>Promise<void>)=>Promise<void>;busy:()=>boolean;zone:()=>string;identity:()=>string;onChanged?:()=>void}){
   const get=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
   const input=(id:string)=>get<HTMLInputElement>(id);
   const value=(id:string)=>get<HTMLInputElement|HTMLTextAreaElement|HTMLSelectElement>(id).value;
@@ -141,8 +142,10 @@ export function setupAgentSettings(options:{api:Api;act:(work:()=>Promise<void>)
   const tables=['ai-agent-table','ai-agent-audit','ai-agent-published','ai-agent-draft'];
   // The form's basis is the agent and newest version it was filled from; its model is pinned to the version chosen, and
   // the roles it chose that no longer use agents are kept apart. A confirmed save refills the form at the next read.
+  // A confirmed copy remembers its source version until the new agent opens and fills its draft form.
+  type CopySource={agentName:string;version:AgentVersion};
   let directory:Directory|undefined,selected:string|undefined,basis:{agent:string;newest:number}|undefined,pin:ModelPin|undefined,dropped:string[]=[],
-    refill=false,generation=0;
+    refill=false,generation=0,copying=false,copySource:CopySource|undefined,pendingCopied:(CopySource&{agentId:string})|undefined,copyNotice='';
 
   function store(){
     try{if(pending.command)sessionStorage.setItem(storage(),JSON.stringify(pending.command));else sessionStorage.removeItem(storage());}catch{/* The in-memory request is retained for this visit. */}
@@ -189,13 +192,13 @@ export function setupAgentSettings(options:{api:Api;act:(work:()=>Promise<void>)
     note.textContent=dropped.length?publicText(`A save leaves out ${dropped.map(friendly).join(', ')}: only roles that use agents can be allowed.`):'';
   }
   const entries=()=>({effort:value('ai-agent-effort'),tools:checked('ai-agent-tools'),roles:checked('ai-agent-roles'),operatingRole:value('ai-agent-operating-role')});
-  // The form starts from the newest version, every field shown.
-  function prefill(){
-    if(!directory)return;const a=agent(),version=a?.newest;
+  // The form starts from the newest version (or a copied source version), every field shown.
+  function prefill(source?:AgentVersion,notice=''){
+    if(!directory)return;const a=agent(),version=source??a?.newest;
     form('ai-agent-form').reset();get('ai-agent-model-pin-note').hidden=true;
-    basis=a&&{agent:a.id,newest:version?.version??0};
+    basis=a&&{agent:a.id,newest:a.newest?.version??0};
     pin=version?{id:version.model.id,version:version.model.version}:undefined;
-    dropped=[];
+    dropped=[];copyNotice=notice;
     fillChoices({effort:version?.reasoning??'',tools:version?.tools??[],roles:version?.allowedRoles??[],operatingRole:version?.operatingRole??''});
     get<HTMLSelectElement>('ai-agent-caching').value=version?(version.caching?'on':'off'):'';
     if(!version)return;
@@ -203,21 +206,23 @@ export function setupAgentSettings(options:{api:Api;act:(work:()=>Promise<void>)
     for(const [key,id] of limitFields)input(id).value=String(version.limits[key]);
     input('ai-agent-grant-days').value=String(version.grantDays);
   }
-  // Opening an agent starts its form afresh, and a Retire confirmation never carries over to another agent.
-  function select(id:string){
+  // Opening an agent starts its form afresh, and a Retire confirmation or copy form never carries over to another agent.
+  function select(id:string,copied?:CopySource){
     if(!directory?.agents.some(a=>a.id===id))return;
-    selected=id;input('ai-agent-retire-confirm').checked=false;prefill();render();sync();get('ai-agent-card').scrollIntoView({block:'nearest'});
+    selected=id;copying=false;form('ai-agent-copy-form').reset();input('ai-agent-retire-confirm').checked=false;
+    prefill(copied?.version,copied?`Copied settings from “${copied.agentName}” (version ${copied.version.version}). Review them, then save a version and publish when ready.`:'');
+    render();sync();get('ai-agent-card').scrollIntoView({block:'nearest'});
   }
   // The form's choices outlast a directory that could not be read; only an end of access removes them.
   function clear(){directory=undefined;for(const id of tables)get(id).replaceChildren();get('ai-agent-card').hidden=true;}
   // Nothing an identity entered or was shown outlives its access.
   function wipe(){
-    clear();selected=undefined;basis=undefined;pin=undefined;dropped=[];refill=false;
+    clear();selected=undefined;basis=undefined;pin=undefined;dropped=[];refill=false;copying=false;copySource=undefined;pendingCopied=undefined;copyNotice='';
     for(const id of ['ai-agent-tools','ai-agent-roles'])get(id).replaceChildren();
     for(const [id,first] of [['ai-agent-model','Choose a model…'],['ai-agent-effort','Choose an effort…'],['ai-agent-operating-role','Choose an additional operating role…']])get(id).replaceChildren(new Option(first,''));
-    for(const id of ['ai-agent-create-form','ai-agent-form'])form(id).reset();input('ai-agent-retire-confirm').checked=false;
-    for(const id of ['ai-agent-title','ai-agent-facts','ai-agent-output-help','ai-agent-roles-note'])get(id).textContent='';
-    for(const id of ['ai-agent-model-pin-note','ai-agent-stale','ai-agent-roles-note'])get(id).hidden=true;
+    for(const id of ['ai-agent-create-form','ai-agent-copy-form','ai-agent-form'])form(id).reset();input('ai-agent-retire-confirm').checked=false;
+    for(const id of ['ai-agent-title','ai-agent-facts','ai-agent-output-help','ai-agent-roles-note','ai-agent-copy-help','ai-agent-copy-note'])get(id).textContent='';
+    for(const id of ['ai-agent-model-pin-note','ai-agent-stale','ai-agent-roles-note','ai-agent-copy-form','ai-agent-copy-note'])get(id).hidden=true;
   }
 
   function render(){
@@ -234,16 +239,24 @@ export function setupAgentSettings(options:{api:Api;act:(work:()=>Promise<void>)
     get('ai-agent-title').textContent=publicText(shown.name);
     get('ai-agent-facts').textContent=publicText([agentRow(shown,choices,instant)[1],`agent version ${shown.version}`,
       shown.published?`published version ${shown.published.version}`:'not published',...draft?[`draft version ${draft.version}`]:[]].join(' · '));
+    get('ai-agent-copy-help').textContent=shown.newest
+      ?publicText(`Creates a new agent and fills its form from version ${shown.newest.version} of “${shown.name}” as an unsaved draft. The name cannot change later.`):'';
+    get('ai-agent-copy-note').textContent=copyNotice?publicText(copyNotice):'';
     renderRegularTable(get('ai-agent-published'),'ai-agent-published',scope,['Published version','Value'],shown.published?versionRows(shown.published,choices,instant):[],[],options.busy);
     renderRegularTable(get('ai-agent-draft'),'ai-agent-draft',scope,['Draft','Value'],draft?versionRows(draft,choices,instant):[],[],options.busy);
   }
   function sync(){
-    const busy=options.busy(),shown=agent(),active=shown?.state==='active',held=!!pending.command||!directory;
-    for(const id of ['ai-agent-create-form','ai-agent-form'])
+    const busy=options.busy(),shown=agent(),active=shown?.state==='active',held=!!pending.command||!directory,copyable=!!shown?.newest;
+    for(const id of ['ai-agent-create-form','ai-agent-copy-form','ai-agent-form'])
       for(const node of form(id).querySelectorAll<HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement|HTMLButtonElement>('input,select,textarea,button'))node.disabled=busy||held;
     // A retired agent changes no more; Publish is offered once something newer than the published version exists.
+    // Any agent with a saved version (active or retired) can be copied into a new agent.
     get('ai-agent-form').hidden=!active;
     const publish=get<HTMLButtonElement>('ai-agent-publish');publish.hidden=!active||!shown?.newest||shown.newest.version<=(shown.publishedVersion??0);publish.disabled=busy||held;
+    const copy=get<HTMLButtonElement>('ai-agent-copy');copy.hidden=!copyable;copy.disabled=busy||held;
+    if(!copyable)copying=false;
+    get('ai-agent-copy-form').hidden=!copying||!copyable;
+    get('ai-agent-copy-note').hidden=!copyNotice;
     const retire=get<HTMLButtonElement>('ai-agent-retire');retire.hidden=!active;retire.disabled=busy||held;
     input('ai-agent-retire-confirm').closest('label')!.hidden=!active;input('ai-agent-retire-confirm').disabled=busy||held;
     get('ai-agents-pending').hidden=!pending.command;
@@ -265,7 +278,12 @@ export function setupAgentSettings(options:{api:Api;act:(work:()=>Promise<void>)
     catch(error){if(request===generation&&(error as {code?:string}).code==='access_denied')wipe();throw error;}
     if(request!==generation||identity!==options.identity())return;
     directory=next;
-    if(!directory.agents.some(a=>a.id===selected)){selected=undefined;input('ai-agent-retire-confirm').checked=false;}
+    const copied=pendingCopied;pendingCopied=undefined;
+    if(copied&&directory.agents.some(a=>a.id===copied.agentId)){
+      select(copied.agentId,{agentName:copied.agentName,version:copied.version});
+      return;
+    }
+    if(!directory.agents.some(a=>a.id===selected)){selected=undefined;copying=false;copyNotice='';input('ai-agent-retire-confirm').checked=false;}
     if(refill){refill=false;prefill();}else fillChoices(entered);
     render();sync();
   }
@@ -281,6 +299,7 @@ export function setupAgentSettings(options:{api:Api;act:(work:()=>Promise<void>)
       if(identity!==options.identity()||pending.command!==command)return;
       const code=(error as {code?:string}).code;
       pending.failed(code,previouslyUncertain);store();
+      if(!pending.command)copySource=undefined;
       // After an unconfirmed outcome the page shows what was actually saved; a denied read keeps nothing.
       if(code==='access_denied')wipe();else if(pending.command)await load().catch(()=>undefined);
       sync();
@@ -289,11 +308,16 @@ export function setupAgentSettings(options:{api:Api;act:(work:()=>Promise<void>)
     }
     pending.clear();store();
     const action=command.path.split('/').at(-1);
+    const copied=action==='create'?copySource:undefined;copySource=undefined;
     // A confirmed save refills the open card from its newest version at the next successful read, even if this reload
-    // fails; Publish and Retire keep the form, and a created agent opens afresh.
-    if(action==='create')form('ai-agent-create-form').reset();else if(action==='save-operating-role')refill=true;
+    // fails; Publish and Retire keep the form, and a created agent opens afresh (pre-filled when copied).
+    if(action==='create'){
+      form('ai-agent-create-form').reset();form('ai-agent-copy-form').reset();copying=false;
+      if(copied)pendingCopied={agentId:answer.id,...copied};
+    }else if(action==='save-operating-role'){refill=true;copyNotice='';}
+    if(action==='save-operating-role'||action==='publish'||action==='retire')options.onChanged?.();
     await load();
-    if(action==='create')select(answer.id);
+    if(action==='create'&&!copied)select(answer.id);
   }
   async function change(path:string,body:Record<string,unknown>){
     if(pending.command)throw Error('Retry or discard the retained request before making another change.');
@@ -308,7 +332,19 @@ export function setupAgentSettings(options:{api:Api;act:(work:()=>Promise<void>)
     get('ai-agent-model-pin-note').hidden=true;fillChoices({...entries(),effort:''});
   });
   get('ai-agent-restart').onclick=()=>{if(options.busy())return;prefill();render();sync();};
-  form('ai-agent-create-form').onsubmit=event=>{event.preventDefault();void options.act(()=>change('settings/ai/agents/create',{name:value('ai-agent-name')}));};
+  get('ai-agent-copy').onclick=()=>{
+    if(options.busy()||!agent()?.newest)return;
+    copying=true;form('ai-agent-copy-form').reset();render();sync();input('ai-agent-copy-name').focus();
+  };
+  get('ai-agent-copy-cancel').onclick=()=>{if(options.busy())return;copying=false;form('ai-agent-copy-form').reset();sync();};
+  form('ai-agent-create-form').onsubmit=event=>{event.preventDefault();void options.act(()=>{if(!pending.command)copySource=undefined;return change('settings/ai/agents/create',{name:value('ai-agent-name')});});};
+  form('ai-agent-copy-form').onsubmit=event=>{event.preventDefault();void options.act(async()=>{
+    if(pending.command)throw Error('Retry or discard the retained request before making another change.');
+    const a=current();
+    if(!a.newest)throw Error('This agent has no saved version to copy.');
+    copySource={agentName:a.name,version:a.newest};
+    await change('settings/ai/agents/create',{name:value('ai-agent-copy-name')});
+  });};
   form('ai-agent-form').onsubmit=event=>{event.preventDefault();void options.act(async()=>{
     const a=current();
     if(stale(a))throw Error('A newer version of this agent was saved after this form was filled. Start again from the newest version.');
@@ -324,7 +360,7 @@ export function setupAgentSettings(options:{api:Api;act:(work:()=>Promise<void>)
     await change('settings/ai/agents/retire',{agentId:a.id,expectedVersion:a.version});
   });
   get('ai-agents-retry').onclick=()=>void options.act(send);
-  get('ai-agents-discard').onclick=()=>{if(options.busy())return;pending.clear();store();sync();};
+  get('ai-agents-discard').onclick=()=>{if(options.busy())return;pending.clear();copySource=undefined;store();sync();};
   return {load,sync,unconfirmed:()=>!!pending.command,
     refresh(){render();sync();},
     reset(){

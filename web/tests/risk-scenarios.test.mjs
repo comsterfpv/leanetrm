@@ -152,3 +152,10 @@ test('curve volatility term-structure targets support whole-curve and monthly-bu
  for(const code of ['curve_vol_surface_bound_target','curve_vol_surface_binding_missing','curve_vol_surface_binding_stale','vol_surface_slice_missing','vol_surface_slice_ambiguous','vol_surface_atm_unfitted','vol_surface_atm_nonpositive'])
   assert.equal(knownRiskRejection(code),true,code);
 });
+
+test('knownRiskRejection recognizes FX risk admission refusal codes',async()=>{
+ const {knownRiskRejection}=await import('../dist/risk-scenarios.js');
+ for(const code of ['fx_risk_mode_unsupported','fx_risk_input','fx_reporting_selection','fx_bump','fx_bundle_missing','fx_bundle','fx_table_context','fx_path','fx_table_coverage','scenario_fx'])
+  assert.equal(knownRiskRejection(code),true,code);
+});
+

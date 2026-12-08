@@ -99,6 +99,10 @@ static class IssueTrackerChecks
         var moved=new Tracker(key);
         Require(await Create(moved,Claim(2,"synthetic-owner/another-tracker"))==uncertain&&moved.Requests.Count==0,"a later attempt for another repository stays uncertain and sends nothing");
         Require(await Create(new Tracker(key,(HttpStatusCode.OK,"[]")){CreateFault=new HttpRequestException(HttpRequestError.ConnectionError)},Claim(2))==IssueReportOutcome.Failed("tracker_unavailable"),"after a complete listing without the marker, a create connection never made settles as unavailable");
+        // A retry after a provably failed local-report publish carries CheckEarlier=false and skips Listed.
+        var freshPublish=new Tracker(key,(HttpStatusCode.Created,created));
+        Require(await Create(freshPublish,Claim(2) with{CheckEarlier=false})==IssueReportOutcome.Submitted(17,IssueUrl)&&freshPublish.Requests.Count==2,"a fresh publish after a failed attempt creates directly without listing");
+        Require(await Create(new Tracker(key){TokenStatus=HttpStatusCode.Unauthorized},Claim(2) with{CheckEarlier=false})==IssueReportOutcome.Failed("tracker_authentication"),"a fresh publish after a failed attempt settles a token refusal as failed rather than uncertain");
 
         // The lookup reads issues created since shortly before the request, newest first, to the first older one.
         var lookup=new Tracker(key,(HttpStatusCode.OK,Listed((17,Marked,false,1))));

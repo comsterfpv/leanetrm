@@ -23,7 +23,7 @@ def run_checks(url,query,manifest,dotnet,owned_root,environment,psql):
     # the occurrence's unchanged 120-second deadline or its replacement lease.
     # Output belongs to this owned cluster and its existing fenced cleanup.
     published=root/'pilot-worker'
-    built=subprocess.run([str(dotnet),'publish','src/OpenEtrm.Worker','--no-restore','-o',str(published)],cwd=repository,env=worker_environment,timeout=90,capture_output=True,text=True)
+    built=subprocess.run([str(dotnet),'publish','src/OpenEtrm.Worker','--no-restore','-o',str(published)],cwd=repository,env=worker_environment,timeout=180,capture_output=True,text=True,check=False)
     if built.returncode:
         raise RuntimeError('Owned pilot worker publish failed:\n'+built.stdout[-6000:]+'\n'+built.stderr[-2000:])
     trader=PreviewClient(url);trader.bootstrap();trader.call('profile',{'profile':'trader'})

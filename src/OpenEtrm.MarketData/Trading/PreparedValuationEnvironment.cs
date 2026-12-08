@@ -26,6 +26,11 @@ public abstract class PreparedValuationEnvironment
         ShiftedRateCurves.Union(prior.ShiftedRateCurves).All(c=>RateOffset(c)==prior.RateOffset(c));
     internal bool SameDiscounts(PreparedValuationEnvironment prior,ImmutableArray<DiscountInput> inputs)=>
         SameRateScenario(prior)||inputs.All(input=>Discount(input).RateDefinition is not {} d||RateOffset(d.Curve)==prior.RateOffset(d.Curve));
+    internal virtual SignedRatio FxRate(Fx.FxRateInput input)=>
+        throw new MarketDataException("fx_bundle_missing","FX rate resolution requires a prepared valuation environment with explicitly bound FX tables.");
+    internal virtual bool SameFxScenario(PreparedValuationEnvironment prior)=>true;
+    internal bool SameFxInputs(PreparedValuationEnvironment prior,ImmutableArray<Fx.FxRateInput> inputs)=>
+        inputs.IsDefaultOrEmpty||SameFxScenario(prior)||inputs.All(input=>FxRate(input)==prior.FxRate(input));
     internal void RequireInputs(IEnumerable<UnitPricingContract> declarations)
     {
         var contracts=declarations.ToArray();
@@ -33,6 +38,7 @@ public abstract class PreparedValuationEnvironment
         {
             contract.RequireInputs();contract.Time.Require(LifecycleAt,CalculationAt);
             foreach(var discount in contract.DiscountInputs)Discount(discount);
+            foreach(var fx in contract.FxInputs)_=FxRate(fx);
         }
         if(!ShiftedRateCurves.IsEmpty)
         {
@@ -146,7 +152,7 @@ public abstract class PreparedValuationEnvironment
     }
     internal void RequireChildInputs(PreparedValuationEnvironment parent,ImmutableArray<ImmutableArray<UnitPricingContract>> contracts,ValidatedInputClosure? validated)
     {
-        if(validated is null||!SameRateScenario(parent)||!ReferenceEquals(validated.ParentMarketIdentity,parent.Identity)||!Compatible(parent)||
+        if(validated is null||!SameRateScenario(parent)||!SameFxScenario(parent)||!ReferenceEquals(validated.ParentMarketIdentity,parent.Identity)||!Compatible(parent)||
             CalculationAt!=parent.CalculationAt||LifecycleAt!=parent.LifecycleAt||ClockPolicy!=parent.ClockPolicy)
         {RequireInputs(contracts.SelectMany(g=>g));return;}
         HashSet<Guid>? newVolInputs=null;

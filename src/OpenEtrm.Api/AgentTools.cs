@@ -20,7 +20,7 @@ public sealed record AgentTool(string Name,JsonElement InputSchema,ImmutableArra
 // What a read needs of the turn's pin before it runs (§7.2): its pinned context, with or without the As of frame,
 // current-only definitions, with or without the frame, or current operational records such as jobs, which have no
 // market context and which a historical view does not read (docs/devops-assistant.md §3).
-enum ToolNeeds {View,Frame,CurrentOnly,CurrentOnlyFrame,Operational,InteractionHistory}
+enum ToolNeeds {View,Frame,CurrentOnly,CurrentOnlyFrame,Operational,InteractionHistory,IssueReport}
 
 // A versioned read operation (architecture §10): its tool, what it needs of the pin, the accesses its read runs under, and
 // which of its read's refusals mean that a page's selection is unavailable.
@@ -33,7 +33,7 @@ public sealed record ReadAccess(string Access,Guid? CatalogId,string Permission)
 sealed record ToolCall(ToolOperation Operation,ToolArguments Arguments);
 abstract record ToolArguments;
 sealed record NoArguments:ToolArguments;
-sealed record DigestArguments(string Mode):ToolArguments;
+sealed record DigestArguments(string Mode,string? PanelId=null):ToolArguments;
 sealed record PrepareCurveArguments(string Code,string Name,string Formula,string Engine):ToolArguments;
 // Save curve draft's request: the curve as it was prepared, and the assistant's own draft it revises, or none for a new curve.
 sealed record SaveCurveArguments(PrepareCurveArguments Curve,Guid? CurveId):ToolArguments;
@@ -138,6 +138,14 @@ public sealed class TurnWrites
             step.Target is {} target?NavigationTargets.Json(target,pin).ToJsonString():DBNull.Value,
             step.Walkthrough is {} plan?plan.ToJsonString():DBNull.Value],ct);
 
+    internal Task<JsonElement> RequestIssueReport(NpgsqlConnection connection,int step,Guid request,string kind,string title,string body,string? repository,CancellationToken ct)=>
+        ModelProviders.Read(connection,"SELECT assistant.request_agent_issue_report($1,$2,$3,$4,$5,$6,$7,$8)::text",
+            [turn,token,step,request,kind,title,body,IssueReports.Value(repository)],ct);
+
+    internal Task<JsonElement> CompleteIssueReport(NpgsqlConnection connection,Guid report,int attempt,IssueReportOutcome outcome,CancellationToken ct)=>
+        ModelProviders.Read(connection,"SELECT assistant.complete_agent_issue_report($1,$2,$3,$4,$5,$6,$7,$8)::text",
+            [turn,token,report,attempt,outcome.State,IssueReports.Value(outcome.Number),IssueReports.Value(outcome.Url),IssueReports.Value(outcome.Code)],ct);
+
     public override string ToString()=>nameof(TurnWrites);
 }
 
@@ -156,7 +164,8 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
     [
         Tool("read_current_page",
             """
-            {"type":"object","properties":{},"additionalProperties":false}
+            {"type":"object","properties":{"panelId":{"type":["string","null"],"minLength":1,"maxLength":64,"pattern":"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"}},
+             "required":["panelId"],"additionalProperties":false}
             """,[]),
         Tool("read_market_data",
             """
@@ -198,6 +207,7 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
             """,MarketData),
         ..CurveTools,
         JobTool,
+        IssueReportTool,
         Tool("search_chat_history",
             $$$"""{"type":"object","properties":{"query":{"type":"string","minLength":1,"maxLength":160},"before":{"type":["string","null"],"pattern":"{{{Uuid}}}"}},"required":["query","before"],"additionalProperties":false}""",[]),
         ..WorkspaceTools,
@@ -217,14 +227,15 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
 
     // What a started turn's reads run with (§7.1, §7.2), from start_turn's answer: its pin, rebuilt from its record for
     // this scope's catalog, the agent and grant it was asked under, its stored page report and its version's tools.
-    // The version's switched-on tools are offered less those the installation's settings deny on the page asked from (D549).
+    // The version's switched-on tools are offered less those the installation's settings deny across all mounted panels (D549, D562).
     public TurnReads Reads(JsonElement turn,JsonElement started,TurnPin? selection=null)
     {
-        var settings=PageSettings.From(started);var page=turn.GetProperty("pageReport").GetProperty("page").GetString()!;
+        var settings=PageSettings.From(started);
+        var mountedKinds=PageReports.Composite(turn.GetProperty("pageReport")).Kinds;
         return new(
         selection??TurnPin.From(turn.GetProperty("context"),started.GetProperty("pins"),started.GetProperty("catalogId").GetGuid(),database.Manifest,turn.GetProperty("pageReport")),
         new(started.GetProperty("agentPrincipal").GetString()!,started.GetProperty("delegationId").GetGuid()),turn.GetProperty("pageReport").Clone(),
-        [..started.GetProperty("tools").EnumerateArray().Select(t=>t.GetString()!).Where(t=>settings.Offers(page,t))],turn.GetProperty("id").GetGuid(),
+        [..started.GetProperty("tools").EnumerateArray().Select(t=>t.GetString()!).Where(t=>settings.Offers(mountedKinds,t))],turn.GetProperty("id").GetGuid(),
         TimeSpan.FromSeconds(started.GetProperty("limits").GetProperty("readSeconds").GetInt32()),
         ToolOutputLimits.From(started.GetProperty("operatingLimits"))){Question=turn.GetProperty("question").GetString()!,SearchHistory=turn.TryGetProperty("searchHistory",out var allowed)&&allowed.ValueKind==JsonValueKind.True,Settings=settings};
     }
@@ -256,6 +267,7 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
         new("custom_curves.save_draft_v1","save_custom_curve_draft",ToolNeeds.CurrentOnlyFrame,MarketAccess,[]),
         new("jobs.list_v1","read_jobs",ToolNeeds.Operational,JobAccess,[]),
         new("jobs.history_v1","read_jobs",ToolNeeds.Operational,JobAccess,["job_not_found"]),
+        new("issue_reports.submit_v1","submit_issue_report",ToolNeeds.IssueReport,IssueReportAccess,[]),
         new("assistant.history_search_v1","search_chat_history",ToolNeeds.InteractionHistory,_=>[],[])
     }.Concat(WorkspaceOperations).ToImmutableDictionary(o=>o.Id);
     internal static ToolOperation Operation(string id)=>Operations[id];
@@ -268,15 +280,18 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
     static ImmutableArray<ReadAccess> PartyAccess(PreviewManifest m)=>[new("trading_access",m.CatalogId,"ReadTradeParties"),new("market_access",m.CatalogId,"ReadMarketData")];
 
     // A request's input, read against its tool's schema: every member it states, those its view takes each of its stated
-    // type and range and the others null; anything else is tool_arguments_invalid. Read current page takes none and
-    // dispatches the stored page report.
+    // type and range and the others null; anything else is tool_arguments_invalid. Read current page takes panelId (or null
+    // for the focused panel) and dispatches the stored composite page report.
     internal static ToolCall Parse(string tool,JsonElement input)
     {
         var members=new ToolInput(input);
         switch(tool)
         {
             case "present_walkthrough":return ParseWalkthrough(members);
-            case "read_page_digest":members.Exactly("mode");return new(Operations["workspace.digest_v1"],new DigestArguments(members.Choice("mode","overview","controls")));
+            case "read_page_digest":
+                members.Exactly("mode","panelId");
+                return new(Operations["workspace.digest_v1"],new DigestArguments(members.Choice("mode","overview","controls"),
+                    members.Has("panelId")?members.Text("panelId",1,64,PageReports.PanelIdPattern()):null));
             case "read_workspace_page":
             case "discover_page_operations":
             case "read_page_operation":
@@ -289,6 +304,7 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
                 members.Exactly("code","name","engine","formula","curveId");
                 return new(Operations["custom_curves.save_draft_v1"],new SaveCurveArguments(PreparedCurve(members,input),members.Has("curveId")?members.Id("curveId"):null));
             case "read_jobs":return ParseJobs(members);
+            case "submit_issue_report":return ParseIssueReport(members,input);
             case "search_chat_history":
                 members.Exactly("query","before");
                 var query=members.Text("query",1,160);
@@ -427,6 +443,12 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
             "the retained preparation no longer matches.",
         ["delegation_denied"]="The assistant saves a curve draft only while the user may author market data and the grant allows saving drafts. Nothing was saved.",
         ["page_setting_denied"]="This installation's assistant settings do not let the assistant use this page or operation here. Nothing was read or prepared.",
+        ["issue_reporting_disabled"]="Issue reporting is not enabled for this workspace. Nothing was submitted.",
+        ["issue_reporting_review_required"]="Automatic issue reporting is not enabled for this workspace. Prepare a proposal with propose_page_action for a person to review and authorize instead.",
+        ["issue_tracker_unconfigured"]="This installation has no issue tracker connection configured for public repository reporting. Nothing was submitted.",
+        ["issue_report_limit"]="The daily limit for issue reports has been reached for this person. Nothing was submitted.",
+        ["issue_report_input"]="Supply a kind (bug, request or question), a single-line title of at most 120 characters and a description of at most 4,000 characters.",
+        ["issue_report_outcome_unknown"]="The tracker outcome could not be confirmed. Do not submit this report again.",
         ["agent_runtime_unavailable"]="The assistant's turn is no longer running here. Nothing was saved."
     }.ToImmutableDictionary();
     internal const string GenericText="The read refused this request; its code states why.";
@@ -494,15 +516,67 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
         try
         {
             (call,dispatched)=Requested(turn,request);
-            if(turn.Pin.Operational&&call.Operation.Needs is not (ToolNeeds.Operational or ToolNeeds.InteractionHistory)&&call.Arguments is not WorkspaceArguments and not NavigateArguments and not DigestArguments and not WalkthroughArguments)
+            if(turn.Pin.Operational&&call.Operation.Needs is not (ToolNeeds.Operational or ToolNeeds.InteractionHistory or ToolNeeds.IssueReport)&&call.Arguments is not WorkspaceArguments and not NavigateArguments and not DigestArguments and not WalkthroughArguments)
                 throw new ToolRefusal("context_required");
             if(call.Arguments is SaveCurveArguments draft&&DraftRefusal(turn,draft) is {} refusal)throw new ToolRefusal(refusal);
             if(turn.Pin.BusinessDate is not null&&call.Arguments is NavigateArguments or WalkthroughArguments)throw new ToolRefusal("page_selection_unavailable");
-            // A page the installation's settings close is not read, whether as the page asked from or by name (D549).
-            var current=turn.PageReport.GetProperty("page").GetString()!;
-            if((request.Name is "read_current_page" or "read_page_digest"||dispatched is not null)&&!turn.Settings.Opens(current)||
-                call.Arguments is WorkspaceArguments{Page:{} named}&&PageReports.All.Contains(named)&&!turn.Settings.Opens(named))
-                throw new ToolRefusal("page_setting_denied");
+            // A page/panel the installation's settings close or deny for a tool is not read, whether targeted by panelId, focused or named (D549, D562).
+            if(dispatched is not null)
+            {
+                if(!turn.Settings.Opens(dispatched.Page)||!turn.Settings.Offers(dispatched.Page,"read_current_page"))
+                    throw new ToolRefusal("page_setting_denied");
+            }
+            // An issue report belongs to no page: its database request refuses a page setting that denies it (D568).
+            else if(call.Arguments is not (WorkspaceArguments or NavigateArguments or DigestArguments or WalkthroughArguments or HistoryArguments or SaveCurveArguments or IssueReportArguments))
+            {
+                var targetPage=PageReports.PageOf(call.Operation.Id);
+                if(!turn.Settings.Opens(targetPage)||!turn.Settings.Offers(targetPage,call.Operation.Tool))
+                    throw new ToolRefusal("page_setting_denied");
+            }
+            if(call.Arguments is DigestArguments digestTarget)
+            {
+                var targetPanel=PageReports.Panel(turn.PageReport,digestTarget.PanelId)??throw ToolInput.Invalid();
+                if(!turn.Settings.Opens(targetPanel.Kind)||!turn.Settings.Offers(targetPanel.Kind,"read_page_digest"))
+                    throw new ToolRefusal("page_setting_denied");
+            }
+            if(call.Arguments is WorkspaceArguments workspaceTarget)
+            {
+                if(workspaceTarget.Kind=="read_workspace_page"&&workspaceTarget.Page is {} readPage&&PageReports.All.Contains(readPage)
+                    &&(!turn.Settings.Opens(readPage)||!turn.Settings.Offers(readPage,"read_workspace_page")))
+                    throw new ToolRefusal("page_setting_denied");
+                if(workspaceTarget.Kind=="read_page_operation")
+                {
+                    var op=AssistantOperations.RequireRead(workspaceTarget.Operation!);
+                    if(!turn.Settings.Allows(op)||!turn.Settings.OffersScope(op.Page,"read_page_operation"))
+                        throw new ToolRefusal("page_setting_denied");
+                }
+                if(workspaceTarget.Kind=="propose_page_action"
+                    &&AssistantOperations.Find(workspaceTarget.Operation!) is {RequiresApproval:true} proposalOp
+                    &&(!turn.Settings.Allows(proposalOp)||!turn.Settings.OffersScope(proposalOp.Page,"propose_page_action")))
+                    throw new ToolRefusal("page_setting_denied");
+                if(workspaceTarget.Kind=="discover_page_operations")
+                {
+                    if(workspaceTarget.Page=="mounted")
+                    {
+                        var mounted=PageReports.Composite(turn.PageReport).Kinds;
+                        if(!mounted.Any(p=>turn.Settings.Opens(p)&&turn.Settings.Offers(p,"discover_page_operations")))
+                            throw new ToolRefusal("page_setting_denied");
+                    }
+                    else if(workspaceTarget.Page is {} named)
+                    {
+                        if(PageReports.All.Contains(named)&&(!turn.Settings.Opens(named)||!turn.Settings.Offers(named,"discover_page_operations")))
+                            throw new ToolRefusal("page_setting_denied");
+                        if(named is IssueReports.Page or Perspectives.Page&&!turn.Settings.Offers(PageSettings.Application,"discover_page_operations"))
+                            throw new ToolRefusal("page_setting_denied");
+                    }
+                    else
+                    {
+                        var targetPanel=PageReports.Panel(turn.PageReport,workspaceTarget.PanelId)??throw ToolInput.Invalid();
+                        if(!turn.Settings.Opens(targetPanel.Kind)||!turn.Settings.Offers(targetPanel.Kind,"discover_page_operations"))
+                            throw new ToolRefusal("page_setting_denied");
+                    }
+                }
+            }
             Require(turn.Pin,call.Operation.Needs);
         }
         catch(ToolRefusal refused){return Before(refused.Code,refused.Code=="tool_arguments_invalid"?null:input);}
@@ -511,7 +585,7 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
         if(call.Arguments is NavigateArguments navigate)
         {
             if(Target(targets,navigate) is not {} target)return Before("tool_arguments_invalid",input);
-            if(!turn.Settings.Opens(target.Page))return Before("page_setting_denied",input);
+            if(!turn.Settings.Opens(target.Page)||!turn.Settings.Offers(target.Page,"navigate"))return Before("page_setting_denied",input);
             // A historical view does not move to a page of current operational records, as it does not read them.
             if(!turn.Pin.Working&&PageReports.Operations(target.Page).Any(o=>Operations[o].Needs==ToolNeeds.Operational))return Before("jobs_current_only",input);
             return await Navigate(turn,tool,input!.Value,target,ct);
@@ -519,6 +593,7 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
         // No model tool can save business data. Existing agent versions naming the old draft writer receive an
         // explicit refusal and must prepare an ordinary command for a separate human approval.
         if(call.Arguments is SaveCurveArguments)return Before("approval_required",input);
+        if(call.Arguments is IssueReportArguments report)return await RunIssueReport(turn,targets,tool,input!.Value,call,report,writes,ct);
         if(call.Arguments is WorkspaceArguments workspace)return await RunWorkspace(turn,targets,tool,input!.Value,call,workspace,ct);
         if(call.Arguments is DigestArguments digest)return await RunDigest(turn,targets,request,digest,ct);
         if(call.Arguments is HistoryArguments history)return await RunHistory(turn,tool,input!.Value,history,ct);
@@ -625,24 +700,38 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
     internal static string Shown(ToolOperation operation,bool dispatched,string code)=>
         dispatched&&operation.SelectionRefusals.Contains(code)?"page_selection_unavailable":code;
 
-    // The call a request names: its own read, or for Read current page the read its stored page report dispatches, while
-    // the version has that read's tool switched on, with that report.
+    // The call a request names: its own read, or for Read current page the read the target mounted panel in the stored
+    // composite page report dispatches (defaulting to focusedPanelId), enforcing per-panel PageSettings (D549, D562).
     internal static (ToolCall Call,PageRead? Dispatched) Requested(TurnReads turn,ModelToolRequest request)
     {
         // The adapter fails a call that requests a tool it did not offer, so this is defense in depth: such a request
         // reads nothing, and the database records no step for a tool the version has not switched on (turn_input), a
         // write it does not take, which fails the turn agent_runtime_unavailable.
         if(!turn.Tools.Contains(request.Name))throw new ToolRefusal("tool_not_enabled");
-        if(request.Name=="search_chat_history"&&!turn.SearchHistory)throw new ToolRefusal("history_search_disabled");
+        if(request.Name=="search_chat_history")
+        {
+            if(!turn.SearchHistory)throw new ToolRefusal("history_search_disabled");
+            if(!PageReports.Composite(turn.PageReport).Kinds.All(p=>turn.Settings.Offers(p,"search_chat_history")))
+                throw new ToolRefusal("page_setting_denied");
+        }
         if(request.Name!="read_current_page")return(Parse(request.Name,request.Input),null);
-        new ToolInput(request.Input).Exactly();
-        return PageReports.Dispatch(turn.PageReport) switch
+        var members=new ToolInput(request.Input);
+        members.Exactly("panelId");
+        var panelId=members.Has("panelId")?members.Text("panelId",1,64,PageReports.PanelIdPattern()):null;
+        var panel=PageReports.Panel(turn.PageReport,panelId)??throw ToolInput.Invalid();
+        if(!turn.Settings.Opens(panel.Kind)||!turn.Settings.Offers(panel.Kind,"read_current_page"))
+            throw new ToolRefusal("page_setting_denied");
+        return PageReports.Dispatch(turn.PageReport,panel.PanelId) switch
         {
             null=>throw new ToolRefusal("page_not_supported"),
             {Call:null}=>throw new ToolRefusal("page_selection_unavailable"),
             {Page:var page,Call:{} call} read when!turn.Tools.Contains(call.Operation.Tool)&&turn.Tools.Contains("read_workspace_page")=>
-                (Parse("read_workspace_page",JsonSerializer.SerializeToElement(new{page})),read),
+                !turn.Settings.Offers(page,"read_workspace_page")?throw new ToolRefusal("page_setting_denied")
+                    :(new(Operations["workspace.page_v1"],new WorkspaceArguments("read_workspace_page",page,null,null,read.PanelId)),read),
             {Call:{} call} when!turn.Tools.Contains(call.Operation.Tool)=>throw new ToolRefusal("tool_not_enabled"),
+            {Page:var page,Call:{} call} when!turn.Settings.Offers(page,call.Operation.Tool)=>throw new ToolRefusal("page_setting_denied"),
+            {Page:var page,Call:{Operation.Id:"workspace.page_v1"}} read=>
+                (new(Operations["workspace.page_v1"],new WorkspaceArguments("read_workspace_page",page,null,null,read.PanelId)),read),
             {Call:{} call} read=>(call,read)
         };
     }

@@ -25,7 +25,8 @@ from preview_client import PreviewClient, initial_frame
 ROOT = Path(__file__).resolve().parents[1]
 GRANTS = 'assistant/grants'
 EFFECTIVE = '2020-12-18'
-REPORT = {'page': 'curves', 'selection': {'curve': 'test_curve'}}
+REPORT = {"page": "curves", "selection": {"curve": "test_curve"}}
+COMPOSITE_REPORT = {"panels": [{"panelId": "main", "kind": "curves", "selection": {"curve": "test_curve"}}], "focusedPanelId": "main"}
 # A step refusing a request before any read, as record_tool_step's arguments after the token.
 DECLINED = (
     "'read_current_page'",
@@ -884,13 +885,13 @@ def run_checks(url, query, psql, manifest, environment, dotnet):
         deadline: int = 30,
         session: str = "c" * 64,
         ends: str = "clock_timestamp()+interval '30 minutes'",
-        runtime: str = "turns_v23",
+        runtime: str = "turns_v24",
     ) -> str:
         # The asking process names the catalog, the session binding, the token's digest under its worker generation and
         # the runtime set it applies: its version, the question bound, the workspace's turns and the admission deadline.
         return (
             f"assistant.ask_turn({literal(operation or uuid4())},'{scope}',{literal(conversation)},{literal(agent_id or guide['id'])},{version},"
-            f"{literal(question)},{literal(json.dumps(REPORT if report is None else report))}::jsonb,'{catalog}','{mode}',{literal(context)},"
+            f"{literal(question)},{literal(json.dumps(COMPOSITE_REPORT if report is None else report))}::jsonb,'{catalog}','{mode}',{literal(context)},"
             f"{literal(frame)},'{session}',{literal(profile)},{ends},'{turn.digest}',"
             f"{worker.generation if generation is None else generation},'{runtime}',{limit},{workspace},{deadline})"
         )
@@ -1056,15 +1057,29 @@ def run_checks(url, query, psql, manifest, environment, dotnet):
 
     # Ask (§7.1, §8): a refused ask writes nothing and names what stops it.
     records = query(RECORDS)
-    for request in ({'operation': '00000000-0000-0000-0000-000000000000'}, {'scope': 'elsewhere'}, {'version': 0}, {'question': ''},
-                    {'question': ' padded'}, {'report': ['not', 'an', 'object']}, {'report': {'page': 'x' * 8200}}, {'mode': 'retained'},
-                    {'context': str(uuid4())}, {'limit': 0}, {'workspace': 0}, {'deadline': 0}):
-        refusal('trader', 'turn_input', **request)
+    for request in (
+        {"operation": "00000000-0000-0000-0000-000000000000"},
+        {"scope": "elsewhere"},
+        {"version": 0},
+        {"question": ""},
+        {"question": " padded"},
+        {"report": ["not", "an", "object"]},
+        {"report": {"panels": [{"panelId": "main", "kind": "curves", "selection": {"x": "x" * 12300}}], "focusedPanelId": "main"}},
+        {"mode": "retained"},
+        {"context": str(uuid4())},
+        {"limit": 0},
+        {"workspace": 0},
+        {"deadline": 0},
+    ):
+        refusal("trader", "turn_input", **request)
     for ends in ("clock_timestamp()-interval '1 second'", "'infinity'", "'9999-12-31 00:00:00+00'"):
         contexts.runtime('trader', refused(f"PERFORM {ask_sql(Turn())};".replace("clock_timestamp()+interval '30 minutes'", ends), 'turn_input'))
     refusal('trader', 'question_too_long', question='x' * 4001)
-    check('an ask names a request identity, a scope, the agent version, a question within its bound, a page report object of at most 8 KiB, '
-          'the knowledge to pin, a session ending after now and before 9999-12-31 00:00 UTC, and its runtime set', query(RECORDS) == records)
+    check(
+        "an ask names a request identity, a scope, the agent version, a question within its bound, a page report object of at most 12 KiB, "
+        "the knowledge to pin, a session ending after now and before 9999-12-31 00:00 UTC, and its runtime set",
+        query(RECORDS) == records,
+    )
     refusal('viewer', '42501')
     refusal('editor', 'agent_not_allowed')
     refusal('trader', 'agent_not_allowed', agent_id=str(uuid4()))
@@ -1085,6 +1100,7 @@ def run_checks(url, query, psql, manifest, environment, dotnet):
     refusal('trader', 'agent_runtime_unavailable', runtime='turns_v19')
     refusal('trader', 'agent_runtime_unavailable', runtime='turns_v15')
     refusal("trader", "agent_runtime_unavailable", runtime="turns_v22")
+    refusal("trader", "agent_runtime_unavailable", runtime="turns_v23")
 
     # A turn from ask to completion (§7.4).
     first = Turn()
@@ -1102,7 +1118,7 @@ def run_checks(url, query, psql, manifest, environment, dotnet):
             f"SELECT delegation_id||' '||cardinality(included_turns)||' '||generation||' '||token_digest||' '||runtime_set FROM assistant.turns "
             f"WHERE id='{first.id}';"
         )
-        == f"{covering['id']} 0 {worker.generation} {first.digest} turns_v23"
+        == f"{covering['id']} 0 {worker.generation} {first.digest} turns_v24"
         and kinds(first) == "accepted",
         asked,
     )
@@ -1154,20 +1170,23 @@ def run_checks(url, query, psql, manifest, environment, dotnet):
         == "t",
     )
     admission = query(f"SELECT pg_get_functiondef('{signature}'::regprocedure);")
-    assert admission.count("runtime_set<>'turns_v23'") == 1
+    assert admission.count("runtime_set<>'turns_v24'") == 1
     legacy_person = persona('legacy_plan', ['trader'])
     grant(legacy_person, guide)
     legacy_plan_turn = Turn()
     try:
-        query(admission.replace("runtime_set<>'turns_v23'", "runtime_set<>'turns_v19'"))
+        query(admission.replace("runtime_set<>'turns_v24'", "runtime_set<>'turns_v19'"))
         legacy_admitted = ask(legacy_plan_turn, profile=login('legacy_plan'), runtime='turns_v19')
         assert legacy_admitted.get('admitted') is True, legacy_admitted
     finally:
         query(admission)
     pin(legacy_plan_turn, profile=login('legacy_plan')); start(legacy_plan_turn)
     def stored_plan_write(turn):
-        plan = query(f"SELECT jsonb_build_object('pageReport',page_report,'context',jsonb_build_object('mode',knowledge_mode,'contextId',context_id,'frameId',frame_id),"
-                     f"'steps',jsonb_build_array(jsonb_build_object('kind','say','page',page_report->>'page','text','Synthetic runtime guard')))::text FROM assistant.turns WHERE id='{turn.id}';")
+        plan = query(
+            f"SELECT jsonb_build_object('pageReport',page_report,'context',jsonb_build_object('mode',knowledge_mode,'contextId',context_id,'frameId',frame_id),"
+            f"'steps',jsonb_build_array(jsonb_build_object('kind','say','page',assistant.focused_panel(page_report)->>'kind','text','Synthetic runtime guard')))::text "
+            f"FROM assistant.turns WHERE id='{turn.id}';"
+        )
         return worker_sql('record_tool_step', turn, "'present_walkthrough'", "'workspace.walkthrough_v1'", "'{}'::jsonb", 'NULL',
                           'clock_timestamp()', "'[]'::jsonb", 'NULL', literal(plan) + '::jsonb')
     records_before_guard = query(RECORDS)

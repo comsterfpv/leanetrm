@@ -32,8 +32,8 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   await command('Page.navigate',{url:url+'/'});await wait(idle);
   await persona('risk');
   await click('#nav-dashboard');
-  await check('the Dashboard opens with no widgets, says what it reads and offers the three kinds',
-    "!document.querySelector('#dashboard-page').hidden&&document.querySelector('#status').textContent.startsWith('Dashboard · ')&&document.querySelector('#dashboard-widgets').textContent.includes('No widgets')&&[...document.querySelector('#dashboard-add select[aria-label=\"Widget kind\"]').options].map(o=>o.value).join()==='latest_levels,price_chart,positions'&&document.querySelector('#error').hidden");
+  await check('the Dashboard opens with no widgets, says what it reads and offers the widget catalog',
+    "!document.querySelector('#dashboard-page').hidden&&document.querySelector('#status').textContent.startsWith('Dashboard · ')&&document.querySelector('#dashboard-widgets').textContent.includes('No widgets')&&[...document.querySelector('#dashboard-add select[aria-label=\"Widget kind\"]').options].map(o=>o.value).join()==='curve_browser,trades,flows,power_tools,system_status,latest_levels,price_chart,positions'&&document.querySelector('#error').hidden");
   const add='#dashboard-add',kind=add+' select[aria-label="Widget kind"]',open=()=>evaluate("document.querySelector('#dashboard-add details').open=true");
   const widgets="[...document.querySelectorAll('#dashboard-widgets .dashboard-widget h3')].map(h=>h.textContent).sort().join()";
   const added=count=>wait(`document.querySelectorAll('#dashboard-widgets .dashboard-widget').length===${count}&&${idle}`);
@@ -213,13 +213,13 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
     "document.querySelector('#dashboard-widgets').innerText");
   await revealAll();await wait(`document.querySelectorAll('.level-tile').length===2&&!!document.querySelector('.price-chart .contract-chart canvas')&&${read}`);
   await check('a past context is read only: Run now is not offered and no layout control can be used',
-    `document.querySelector('#dashboard-scope').textContent.startsWith('Read only')&&[...${positions}.querySelectorAll('button')].every(b=>b.textContent!=='Run now'||b.hidden)&&[...document.querySelectorAll('#dashboard-page .dashboard-edit')].every(c=>c.disabled)&&document.querySelector('#dashboard-board').disabled&&document.querySelector('#dashboard-morning').disabled`,
+    `document.querySelector('#dashboard-scope').textContent==='Historical view · layout is read only.'&&[...${positions}.querySelectorAll('button')].every(b=>b.textContent!=='Run now'||b.hidden)&&[...document.querySelectorAll('#dashboard-page .dashboard-edit')].every(c=>c.disabled)&&document.querySelector('#dashboard-board').disabled&&document.querySelector('#dashboard-morning').disabled`,
     `({scope:document.querySelector('#dashboard-scope').textContent,shown:[...${positions}.querySelectorAll('button')].filter(b=>!b.hidden).map(b=>b.textContent),enabled:[...document.querySelectorAll('#dashboard-page .dashboard-edit,#dashboard-board,#dashboard-morning')].filter(c=>!c.disabled).map(c=>c.outerHTML.slice(0,60))})`);
   await check('the widgets state the historical freshness of the past context',
     "/· Historical · Intraday not configured$/.test(document.querySelector('.level-tiles-footer').textContent)&&/· Historical$/m.test(document.querySelector('.price-chart').innerText)","document.querySelector('#dashboard-widgets').innerText");
   await click('#current-view-context');
   await revealAll();await positionsReady();
-  await wait("document.querySelector('#dashboard-scope').textContent.startsWith('Your dashboard')&&document.querySelectorAll('.level-tile').length===2");
+  await wait("document.querySelector('#dashboard-scope').textContent==='Drag a header to move a widget. Drag its corner to resize.'&&document.querySelectorAll('.level-tile').length===2");
   await check('returning to working data offers Run now again',`[...${positions}.querySelectorAll('button')].some(b=>b.textContent==='Run now'&&!b.hidden&&!b.disabled)`);
   await command('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
   await check('at 390 pixels the Dashboard does not widen the page',fitsWidth);

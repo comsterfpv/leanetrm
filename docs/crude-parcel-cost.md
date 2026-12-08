@@ -1,10 +1,14 @@
 # Crude parcel landed costs and late freight corrections
 
 Status: F0 selections and review corrections are merged through PR #514.
-F1–F2 merged in PR #518: a pure exact cost
+F1–F2 merged in PR #518 (D544, migration `0492`): a pure exact cost
 oracle, accepted accounting-book coverage, explicit enrollment and native dispatch
-participation. F3 source adoption and retained operational cost statements are
-implemented in this revision; deployment qualification remains separate; F4–F11 remain planned.
+participation. F3 merged in PR #531 (D554, migration `0522`; deployment
+qualification remains separate): source adoption,
+native invoice-void participation, equal-total acquisition evidence repair and
+retained operational cost statements. F4 late freight revisions and adjustment
+bridges (D566, migration `0532`) are implemented on branch `crude-parcel-cost-f4`,
+pending integration; F5–F11 remain planned.
 No live-book activation, installed financial
 recognition policy, journals or production accounting qualification is claimed.
 The [implementation plan](crude-parcel-plan.md) retains the selected synthetic
@@ -29,8 +33,8 @@ plus one acquisition, 10,000 dispatches and 100,000 component × (dispatch + sto
 allocation cells. Scalar quantities and amounts retain the shared exact-number
 bounds. Full F2 participation reads refuse more than 10,000 visible dispatches or
 4 MiB of canonical dispatch JSON; they never truncate the scope. These financial
-limits do not enter native dispatch admission. The F3 boundary below adds retained
-history and wire limits; broader CP26 qualification continues with F6/F11.
+limits do not enter native dispatch admission. The F3 and F4 boundaries below add
+retained history and wire limits; broader CP26 qualification continues with F6/F11.
 
 Migration `0492_crude_parcel_cost_scopes.sql` introduces common `accounting.books`
 and immutable `accounting.book_coverage_revisions` for this current consumer.
@@ -99,7 +103,7 @@ parcel master, quantity pool or physical ledger. Broader
 
 ## F3 source adoption and statements (D554)
 
-Migration `0522_crude_parcel_cost_sources.sql` adds accepted cost determinations
+Migration `0522_crude_parcel_cost_sources.sql` (merged in PR #531) adds accepted cost determinations
 over the existing enrolled receipt. `adopt_acquisition` explicitly selects either
 the full owned receipt's fixed goods-only terms or its exact active acquisition
 invoice. The invoice replaces evidence for the same acquisition component; its
@@ -111,8 +115,8 @@ acquisition amounts are outside this contract.
 election. Each line pins an exact supplier revision, the explicit `service_vendor`
 role, service interval, owner's separate liability, documentary line and estimate
 or actual amount. A document revision does not make the same supplier/document/line
-eligible for a second actual charge. This increment admits initial freight totals;
-replacing them and reporting adjustment bridges remain F4.
+eligible for a second actual charge. Initial freight totals are admitted here;
+replacing them and reporting adjustment bridges are implemented in F4 below.
 
 The database resolves the complete authorized quantity/source manifest and checks
 every cumulative allocation independently of the managed calculator. Source
@@ -161,6 +165,70 @@ This delivers operational landed costs and immutable S1 evidence. It creates no
 AP/accrual open item, journal, COGS posting, payment, fiscal close or production-book
 activation. F7–F10 own those separately selected contracts; an acquisition evidence
 repair does not establish accounting reconciliation or book completeness.
+
+## F4 late freight revisions and adjustment bridges (D566)
+
+Migration `0532_crude_parcel_freight_corrections.sql` (implemented on branch
+`crude-parcel-cost-f4`, pending integration) adds reviewed replacement freight
+revisions and immutable adjustment bridges over existing F3 freight claims.
+Existing F3 revision-1 rows remain unchanged without invented cause, reason or
+document-date values (D541); `accounting.crude_freight_revisions` gains nullable
+`cause`, `reason` and `document_date` columns constrained to linear predecessor
+chains (`previous_id IS DISTINCT FROM id`), plus immutable FORCE-RLS tables
+`accounting.crude_freight_adjustments` and
+`accounting.crude_freight_adjustment_allocations`.
+
+The closed `revise_freight` command runs on the existing session
+`/api/crude/parcels/cost-scope/preview`, `record` and `status` endpoints under
+`ReadParcelCosts` + `RecordParcelCosts` and complete current source authority
+(with no automatic role grants or new UI screens). Each revision names its exact
+`claimId`, current `previousRevisionId`, `expectedHeadId`, `sourceVersion`, pinned
+currency, nonnegative minor-unit replacement `amount`, non-empty `reason`,
+document identity (`documentKey`, `documentRevision`, `lineKey`) and closed
+`(cause, state)` transition:
+
+- `estimate -> estimate`: `cause = estimate_revision`, `documentDate = null`.
+- `estimate -> actual`: `cause = actualization`, exact calendar `YYYY-MM-DD` `documentDate`.
+- `actual -> actual`: `cause = actual_correction`, exact calendar `YYYY-MM-DD` `documentDate`.
+
+Actual-to-estimate regression refuses `crude_cost_predecessor`; duplicate actual
+`(supplier_id, document_key, line_key)` across claims, parcels or document
+revisions refuses `crude_cost_source_reuse`; non-current predecessor or moved
+source/dispatch heads refuse `crude_cost_stale`; claim-set changes or `no_freight`
+parcels refuse `crude_cost_coverage`; invalid dates, negative/excess-precision
+amounts or unsupported backdating before the parcel cost/movement head refuse
+without partial writes.
+
+Managed `CrudeParcelCosts.ExplainFreightCorrection` / `CorrectFreight` and SQL
+`accounting.crude_freight_adjustment_result` independently evaluate predecessor
+and replacement totals over one complete current dispatch manifest using
+cumulative currency minor-unit ties-to-even rounding and subtract predecessor from
+replacement. Increases, decreases (including full reduction to zero), unchanged-
+amount actualization (zero monetary delta with updated source version invalidating
+stale reviews) and mixed-sign penny-rounding adjustments all commit atomically
+with the new revision, determination, allocations and authenticated request receipt.
+On incomplete parcels (missing acquisition), freight adjustments remain recorded
+while aggregate parcel/dispatch totals stay `null`.
+
+Retained statements (`retain_statement` / `statement`) expose both the
+determination's own `freightAdjustment` (if any) and the ordered cumulative
+`freightAdjustments` history through that statement's effective and knowledge
+cutoff; earlier retained statements (such as S0 and S1) remain immutable.
+Cross-parcel statement reads refuse `403 crude_cost_source`, commit-time source
+authority is verified immediately before returning reads, and `operation_id`
+conflict checks run only after authorization so unauthorized callers cannot probe
+accepted request IDs.
+
+The F4 envelope caps lifetime accepted freight revisions at 10,000 total across
+all claims per enrollment (counting initial estimate/actual and unchanged-amount
+actualization; retries, semantic no-ops and rollbacks consume no capacity) and
+refuses any complete retained statement payload exceeding the 16 MiB wire bound
+atomically before commit (`crude_cost_budget`). Native dispatch remains decoupled
+from financial heads and budgets; a later-known dispatch with an earlier effective
+date than a freight revision still commits its native participation and is bridged
+prospectively by `record_determination`. F4 creates no AP/accrual open item,
+journal, COGS posting, fiscal-period reclassification or production-book
+activation (F5/F7–F11).
 
 ## Selected first profile
 

@@ -10,8 +10,8 @@ from gas_park_loan_valuation import checkpoint
 
 
 def checks(query, manifest):
-    assert query("SELECT assistant.is_prompt_page('blotter_new_park_loan');") == 't'
-    assert query("SELECT assistant.is_prompt_page('synthetic_unlisted_page');") == 'f'
+    assert query("SELECT assistant.is_prompt_scope('blotter_new_park_loan');") == "t"
+    assert query("SELECT assistant.is_prompt_scope('synthetic_unlisted_page');") == "f"
     f = ParkLoanFixture(query, manifest)
     from gas_park_loan_presence import checks as presence
     presence(f, 'd1000000-0000-0000-0000-000000000001', f.capture(), f.at)

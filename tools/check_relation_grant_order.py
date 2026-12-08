@@ -87,10 +87,13 @@ def dump(query: Query, pg_bin: Path) -> bytes:
 def qualification(pg_bin: Path, seed: int) -> str:
     """Check a complete upgrade and refusal using one owned database."""
     retained: dict[str, str] = {}
+    # The relations that exist when the migration runs. A ledger relation that a
+    # later migration creates is checked once every migration has applied.
+    planted: list[str] = []
 
     def before(query: Query, migration: Path) -> None:
         if retained.pop("verify_migration", None):
-            for relation in RELATIONS:
+            for relation in planted:
                 actual = grantees(query, relation)
                 assert actual == sorted(actual), (relation, actual)
             assert query(SEMANTICS) == retained["permissions"], (
@@ -104,7 +107,12 @@ def qualification(pg_bin: Path, seed: int) -> str:
                 )
             )
         if migration.name == MIGRATION:
-            for relation in RELATIONS:
+            planted.extend(
+                relation
+                for relation in RELATIONS
+                if query(f"SELECT to_regclass('{relation}') IS NOT NULL;") == "t"
+            )
+            for relation in planted:
                 last_risk_grant(query, relation)
             retained["permissions"] = query(SEMANTICS)
             retained["verify_migration"] = "1"

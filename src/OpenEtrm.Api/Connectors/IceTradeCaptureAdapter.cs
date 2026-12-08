@@ -227,8 +227,12 @@ public sealed class IceTradeCaptureAdapter : IExchangeTradeCaptureConnector
         };
         var lots = ParseDec(Tag(tags, 32));
         var price = ParseDec(Tag(tags, 31));
-        var ccy = Tag(tags, 15);
+        var rawCcy = Tag(tags, 15);
         var unit = Tag(tags, 996);
+        RegionalMarketIntakeParsers.RejectAmbiguousTherm(unit, "connector_response");
+        ExactDecimal? rawMult = tags.TryGetValue(9003, out var multText) ? ParseDec(multText) : null;
+        var (ccy, quoteMult) = RegionalMarketIntakeParsers.ResolveQuoteCurrencyAndMultiplier(
+            rawCcy, rawMult, requireExplicitMultiplier: false, "connector_response");
         var account = Tag(tags, 1);
         var clearingFirm = Tag(tags, 439);
         tags.TryGetValue(76, out var execBroker);
@@ -240,7 +244,7 @@ public sealed class IceTradeCaptureAdapter : IExchangeTradeCaptureConnector
         } : null;
 
         return new("ICE", exchange, clearingHouse, execId, rev, null, tradeDate, txnUtc,
-            kind, product, contract, mmy, right, strike, side, lots, price, ccy, unit, posEffect,
+            kind, product, contract, mmy, right, strike, side, lots, price, ccy, unit, quoteMult, posEffect,
             account, clearingFirm, execBroker, null, status, docSha);
     }
 
