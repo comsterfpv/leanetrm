@@ -260,7 +260,7 @@ def qualification() -> None:
                 "providerCode": "CME",
                 "exchangeCode": "NYMEX",
                 "productCode": "SYN_NG",
-                "contractCode": "SYN_NG_PRE0524",
+                "contractCode": "SYN_NG_PRE0529",
                 "maturityPeriod": "2021-02",
                 "instrumentKind": "Future",
                 "optionRight": None,
@@ -304,14 +304,14 @@ def qualification() -> None:
                 "providerCode": "CME",
                 "exchangeCode": "NYMEX",
                 "clearingHouseCode": "CME_CLEARING",
-                "executionId": "EXEC-PRE-0524",
+                "executionId": "EXEC-PRE-0529",
                 "revisionNumber": 1,
                 "supersedesExecutionId": None,
                 "tradeDate": "2021-01-15",
                 "executedAtUtc": "2021-01-15T15:00:00Z",
                 "instrumentKind": "Future",
                 "productCode": "SYN_NG",
-                "contractCode": "SYN_NG_PRE0524",
+                "contractCode": "SYN_NG_PRE0529",
                 "maturityPeriod": "2021-02",
                 "optionRight": None,
                 "strikePrice": None,
@@ -403,7 +403,7 @@ def qualification() -> None:
         }
         legacy_frame: dict[str, Any] = {
             "id": str(uuid4()),
-            "name": "Pre-0523 legacy retained inputs",
+            "name": "Pre-0528 legacy retained inputs",
             "at": at,
             "contextId": None,
             "observationIds": frame_seed["observationIds"],
@@ -982,7 +982,7 @@ def qualification() -> None:
             f"SELECT row_to_json(j)::text FROM risk.jobs j WHERE j.catalog_id='{catalog}' AND j.id='{legacy_job['jobId']}';"
         )
         assert post_legacy_job == retained["baseline_legacy_job"], (
-            "Pre-0523 non-FX risk job drifted after 0528 upgrade"
+            "Pre-0528 non-FX risk job drifted after 0528 upgrade"
         )
         legacy_claim = json.loads(
             query(
@@ -1359,7 +1359,7 @@ def qualification() -> None:
         ):
             _expect_error(lambda r=bad_row: _stage_settle(r), "exchange_intake_input")
 
-        # Post-0524 UK NBP 0.01 settlement promotes onto uk_nbp_pence (multiplier=0.01), while multiplier=1 is refused!
+        # Post-0529 UK NBP 0.01 settlement promotes onto uk_nbp_pence (multiplier=0.01), while multiplier=1 is refused!
         nbp_series_id = "90000000-0000-0000-0000-000000000999"
         nbp_s_001 = _stage_settle(
             {
