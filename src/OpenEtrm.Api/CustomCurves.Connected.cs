@@ -20,7 +20,10 @@ public static partial class CustomCurves
 {
     internal enum MarketPreparation { ValuationDependencies=1, ScenarioUniverse }
     internal sealed record PreparedMarket(ConnectedValuation Valuation,CurveBuild Authority,
-        ImmutableDictionary<CurveRequest,CurvePointKey> Bindings,ConnectedMarketEvidence Evidence,ConnectedPreparationWork Preparation);
+        ImmutableDictionary<CurveRequest,CurvePointKey> Bindings,ConnectedMarketEvidence Evidence,ConnectedPreparationWork Preparation)
+    {
+        public ImmutableArray<FxWorkspaceStore.RetainedFxTablePin> FxTablePins{get;init;}=[];
+    }
 
     internal static ResolvedCalculationContext CompleteContext(InputFrame frame,MarketSnapshot snapshot,ScheduleContext context)
     {
@@ -81,7 +84,8 @@ public static partial class CustomCurves
         PreviewData data,InputFrame frame,MarketSnapshot snapshot,ScheduleContext context,
         ImmutableArray<Instrument> instruments,ImmutableArray<CurveRequest> dependencies,MarketPreparation purpose,CancellationToken ct,
         ConnectedMarketEvidence? retained=null,ImmutableArray<SchedulePriceTerm>? activePrices=null,ContractObservationSamples.History? sourceHistories=null,PreparationScope? preparationScope=null,
-        SavedVersions? savedVersions=null,ResolvedCalculationContext? calculationContext=null,ImmutableArray<PreparedMarket> linkedMarkets=default,string? volatilityDynamics=null)
+        SavedVersions? savedVersions=null,ResolvedCalculationContext? calculationContext=null,ImmutableArray<PreparedMarket> linkedMarkets=default,string? volatilityDynamics=null,
+        ImmutableArray<FxWorkspaceStore.WorkerPinnedFxTable>? workerFxTables=null)
     {
         if(purpose is not(MarketPreparation.ValuationDependencies or MarketPreparation.ScenarioUniverse))
             throw Invalid("Select the connected preparation purpose explicitly.");
@@ -156,6 +160,7 @@ public static partial class CustomCurves
         var recipeBindings=required.Select(c=>c.Binding).Distinct().OrderBy(c=>c.CurveId).ThenBy(c=>c.Version)
             .ThenBy(c=>c.OutputNode,StringComparer.Ordinal).ThenBy(c=>c.Position).ToImmutableArray();
         var samples=ImmutableArray.CreateBuilder<ConnectedRecipeSample>();
+        var fxTablePins=ImmutableArray<FxWorkspaceStore.RetainedFxTablePin>.Empty;
         if(!recipeBindings.IsEmpty)
         {
             var historyPins=retained is null?frame.ObservationIds:retained.Samples.SelectMany(s=>s.Observations.Select(o=>o.Id))
@@ -167,7 +172,7 @@ public static partial class CustomCurves
             // Overlapping historical projections must share the same admitted
             // sample frame, including when a version is also consumed directly.
             var demands=new Dictionary<(Guid,int),ImmutableHashSet<RecipeDelivery>?>();
-            var preparation=new RecipePreparation(connection,database,sourceData,frame,exact,resolved,saved,demands,retained is not null);
+            var preparation=new RecipePreparation(connection,database,sourceData,frame,exact,resolved,saved,demands,retained is not null,workerFxTables:workerFxTables);
             async Task Require(Guid id,int version,ImmutableHashSet<RecipeDelivery>? deliveries,int depth)
             {
                 if(depth>32||demands.Count>=256&&!demands.ContainsKey((id,version)))throw Invalid("Published source preparation supports 32 dependency edges and 256 exact versions.");
@@ -215,7 +220,7 @@ public static partial class CustomCurves
                     }
                 }
             }
-            samples.AddRange(preparation.Samples);sourceCompilations+=preparation.SourceCompilations;declaredSourceNodes+=preparation.DeclaredSourceNodes;
+            samples.AddRange(preparation.Samples);fxTablePins=preparation.FxTablePins;sourceCompilations+=preparation.SourceCompilations;declaredSourceNodes+=preparation.DeclaredSourceNodes;
         }
         if(bindings.Count!=dependencies.Length)throw Invalid("Every declared pricing dependency must have exactly one retained graph binding.");
 
@@ -263,7 +268,7 @@ public static partial class CustomCurves
                 MarketSnapshotBinding.Bind(s.Snapshot,exact.ContextId!.Value,SchedulePreview.ParseAt(exact.KnownAt))).Concat(observationSamples.Select(sample=>sample.Snapshot))
                 .Concat(linked.SelectMany(m=>m.Valuation.SourceSnapshots.Prepend(m.Valuation.Snapshot))).Distinct().ToImmutableArray(),ct);
         if(observationPricing is not null)valuation=valuation.WithContractObservations(observationPricing);
-        var prepared=new PreparedMarket(valuation,authority,bindings.ToImmutable(),evidence,new(sourceCompilations,declaredSourceNodes));
+        var prepared=new PreparedMarket(valuation,authority,bindings.ToImmutable(),evidence,new(sourceCompilations,declaredSourceNodes)){FxTablePins=fxTablePins};
         if(ordinary)preparationScope?.Add(connection,database,data,snapshot,exact,dependencies,prepared);
         return prepared;
     }

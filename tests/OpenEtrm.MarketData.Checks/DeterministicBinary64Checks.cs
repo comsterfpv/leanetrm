@@ -532,6 +532,12 @@ internal static class DeterministicBinary64Checks
             }
 
             var inst = new FinancialSwapInstrument(Id(nextId++), [new(firstSide, negOne), new(snkSide, one)], FinancialSwapInstrument.Implementation, discounting: true);
+            if ((t % 2) == 0)
+            {
+                inst = RetainedSideSchedules.Attach(
+                    inst,
+                    inst.Sides.ToDictionary(m => m.Side.Id, m => ScheduleDefinitionCompiler.Generate(m.Side)));
+            }
             instruments.Add(inst);
             var posQty = new Quantity(ExactDecimal.Parse((25 + (t % 9) * 13.5m).ToString(CultureInfo.InvariantCulture)), qty.Key);
             positions.Add(new RiskPosition(Id(nextId++), Id(nextId++), books[t % books.Length], inst.Id, posQty,
@@ -571,6 +577,12 @@ internal static class DeterministicBinary64Checks
     private static void CheckMultilevelBasisSwapPortfolioOracleAndDeterminism()
     {
         var f = BuildMultilevelBasisSwapFixture();
+
+        // Compile-only ValidateBinary64 must validate supported instruments WITHOUT evaluating any scenario graph nodes or reads.
+        var workBefore = f.Prepared.Scenario.Work;
+        RiskEngine.ValidateBinary64(f.Prepared);
+        Require(f.Prepared.Scenario.Work == workBefore,
+            $"RiskEngine.ValidateBinary64 must not touch scenario graph; before={workBefore}, after={f.Prepared.Scenario.Work}.");
 
         // Oracle: exact rational repricing
         var exact = RiskEngine.CalculateExact(f.Prepared, f.Bumps, RiskEngine.ExactNumericalPolicy, detail: RiskDetail.Books);
@@ -769,6 +781,12 @@ internal static class DeterministicBinary64Checks
         var amPortfolio = ValuationPortfolio.FromTrades([FuturesOptionChecks.OptionMarket.Holding(2, 1, amOption, "5")], amSetup);
         var (amPrepared, _) = PrepareConnectedFor(amModel, amSnapshot, [amBinding.Underlying], amPortfolio, ExactDecimal.Parse("0.01"));
 
+        var amWorkBefore = amPrepared.Scenario.Work;
+        Reject("unsupported_numerical_policy",
+            () => RiskEngine.ValidateBinary64(amPrepared),
+            "ValidateBinary64 with American tree option");
+        Require(amPrepared.Scenario.Work == amWorkBefore,
+            "Refused ValidateBinary64 must not touch scenario graph.");
         Reject("unsupported_numerical_policy",
             () => _ = RiskEngine.CalculateBinary64(amPrepared, [], DeterministicBinary64.PolicyId),
             "CalculateBinary64 with American tree option");

@@ -70,7 +70,8 @@ public sealed record PortfolioRiskRequest(FuturesReadRequest Context,ImmutableAr
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? VolatilityDynamics=null,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] CurveRiskSettingsSelection? PriceSettings=null,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] FxReportingSelection? ReportingFx=null,
-    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] ImmutableArray<FxBumpRequest>? FxBumps=null);
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] ImmutableArray<FxBumpRequest>? FxBumps=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] FxValuationSelection? FxValuation=null);
 
 // Transport and presentation over the shared instrument valuation operation.
 // Instrument materialization and pricing remain outside this report adapter.
@@ -78,21 +79,31 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
 {
     public const string Convention="portfolio_instrument_repricing_v1";
     // The most bumps one request takes: a holdings-detail result prices every position under each bump, a books-detail result keeps only book totals.
-    public const int MaxHoldingsBumps=16,MaxBooksBumps=4096,MaxStress=16;
-    public static object Limits=>new{maxHoldingsBumps=MaxHoldingsBumps,maxBooksBumps=MaxBooksBumps,maxStress=MaxStress,maxParts=RiskJobRun.MaxParts};
+    public const int MaxHoldingsBumps=16,MaxBooksBumps=4096,MaxStress=16,MaxFxBumps=64;
+    public static object Limits=>new{maxHoldingsBumps=MaxHoldingsBumps,maxBooksBumps=MaxBooksBumps,maxStress=MaxStress,maxParts=RiskJobRun.MaxParts,maxFxBumps=MaxFxBumps};
     private static readonly AmountFormat Display=new(12,CashTieRule.ToEven,false,true);
     private static PortfolioValuationPolicy PricingPolicy=>new(CurveModel.NumericalPolicy,RiskEngine.ExactNumericalPolicy,
         FuturesRisk.Implementation,SwapStore.Convention,RateCurveMath.Policy,DiscountInterpolation.Policy,QuoteBump.Convention,"trading_tick",1,"estimate_until_actual_v1",
         FuturesOptionValuationPolicy.Release2);
     internal static PortfolioValuationPolicy AccountingPricingPolicy=>PricingPolicy;
+    // Whether a retained report was calculated under exact rational portfolio repricing
+    // (preserving compatibility with pre-0524 summaries that omitted numericalPolicy).
+    internal static bool IsExactRationalReport(JsonObject value) =>
+        value["binary64Receipt"] is null
+        && value["numericalPolicy"]?.GetValue<string>() is null or RiskEngine.ExactNumericalPolicy;
     // Whether a retained run was valued under the pricing policy the catalog states now. A page opens a retained run as a
-    // scope's current report only then. A result that states no pricing policy is not.
+    // scope's current report only then. A result that states no pricing policy or uses a non-exact numerical policy is not.
     internal static bool UnderStatedPricingPolicy(JsonNode? result,PortfolioValuationPolicy? selected=null)=>
-        result is JsonObject&&result["inputs"] is JsonObject inputs&&inputs["pricingPolicy"] is {} policy&&
+        result is JsonObject value&&IsExactRationalReport(value)&&value["inputs"] is JsonObject inputs&&inputs["pricingPolicy"] is {} policy&&
         JsonNode.DeepEquals(policy,JsonSerializer.SerializeToNode(selected??PricingPolicy,RiskJobs.Json));
-    internal sealed record PreparedReportingFx(FxReportingSelection Selection,FxObservedTable Table,
+    internal sealed record PreparedReportingFx(FxReportingSelection Selection,FxObservedTable Table,Guid TableRevisionId,
         ImmutableDictionary<ReferenceKey,ImmutableArray<FxTableLeg>> Paths,ImmutableArray<FxBumpSpecification> Bumps,
-        string CurrencyLabel,DateOnly ValuationDate,DateTimeOffset KnownAt);
+        string CurrencyLabel,DateOnly ValuationDate,DateTimeOffset KnownAt)
+    {
+        public FxWorkspaceStore.RetainedFxTablePin Pin=>new(
+            FxWorkspaceStore.ReportingFxPinPurpose,Table.TableId,TableRevisionId,Table.Revision,Table.Code,
+            Table.ReferenceRevision.CatalogId,Table.ReferenceRevision.RevisionId);
+    }
     internal sealed record Prepared(PortfolioRiskRequest Request,RiskDetail Detail,
         ImmutableArray<Guid> BookIds,ImmutableArray<JsonElement> Books,PortfolioValuation.Prepared Portfolio,
         ImmutableArray<PortfolioCurveBump> Bumps,ImmutableArray<PortfolioCurveShift> Stress,
@@ -108,12 +119,13 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         internal ImmutableArray<PortfolioCurveBump> HistoricalComparisonBumps{get;init;}=[];
         internal ImmutableArray<PortfolioVolSurfaceBump> VolatilityBumps{get;init;}=[];
         internal ImmutableArray<PortfolioVolSurfaceShift> VolatilityStress{get;init;}=[];
-        internal PreparedReportingFx? ReportingFx{get;init;}}
+        internal PreparedReportingFx? ReportingFx{get;init;}
+        internal ImmutableArray<FxBumpSpecification> FxBumps{get;init;}=[];}
 
     public async Task<object> Catalog(NpgsqlConnection connection,PreviewData data,InputFrame frame,PortfolioRiskCatalogRequest body,CancellationToken ct)
     {
         var pricing=await SelectedPricingPolicy(connection,body,ct);
-        var (portfolio,_,_)=await PreparePortfolio(connection,data,frame,body.BookIds,body.PortfolioIds,pricing,ct,tradeIds:body.TradeIds);
+        var (portfolio,_,_)=await PreparePortfolio(connection,data,frame,body.BookIds,body.PortfolioIds,pricing,ct,tradeIds:body.TradeIds,fxValuation:body.FxValuation);
         var markets=portfolio.Markets.Select(m=>m.Data).ToImmutableArray();
         var available=portfolio.Markets.SelectMany(m=>m.Data.Model.QuoteFactors(m.Snapshot)).ToImmutableArray();
         var axes=CurveRiskAxes.Catalog(portfolio,ct);
@@ -146,7 +158,11 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
             books=portfolio.Positions.GroupBy(p=>p.BookId).Select(g=>new{bookId=g.Key}),excludedPositions=portfolio.Excluded,
             measures=portfolio.Positions.Select(p=>p.Measure).Distinct().Order().Select(m=>new{measure=m,measureLabel=MeasureLabel(m)}),
             bumpConvention=ConnectedRiskBump.Convention,stressConvention=CurveShift.ParentAdditive,convention=Convention,
-            numericalPolicy=RiskEngine.ExactNumericalPolicy,pricingPolicy=pricing,
+            numericalPolicy=RiskEngine.ExactNumericalPolicy,
+            numericalPolicies=new object[]{
+                new{id=RiskEngine.ExactNumericalPolicy,label="Exact rational portfolio repricing",optIn=false},
+                new{id=DeterministicBinary64.PolicyId,label="Deterministic IEEE-754 binary64 (explicit opt-in)",optIn=true}},
+            pricingPolicy=pricing,
             history=HistoryCapabilities(portfolio),limits=Limits,
             parametric=ParametricCapabilities(),historical=HistoricalCapabilities(),monteCarlo=MonteCarloCapabilities(portfolio),
             volatilityInputs=portfolio.Markets.SelectMany(m=>m.Connected.UnitContracts).SelectMany(c=>c.Volatility).Distinct().OrderBy(v=>v.Id),
@@ -253,11 +269,12 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         var shockStates=await VolSurfaceShockDefaultStore.ReadActive(connection,catalog,contextId,asOf,owners,ct);
         var shocksByDef=shockStates.ToDictionary(s=>(s.Owner.DefinitionId,s.Owner.Version),s=>s.Selected);
         var rawDefs=await LifecycleNative.Read(connection,"SELECT security.read_vol_surface_definitions($1,$2::uuid)::text",ct,catalog,contextId);
-        var defsByKey=new Dictionary<(Guid Id,int Version),(string Code,string Name,string? TransportWingRule)>();
+        var defsByKey=new Dictionary<(Guid Id,int Version),(string Code,string Name,string? TransportWingRule,string? ArbitragePolicy)>();
         foreach(var item in rawDefs.EnumerateArray())
             if(item.Text("state")=="published")
                 defsByKey[(item.Id("id"),item.GetProperty("version").GetInt32())]=(item.Text("code"),item.Text("name"),
-                    item.TryGetProperty("transportWingRule",out var rule)&&rule.ValueKind==JsonValueKind.String?rule.GetString():null);
+                    item.TryGetProperty("transportWingRule",out var rule)&&rule.ValueKind==JsonValueKind.String?rule.GetString():null,
+                    item.TryGetProperty("arbitragePolicy",out var arbPol)&&arbPol.ValueKind==JsonValueKind.String?arbPol.GetString():null);
         var allVolInputs=portfolio.Markets.SelectMany(m=>m.Connected.UnitContracts).SelectMany(c=>c.Volatility)
             .Where(v=>v.SurfaceId is not null).ToArray();
         var activeCounts=allVolInputs.GroupBy(v=>v.SurfaceId!.Value).ToDictionary(g=>g.Key,g=>g.Count());
@@ -282,6 +299,9 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
             }).ToArray());
         var surfaceBound=portfolio.Policy.FuturesOptions?.ScenarioPolicy==FuturesOptionPricing.SurfaceBoundScenarioPolicy;
         var heldOptionProducts=surfaceBound?[]:HeldOptionProducts(portfolio);
+        static object? FormatSmileParameters(string modelId,SmileParameters? p)=>p is null?null:modelId==VolModels.SviRaw
+            ?new{a=p.A.ToString(),b=p.B.ToString(),rho=p.Rho?.ToString(),m=p.M?.ToString(),sigma=p.Sigma?.ToString()}
+            :new{a=p.A.ToString(),b=p.B.ToString(),c=p.C?.ToString()};
         return [..portfolio.VolSurfaceBindings
             .Where(pin=>surfaceBound||!heldOptionProducts.Contains(pin.Product))
             .Select(pin=>
@@ -308,7 +328,7 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
                     status,
                     fitted=status=="fitted",
                     activeSeriesCount=row.Count,
-                    parameters=parameters is { } p?new{a=p.A.ToString(),b=p.B.ToString(),c=p.C.ToString()}:null,
+                    parameters=FormatSmileParameters(pin.Model,parameters),
                     target=sliceTarget.Request
                 };
             }).ToArray();
@@ -340,6 +360,8 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
                 definitionCode=def.Code??pin.Product.Code,
                 definitionName=def.Name??pin.Product.Code,
                 transportWingRule=def.TransportWingRule,
+                arbitragePolicy=def.ArbitragePolicy,
+                arbitrage=boundSurface?.Result.Arbitrage is {} arb?new{policy=arb.Policy,status=arb.Status,violationCount=arb.ViolationCount}:null,
                 model=pin.Model,
                 solverPolicy=pin.SolverPolicy,
                 activeSeriesCount=activeCounts.GetValueOrDefault(pin.SurfaceRevisionId),
@@ -375,11 +397,12 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
     // and curve-to-surface ATM bindings, preparing exactly the positions and revisions its submission admitted.
     internal readonly record struct RetainedRun(ImmutableArray<ConnectedMarketEvidence>? Graphs,ImmutableArray<ExcludedPosition> Excluded,
         ImmutableDictionary<(Guid DefinitionRevisionId,VolSurfaceProductRef Product),WorkerBoundVolSurface>? WorkerVolSurfaces=null,
-        ImmutableDictionary<(Guid DefinitionRevisionId,string CurveCode),WorkerCurveVolBinding>? WorkerCurveVolBindings=null);
+        ImmutableDictionary<(Guid DefinitionRevisionId,string CurveCode),WorkerCurveVolBinding>? WorkerCurveVolBindings=null,
+        FxWorkspaceStore.WorkerFxTableSet? WorkerFxTables=null);
     private async Task<(PortfolioValuation.Prepared Portfolio,ImmutableArray<Guid> BookIds,ImmutableArray<JsonElement> Books)> PreparePortfolio(
         NpgsqlConnection connection,PreviewData data,InputFrame frame,ImmutableArray<Guid> bookIds,ImmutableArray<Guid> portfolioIds,
         PortfolioValuationPolicy policy,CancellationToken ct,ImmutableArray<(PreviewData Data,InputFrame Frame)> supplemental=default,RetainedRun? retained=null,
-        ImmutableArray<Guid>? tradeIds=null,string? volatilityDynamics=null)
+        ImmutableArray<Guid>? tradeIds=null,string? volatilityDynamics=null,FxValuationSelection? fxValuation=null)
     {
         PortfolioValuation.ValidatePolicy(policy);
         if(policy.FuturesOptions?.Physical is not null)await FuturesOptionPhysicalPermissionAdmission.Capture(connection,database,ct);
@@ -393,8 +416,9 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         var valuation=new PortfolioValuation(database);var snapshot=data.Snapshot(frame);
         var portfolio=retained is {} run?
             await valuation.Prepare(connection,data,frame,snapshot,context,selected,policy,supplemental,run.Excluded,ct,run.Graphs,selection:trades,
-                workerVolSurfaces:run.WorkerVolSurfaces,volatilityDynamics:volatilityDynamics,workerCurveVolBindings:run.WorkerCurveVolBindings):
-            await valuation.PrepareValued(connection,data,frame,snapshot,context,selected,policy,supplemental,ct,trades,volatilityDynamics);
+                workerVolSurfaces:run.WorkerVolSurfaces,volatilityDynamics:volatilityDynamics,workerCurveVolBindings:run.WorkerCurveVolBindings,
+                workerFxTables:run.WorkerFxTables?.CustomCurveTables,fxValuation:fxValuation,workerInstrumentFxTable:run.WorkerFxTables?.InstrumentTable):
+            await valuation.PrepareValued(connection,data,frame,snapshot,context,selected,policy,supplemental,ct,trades,volatilityDynamics,fxValuation:fxValuation);
         return (portfolio,selected,books);
     }
 
@@ -646,20 +670,29 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         ImmutableArray<CurveRiskSettingsReceipt> retainedPriceSettings=default)
     {
         VolSurfaceDynamics.ValidateOptional(body.VolatilityDynamics);
+        if(body.Convention!=Convention)
+            throw new MarketDataException("risk_convention","Select the supported portfolio convention, explicit numerical policy and bounded explicit curve-coordinate or volatility bumps.");
+        RequireSupportedNumericalPolicy(body.NumericalPolicy);
+        var binary64=IsBinary64(body.NumericalPolicy);
+        var rawVolBumps=body.VolatilityBumps is {IsDefault:false} vb?vb:ImmutableArray<VolSurfaceBumpRequest>.Empty;
+        var rawVolStress=body.VolatilityStress is {IsDefault:false} vs?vs:ImmutableArray<VolSurfaceShiftRequest>.Empty;
+        if(binary64)RequireBinary64RequestMode(body,rawVolBumps,rawVolStress);
         if(body.PriceSettings is not null&&(body.Economic is not null||body.Parametric is not null||body.Historical is not null||body.MonteCarlo is not null))
             throw new MarketDataException("risk_settings","This calculation does not accept the configured price-sensitivity contract.");
         if(historyPlan is null&&body.Parametric?.PriceSettings is {} statisticalSettings)
             body=body with{PriceSettings=statisticalSettings};
         if(body.VolatilityDynamics is not null&&(body.Parametric is not null||body.Historical is not null||body.MonteCarlo is not null||body.Economic is not null))
             throw new MarketDataException("vol_dynamics_policy",VolSurfaceBindingStore.Refusal("vol_dynamics_policy"));
+        var hasFxBumps=body.FxBumps is {IsDefaultOrEmpty:false};
+        if((body.ReportingFx is not null||body.FxValuation is not null||hasFxBumps)&&
+            (body.Joint is not null||body.Parametric is not null||body.Historical is not null||body.MonteCarlo is not null||body.Economic is not null))
+            throw new MarketDataException("fx_risk_mode_unsupported","Reporting-currency FX translation, FX valuation and FX sensitivity bumps are supported on standard sensitivity risk reports only, not joint, parametric, historical, Monte Carlo or economic reports.");
         if(body.Economic is {} economic)
             return await PrepareEconomic(connection,data,frame,body,economic,ct,supplemental,retained,historyPlan,historyEvidence);
         foreach(var policyHistory in new[]{body.Parametric?.History,body.Historical?.History,body.MonteCarlo?.History})
             if(policyHistory is not null)RiskPricingPolicies.RequireScopePolicy(policyHistory.Scope,policyHistory.PricingPolicy);
         var detail=body.Detail switch{null or "holdings"=>RiskDetail.Holdings,"books"=>RiskDetail.Books,
             _=>throw new MarketDataException("risk_detail","Choose holdings or books for the result detail.")};
-        var rawVolBumps=body.VolatilityBumps is {IsDefault:false} vb?vb:ImmutableArray<VolSurfaceBumpRequest>.Empty;
-        var rawVolStress=body.VolatilityStress is {IsDefault:false} vs?vs:ImmutableArray<VolSurfaceShiftRequest>.Empty;
         if(body.MonteCarlo is {} simulationRequest)ValidateMonteCarlo(body,simulationRequest);
         if(body.Historical is {} historicalRequest)ValidateHistorical(body,historicalRequest);
         var configuredVolatility=rawVolBumps.Any(b=>b?.Settings is not null)||
@@ -668,15 +701,16 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         if(body.Parametric is {} statistical)ValidateParametric(body,statistical);
         var maxBumps=detail==RiskDetail.Books?MaxBooksBumps:MaxHoldingsBumps;
         var totalRawBumps=(body.Bumps.IsDefault?0:body.Bumps.Length)+rawVolBumps.Length;
-        if(body.Convention!=Convention||body.NumericalPolicy!=RiskEngine.ExactNumericalPolicy||body.Bumps.IsDefault||
-            (body.Joint is null?body.Parametric is null&&body.Historical is null&&body.MonteCarlo is null&&totalRawBumps==0||totalRawBumps>maxBumps
+        if(body.Bumps.IsDefault||
+            (body.Joint is null?body.Parametric is null&&body.Historical is null&&body.MonteCarlo is null&&totalRawBumps==0&&!hasFxBumps||totalRawBumps>maxBumps
                 :!body.Bumps.IsEmpty||!rawVolBumps.IsEmpty)||
             body.Bumps.Any(b=>b is null)||rawVolBumps.Any(b=>b is null))
-            throw new MarketDataException("risk_convention","Select the supported portfolio convention, exact numerical policy and bounded explicit curve-coordinate or volatility bumps.");
+            throw new MarketDataException("risk_convention","Select the supported portfolio convention, explicit numerical policy and bounded explicit curve-coordinate, volatility or FX bumps.");
         var rawStressCount=(body.Stress.IsDefault?0:body.Stress.Length)+rawVolStress.Length;
         if(rawStressCount>MaxStress||(!body.Stress.IsDefault&&body.Stress.Any(s=>s is null))||rawVolStress.Any(s=>s is null))
             throw new MarketDataException("risk_stress","Select at most sixteen explicit parent-relative curve or volatility shifts.");
-        var (portfolio,bookIds,books)=await PreparePortfolio(connection,data,frame,body.BookIds,body.PortfolioIds,body.PricingPolicy!,ct,supplemental,retained,body.TradeIds,body.VolatilityDynamics);
+        var (portfolio,bookIds,books)=await PreparePortfolio(connection,data,frame,body.BookIds,body.PortfolioIds,body.PricingPolicy!,ct,supplemental,retained,body.TradeIds,body.VolatilityDynamics,body.FxValuation);
+        if(binary64)ValidateBinary64Portfolio(portfolio,ct);
         var volatilitySettings=ImmutableArray.CreateBuilder<VolatilityRiskSettingsReceipt>();
         if(configuredVolatility)
         {
@@ -842,28 +876,20 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
             else PortfolioJointCalculation.RequireWork(portfolio,joint,detail);
         }
         PreparedReportingFx? preparedReportingFx=null;
-        if((body.ReportingFx is not null||body.FxBumps is {IsDefaultOrEmpty:false})&&
-            (body.Joint is not null||body.Parametric is not null||body.Historical is not null||body.MonteCarlo is not null||body.Economic is not null))
-            throw new MarketDataException("fx_risk_mode_unsupported","Reporting-currency FX translation and FX sensitivity bumps are supported on standard sensitivity risk reports only, not joint, parametric, historical, Monte Carlo or economic reports.");
-        if(body.FxBumps is {IsDefaultOrEmpty:false}&&body.ReportingFx is null)
-            throw new MarketDataException("fx_risk_input","Select an explicit reporting currency and FX table before requesting FX bumps.");
-        if(body.ReportingFx is {} fxSelection)
+        var preparedFxBumps=ImmutableArray<FxBumpSpecification>.Empty;
+        if(hasFxBumps&&body.ReportingFx is null&&body.FxValuation is null&&!PortfolioValuation.HasConnectedFxCurves(portfolio))
+            throw new MarketDataException("fx_risk_input","Select an explicit reporting currency FX table, FX valuation table, or a portfolio with FX-converted custom curves before requesting FX bumps.");
+        if(hasFxBumps&&body.FxBumps!.Value.Length>MaxFxBumps)
+            throw new MarketDataException("fx_bump",$"Select at most {MaxFxBumps} FX sensitivity bumps per request.");
+        var referenceMarkets=portfolio.Markets.Select(m=>m.Data).Append(data).ToImmutableArray();
+        if(hasFxBumps)
         {
-            fxSelection.Require();
-            if(fxSelection.Table is not {} tblSel)
-                throw new MarketDataException("fx_reporting_selection","Portfolio risk FX reporting requires an explicit observed FX table revision.");
-            var rawTables=await FxWorkspaceStore.ReadRawTables(connection,database.Manifest.CatalogId,portfolio.Context.ContextId!.Value,ct);
-            var rawTable=rawTables.FirstOrDefault(r=>r.Id("tableId")==tblSel.TableId&&r.GetProperty("revision").GetInt32()==tblSel.Revision);
-            if(rawTable.ValueKind==JsonValueKind.Undefined)
-                throw new MarketDataException("fx_bundle_missing","The selected FX table revision is unavailable at this knowledge cutoff.");
-            var fxTable=FxWorkspaceStore.ParseObservedTable(database.Manifest.CatalogId,rawTable);
-            if(fxTable.ReferenceRevision!=fxSelection.Currency.Revision)
-                throw new MarketDataException("fx_bundle","The selected FX table uses a different currency reference revision.");
-            var paths=tblSel.Paths.ToImmutableDictionary(
-                p=>p.Currency,
-                p=>p.Legs.Select(l=>new FxTableLeg(new(fxSelection.Currency.Revision,l.BaseCurrency),new(fxSelection.Currency.Revision,l.QuoteCurrency),l.Inverse)).ToImmutableArray());
+            var fxBumpRefRev=body.ReportingFx?.Currency.Revision
+                ??(portfolio.InstrumentFxTablePin is {} ifxPin?new ReferenceRevision(ifxPin.ReferenceCatalogId,ifxPin.ReferenceRevisionId)
+                :!portfolio.CustomCurveFxTablePins.IsEmpty?new ReferenceRevision(portfolio.CustomCurveFxTablePins[0].ReferenceCatalogId,portfolio.CustomCurveFxTablePins[0].ReferenceRevisionId)
+                :data.ReferenceRevision);
             var fxBumpsBuilder=ImmutableArray.CreateBuilder<FxBumpSpecification>();
-            foreach(var b in body.FxBumps??ImmutableArray<FxBumpRequest>.Empty)
+            foreach(var b in body.FxBumps!.Value)
             {
                 if(b is null||string.IsNullOrWhiteSpace(b.BaseCurrency)||string.IsNullOrWhiteSpace(b.QuoteCurrency)||
                     string.IsNullOrWhiteSpace(b.Size)||string.IsNullOrWhiteSpace(b.Convention))
@@ -879,12 +905,47 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
                         throw new MarketDataException("fx_bump",$"Supply FX bump valueDate as YYYY-MM-DD (got '{b.ValueDate}').");
                     valueDate=parsedVd;
                 }
-                fxBumpsBuilder.Add(new(new(fxSelection.Currency.Revision,b.BaseCurrency),new(fxSelection.Currency.Revision,b.QuoteCurrency),
-                    bumpSize,b.Convention,valueDate,b.SourceCode));
+                var baseKey=new ReferenceKey(fxBumpRefRev,b.BaseCurrency);
+                var quoteKey=new ReferenceKey(fxBumpRefRev,b.QuoteCurrency);
+                _=RequireCurrency(referenceMarkets,baseKey,"fx_bump",$"FX bump currency '{b.BaseCurrency}' does not exist in the active reference revision.");
+                _=RequireCurrency(referenceMarkets,quoteKey,"fx_bump",$"FX bump currency '{b.QuoteCurrency}' does not exist in the active reference revision.");
+                fxBumpsBuilder.Add(new(baseKey,quoteKey,bumpSize,b.Convention,valueDate,b.SourceCode));
             }
-            var fxBumps=fxBumpsBuilder.ToImmutable();
-            var ccyLabel=Currency(portfolio.Markets.Select(m=>m.Data).ToImmutableArray(),fxSelection.Currency);
-            preparedReportingFx=new(fxSelection,fxTable,paths,fxBumps,ccyLabel,DateOnly.FromDateTime(frame.At.UtcDateTime),SchedulePreview.ParseAt(portfolio.Context.KnownAt));
+            preparedFxBumps=fxBumpsBuilder.ToImmutable();
+            FxPortfolioRisk.ValidateBumps(preparedFxBumps,fxBumpRefRev);
+        }
+        if(body.ReportingFx is {} fxSelection)
+        {
+            fxSelection.Require();
+            if(fxSelection.Table is not {} tblSel)
+                throw new MarketDataException("fx_reporting_selection","Portfolio risk FX reporting requires an explicit observed FX table revision.");
+            FxObservedTable fxTable;
+            Guid tableRevisionId;
+            if(retained?.WorkerFxTables is {} workerFx)
+            {
+                if(workerFx.ReportingTable is not {} pinnedReporting||
+                    pinnedReporting.Table.TableId!=tblSel.TableId||pinnedReporting.Table.Revision!=tblSel.Revision)
+                    throw new MarketDataException("fx_bundle_missing","The selected FX table revision does not match the job's pinned reporting FX table.");
+                fxTable=pinnedReporting.Table;
+                tableRevisionId=pinnedReporting.TableRevisionId;
+            }
+            else
+            {
+                var rawTables=await FxWorkspaceStore.ReadRawTables(connection,database.Manifest.CatalogId,portfolio.Context.ContextId!.Value,ct);
+                var rawTable=rawTables.FirstOrDefault(r=>r.Id("tableId")==tblSel.TableId&&r.GetProperty("revision").GetInt32()==tblSel.Revision);
+                if(rawTable.ValueKind==JsonValueKind.Undefined)
+                    throw new MarketDataException("fx_bundle_missing","The selected FX table revision is unavailable at this knowledge cutoff.");
+                fxTable=FxWorkspaceStore.ParseObservedTable(database.Manifest.CatalogId,rawTable);
+                tableRevisionId=rawTable.Id("id");
+            }
+            if(fxTable.ReferenceRevision!=fxSelection.Currency.Revision)
+                throw new MarketDataException("fx_bundle","The selected FX table uses a different currency reference revision.");
+            var paths=tblSel.Paths.ToImmutableDictionary(
+                p=>p.Currency,
+                p=>p.Legs.Select(l=>new FxTableLeg(new(fxSelection.Currency.Revision,l.BaseCurrency),new(fxSelection.Currency.Revision,l.QuoteCurrency),l.Inverse)).ToImmutableArray());
+            var ccyLabel=RequireCurrency(referenceMarkets,fxSelection.Currency,"fx_reporting_selection",
+                $"Reporting currency '{fxSelection.Currency.Code}' does not exist in the active reference revision.");
+            preparedReportingFx=new(fxSelection,fxTable,tableRevisionId,paths,preparedFxBumps,ccyLabel,DateOnly.FromDateTime(frame.At.UtcDateTime),SchedulePreview.ParseAt(portfolio.Context.KnownAt));
         }
         var canonical=body with{
             Bumps=bumps.Select(b=>new CurveBumpRequest(b.Axis.Request,b.Size.ToString(),ConnectedRiskBump.Convention)).ToImmutableArray(),
@@ -896,7 +957,7 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
             portfolio.Markets.Select(m=>(m.Data,m.Frame)).Concat(portfolio.OptionSourceMarkets)
                 .Where(m=>m.Data.DefinitionRevision!=data.DefinitionRevision).ToImmutableArray())
             {Joint=joint,History=history,Simulation=generation,HistoricalAxes=historicalAxes,HistoricalComparisonBumps=comparisonBumps,PriceSettings=priceSettings,
-             VolatilityBumps=volBumps,VolatilityStress=volStress,VolatilitySettings=volatilitySettings.ToImmutable(),RetainedReport=retainedReport,ReportingFx=preparedReportingFx};
+             VolatilityBumps=volBumps,VolatilityStress=volStress,VolatilitySettings=volatilitySettings.ToImmutable(),RetainedReport=retainedReport,ReportingFx=preparedReportingFx,FxBumps=preparedFxBumps};
     }
 
     internal static object Calculate(Prepared prepared,CancellationToken ct)
@@ -916,18 +977,19 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         if(prepared.Request.Historical is not null)return CalculateHistorical(prepared,ct);
         if(prepared.Request.Parametric is not null)return CalculateParametric(prepared,ct);
         if(prepared.Joint is not null)return CalculateJoint(prepared,ct);
+        if(IsBinary64(prepared.Request.NumericalPolicy))return CalculateBinary64(prepared,ct);
         var trees=prepared.Portfolio.Options?.TreePrices??0;
         var run=PortfolioValuation.Calculate(prepared.Portfolio,prepared.Bumps,prepared.Stress,prepared.VolatilityBumps,prepared.VolatilityStress,prepared.Detail,ct);
         return PresentSensitivity(prepared,run,trees,ct);
     }
-    private static object? BuildReportingCurrencyRisk(Prepared prepared,PortfolioValuationResult run,Func<Guid,string> bookName,CancellationToken ct)
+    private static object? BuildReportingCurrencyRisk(Prepared prepared,PortfolioValuationResult run,Func<Guid,string> bookName,
+        Dictionary<FxShift,ImmutableDictionary<(string Measure,Guid BookId,ReferenceKey Currency),ExactMoney>> shiftedNativeTotals,CancellationToken ct)
     {
         if(prepared.ReportingFx is not {} rfx)return null;
         var markets=prepared.Portfolio.Markets.Select(m=>m.Data).ToImmutableArray();
         var fxConnectedBase=rfx.Bumps.Length>0
-            ?prepared.Portfolio.Markets.FirstOrDefault(m=>m.Connected.Scenario.Plan.Points.Values.Any(p=>p.Expression is ConnectedFxConvert))?.Connected.Scenario
+            ?prepared.Portfolio.Markets.FirstOrDefault(m=>PortfolioValuation.HasFxRepricingSensitivity(m.Connected))?.Connected.Scenario
             :null;
-        var shiftedNativeTotals=new Dictionary<FxShift,ImmutableDictionary<(string Measure,Guid BookId,ReferenceKey Currency),ExactMoney>>();
         ImmutableDictionary<(string Measure,Guid BookId,ReferenceKey Currency),ExactMoney> RepriceTotals(ConnectedScenario scenario)
         {
             var shift=scenario.FxShifts[0];
@@ -989,11 +1051,86 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
             measures=byMeasure
         };
     }
+    private static object? BuildNativeFxRisk(Prepared prepared,PortfolioValuationResult run,Func<Guid,string> bookName,
+        Func<ReferenceKey,string> cachedCurrency,
+        Dictionary<FxShift,ImmutableDictionary<(string Measure,Guid BookId,ReferenceKey Currency),ExactMoney>> shiftedNativeTotals,CancellationToken ct)
+    {
+        if(prepared.FxBumps.IsEmpty||!PortfolioValuation.HasConnectedFxCurves(prepared.Portfolio))return null;
+        ImmutableDictionary<(string Measure,Guid BookId,ReferenceKey Currency),ExactMoney> EvaluateShift(FxShift shift)
+        {
+            if(!shiftedNativeTotals.TryGetValue(shift,out var evaluated))
+                shiftedNativeTotals[shift]=evaluated=PortfolioValuation.EvaluateInFxShift(prepared.Portfolio,prepared.Stress,prepared.VolatilityStress,shift,ct);
+            return evaluated;
+        }
+        var orderedTotals=run.Totals
+            .OrderBy(t=>t.Measure,StringComparer.Ordinal)
+            .ThenBy(t=>t.BookId)
+            .ThenBy(t=>t.Value.Currency.Code,StringComparer.Ordinal)
+            .ToArray();
+        return prepared.FxBumps.Select(bump=>
+        {
+            var shiftConv=bump.Convention==FxBumpSpecification.AbsoluteConvention?FxShift.ParentAdditive:FxShift.ParentMultiplicative;
+            var upShift=new FxShift(bump.BaseCurrency,bump.QuoteCurrency,bump.Size,shiftConv){ValueDate=bump.ValueDate,SourceCode=bump.SourceCode};
+            var downShift=new FxShift(bump.BaseCurrency,bump.QuoteCurrency,-bump.Size,shiftConv){ValueDate=bump.ValueDate,SourceCode=bump.SourceCode};
+            ImmutableDictionary<(string Measure,Guid BookId,ReferenceKey Currency),ExactMoney>? upTotals=null;
+            ImmutableDictionary<(string Measure,Guid BookId,ReferenceKey Currency),ExactMoney>? downTotals=null;
+            string? unavailableReason=null;
+            try
+            {
+                upTotals=EvaluateShift(upShift);
+                downTotals=EvaluateShift(downShift);
+            }
+            catch(MarketDataException err) when(err.Code is "fx_rate_missing" or "fx_table_coverage" or "fx_path" or "scenario_fx" or "fx_factor")
+            {
+                unavailableReason=err.Message;
+            }
+            var totals=unavailableReason is not null?Array.Empty<object>():orderedTotals.Select(total=>
+            {
+                var key=(total.Measure,total.BookId,total.Value.Currency);
+                var zero=ExactMoney.Parse("0",total.Value.Currency);
+                var upVal=upTotals!.GetValueOrDefault(key,zero);
+                var downVal=downTotals!.GetValueOrDefault(key,zero);
+                var sens=FxPortfolioRisk.EvaluateSensitivity(total.Value,upVal,downVal,bump);
+                return (object)new
+                {
+                    unassessedDays=total.UnassessedDays,
+                    incomplete=total.Incomplete,
+                    measure=total.Measure,
+                    measureLabel=MeasureLabel(total.Measure),
+                    bookId=total.BookId,
+                    book=bookName(total.BookId),
+                    currency=cachedCurrency(total.Value.Currency),
+                    currencyReference=total.Value.Currency,
+                    values=new
+                    {
+                        @base=sens.Base.ToExactString(),up=sens.Up.ToExactString(),down=sens.Down.ToExactString(),
+                        upPnl=sens.UpPnl.ToExactString(),downPnl=sens.DownPnl.ToExactString(),
+                        delta=sens.Delta.ToString(),gamma=sens.Gamma.ToString(),
+                        display=new{@base=Displayed(sens.Base),up=Displayed(sens.Up),down=Displayed(sens.Down),
+                            upPnl=Displayed(sens.UpPnl),downPnl=Displayed(sens.DownPnl),delta=sens.Delta.ToString(),gamma=sens.Gamma.ToString()}
+                    }
+                };
+            }).ToArray();
+            return new
+            {
+                baseCurrency=bump.BaseCurrency.Code,
+                quoteCurrency=bump.QuoteCurrency.Code,
+                pair=$"{cachedCurrency(bump.BaseCurrency)}/{cachedCurrency(bump.QuoteCurrency)}",
+                bump=bump.Size.ToString(),
+                convention=bump.Convention,
+                valueDate=bump.ValueDate?.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),
+                sourceCode=bump.SourceCode,
+                unavailableReason,
+                totals
+            };
+        }).ToArray();
+    }
     private static object PresentSensitivity(Prepared prepared,PortfolioValuationResult run,int trees,CancellationToken ct=default)
     {
         var optionWork=prepared.Portfolio.OptionWork is {} work?work with{ScenarioTreePrices=prepared.Portfolio.Options!.TreePrices-trees}:null;
         var dynamics=ResultVolatilityDynamics(prepared.Request,prepared.Portfolio);
         var markets=prepared.Portfolio.Markets.Select(m=>m.Data).ToImmutableArray();
+        var currencyMarkets=prepared.Portfolio.OpeningScope is {} open?markets.Add(open.Data):markets;
         var positions=run.Positions.ToDictionary(p=>(p.Owner,p.BindingId));
         var bookNames=prepared.Books.ToDictionary(b=>b.Id("id"),b=>b.Text("name"));
         var axesById=run.Factors.ToDictionary(f=>f.Axis.Id,f=>f.Axis);
@@ -1005,8 +1142,9 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         var contractsByKey=prepared.Bumps.IsEmpty?new Dictionary<ContractKey,MarketContract>():markets.SelectMany(m=>m.Contracts).ToDictionary(c=>c.Key);
         var currencyCache=new Dictionary<ReferenceKey,string>();
         var unitCache=new Dictionary<PriceUnit,string>();
+        var shiftedNativeTotals=new Dictionary<FxShift,ImmutableDictionary<(string Measure,Guid BookId,ReferenceKey Currency),ExactMoney>>();
         string Book(Guid id)=>bookNames[id];
-        string CachedCurrency(ReferenceKey key)=>currencyCache.TryGetValue(key,out var code)?code:currencyCache[key]=Currency(markets,key);
+        string CachedCurrency(ReferenceKey key)=>currencyCache.TryGetValue(key,out var code)?code:currencyCache[key]=Currency(currencyMarkets,key);
         string CachedUnit(PriceUnit unit)=>unitCache.TryGetValue(unit,out var label)?label:unitCache[unit]=Unit(markets,unit);
         object Amounts(ExactDealRiskValues value,Func<ExactMoney,string> format)=>new{
             @base=format(value.Base),up=format(value.Up),down=format(value.Down),upPnl=format(value.UpPnl),downPnl=format(value.DownPnl),
@@ -1063,7 +1201,8 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
                     s.Observation.Series,s.Observation.Source,role=s.Observation.Role.ToString(),state=s.Observation.State.ToString(),
                     s.Observation.ObservedAt,value=s.Observation.Value.ToString()})}),positions=run.Positions,discountInputs=DiscountEvidenceProjection.Create(run.DiscountInputs,"risk_discount_evidence"),instantDiscountInputs=DiscountEvidenceProjection.CreateInstant(run.InstantDiscountInputs,"risk_discount_evidence"),connectedMarkets=prepared.Portfolio.ConnectedMarkets},
             modelContracts=run.ModelContracts.Select(c=>new{c.Id,c.ModelVersion,c.Dependencies,c.Quantity,c.Currency,c.ScheduleIdentity,c.SettlementProjections}),
-            reportingCurrencyRisk=BuildReportingCurrencyRisk(prepared,run,Book,ct),
+            reportingCurrencyRisk=BuildReportingCurrencyRisk(prepared,run,Book,shiftedNativeTotals,ct),
+            fxRisk=BuildNativeFxRisk(prepared,run,Book,CachedCurrency,shiftedNativeTotals,ct),
             factors=prepared.Bumps.Select(b=>new{
                 factor=Factor(axesById[b.Axis.Id],contractsByKey,CachedUnit),
                 bump=b.Size.ToString(),bumpConvention=ConnectedRiskBump.Convention,
@@ -1161,13 +1300,26 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         CrudePositions.Measure=>"Crude contractual PV",LngPositions.Measure=>"LNG contractual PV",FuturesOptionPositions.Measure=>FuturesOptionPositions.MeasureLabel,
         OperatingPositions.Measure=>"Supplied operating-right PV",
         RecPositions.Measure=>"Certificate contractual PV",HeatRateCallPositions.Measure=>HeatRateCallPositions.MeasureLabel,GasStoragePositions.Measure=>GasStoragePositions.MeasureLabel,
+        IsoFtrPositions.Measure=>IsoFtrPositions.MeasureLabel,
         GasPositions.Measure=>"Gas contractual PV",GasPositions.LifecycleMeasure=>"Gas "+GasPositions.LifecycleLabel.ToLowerInvariant(),
         GasParkLoanTicket.Measure=>"Remaining scheduled plan PV",GasOwnedPortfolio.Measure=>"Independent gas holdings and cash PV",
         GasParkCustodyTicket.Measure=>GasParkCustodyTicketStore.MeasureLabel,
         GasTransportFinancialTicket.Measure=>GasTransportFinancialTicketStore.MeasureLabel,
         GasOwnedPortfolio.ProfileMeasure=>"Independent gas holdings and saved principal cash PV",
+        FxTradePositions.ForwardMeasure=>"FX forward PV",
+        FxTradePositions.SwapMeasure=>"FX swap PV",
         _=>throw new MarketDataException("valuation_measure","The report requires an explicit valuation measure label.")};
     private static string Currency(ImmutableArray<PreviewData> markets,ReferenceKey key)=>Reference(markets,"currencies",key).Text("display_code");
+    private static string RequireCurrency(ImmutableArray<PreviewData> markets,ReferenceKey key,string code,string message)
+    {
+        var market=markets.FirstOrDefault(m=>m.ReferenceRevision==key.Revision);
+        if(market is null||!market.References.TryGetValue("currencies",out var rows))
+            throw new MarketDataException(code,message);
+        var row=rows.SingleOrDefault(r=>r.Text("code")==key.Code);
+        if(row.ValueKind==JsonValueKind.Undefined)
+            throw new MarketDataException(code,message);
+        return row.Text("display_code");
+    }
     private static JsonElement Reference(ImmutableArray<PreviewData> markets,string table,ReferenceKey key)=>
         markets.First(m=>m.ReferenceRevision==key.Revision).References[table].Single(r=>r.Text("code")==key.Code);
     private static string Unit(ImmutableArray<PreviewData> markets,PriceUnit unit)

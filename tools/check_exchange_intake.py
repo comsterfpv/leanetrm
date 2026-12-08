@@ -17,11 +17,13 @@ Verifies:
 - Live Risk -> Margin analytics (/api/margin/catalog & /api/margin/evaluate) across NativeScenarioScan,
   LocalSpanRiskArray, and BcbsIoscoSchedule with independent exact arithmetic, RBAC, and D375 cutoff isolation (D532).
 """
-from decimal import Decimal, ROUND_HALF_EVEN
+from datetime import UTC, date, datetime, timedelta
+from decimal import ROUND_HALF_EVEN, Decimal
 import hashlib
 import json
 import time
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 from preview_client import PreviewClient, initial_frame
 
 
@@ -382,10 +384,10 @@ def run_checks(url, query, manifest):
         INSERT INTO market_data.exchange_settlement_revisions(
             catalog_id,id,batch_id,provider_code,exchange_code,product_code,contract_code,maturity_period,
             instrument_kind,option_right,strike_price,business_date,observed_at,role,publication_state,
-            revision_number,price,currency_code,quote_unit_code,volume,open_interest,document_sha256,fact_hash,publication_order)
+            revision_number,price,currency_code,quote_unit_code,quote_multiplier,volume,open_interest,document_sha256,fact_hash,publication_order)
         SELECT catalog_id,'{bad_rev2_id}'::uuid,batch_id,provider_code,exchange_code,product_code,contract_code,maturity_period,
             instrument_kind,option_right,strike_price,business_date,observed_at,role,publication_state,
-            2,71.405,currency_code,quote_unit_code,volume,open_interest,document_sha256,sha256('bad-inc'::bytea),publication_order
+            2,71.405,currency_code,quote_unit_code,quote_multiplier,volume,open_interest,document_sha256,sha256('bad-inc'::bytea),publication_order
         FROM market_data.exchange_settlement_revisions WHERE id='{ex_cl_row['id']}';
     """)
     inc_err = ex.call('exchange-intake/settlements/promote', {
@@ -810,6 +812,7 @@ def run_checks(url, query, manifest):
                     "price": "3.310",
                     "currencyCode": "USD",
                     "quoteUnitCode": "MMBtu",
+                    "quoteMultiplier": "1",
                     "volume": "900",
                     "openInterest": "14000",
                 }
@@ -961,6 +964,7 @@ def run_checks(url, query, manifest):
                     "price": "3.310",
                     "currencyCode": "USD",
                     "quoteUnitCode": "MMBtu",
+                    "quoteMultiplier": "1",
                 }
             ]
         }
@@ -1058,6 +1062,7 @@ def run_checks(url, query, manifest):
                     "executionPrice": "74.50",
                     "currencyCode": "EUR",
                     "priceUnitCode": "MWh",
+                    "quoteMultiplier": "1",
                     "accountCode": "ACCT-EU-01",
                     "clearingFirmCode": "FCM-09",
                     "status": "New",
@@ -1703,5 +1708,274 @@ def run_checks(url, query, manifest):
         )
     print(
         "PASS D532 live InternalBooks clearing reconciliation: Book A live futures & native RiskEngine IM match clearing statement with RBAC split (trader positions-only vs risk scenario scan)",
+        flush=True,
+    )
+
+    # 18. D564 Canadian & European regional settlement intake (AECO, UK NBP 0.01, Dutch TTF, EEX) & DST regional power interval import
+    for r_venue, expected_rows in (
+        ("NGX_SYNTH", 1),
+        ("ICE_EU_SYNTH", 2),
+        ("EEX_SYNTH", 1),
+    ):
+        r_res = editor.call(
+            "exchange-intake/synthetic/settlements",
+            {
+                "requestId": str(uuid4()),
+                "snapshotId": snap_id,
+                "venue": r_venue,
+                "businessDate": intake_date,
+                "role": "DailySettlement",
+                "revisionNumber": 1,
+            },
+        )
+        assert r_res["insertedCount"] == expected_rows, (r_venue, r_res)
+
+    reg_state = editor.call(f"exchange-intake?snapshotId={snap_id}")
+    nbp_staged = next(
+        s for s in reg_state["settlements"] if s["productCode"] == "SYN_NBP"
+    )
+    assert (
+        nbp_staged["currencyCode"] == "GBP"
+        and nbp_staged["quoteUnitCode"] == "therm_ec"
+        and nbp_staged["quoteMultiplier"] == "0.01"
+        and nbp_staged["priceUnitLabel"] == "0.01 GBP / therm_ec"
+    ), nbp_staged
+    aeco_staged = next(
+        s for s in reg_state["settlements"] if s["productCode"] == "SYN_AECO"
+    )
+    assert (
+        aeco_staged["currencyCode"] == "CAD"
+        and aeco_staged["quoteUnitCode"] == "GJ"
+        and aeco_staged["quoteMultiplier"] == "1"
+        and aeco_staged["priceUnitLabel"] == "CAD / GJ"
+    ), aeco_staged
+
+    # Retained CSV regional settlement upload (AECO + UK NBP GBp + TTF + EEX) + D238 dedup + refusals
+    csv_payload = "\n".join(
+        [
+            "exchange_code,product_code,contract_code,maturity_period,instrument_kind,business_date,role,publication_state,revision_number,price,currency_code,quote_unit_code,quote_multiplier,volume,open_interest",
+            f"NGX_SYNTH,SYN_AECO,SYN_AECO_CSV_202102,2021-02,Future,{intake_date},DailySettlement,Final,1,2.92,CAD,GJ,1,1500,19000",
+            f"ICE_EU_SYNTH,SYN_NBP,SYN_NBP_CSV_202102,2021-02,Future,{intake_date},DailySettlement,Final,1,84.25,GBp,therm_ec,0.01,2900,41000",
+            f"ICE_EU_SYNTH,SYN_TTF,SYN_TTF_CSV_202102,2021-02,Future,{intake_date},DailySettlement,Final,1,35.40,EUR,MWh,1,4700,82000",
+            f"EEX_SYNTH,SYN_DE_BASE,SYN_DE_BASE_CSV_202102,2021-02,Future,{intake_date},DailySettlement,Final,1,79.10,EUR,MWh,1,2100,37000",
+        ]
+    )
+    csv_imp = editor.call(
+        "exchange-intake/import/settlements",
+        {
+            "requestId": str(uuid4()),
+            "providerCode": "REGIONAL_CSV",
+            "fileName": "regional-20201118.csv",
+            "rawPayload": csv_payload,
+            "format": "csv",
+        },
+    )
+    assert csv_imp["insertedCount"] == 4 and csv_imp["duplicateCount"] == 0, csv_imp
+    csv_dup = editor.call(
+        "exchange-intake/import/settlements",
+        {
+            "requestId": str(uuid4()),
+            "providerCode": "REGIONAL_CSV",
+            "fileName": "regional-20201118.csv",
+            "rawPayload": csv_payload,
+            "format": "csv",
+        },
+    )
+    assert csv_dup["insertedCount"] == 0 and csv_dup["duplicateCount"] == 4, csv_dup
+
+    # Bare "therm" and contradictory GBp+1 refused (422)
+    for bad_csv in (
+        f"exchange_code,product_code,contract_code,maturity_period,instrument_kind,business_date,role,publication_state,revision_number,price,currency_code,quote_unit_code,quote_multiplier\nICE_EU,SYN_NBP,SYN_NBP_BAD,2021-02,Future,{intake_date},DailySettlement,Final,1,84.25,GBP,therm,0.01",
+        f"exchange_code,product_code,contract_code,maturity_period,instrument_kind,business_date,role,publication_state,revision_number,price,currency_code,quote_unit_code,quote_multiplier\nICE_EU,SYN_NBP,SYN_NBP_BAD,2021-02,Future,{intake_date},DailySettlement,Final,1,84.25,GBp,therm_ec,1",
+    ):
+        assert (
+            editor.call(
+                "exchange-intake/import/settlements",
+                {
+                    "requestId": str(uuid4()),
+                    "providerCode": "REGIONAL_CSV",
+                    "fileName": "bad-regional.csv",
+                    "rawPayload": bad_csv,
+                    "format": "csv",
+                },
+                expected=422,
+            )["code"]
+            == "connector_response"
+        )
+
+    # Regional power interval import (POST /api/interval-series/import/regional-power) across 23h/24h/25h DST (60m CSV & 15m JSON)
+    tz_eastern = ZoneInfo("America/New_York")
+
+    def _dst_rows(days: list[date], minutes: int) -> list[dict[str, str]]:
+        out: list[dict[str, str]] = []
+        step = timedelta(minutes=minutes)
+        for d in days:
+            start_utc = datetime(
+                d.year, d.month, d.day, 0, 0, tzinfo=tz_eastern
+            ).astimezone(UTC)
+            nd = d + timedelta(days=1)
+            end_utc = datetime(
+                nd.year, nd.month, nd.day, 0, 0, tzinfo=tz_eastern
+            ).astimezone(UTC)
+            cur = start_utc
+            while cur < end_utc:
+                local = cur.astimezone(tz_eastern)
+                px = (
+                    "100" if (d == date(2021, 3, 15) and 8 <= local.hour < 20) else "40"
+                )
+                out.append(
+                    {
+                        "venue_code": "REGIONAL_PWR",
+                        "bidding_zone": "SYNTH_ZONE_A",
+                        "delivery_date": d.isoformat(),
+                        "starts_at_utc": cur.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                        "ends_at_utc": (cur + step).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                        "price": px,
+                        "currency_code": "USD",
+                        "price_unit_code": "MWh",
+                        "quote_multiplier": "1",
+                    }
+                )
+                cur += step
+        return out
+
+    dst_days = [
+        date(2021, 3, 14),
+        date(2021, 3, 15),
+        date(2021, 11, 7),
+    ]  # 23h Sun, 24h Mon, 25h Sun
+    series_60 = editor.call(
+        "interval-series/define",
+        {
+            "requestId": str(uuid4()),
+            "code": "regional_power_60m_dst",
+            "name": "Synthetic regional power 60m DST",
+            "kind": "additive_price_shape",
+            "specification": "test_power_outright",
+            "clock": "synthetic_eastern",
+            "intervalMinutes": 60,
+        },
+    )["seriesId"]
+    rows_60 = _dst_rows(dst_days, 60)
+    assert len(rows_60) == 23 + 24 + 25, len(rows_60)
+    cols = [
+        "venue_code",
+        "bidding_zone",
+        "delivery_date",
+        "starts_at_utc",
+        "ends_at_utc",
+        "price",
+        "currency_code",
+        "price_unit_code",
+        "quote_multiplier",
+    ]
+    csv_60 = "\n".join(
+        [",".join(cols)] + [",".join(r[c] for c in cols) for r in rows_60]
+    )
+
+    # RBAC: viewer, trader, risk refused (403)
+    for denied_client in (viewer, trader, risk):
+        denied_client.call(
+            "interval-series/import/regional-power",
+            {
+                "requestId": str(uuid4()),
+                "seriesId": series_60,
+                "expectedRevision": 0,
+                "reason": "Unauthorized import",
+                "format": "csv",
+                "content": csv_60,
+            },
+            expected=403,
+        )
+
+    # Incomplete 25h fall-back day refused (422 regional_power_dst_incomplete)
+    incomplete_csv_60 = "\n".join(csv_60.splitlines()[:-1])
+    assert (
+        editor.call(
+            "interval-series/import/regional-power",
+            {
+                "requestId": str(uuid4()),
+                "seriesId": series_60,
+                "expectedRevision": 0,
+                "reason": "Incomplete fall-back day",
+                "format": "csv",
+                "content": incomplete_csv_60,
+            },
+            expected=422,
+        )["code"]
+        == "regional_power_dst_incomplete"
+    )
+
+    # Valid 60m CSV import persists revision 1 and computes exact 23h/24h/25h Baseload & Peakload summaries
+    req_pwr_60 = str(uuid4())
+    imp_60_body = {
+        "requestId": req_pwr_60,
+        "seriesId": series_60,
+        "expectedRevision": 0,
+        "reason": "Synthetic 60m 23h/24h/25h DST import",
+        "format": "csv",
+        "content": csv_60,
+    }
+    imp_60 = editor.call("interval-series/import/regional-power", imp_60_body)
+    assert imp_60["receipt"]["revision"] == 1 and len(imp_60["daySummaries"]) == 3, (
+        imp_60
+    )
+    assert (
+        imp_60["daySummaries"][0]["operatingHours"] == 23
+        and imp_60["daySummaries"][0]["dayKind"] == "dst_spring_forward_23h"
+        and imp_60["daySummaries"][0]["peakloadPrice"] is None
+    ), imp_60["daySummaries"][0]
+    assert (
+        imp_60["daySummaries"][1]["operatingHours"] == 24
+        and imp_60["daySummaries"][1]["baseloadPrice"] == "70"
+        and imp_60["daySummaries"][1]["peakloadPrice"] == "100"
+        and imp_60["daySummaries"][1]["peakloadIntervalCount"] == 12
+    ), imp_60["daySummaries"][1]
+    assert (
+        imp_60["daySummaries"][2]["operatingHours"] == 25
+        and imp_60["daySummaries"][2]["dayKind"] == "dst_fall_back_25h"
+    ), imp_60["daySummaries"][2]
+    # D238 exact requestId replay
+    imp_60_replay = editor.call("interval-series/import/regional-power", imp_60_body)
+    assert (
+        imp_60_replay["receipt"]["revision"] == 1
+        and imp_60_replay["documentSha256"] == imp_60["documentSha256"]
+    ), imp_60_replay
+
+    # Valid 15m JSON import persists 92 + 96 + 100 = 288 intervals with exact Peakload=100 (48 intervals)
+    series_15 = editor.call(
+        "interval-series/define",
+        {
+            "requestId": str(uuid4()),
+            "code": "regional_power_15m_dst",
+            "name": "Synthetic regional power 15m DST",
+            "kind": "additive_price_shape",
+            "specification": "test_power_outright",
+            "clock": "synthetic_eastern",
+            "intervalMinutes": 15,
+        },
+    )["seriesId"]
+    rows_15 = _dst_rows(dst_days, 15)
+    assert len(rows_15) == 92 + 96 + 100, len(rows_15)
+    imp_15 = editor.call(
+        "interval-series/import/regional-power",
+        {
+            "requestId": str(uuid4()),
+            "seriesId": series_15,
+            "expectedRevision": 0,
+            "reason": "Synthetic 15m 23h/24h/25h DST import",
+            "format": "json",
+            "content": json.dumps({"intervals": rows_15}),
+        },
+    )
+    assert (
+        imp_15["receipt"]["revision"] == 1
+        and imp_15["daySummaries"][1]["intervalCount"] == 96
+        and imp_15["daySummaries"][1]["peakloadIntervalCount"] == 48
+        and imp_15["daySummaries"][1]["baseloadPrice"] == "70"
+        and imp_15["daySummaries"][1]["peakloadPrice"] == "100"
+    ), imp_15
+    print(
+        "PASS D564 regional market intake: AECO/UK NBP (0.01 GBP/therm_ec)/Dutch TTF/EEX synthetic & CSV intake, bare-therm/GBp+1 refusals, and 60m/15m 23h/24h/25h DST regional power interval import",
         flush=True,
     )

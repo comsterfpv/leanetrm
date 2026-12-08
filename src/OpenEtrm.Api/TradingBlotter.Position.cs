@@ -79,6 +79,16 @@ public sealed partial class TradingBlotter
     var gasStorageRows=new List<JsonObject>();await foreach(var unit in gasStorage.Units(ct))gasStorageRows.AddRange(unit);
     rows=[..gasStorageRows];
     break;
+   case IsoFtrPositions.Type:
+    var isoFtr=await IsoFtrBlotter.Run(connection,database,frame,[],[],ct,selected);
+    var isoFtrRows=new List<JsonObject>();await foreach(var unit in isoFtr.Units(ct))isoFtrRows.AddRange(unit);
+    rows=[..isoFtrRows];
+    break;
+   case FxTradePositions.ForwardType or FxTradePositions.SwapType:
+    var fx=await FxTradeBlotter.Run(connection,database,data,frame,[],[],null,ct,selected);
+    var fxRows=new List<JsonObject>();await foreach(var unit in fx.Units(ct))fxRows.AddRange(unit);
+    rows=[..fxRows];
+    break;
    default:throw TradePositionSelection.Unavailable();
   }
   var matching=rows.Where(r=>Guid.Parse(r["tradeId"]!.GetValue<string>())==selected.TradeId&&

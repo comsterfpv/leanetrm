@@ -1,5 +1,5 @@
 import type {Target,TargetContext} from './assistant-events.js';
-import type {PageReport,PageFocus} from './assistant-pages.js';
+import {validCompositeReport,type PageReport,type PageFocus} from './assistant-pages.js';
 
 // The unsaved ticket fields a plan may fill: a futures ticket's, a swap ticket's and a futures option ticket's.
 const fillFields=['ticket.lots','ticket.executionPrice','ticket.memo','swap.quantity','swap.fixedPrice','swap.memo','swap.structure','swap.fixedDirection','swap.priceMode',
@@ -19,7 +19,7 @@ const plain=(v:unknown,max=200)=>typeof v==='string'&&v.length<=max&&!/[\u0000-\
 export function readWalkthrough(value:unknown,readTarget:(v:unknown)=>Target):Walkthrough{
   const fail=()=>{throw Error('The assistant sent an unreadable presentation plan.');};
   if(!exact(value,['ordinal','agentLabel','plan']))return fail();const v=value as Record<string,any>,p=v.plan;
-  if(!Number.isSafeInteger(v.ordinal)||v.ordinal<1||!plain(v.agentLabel)||!exact(p,['pageReport','context','steps'])||!object(p.pageReport)||!plain(p.pageReport.page,64)
+  if(!Number.isSafeInteger(v.ordinal)||v.ordinal<1||!plain(v.agentLabel)||!exact(p,['pageReport','context','steps'])||!validCompositeReport(p.pageReport)
     ||!Array.isArray(p.steps)||p.steps.length<1||p.steps.length>12)return fail();
   // Reuse the navigation context parser. No page code, URL, selector or markup is accepted.
   readTarget({page:'blotter',selection:null,context:p.context,kind:'page',label:'Page'});

@@ -7,12 +7,14 @@ question retains a structured page report, and native readers supply business
 facts under its explicit context.
 
 Current extension: [workspace operations and page guidance](assistant-workspace.md)
-(runtime `turns_v23`). Deploy the complete ordered migration sequence with
-matching API/browser assets. Lifecycle actions, explicit financial-context
-acquisition, installation-owned guidance and opt-in personal history search
-extend the earlier `turns_v20` baseline. This supersedes the unsupported-page
-inventory and D260's direct curve-save exception. Business commands require the
-human's separate authorization; configurable page prompts are pinned to questions.
+(runtime `turns_v24`, migration 0528, D562). Deploy the complete ordered
+migration sequence with matching API/worker/browser assets. Lifecycle actions,
+explicit financial-context acquisition, installation-owned application/panel/tool
+guidance, canonical composite page reports, per-panel `PageSettings` (D549) and
+opt-in personal history search extend the earlier `turns_v20` baseline. This
+supersedes the unsupported-page inventory and D260's direct curve-save
+exception. Business commands require the human's separate authorization;
+configurable panel prompts are pinned to questions.
 The phase record below remains the provider/grant/runtime foundation.
 The [page digest, selection and walkthrough extension](assistant-walkthroughs.md)
 adds migrations 0194–0195;
@@ -931,37 +933,53 @@ The tool set is fixed; each tool is switched on per agent version.
 - Text from reads, providers and tool results is untrusted and cannot change the
   agent's tools, authority, provider, context or targets.
 
-- **Assistant settings (D549).** Administration → AI → Prompts also holds the
-  installation's assistant settings, for all pages and for each page: whether the
-  assistant opens the page, whether it reads and previews there, whether it prepares
-  proposals there, and a choice for each agent tool and each operation the page owns.
-  Each choice is allow, deny or absent. An absent choice inherits: a page's own choice
-  first, then All pages, and with neither the assistant may. Settings only narrow: the
-  agent version's switched-on tools, the person's permissions, the operation catalog and
-  the person's approval of every proposal still apply. An operation follows the page that
-  owns it wherever it is shown; a tool choice applies on the page the question was asked
-  from. Every scope's version current at ask is pinned to the turn; a later save reaches
-  only later questions. A denied page, operation or tool is refused with
-  `page_setting_denied`, or is not offered. Saving settings needs
-  `ManageAssistantPrompts`; the assistant reads them but never proposes a change to
-  them. Nothing is seeded: an installation with no settings behaves as before.
+- **Assistant settings (D549, D562).** Administration → AI → Prompts also holds the
+  installation's assistant settings, for all pages and for each registered panel:
+  whether the assistant opens the panel, whether it reads and previews there,
+  whether it prepares proposals there, and a choice for each agent tool and each
+  operation the panel owns. Each choice is allow, deny or absent. An absent choice
+  inherits: a panel's own choice first, then All pages, and with neither the
+  assistant may. Settings only narrow: the agent version's switched-on tools, the
+  person's permissions, the operation catalog and the person's approval of every
+  proposal still apply. An operation follows the panel that owns it wherever it is
+  shown; on multi-panel composite turns (`turns_v24`), mounted-only tools
+  (`read_current_page`, `read_page_digest`) are offered only when at least one
+  open mounted panel allows them, turn-global `search_chat_history` requires every
+  mounted panel to allow it, and every tool rechecks `Opens` and `Offers` against
+  the exact target panel or operation scope at execution. Every scope's version
+  current at ask is pinned to the turn; a later save reaches only later questions.
+  A denied panel, operation or tool is refused with `page_setting_denied`, or is
+  not offered. Panels closed via `page: "deny"` are also excluded from prompt
+  pinning, the 18,000-character combined panel-prompt budget, and provider
+  requests. Saving settings needs `ManageAssistantPrompts`; the assistant reads
+  them but never proposes a change to them. Nothing is seeded: an installation
+  with no settings behaves as before.
 
 ### 7.6 Prompt and conversation memory
 
-- Administration → AI → Prompts configures application, page and tool guidance for the
-  installation. The system prompt contains only the admitted application guidance,
-  agent-version instructions and page guidance, in that order. Each enabled tool's
-  description comes only from its admitted tool guidance. Formal schemas and enforced
-  business constraints remain application contracts.
+- Administration → AI → Prompts configures application, panel (`assistant.prompt_panel_scopes`,
+  D562) and tool guidance for the installation. Dynamic perspectives/skins are
+  never prompt scopes. The system prompt contains only the admitted application
+  guidance, agent-version instructions and open mounted panel guidance (ordered
+  focused-panel-first then mount order, deduplicated by panel kind, with closed
+  `page: "deny"` panels omitted), in that order. Combined open mounted panel
+  guidance is bounded at 18,000 characters at admission; exceeding that bound
+  refuses atomically with `panel_prompt_budget_exceeded` (HTTP 409) instead of
+  silently truncating governance text. Each enabled tool's description comes only
+  from its admitted tool guidance. Formal schemas and enforced business
+  constraints remain application contracts.
 - No production prompt text or default guidance is bundled or seeded. Optional
   guidance absent at admission is omitted, including when an administrator adds it
-  later. Exact immutable versions and absence are pinned per turn. Administrators can
-  inspect and revise every scope; installations supply and privately retain their own
-  text. Existing saved guidance is preserved by upgrades.
+  later. Exact immutable versions and explicit absence are pinned per turn in
+  `assistant.turn_instruction_pins`. Administrators can inspect and revise every
+  scope; installations supply and privately retain their own text. Existing saved
+  guidance and historical prompt pins are preserved by upgrades.
 - There is no automatic page read, digest, operation discovery or market-data read.
-  Model tool requests are driven by the question and configured instructions. A page
-  report contains selection identity for an explicitly requested read; it is not a
-  copy of the DOM or visible table data and is not appended to the initial prompt.
+  Model tool requests are driven by the question and configured instructions. A
+  composite page report (`{"panels":[...],"focusedPanelId":"..."}`, 1–6 panels,
+  ≤ 12,288 bytes in PostgreSQL `jsonb::text` form) contains selection identity
+  for explicitly requested reads; it is not a copy of the DOM or visible table
+  data and is not appended to the initial prompt.
 - A follow-up sends each earlier turn's question and stored answer as text, labeled as
   earlier, with its pinned context and terminal state; incomplete answers are marked
   and a turn without answer text sends question and outcome. Earlier tool reads and

@@ -8,6 +8,7 @@ import {setupSettlementDocuments} from './settlement-documents.js';
 import {setupExchangeIntake} from './exchange-intake.js';
 import {setupIsoAuctions,setupIsoMarkets} from './iso-markets-view.js';
 import {setupFxWorkspace} from './fx-workspace.js';
+import {setupFxTradeTicket} from './fx-trade-view.js';
 import {setupMarginWorkbench} from './margin-workbench.js';
 import {recContext} from './rec-inventory-model.js';
 import {setupStructuredPower} from './structured-power-view.js';
@@ -46,6 +47,7 @@ import {setupTransportTicket} from './transport-trade-view.js';
 import {optionConvention,setupOptionTicket} from './futures-option-view.js';
 import {setupHeatRateCallTicket} from './heat-rate-call-ticket.js';
 import {setupGasStorageTicket} from './gas-storage-ticket.js';
+import {setupFtrObligationTicket} from './ftr-obligation-view.js';
 import {setupVolSurfaces} from './vol-surface-view.js';
 import {setupOptions} from './options-view.js';
 import {refreshContextPanels} from './context-view.js';
@@ -113,7 +115,7 @@ import {setupSchedulingRoadmap} from './scheduling-roadmap.js';
 import {setupPerspectives} from './perspectives-view.js';
 import {pagePresentationTarget} from './assistant-walkthroughs.js';
 import {setupAssistant} from './assistant-panel.js';
-import {pageReport,webPage,facilityReportSection,type TradeShown,type PageState,type PageContext,type Place,type PhysicalDesk} from './assistant-pages.js';
+import {pageReport,focusedPanel,webPage,facilityReportSection,type TradeShown,type PageState,type PageContext,type Place,type PhysicalDesk} from './assistant-pages.js';
 import {readPages,type Target,type TargetContext} from './assistant-events.js';
 import {readCurveShapes,curvesPerRead} from './curve-shapes.js';
 import {batchReads} from './batch-reads.js';
@@ -1721,6 +1723,7 @@ const facilityActivity={
  },'page'),
 };
 const storageTicket=setupGasStorageTicket({api,facilityActivity,source:()=>({snapshotId:frame().id}),historical:()=>contextDirty||!!historicalContext(),actor:()=>administrationScope+':'+currentProfile,onBooked:ticketBooked});
+const ftrTicket=setupFtrObligationTicket({api,source:()=>({snapshotId:frame().id}),historical:()=>contextDirty||!!historicalContext(),actor:()=>administrationScope+':'+currentProfile,zone:()=>prefs.timeZone,onBooked:ticketBooked});
 const tollTicket=setupHeatRateCallTicket({api,facilityActivity,source:()=>({snapshotId:frame().id}),historical:()=>contextDirty||!!historicalContext(),actor:()=>administrationScope+':'+currentProfile,onBooked:ticketBooked});
 const optionTicket=setupOptionTicket({api,source:()=>({snapshotId:frame().id}),historical:()=>contextDirty||!!historicalContext(),actor:()=>administrationScope+':'+currentProfile,instant,zone:()=>prefs.timeZone,onBooked:ticketBooked,surface:openVolSurface,unsavedChanged:()=>syncUnloadQuestion()});
 const ppa=setupPpa({api,act,busy:()=>busy,zone:()=>prefs.timeZone,actor:()=>administrationScope+':'+currentProfile,can,historical:()=>contextDirty||!!historicalContext(),onBooked:ppaBooked});
@@ -1780,9 +1783,14 @@ $('physical-power-page').addEventListener('input',()=>syncUnloadQuestion());$('p
 const unitConverter=setupUnitConverter({api,act,busy:()=>busy});
 // The knowledge the Blotter is read at: working data at current knowledge, the selected historical view, or live corrections.
 const knowledgeView=()=>navigation?.live?'live' as const:historicalContext()?'historical' as const:'working' as const;
+const fxHost=document.createElement('div');fxHost.id='fx-trade-ticket';fxHost.hidden=true;document.body.append(fxHost);
+const fxTradeTicket=setupFxTradeTicket(fxHost,{api,act,busy:()=>busy,identity:()=>administrationScope+':'+exampleId+':'+currentProfile,zone:()=>prefs.timeZone,changed:()=>syncUnloadQuestion(),booked:ticketBooked,
+ context:()=>{if(contextDirty)throw Error('Apply the changed header context before reading FX trade choices.');const retained=historicalContext();return {snapshotId:frame().id,convention:'fx_trade_v1',knowledgeMode:retained?'retained':'current',...(retained?retainedKnowledge(retained):{})};}});
 const recForward=recInventory.forward!;
 const tickets=productTickets({
+ fx:fxTradeTicket,
  rec:{root:recForward.root,begin:()=>recForward.begin(frame().id),inspect:async(id,selection)=>{if(!selection)throw Error('Select the exact REC trade revision.');await recForward.inspect(frame().id,id,selection.revision);},reset:recForward.reset,unsaved:recForward.unsaved,pending:recForward.unconfirmed,sync:recForward.sync},
+ ftr:ftrTicket,
  lng:{root:$('lng-page'),begin:lng.load,inspect:lng.inspect,reset:lng.reset,unsaved:lng.unsaved,pending:lng.pending,sync:lng.sync},
  crude:{root:$('crude-page'),begin:crude.load,inspect:crude.inspect,reset:crude.reset,unsaved:crude.unsaved,pending:crude.pending,sync:crude.sync},
  ppa:{root:$('ppa-page'),begin:()=>ppa.begin(frame().at),inspect:id=>ppa.inspect(frame().at,id),reset:ppa.reset,unsaved:ppa.unsaved,pending:ppa.pending,sync:ppa.sync},
@@ -2223,9 +2231,10 @@ async function selectRetained(contextId:string,sourceTurnId?:string){
 }
 // Back restores the place a move left: its knowledge and frame, then its page and what that showed.
 async function restorePlace(origin:Place){
+  const originPanel=focusedPanel(origin.report);
   let desk:PhysicalDesk|undefined;
-  if(origin.report.page==='physical_operations'&&origin.report.selection.desk!==undefined){
-    const selected=origin.report.selection.desk;
+  if(originPanel.kind==='physical_operations'&&originPanel.selection.desk!==undefined){
+    const selected=originPanel.selection.desk;
     if(selected!=='gas'&&selected!=='crude'&&selected!=='lng')throw Error('The original scheduling desk is not supported.');
     if(deliveriesHeld(selected))throw Error('Check or retry the retained physical request before opening another desk’s deliveries.');
     desk=selected;
@@ -2235,15 +2244,15 @@ async function restorePlace(origin:Place){
   if(desk!==undefined)desks.want(desk);
   if(origin.page==='facilities'){
     await setPage('facilities');
-    if(origin.report.page==='facility_quantities')await facilities.load(origin.report.selection.ledgerId as string|null??'',false);
+    if(originPanel.kind==='facility_quantities')await facilities.load(originPanel.selection.ledgerId as string|null??'',false);
     else{
-      const section=facilityReportSection(origin.report.page);
+      const section=facilityReportSection(originPanel.kind);
       if(!section)throw Error('The original operations workspace is not supported.');
       await facilities.open(section);
     }
     return;
   }
-  if(readPages.includes(origin.report.page))await showTarget(origin.report.page,origin.report.selection);else await showPage(origin.page);
+  if(readPages.includes(originPanel.kind))await showTarget(originPanel.kind,originPanel.selection);else await showPage(origin.page);
 }
 function tableName(code:string){
   const section=workspace?dataSections(Object.keys(workspace.references)).flatMap(g=>g.sections).find(s=>s.value===code):undefined;
@@ -2274,7 +2283,7 @@ const assistant=setupAssistant({launcherHidden:()=>prefs.assistantHidden,launche
       if(busy)throw Error('The page is busy.');
       await acting(act,async()=>{try{await showTarget(step.target.page,step.target.selection,step.target.kind,signal);if(step.target.page.startsWith('blotter')&&!entryReports.includes(step.target.page))await futures.valued();signal.throwIfAborted();}catch(error){if(!signal.aborted)throw error;}});signal.throwIfAborted();return step.target.page.startsWith('blotter')?futures.presentationTarget():pagePresentationTarget(main);
     }
-    const shown=pageReport(pageState()).page;
+    const shown=focusedPanel(pageReport(pageState())).kind;
     if((shown.startsWith('blotter')?'blotter':shown)!==(step.page.startsWith('blotter')?'blotter':step.page))throw Error('The page changed.');
     if(shown.startsWith('blotter'))return futures.present(step,signal);
     if(step.kind==='scroll_to'&&step.widget==='page'){const target=pagePresentationTarget(main);target.scrollIntoView({block:'nearest'});return target;}

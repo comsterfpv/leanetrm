@@ -8,7 +8,7 @@ import {PendingCommand} from './pending-command.js';
 import type {Vendor} from './agent-grants.js';
 import {streamFrame,streamOrder,readEvents,newTurnView,applyEvent,type TurnView,type TurnEvent,type Target,type StreamItem} from './assistant-events.js';
 import {lookingAt,askKnowledge,changesContext,targetAction,NavigationHistory,stepLine,endingLine,startsOver,usageLine,consentText,grantExpiry,
-  lookingKey,agentChoice,preselect,conversationChoice,panelMessage,keptAsk,isUuid,type Place,type Names,type UsableAgent} from './assistant-pages.js';
+  lookingKey,focusedPanel,agentChoice,preselect,conversationChoice,panelMessage,keptAsk,isUuid,type Place,type Names,type UsableAgent} from './assistant-pages.js';
 import {answerBlocks,renderBlocks} from './assistant-text.js';
 import {setupWalkthrough,type PresentationStep,type Walkthrough} from './assistant-walkthroughs.js';
 import {setupAssistantActions} from './assistant-actions.js';
@@ -78,7 +78,7 @@ export function setupAssistant(options:PanelOptions){
   const reportKey=()=>JSON.stringify([canonical(options.place().report),options.presentationRevision?.()??null]);
   async function reviewReady(step:Extract<PresentationStep,{kind:'open'}>,signal:AbortSignal){
     signal.throwIfAborted();const own=presenting;if(!own)throw Error('The walkthrough ended.');
-    const available=()=>presenting===own&&(options.place().report.page.startsWith('blotter')?'blotter':options.place().report.page)===(step.page.startsWith('blotter')?'blotter':step.page)&&!changesContext(own.value.plan.context,options.place().context);
+    const available=()=>presenting===own&&(focusedPanel(options.place().report).kind.startsWith('blotter')?'blotter':focusedPanel(options.place().report).kind)===(step.page.startsWith('blotter')?'blotter':step.page)&&!changesContext(own.value.plan.context,options.place().context);
     while(!views.find(v=>v.id===own.turnId)?.ending){await reread();signal.throwIfAborted();if(!available())throw Error('The page changed before Review opened.');await new Promise(resolve=>setTimeout(resolve,100));}
     if(!available()||views.find(v=>v.id===own.turnId)?.ending?.state!=='completed')throw Error('The proposal turn did not complete here.');
     return {own,available};
@@ -100,7 +100,7 @@ export function setupAssistant(options:PanelOptions){
     },
     perform:async(step,signal)=>{
       signal.throwIfAborted();const own=presenting;if(!own)throw Error('The walkthrough ended.');
-      if(step.kind!=='go'){const actual=options.place().report.page,canonical=(page:string)=>page.startsWith('blotter')?'blotter':page;if(canonical(actual)!==canonical(step.page))throw Error('The page changed.');}
+      if(step.kind!=='go'){const actual=focusedPanel(options.place().report).kind,canonical=(page:string)=>page.startsWith('blotter')?'blotter':page;if(canonical(actual)!==canonical(step.page))throw Error('The page changed.');}
       if(step.kind==='open'&&step.pane==='review'){
         // A review is an ordinary owner read. It cannot select consent or invoke authorization.
         const {available}=await reviewReady(step,signal);

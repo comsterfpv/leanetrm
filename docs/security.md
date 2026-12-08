@@ -28,6 +28,50 @@ payment ledger and requires exact agreement with the held payment allocations.
 The balance and accounting reads share `security.require_gas_cashout_binding`,
 which checks the exact binding, current financial authority and worker lease.
 
+## ISO FTR / CRR / TCR / TCC boundary (D561, pending PR #542)
+
+Migration [0527_iso_ftr_obligations.sql](../db/migrations/0527_iso_ftr_obligations.sql)
+adds 15 append-only operational tables across `trading` and `settlement_data`,
+all owned by `openetrm_security_owner` with `ENABLE` + `FORCE ROW LEVEL SECURITY`
+(`owner_access` and deny-direct-read `private_storage` policies) and
+`immutable_record` (`market_data.guard_knowledge_receipt()`). No runtime, worker,
+or public role holds direct `SELECT` or `DML` privileges on these tables.
+
+Access flows strictly through 20 `openetrm_security_owner` functions pinned to
+`SET search_path = pg_catalog` and `SET TimeZone = 'UTC'`:
+
+- **14 runtime-only RPCs** (`EXECUTE` granted solely to `openetrm_runtime` and
+  explicitly revoked from `PUBLIC` and `openetrm_risk_worker`): request/receipt
+  idempotency (`iso_ftr_check_request`, `iso_ftr_record_batch_receipt`),
+  account and book-mapping writes (`iso_ftr_save_account`,
+  `iso_ftr_save_account_mapping`), obligation booking (`iso_ftr_book_obligation`),
+  award staging and booking links (`iso_ftr_stage_award_batch`,
+  `iso_ftr_link_award_booking`), funding factors, determinations, excess
+  allocations and payments (`iso_ftr_record_funding_factors`,
+  `iso_ftr_record_account_hour_determination`, `iso_ftr_record_excess_allocation`,
+  `iso_ftr_record_payment`), and runtime directory reads
+  (`iso_ftr_read_accounts_and_mappings`, `iso_ftr_read_award_batches`,
+  `iso_ftr_read_funding`).
+- **3 risk-worker-admitted read RPCs** (`EXECUTE` granted to `openetrm_runtime`
+  and `openetrm_risk_worker`): `iso_ftr_position_scope`, `read_iso_ftr_positions`,
+  and `read_iso_ftr_node_evidence`. Worker reads enforce the active lease,
+  explicit effective-date `as_of` (`knowledge_coverage`), and current authority;
+  they never receive write or settlement-recording privileges.
+- **3 owner-only internal helpers** (`iso_ftr_scope`, `iso_ftr_visible`,
+  `iso_ftr_gcd`) with `EXECUTE` revoked from `PUBLIC`, `openetrm_runtime` and
+  `openetrm_risk_worker`.
+
+At the HTTP boundary (`GET /api/iso/ftr/catalog`), a `ReadMarketData`-only
+`viewer` is refused (`403`). A market-data `editor` (`ImportObservations` /
+`WriteMarketDefinitions` without `ReadTrades`) receives `200` with explicit
+`capabilities` flags, `legalEntity*` masked to `null`, and empty books,
+account-book mappings, counterparties and primary entitlement trades so award
+staging and hourly funding-factor capture work without trade or legal-entity
+disclosure. Historical pinned contexts hide future-effective trades (`404` on
+`GET /api/iso/ftr/trades/{tradeId}`), hide post-cutoff records, fail closed on
+cross-catalog mismatch (`security.iso_ftr_visible`), and refuse all writes
+(`422 iso_ftr_historical`). See [iso-ftr-obligations.md](iso-ftr-obligations.md).
+
 Status: current security persistence, scoped role templates and PostgreSQL RLS are
 implemented locally and tested in disposable resources. The private pilot has
 invited human accounts, authenticated sessions and session revocation; see
@@ -235,7 +279,9 @@ The migration creates three isolated PostgreSQL roles:
   has narrowly granted market/reference access with RLS bypass for those routines.
   It is never granted to runtime or authenticator roles.
 
-The trade tables are stored in the `trading_ledger` schema (D542). The runtime
+The trade tables are stored in the `trading_ledger` schema (D542; sixteen tables
+moved in `0490` plus `trading_ledger.fx_trade_revisions` added in `0531` on local
+branch `fx-phase4-worker-regional-hedges`). The runtime
 and risk worker roles are not granted that schema and read trades only through
 the views of official rows under the `trading` names, where the ledger tables'
 row-level security still applies to the calling role. The security owner is
@@ -288,7 +334,9 @@ mode:
   member's range (except a custom-curve observation term's `position` or
   `lessPosition`, which `422 recipe_definition` refuses as a term entry), or holds an unknown member where its request type refuses one, as
   every Administration › AI, grant and account request does.
-- `request_too_large` (413): a body over the route's limit, 32 KiB, or 8 MiB for
+- `request_too_large` (413): a body over the route's limit, 32 KiB by default,
+  4 MiB for exchange retained-file imports, portfolio risk batches and
+  `/api/interval-series/import/regional-power` (D564), or 8 MiB for
   `/api/interval-series/revise`.
 
 Behind the hosted gateway, `deploy/nginx.conf.template` keeps the same body limits and
@@ -565,7 +613,15 @@ RLS under the retained job context; it has no runtime/authenticator membership,
 table ownership or RLS bypass. Worker and initiating-actor authority are both
 checked. Expiring leases, claim tokens and the security epoch fence publication.
 Input reads finish before managed calculation, and the final transaction rechecks
-authority, lease and cancellation before publishing one complete result.
+authority, lease and cancellation before publishing one complete result. Under
+[D563](decisions.md#d563--durable-fx-risk-job-table-pinning-and-persisted-fx_convert-custom-curve-nodes)
+and
+[D565](decisions.md#d565--cross-currency-sidedinstrument-legs-and-bookable-fx-forward-and-fx-swap-hedges)
+(migrations `0529` and `0531` on local branch `fx-phase4-worker-regional-hedges`),
+pinned job FX tables (`reporting_fx_v1`, `custom_curve_fx_v1`, `instrument_fx_v1`)
+live in private immutable `risk.job_fx_tables` (`openetrm_security_owner`, forced
+RLS, zero direct runtime or worker table grants) and workers read them solely
+through lease-fenced `risk.read_job_fx_tables(job_id, attempt_id, lease_token)`.
 
 Cancellation requested remains distinct from confirmed termination. A worker that
 loses its lease cannot publish; physical work may still need to stop. Whole jobs

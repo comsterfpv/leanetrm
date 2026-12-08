@@ -24,11 +24,28 @@ existing workflows that no change touches remains planned; do not build
 duplicate commodity screens or a second demo suite.
 See [feature evidence and remote follow-up](feature-evidence.md).
 
-This revision integrates the scope of consolidation PR #531 and Desk Perspectives
-PR #532, with contiguous migrations through `0523_presentation_perspectives.sql`.
-Deployment qualification remains separate. Personal
-perspectives include the integrated FX and ISO auction pages under their existing
-market-data permission.
+This revision builds on consolidation PR #531 and Desk Perspectives Phase 1
+PR #532 with Desk Perspectives Phase 2A (D562, PR branch) and contiguous
+migrations through `0528_assistant_panel_scopes.sql`. Deployment qualification
+remains separate. Built-in desk presets include `iso-auctions` in `Power & ISO`
+and `fx-markets` in `Risk & Settlements`, and personal perspectives continue to
+include both under their existing market-data permission.
+
+D560 (implemented and locally verified on PR branch
+`fix/bounded-trading-visibility-lifecycle-auth`; merge, updated full CI and
+deployment qualification remain separate): migration
+`0526_bounded_trading_visibility_and_lifecycle_auth.sql` eliminates per-row
+catalog/authorization re-evaluation in `security.visible_trading_publications()`,
+`visible_reference_revisions()`, `visible_market_revisions()`,
+`visible_curve_grid_slabs()`, `security.ppa_visible_at(...)` and
+`automation.close_sweep_candidates(...)` and replaces nested per-permission
+lifecycle loops with single-pass set-based `security.grants_until` /
+`automation.lifecycle_grants_until`, while `FuturesLifecycleActions.Discover`
+deduplicates `settlement_data.read_futures_margin_state` to once per distinct
+matched trade so D493 close-triggered `futures.margin` sweeps stay inside
+`OpenEtrm.Worker`'s unchanged 5-second SQL command budget. See
+[D560](decisions.md#d560--bounded-trading-and-reference-visibility-single-pass-lifecycle-authorization-and-per-trade-futures-margin-discovery)
+and [verification](verification.md#bounded-trading-visibility-and-lifecycle-authorization-d560).
 
 Gas portfolio preparation reuses bounded composition reads within each resolved
 source, preserving exact binding revisions, retained cutoffs and per-binding
@@ -60,16 +77,19 @@ weighted minute rollover, with controlled-clock checks preserving exact
 threshold and decay expectations. Repository CI, attested release publication
 and hosted deployment retain their separate evidence gates.
 
-D545 (Phase 1, implemented and verified in this revision; deployment qualification
-remains separate): account-owned **Desk perspectives** strictly within one
-`security.workspace` (`0523_presentation_perspectives.sql`,
+D545 (Phase 1, merged PR #532) and D562 (Phase 2A, implemented on PR branch;
+deployment qualification remains separate): account-owned **Desk perspectives**
+strictly within one `security.workspace` (`0523_presentation_perspectives.sql`,
 `src/OpenEtrm.Api/Perspectives.cs`, top-of-sidebar Perspective switcher,
-personal perspective editor, pinned Blotter views, `All` preserving D461
-`#scheduling-desks`, and workspace assistant `perspectives.catalog_v1`,
-`perspectives.save_v1` and `perspectives.select_v1` with backend-validated
-plain-language review previews). Remaining in Phases 2–3: panel-scoped
-assistant prompt cutover (`assistant.prompt_panel_scopes`, multi-panel
-`assistant.turn_instruction_pins`, canonical composite `page_report`),
+built-in presets including `iso-auctions` in `Power & ISO` and `fx-markets` in
+`Risk & Settlements`, personal perspective editor, pinned Blotter views, `All`
+preserving D461 `#scheduling-desks`, and workspace assistant
+`perspectives.catalog_v1`, `perspectives.save_v1` and `perspectives.select_v1`),
+plus the panel-scoped assistant prompt and composite `page_report` cutover
+(`0528_assistant_panel_scopes.sql`, `turns_v24`, `assistant.prompt_panel_scopes`,
+unified `assistant.turn_instruction_pins`, 18,000-character open-panel prompt
+budget, `pg_dump`-safe `scope_check` triggers, and per-panel `panelId` /
+`"mounted"` tool dispatch with live D549 isolation). Remaining in Phases 2B–3:
 composed multi-pane docks with typed selection channels, and optional
 workspace-shared read-only templates; see
 [desk perspectives and skins](superpowers/specs/2026-12-06-desk-perspectives-and-skins-design.md).
@@ -384,22 +404,36 @@ explicit. Planned delivery areas include:
   `market_data.interval_series_values`, statement-level
   `guard_definition`/`guard_observation` triggers, `CurveGridSlabCodec`
   `ftr_slab_i64e6_v1`, typed binary `CurveGridSlabStore` and
-  `PreviewDatabase.ReadObservationRows`) are **merged on `master` via PR #531**;
-  deployment qualification remains separate. On branch `perf/p48d-soa-ftr-kernel`
-  (pending review and merge; not deployed or qualified), the `.NET 10` P48D SoA
-  curve DAG & FTR compute kernel (`CurveTopologyCodec` `ftr_topology_v1`,
-  `CurveDagSoa`, `MarketSlabView`, `PortfolioSoa`, `FtrSoaEngine` with black-box
-  sparse CSR ladder, qualified intra-hub zero-net-shift cancellation skipping,
-  and qualified Sparse Linear Incidence $J^T w$ adjoint accelerator with
-  `VerifyAcceleratorAgainstBlackBox`) is implemented and benchmarked on a 20,000
-  × 24 (480,000-point) grid with 50,000 FTR spreads (see
-  [risk-benchmark.md](risk-benchmark.md) and
-  [verification.md](verification.md)). Persisted P48A job-receipt storage/API
-  wiring, remaining P48C items (`ConnectedPortfolioRisk` Side-level CSR,
-  first-class persisted FTR `Instrument`/`Side` booking/UI compositions,
-  reverse-mode AAD, low-rank factor Monte Carlo), API/worker wiring to load
-  persisted slabs into `FtrSoaEngine`, distributed sharding, paged 20k+ curve UI
-  tables, and arm64 cross-arch CI remain planned.
+  `PreviewDatabase.ReadObservationRows`) are **merged on `master` via PR #531**,
+  and the `.NET 10` P48D SoA curve DAG & FTR compute kernel (`CurveTopologyCodec`
+  `ftr_topology_v1`, `CurveDagSoa`, `MarketSlabView`, `PortfolioSoa`,
+  `FtrSoaEngine` with black-box sparse CSR ladder, qualified intra-hub
+  zero-net-shift cancellation skipping, and qualified Sparse Linear Incidence
+  $J^T w$ adjoint accelerator with `VerifyAcceleratorAgainstBlackBox`) is
+  **merged on `master` via PR #536** (deployment qualification remains separate).
+  End-to-end P48A/P48B API & PostgreSQL wiring is **merged on `master` via PR
+  #538** (not deployed or qualified): migration
+  `0524_binary64_risk_receipts_and_policy.sql` (persisted `numerical_policy` and
+  `binary64_receipt` on `risk.jobs` with D541 populated-upgrade preservation),
+  explicit opt-in `deterministic_binary64_v1` across `/api/portfolio/risk*` and
+  `RiskWorker` (including booked dated `RetainedSchedule` swaps), bounded LRU
+  `SealedCurveModelCache` wired into `PreviewDatabase.Read` and `RiskWorker`, and
+  bounded paged HTTP `CurveGridSlabRoutes` with matching
+  `deploy/nginx.conf.template` body limits. P48C Side-level CSR
+  (`curveNode -> Side -> unitScope -> bookNetHoldings`), qualified intra-hub
+  cancellation skipping (`NodeEpoch` pre-filter, cached `BaseSideContexts` discounts
+  and base price ratios, exact quote-bounds preservation), `DeterministicCounterRng`
+  (`philox4x32_10_polar_ieee754_v1`), and opt-in `LowRankFactorMonteCarlo`
+  (`low_rank_factor_mc_binary64_v1`, $K \in [1, 100]$, $F \le 4\text{M}$, complete-pivoted
+  $B \times B$ multi-book PSD idiosyncratic Cholesky, 8-path SIMD FMA + bit-identical
+  AVX2 `BachelierOptionPrice8`/`KirkSpreadCallPrice8`, worker-local scratch reuse,
+  scale-safe `StdDev`, and SoA canonical reduction) are **merged on `master` via
+  PR #537** (deployment qualification remains separate). Exact-rational persisted
+  Slice 2 FTR obligation `Instrument`/`Side` booking/UI compositions are implemented
+  on pending PR #542 under D561 (while FTR option `Side`s remain Slice 3). Persisted
+  P48C job-receipt storage/API wiring, API/worker wiring to load persisted slabs
+  into `FtrSoaEngine`, reverse-mode AAD, distributed sharding, paged 20k+ curve UI
+  tables, arm64 cross-arch CI, and production qualification remain planned/pending.
 
 The remaining proposed delivery boundaries do not imply implemented modules
 or committed completion dates. First contracts, markets, methods and accounting
@@ -433,7 +467,7 @@ financial-accounting postings remain open. The
 records their different quantity, cash and valuation boundaries.
 
 Currency-specific yield curves and discounted USD/GBP/EUR/CAD synthetic examples
-are implemented. In this revision (deployment qualification remains separate),
+are implemented. Merged on `master` (PR #531; deployment qualification remains separate),
 [D552](decisions.md#d552--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace)
 implements persisted user-supplied FX spot/forward tables (`0520`), managed CSV
 parsing, explicit triangulation/unit-price conversion, connected `fx_convert`
@@ -441,15 +475,31 @@ recipes, `FxShift` scenario overlays, Blotter/P&L/Portfolio Risk reporting
 translation, exact base/up/down FX Delta/Gamma and the **Markets → FX markets**
 workspace; and [D553](decisions.md#d553--positive-quote-multipliers-across-regional-commodity-modules-captured-iana-dst-gas-day-clocks-and-multi-currency-display-hygiene)
 lifts `multiplier = 1` limits to positive quote multipliers across HRCO,
-certified LNG, crude, gas storage, curve/vol marks and power preview (exchange
-intake keeps `multiplier = 1` until staged feeds carry explicit multiplier
-metadata), admits captured IANA DST gas-day clocks (`0521`, supporting AECO,
-NAESB, UK NBP and TTF gas-day boundaries), and standardizes multi-currency UI
-labels, margin chart partitions and Calgary/European P&L clocks. Remaining open:
-cross-currency `SidedInstrument` legs, cross-currency correlation marks and
-`CorrelationShift`, Black-76 quanto/compo and cross-currency HRCO payoffs,
-durable `risk.jobs` FX overlays, bookable FX hedges and live Canadian/European
-market-data collectors. Volatility smiles, option calibration/Greeks,
+certified LNG, crude, gas storage, curve/vol marks and power preview, admits
+captured IANA DST gas-day clocks (`0521`, supporting AECO, NAESB, UK NBP and
+TTF gas-day boundaries), and standardizes multi-currency UI labels, margin
+chart partitions and Calgary/European P&L clocks. On local branch
+`fx-phase4-worker-regional-hedges` (pending review; not merged or deployed),
+[D563](decisions.md#d563--durable-fx-risk-job-table-pinning-and-persisted-fx_convert-custom-curve-nodes)
+adds durable `risk.jobs` / `risk-worker` FX table pinning (`risk.job_fx_tables`)
+and persisted `fx_convert` custom curve nodes (`0529`);
+[D564](decisions.md#d564--regional-exchange-intake-quote-multipliers-exact-therms-and-dst-power-interval-import)
+adds positive `quote_multiplier` across exchange settlement/STP intake, exact
+`therm_ec`/`therm_us` (refusing bare `"therm"`), regional CSV/JSON settlement
+parsers/proxies (AECO/NBP/TTF/EEX) and `POST /api/interval-series/import/regional-power`
+for EPEX SPOT 60m/15m 23h/24h/25h DST power intervals (`0530`); and
+[D565](decisions.md#d565--cross-currency-sidedinstrument-legs-and-bookable-fx-forward-and-fx-swap-hedges)
+adds cross-currency `SidedInstrument` legs (`CurrencyCashSide`), bookable
+`FxForwardInstrument` (2 Sides) and `FxSwapInstrument` (4 Sides) hedges with
+D417/D516 cross-book unit reuse, `MultiCurrencyDefaultDiscounting` (independent
+Base/Quote Rate Rho), D542 `trading_ledger.fx_trade_revisions` + official view,
+Blotter explicit `fxValuation`, FX-only sensitivity runs, durable
+`instrument_fx_v1` worker pinning and presentation-only FX deal ticket /
+inspection / native FX risk UI (`0531`). Remaining open: cross-currency
+correlation marks and `CorrelationShift`, Black-76 quanto/compo and
+cross-currency HRCO payoffs (Phase 4A), FX maturity settlement lifecycle
+(`fx_delivery_due`), and live licensed Canadian/European market-data feed
+credentials/polling. Volatility smiles, option calibration/Greeks,
 monthly vol/correlation marking, historical covariance and PCA are implemented
 within their separate contracts; governed volatility surface definitions with
 dated default shocks driving D408 option analytics
@@ -3747,10 +3797,9 @@ curves that have none. Related increments and remaining scope:
      same-scope `absolute` vs level-parameter collinearity refusal
      (`vol_surface_shock_collinear`), and `FuturesOptionInstrument` remaining
      surface-unaware.
-   - **Increment 8, Slice 8A (implemented on the local integration under review,
+   - **Increment 8, Slice 8A (merged on `master`,
      [D537](decisions.md#d537--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a),
-     migration `0489_curve_volatility_term_structures.sql`; pending review,
-     merge and deployment):** first-class curve volatility term structures with
+     migration `0489_curve_volatility_term_structures.sql`; not yet deployed):** first-class curve volatility term structures with
      dated shock defaults (`market_data.curve_vol_shock_defaults`),
      whole-curve and exact `YYYY-MM` monthly-bucket vegas and stresses, explicit
      opt-in curve-to-surface ATM (`k = 0`) bindings
@@ -3761,9 +3810,20 @@ curves that have none. Related increments and remaining scope:
      `risk.job_curve_vol_bindings`, `risk.read_job_curve_vol_bindings`), Joint
      Risk volatility derivative axes (`Vega`, `Volga`, `Vanna`, `Cross-volga`)
      and named `surfaceVolatility` scenarios, and presentation-only Workbench UI.
-   - **Increments 6–7 & Increment 8 Slices 8B–8C (planned):**
-     - **Increment 6:** SVI with discrete and continuous butterfly checks and
-       same-underlying calendar checks.
+   - **Increment 6 (implemented on branch `vol-surface-svi-arbitrage`,
+     [D559](decisions.md#d559--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6),
+     migration `0525_vol_surface_svi_and_arbitrage.sql`; pending review, merge
+     and deployment):** Gatheral Raw SVI volatility smile model
+     (`smile_svi_raw_v1`) in pure `LatticeDecimal` with five model-declared
+     shockable parameters (`a`, `b`, `rho`, `m`, `sigma`), fitted-range
+     Quick-Delta root solving with ambiguity detection (`vol_axis_ambiguous_root`),
+     and explicit nullable `arbitrage_policy` (`report` | `refuse`, required on
+     Raw SVI with zero backfill on pre-0525 quadratic definitions) enforcing
+     discrete strike monotonicity/butterfly, European OTM parity and continuous
+     Gatheral `g(k)` / Roger Lee wing bounds (European only), and strictly
+     same-underlying calendar monotonicity across fit, persistence, bound
+     pricing reads, worker replay and Workbench UI.
+   - **Increment 7 & Increment 8 Slices 8B–8C (planned):**
      - **Increment 7:** over-the-counter off-anchor strike interpolation and
        same-underlying time interpolation.
      - **Increment 8, Slice 8B — Extrinsic commercial gas storage (deferred
@@ -4301,7 +4361,7 @@ A shared, backend-evaluated trade selection (books or portfolios or explicit
 trades, statuses and typed criteria) for the Blotter, risk and P&L runs, the
 assistant and the programmatic API is proposed and has no decision record yet.
 
-### North American ISO/RTO products and FTRs (D548)
+### North American ISO/RTO products and FTRs (D548, D561)
 
 Owner-approved seven-slice architecture (PR #500, merged on `master`;
 [design specification](superpowers/specs/2026-12-05-ftr-and-iso-products-design.md))
@@ -4311,10 +4371,9 @@ executable PJM and ERCOT acceptance suites:
 | Slice | Scope | Status |
 | --- | --- | --- |
 | 1 | Sealed 7-ISO market contracts (`ref_data.iso_markets`), TOU class bindings (5 modes incl. ERCOT 3-way split), versioned pnode registry, exact-rational acyclic node remaps, multi-component LMP storage/spreads/subhourly aggregation, unit-basis-aware auction clearing normalization, and presentation screens (`ISO markets & nodes`, `ISO LMPs & auctions`) | Implemented in this revision (D548, migration `0505_iso_topology_and_lmp_components.sql`; [contract](iso-topology-and-lmp.md)); deployment qualification remains separate |
-| 2 | FTR / CRR / TCR / TCC Obligations (`IsoTransmissionRightInstrument` + reusable `IsoNodeCongestionSide` / `IsoPathCongestionSide`, nodal/MTA/path-spread valuation, generic scenario risk) | Not started |
+| 2 | FTR / CRR / TCR / TCC Obligations (`IsoTransmissionRightInstrument` + reusable `IsoNodeCongestionSide` / `IsoPathCongestionSide` / `IsoFtrAcquisitionSide`, nodal/MTA/path-spread valuation, generic scenario risk & async worker, upfront/pro-rata billing & payment conservation, reviewed CSV/JSON award intake, native participant-account operating-hour funding from certified DA LMPs, and Blotter / New trade / Award intake / Account funding UI) | Implemented on pending PR #542 (branch `iso-slice-2-ftr-obligations`, D561, migration `0527_iso_ftr_obligations.sql`; [contract](iso-ftr-obligations.md)); pending review, merge and deployment |
 | 3 | FTR / CRR Options (deterministic Bachelier spread-option model, ERCOT RN derating), ARRs, bid staging and ISO credit assessment | Not started |
 | 4 | Virtuals and convergence bids (INCs, DECs, PJM UTC, ERCOT DAM PTP) | Not started |
 | 5 | ISO settlement statements, charge-code reconciliation, resettlements and disputes ([iso-settlement-charges.md](iso-settlement-charges.md)) | Not started |
 | 6 | ISO capacity (RPM, ICAP, FCM, PRA, RA; ERCOT energy-only refusal) and ancillary services | Not started |
 | 7 | DA/RT physical energy schedules, internal bilateral transactions (IBTs) and real-time imbalance | Not started |
-

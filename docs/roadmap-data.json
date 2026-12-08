@@ -79,8 +79,8 @@
       "id": "power",
       "name": "Power & Renewables",
       "short": "Power",
-      "tag": "PPAs + Structured + ISO Slice 1",
-      "summary": "Physical, virtual and basis PPAs with break-even pricing, 15- and 60-minute interval curves, thermal/battery/solar rights, heat-rate calls, REC inventory, plus 7-ISO market topology, multi-component LMPs and a 7-slice FTR/ISO roadmap."
+      "tag": "PPAs + Structured + ISO Slices 1–2",
+      "summary": "Physical, virtual and basis PPAs with break-even pricing, 15- and 60-minute interval curves, thermal/battery/solar rights, heat-rate calls, REC inventory, plus 7-ISO market topology, multi-component LMPs and Slice 2 FTR/CRR/TCR/TCC obligation trading, risk, award intake and participant-account funding."
     },
     {
       "id": "crude",
@@ -175,8 +175,8 @@
       "stage": "capture",
       "status": "built",
       "title": "Blotter Workbench, Desk Perspectives & Page Assistant",
-      "built": "Filterable/pivotable Blotter with docked trade details, cross-month Side schedules, account-owned Desk Perspectives (Phase 1) and human-approved Page Assistant with ticket-filling walkthroughs (OpenAI, Anthropic, Google, xAI, Meta).",
-      "gap": "Multi-pane composed docks and shared workspace templates (Phases 2-3) plus sandboxed browser/Python assistant tools are in flight.",
+      "built": "Filterable/pivotable Blotter with docked trade details, cross-month Side schedules, account-owned Desk Perspectives (Phase 1) and panel-scoped Page Assistant (Phase 2A, D562, PR branch) with ticket-filling walkthroughs (OpenAI, Anthropic, Google, xAI, Meta).",
+      "gap": "Multi-pane composed docks and shared workspace templates (Phases 2B-3) plus sandboxed browser/Python assistant tools are in flight.",
       "doc": "docs/assistant-workspace.md"
     },
     {
@@ -204,9 +204,9 @@
       "asset": "common",
       "stage": "capture",
       "status": "active",
-      "title": "Assistant Browser & Python Tools + Desk Perspectives Phases 2-3",
-      "built": "Delegated read tools, presentation walkthroughs and Phase 1 Desk Perspectives are implemented.",
-      "gap": "Sandboxed browser/Python execution tools under human approval, panel-scoped assistant prompts, composed multi-pane docks and workspace-shared templates.",
+      "title": "Assistant Browser & Python Tools + Desk Perspectives Phases 2B-3",
+      "built": "Delegated read tools, presentation walkthroughs, Phase 1 Desk Perspectives and Phase 2A panel-scoped assistant prompts / composite page reports (D562, PR branch) are implemented.",
+      "gap": "Sandboxed browser/Python execution tools under human approval, composed multi-pane docks and workspace-shared templates.",
       "doc": "docs/assistant-tools-design.md"
     },
     {
@@ -670,11 +670,11 @@
       "id": "p-cap-3",
       "asset": "power",
       "stage": "capture",
-      "status": "planned",
+      "status": "active",
       "title": "ISO FTR/CRR/TCR/TCC Obligations & Options / ARRs (Slices 2-3)",
-      "built": "7-slice ISO/RTO architecture approved and Slice 1 market topology/nodes/LMPs/auctions implemented.",
-      "gap": "FTR/CRR/TCR/TCC Obligation instruments and reusable node/path congestion Sides (Slice 2), plus FTR/CRR Options, ARRs, auction bid staging and ISO credit checks (Slice 3).",
-      "doc": "docs/iso-topology-and-lmp.md"
+      "built": "Slice 1 7-ISO market topology/nodes/LMPs/auctions implemented; Slice 2 FTR/CRR/TCR/TCC Obligation instruments (IsoTransmissionRightInstrument), reusable node/path congestion and acquisition Sides, upfront/pro-rata billing, payment liquidation, reviewed CSV/JSON award intake and Blotter/New trade UI implemented on pending PR #542 (D561).",
+      "gap": "FTR/CRR Options, ARRs (beyond zero-cost ARR-to-FTR self-schedules), auction bid staging and ISO credit checks (Slice 3).",
+      "doc": "docs/iso-ftr-obligations.md"
     },
     {
       "id": "p-cap-4",
@@ -720,20 +720,20 @@
       "id": "p-prc-4",
       "asset": "power",
       "stage": "pricing",
-      "status": "planned",
+      "status": "active",
       "title": "FTR Nodal/MTA Valuation & Bachelier Spread-Option Engine",
-      "built": "Auction clearing price normalizer, exact TOU hour counters and signed path spreads are implemented in Slice 1.",
-      "gap": "Nodal/MTA/path-spread FTR Obligation valuation, deterministic Bachelier spread-option model with ERCOT RN derating (Slices 2-3) and funding proration modeling.",
-      "doc": "docs/plan.md"
+      "built": "Slice 1 auction clearing price normalizer, exact TOU hour counters and signed path spreads; Slice 2 nodal, mark-to-auction (MTA) and path-spread FTR Obligation valuation, DST-aware DA fixing rules and participant-account operating-hour funding proration from certified DA LMPs implemented on pending PR #542 (D561).",
+      "gap": "Deterministic Bachelier spread-option model with ERCOT RN derating for FTR/CRR Options (Slice 3).",
+      "doc": "docs/iso-ftr-obligations.md"
     },
     {
       "id": "p-rsk-1",
       "asset": "power",
       "stage": "risk",
       "status": "built",
-      "title": "PPA, HRCO & Operating-Right Hedge Risk Comparison",
-      "built": "Interactive and queued portfolio risk for PPAs and HRCOs, joint price/volatility risk and side-by-side hedge comparisons (futures, swaps, heat-rate swaps, options, HRCOs vs saved thermal/battery/solar rights) with net P&L, delta and gamma.",
-      "gap": "Operating plans stay fixed during hedge comparison; FTR/virtual portfolio risk accelerators and ISO credit exposure arrive in Slices 2-4.",
+      "title": "PPA, HRCO, ISO FTR & Operating-Right Hedge Risk",
+      "built": "Interactive and queued portfolio risk for PPAs, HRCOs and ISO FTR/CRR/TCR/TCC obligations (generic scenario repricing with D516 cross-book Instrument and cross-path nodal Side reuse, NYISO sign handling and durable async worker parity on pending PR #542), joint price/volatility risk and side-by-side hedge comparisons (futures, swaps, heat-rate swaps, options, HRCOs vs saved thermal/battery/solar rights) with net P&L, delta and gamma.",
+      "gap": "Operating plans stay fixed during hedge comparison; FTR-scale CSR accelerators, FTR option/virtual portfolio risk and ISO credit exposure arrive in P48C and Slices 3-4.",
       "doc": "docs/structured-power-trading.md"
     },
     {
@@ -772,8 +772,8 @@
       "stage": "settlement",
       "status": "planned",
       "title": "ISO Settlement Statements, Charge Codes & Disputes (Slice 5)",
-      "built": "Modular design defined for billing determinants, estimates and official statement versioning.",
-      "gap": "ISO charge-code processing (energy/deviation, ancillary, uplift/make-whole, transmission/congestion, capacity), resettlements, disputes and cash reconciliation.",
+      "built": "Modular design defined for billing determinants, estimates and official statement versioning; Slice 2 adds participant accounts (settlement_data.iso_accounts), hourly FTR congestion funding determinations from certified DA LMPs and period excess allocations on pending PR #542 (D561).",
+      "gap": "ISO multi-charge-code statement processing (energy/deviation, ancillary, uplift/make-whole, transmission/congestion, capacity), resettlements, disputes and cash reconciliation (Slice 5).",
       "doc": "docs/iso-settlement-charges.md"
     },
     {

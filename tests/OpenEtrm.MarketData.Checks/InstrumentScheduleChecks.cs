@@ -1,5 +1,7 @@
 using System.Collections.Immutable;
 using OpenEtrm.MarketData;
+using OpenEtrm.MarketData.Calculation;
+using OpenEtrm.MarketData.Fx;
 using OpenEtrm.MarketData.Gas;
 using OpenEtrm.MarketData.Risk;
 using OpenEtrm.MarketData.Trading;
@@ -16,11 +18,19 @@ internal static class InstrumentScheduleChecks
             if (conditions.Add(instrument.GetType())) Conditions(instrument, context);
             Structure(instrument);
             var expected = ExactMoney.Parse("0", instrument.Currency);
-            foreach (var membership in instrument.Sides)
+            for (var slot = 0; slot < instrument.Sides.Length; slot++)
             {
-                var value = membership.Side.PV(context).PresentValue;
+                var membership = instrument.Sides[slot];
+                var sideVal = membership.Side.PV(context);
+                var value = sideVal.PresentValue;
                 if (membership.QuantityRatio is {} ratio) value = value.Scale(ratio);
-                expected = expected.Add(value.Scale(membership.Coefficient));
+                var scaled = value.Scale(membership.Coefficient);
+                if (instrument.AllowsCrossCurrencySides && scaled.Currency != instrument.Currency)
+                {
+                    var native = new SideContribution(membership, sideVal);
+                    scaled = instrument.TranslateContribution(slot, native, context).ValuationAmount;
+                }
+                expected = expected.Add(scaled);
             }
             var actual = instrument.GenerateSchedule().Evaluate(context).PresentValue;
             if (actual != expected)
@@ -41,6 +51,7 @@ internal static class InstrumentScheduleChecks
         GasHoldingSideChecks.Run(Inspect);
         GasUnfixedDeliveryChecks.Run(Inspect);
         CashSideAlignmentChecks.Run(Inspect);
+        IsoFtrObligationChecks.InspectSchedules(Inspect);
         AdditionalFixtures(Inspect);
 
         // This legacy class deliberately refuses the Side-context valuation
@@ -153,6 +164,52 @@ internal static class InstrumentScheduleChecks
         inspect(new ExhaustedGasStockResource(position, stock.Quantity.Specification, f.Quotes[0].Currency, snapshot),
             new SideValuationContext(snapshot, discount).WithBindingState(stock)
                 .WithUnitEvaluation(snapshot.ValuationAt, true, ValuationMeasure.PresentValue, default));
+
+        var refRev = f.R("currency").Revision;
+        var fxCatalog = refRev.CatalogId;
+        var eur = new ReferenceKey(refRev, "eur");
+        var usd = new ReferenceKey(refRev, "usd");
+        var valDate = DateOnly.FromDateTime(snapshot.ValuationAt.UtcDateTime);
+        var nearDate = valDate.AddDays(30);
+        var farDate = valDate.AddDays(120);
+        var fxTable = new FxObservedTable(
+            fxCatalog, Guid.NewGuid(), 1, "sched_fx", "Schedule FX Table", refRev, valDate,
+            FxObservedTable.LinearDaysInterpolation, FxObservedTable.NoExtrapolation,
+            snapshot.ValuationAt, snapshot.Knowledge!.KnownAt,
+            [
+                new(eur, usd, valDate, ExactDecimal.Parse("1.25"), true),
+                new(eur, usd, nearDate, ExactDecimal.Parse("1.25"), false),
+                new(eur, usd, farDate, ExactDecimal.Parse("1.22"), false)
+            ]);
+        var fxBinding = new FxValuationBinding(fxTable, ImmutableDictionary.CreateRange([
+            KeyValuePair.Create((eur, usd), ImmutableArray.Create(new FxTableLeg(eur, usd, false)))
+        ]));
+        var resolvedContext = new ResolvedCalculationContext(snapshot.Knowledge!.ContextId, "sched_fx_check_v1", snapshot.ValuationAt, snapshot.Knowledge!.KnownAt, snapshot.ValuationAt, snapshot.ValuationAt);
+        var emptyPlan = ConnectedCurves.Compile([], [], resolvedContext, new EmptyFxCurveResolver());
+        var fxValuation = ConnectedValuation.Prepare(ConnectedScenario.Base(emptyPlan), snapshot).WithFxTables([fxTable]);
+
+        var fxFwd = new FxForwardInstrument(
+            FxForwardInstrument.CanonicalId(fxCatalog, eur, usd, usd, FxValuationPolicy.TwoCurveSpotPv, nearDate, ExactDecimal.Parse("1.20"), false),
+            eur, usd, usd, FxValuationPolicy.TwoCurveSpotPv, nearDate, ExactDecimal.Parse("1.20"), false);
+        var fxSwap = new FxSwapInstrument(
+            FxSwapInstrument.CanonicalId(fxCatalog, eur, usd, usd, FxValuationPolicy.ObservedForwardPv, nearDate, ExactDecimal.Parse("1.24"), farDate, ExactDecimal.Parse("1.21"), new ExactRatio(3, 2), false),
+            eur, usd, usd, FxValuationPolicy.ObservedForwardPv, nearDate, ExactDecimal.Parse("1.24"), farDate, ExactDecimal.Parse("1.21"), new ExactRatio(3, 2), false);
+        var emptyBindings = ImmutableDictionary<CurveRequest, CurvePointKey>.Empty;
+        var fxFwdVal = fxValuation.PV(fxFwd, emptyBindings, null, discount, fxBinding);
+        var fxSwapVal = fxValuation.PV(fxSwap, emptyBindings, null, discount, fxBinding);
+        inspect(fxFwd, fxFwdVal.Context);
+        inspect(fxSwap, fxSwapVal.Context);
+        if (fxFwdVal.PresentValue != ExactMoney.Parse("0.05", usd))
+            throw new Exception("FxForwardInstrument unit schedule PV mismatch.");
+        if (fxSwapVal.PresentValue != ExactMoney.Parse("-0.005", usd))
+            throw new Exception("FxSwapInstrument unit schedule PV mismatch.");
+    }
+
+    private sealed class EmptyFxCurveResolver : ICurveBindingResolver
+    {
+        public CurveKey Resolve(LogicalCurveKey logical, ResolvedCalculationContext context) =>
+            throw new MarketDataException("fx_test", "Unexpected curve lookup.");
+        public void RequireVisible(CurveKey exact, ResolvedCalculationContext context) { }
     }
 
     private static void SharedSide()

@@ -288,7 +288,7 @@ internal static class VolSurfaceStickyMoneynessChecks
         var concave = SyntheticChain.Create(FuturesOptionTerms.European, Black76, VolTransportWingRules.ModelContinuation,
             smileA: "0.40", smileB: "0", smileC: "-2.0", heldIndices: [0]);
         var concaveParams = concave.Surface.Result.Expiries.Single().Parameters!;
-        if (concaveParams.C.CompareTo(L("0")) >= 0)
+        if (concaveParams.C!.Value.CompareTo(L("0")) >= 0)
             throw new Exception($"Expected concave fitted smile (C < 0), got C = {concaveParams.C}.");
         var prepConcave = concave.Prepare(VolSurfaceDynamics.StickyMoneynessModel);
         // Move futures up so k' = ln(2.50 / 12.00) ≈ -1.568 -> a + b*k' + c*k'^2 < 0 -> vol_dynamics_nonpositive!

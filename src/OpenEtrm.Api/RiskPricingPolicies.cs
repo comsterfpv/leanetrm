@@ -54,7 +54,7 @@ internal static class RiskPricingPolicies
 
     internal static string? StatedId(JsonNode? report)
     {
-        if(report is not JsonObject value||value["inputs"] is not JsonObject inputs||inputs["pricingPolicy"] is not {} policy)return null;
+        if(report is not JsonObject value||!PortfolioRiskPreview.IsExactRationalReport(value)||value["inputs"] is not JsonObject inputs||inputs["pricingPolicy"] is not {} policy)return null;
         foreach(var choice in Choices(true,true))
             if(JsonNode.DeepEquals(policy,JsonSerializer.SerializeToNode(choice.PricingPolicy,RiskJobs.Json)))return choice.Id;
         return null;

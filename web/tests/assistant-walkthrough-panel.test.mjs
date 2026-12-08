@@ -12,7 +12,7 @@ async function fixture(work){
       window.calls=[];window.effects=[];window.streams=[];window.holdVerification=false;window.actor='synthetic-controls';
       const agentId='71000000-0000-4000-8000-000000000001',conversationId='71000000-0000-4000-8000-000000000002',turnId='71000000-0000-4000-8000-000000000003';
       window.context={mode:'current',contextId:'71000000-0000-4000-8000-000000000004',frameId:'71000000-0000-4000-8000-000000000005'};
-      window.report={page:'curves',selection:{view:'curves',curve:null}};
+      window.report={panels:[{panelId:'main',kind:'curves',selection:{view:'curves',curve:null}}],focusedPanelId:'main'};
       window.turn={id:turnId,conversationId,agentId,version:1,ordinal:1,question:'Show me this page.',state:'running',askedAt:'2026-01-01T00:00:00Z',hidden:null,incomplete:false};
       window.events=[{sequence:1,turnId,kind:'accepted',at:turn.askedAt,payload:{ordinal:1,agentId,version:1}}];
       window.plan={ordinal:1,agentLabel:'Synthetic guide',plan:{pageReport:report,context,steps:[{kind:'pause',page:'curves'},{kind:'say',page:'curves',text:'Opening the screen controls.'}]}};
