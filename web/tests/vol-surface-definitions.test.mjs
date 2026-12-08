@@ -5,6 +5,9 @@ import {
  volModelLabel,
  solverPolicyLabel,
  transportWingRuleLabel,
+ arbitragePolicyLabel,
+ arbitrageStatusLabel,
+ arbitrageViolationKindLabel,
  volShockDefaultText,
  volShockDefaultInput,
  volSurfaceDefinitionRows,
@@ -27,8 +30,9 @@ test('volatility point entry submits an explicit unit without browser conversion
  assert.equal(volShockDefaultText({basis:'volatility_points',amount:'2.5'}),'±2.5 vol pts');
 });
 
-test('model, solver policy and transport wing rule labels map to readable names and refuse unknown identifiers',()=>{
+test('model, solver policy, transport wing rule and arbitrage labels map to readable names and refuse unknown identifiers',()=>{
  assert.equal(volModelLabel('smile_quadratic_log_moneyness_v1'),'Quadratic log-moneyness smile · version 1');
+ assert.equal(volModelLabel('smile_svi_raw_v1'),'Raw SVI total-variance smile · version 1');
  assert.equal(solverPolicyLabel('american_futures_option_crr_v1'),'Cox–Ross–Rubinstein binomial tree (American)');
  assert.equal(solverPolicyLabel('european_futures_option_black76_v1'),'Black-76 formula (European)');
  assert.equal(transportWingRuleLabel(null),'None (sticky strike only)');
@@ -36,9 +40,25 @@ test('model, solver policy and transport wing rule labels map to readable names 
  assert.equal(transportWingRuleLabel(''),'None (sticky strike only)');
  assert.equal(transportWingRuleLabel('model_continuation_v1'),'Model continuation (v1)');
  assert.equal(transportWingRuleLabel('refuse'),'Refuse outside fitted strikes');
+ assert.equal(arbitragePolicyLabel(null),'Not configured');
+ assert.equal(arbitragePolicyLabel(undefined),'Not configured');
+ assert.equal(arbitragePolicyLabel(''),'Not configured');
+ assert.equal(arbitragePolicyLabel('report'),'Report violations');
+ assert.equal(arbitragePolicyLabel('refuse'),'Refuse violations');
+ assert.equal(arbitrageStatusLabel('clean'),'Clean (no violations)');
+ assert.equal(arbitrageStatusLabel('violations_reported'),'Violations reported');
+ assert.equal(arbitrageStatusLabel('violations_refused'),'Violations refused');
+ assert.equal(arbitrageViolationKindLabel('discrete_call_butterfly'),'Discrete call butterfly convexity');
+ assert.equal(arbitrageViolationKindLabel('discrete_european_otm_monotonicity'),'European OTM parity monotonicity');
+ assert.equal(arbitrageViolationKindLabel('continuous_butterfly_density'),'Continuous butterfly density g(k)');
+ assert.equal(arbitrageViolationKindLabel('continuous_svi_wing_bound'),'SVI asymptotic wing slope bound');
+ assert.equal(arbitrageViolationKindLabel('continuous_calendar'),'Same-underlying total variance calendar');
  assert.throws(()=>volModelLabel('unknown_model_v1'),/Unsupported volatility model/);
  assert.throws(()=>solverPolicyLabel('unknown_policy_v1'),/Unsupported option solver policy/);
  assert.throws(()=>transportWingRuleLabel('flat_extrapolation'),/Unsupported transport wing rule/);
+ assert.throws(()=>arbitragePolicyLabel('warn'),/Unsupported arbitrage check policy/);
+ assert.throws(()=>arbitrageStatusLabel('unknown_status'),/Unsupported arbitrage check status/);
+ assert.throws(()=>arbitrageViolationKindLabel('unknown_kind'),/Unsupported arbitrage violation kind/);
 });
 
 test('volatility shock default text formats exact decimals without float arithmetic and input refuses blank values or bases',()=>{
@@ -65,8 +85,12 @@ test('definition table rows and choice labels present readable fields with zero 
   publicationOrder:5,publishedAt:'2026-10-16T16:00:00Z',knownFrom:'2026-10-16T16:00:01Z',
   activeShockDefault:{id:'44444444-4444-4444-8444-444444444444',revision:2,default:{basis:'absolute',amount:'0.02'},effectiveAt:'2026-10-16T16:00:00Z',knownAt:'2026-10-16T16:01:00Z',reason:'Desk step'},
  };
- const rows=volSurfaceDefinitionRows([def],new Map([[`${DEF_ID}|1`,{status:'configured',headRevision:2,selected:def.activeShockDefault}]]));
- assert.equal(rows.length,1);
+ const sviDef={
+  ...def,id:'99999999-9999-4999-8999-999999999999',code:'nymex_on_svi',name:'NYMEX Natural Gas SVI Surface',
+  model:'smile_svi_raw_v1',arbitragePolicy:'refuse',state:'draft',publicationOrder:null,publishedAt:null,knownFrom:null,activeShockDefault:null,
+ };
+ const rows=volSurfaceDefinitionRows([def,sviDef],new Map([[`${DEF_ID}|1`,{status:'configured',headRevision:2,selected:def.activeShockDefault}]]));
+ assert.equal(rows.length,2);
  assert.deepEqual(rows[0],[
   'NYMEX Natural Gas Option Surface',
   'nymex_on_default',
@@ -74,11 +98,24 @@ test('definition table rows and choice labels present readable fields with zero 
   'Quadratic log-moneyness smile · version 1',
   'Cox–Ross–Rubinstein binomial tree (American)',
   'Model continuation (v1)',
+  'Not configured',
   'Published',
   '1',
   '±0.02 (±2.00 vol pts) · rev 2',
  ]);
- assert.doesNotMatch(rows[0].join(' '),/smile_quadratic_log_moneyness_v1|american_futures_option_crr_v1|model_continuation_v1/);
+ assert.deepEqual(rows[1],[
+  'NYMEX Natural Gas SVI Surface',
+  'nymex_on_svi',
+  'NYMEX Henry Hub Natural Gas Option',
+  'Raw SVI total-variance smile · version 1',
+  'Cox–Ross–Rubinstein binomial tree (American)',
+  'Model continuation (v1)',
+  'Refuse violations',
+  'Draft',
+  '1',
+  'Assigned on publish',
+ ]);
+ assert.doesNotMatch(rows.flat().join(' '),/smile_quadratic_log_moneyness_v1|smile_svi_raw_v1|american_futures_option_crr_v1|model_continuation_v1/);
  assert.equal(volSurfaceDefinitionChoiceLabel(def),'NYMEX Natural Gas Option Surface · v1 · ±0.02 (±2.00 vol pts)');
  assert.deepEqual(parseSurfaceDefinitionValue(`${DEF_ID}|1`),{id:DEF_ID,version:1});
  assert.equal(parseSurfaceDefinitionValue(''),null);
@@ -185,6 +222,7 @@ test('Surface definitions renders definitions and product bindings in shared fil
     const next={id:body.id??defId,version:1,generation:(body.generation??0)+1,state:'draft',code:body.definition.code,name:body.definition.name,
      product:{...body.definition.product,name:'NYMEX Henry Hub Natural Gas Option',exerciseStyle:'american'},
      model:body.definition.model,solverPolicy:body.definition.solverPolicy,transportWingRule:body.definition.transportWingRule??null,
+     arbitragePolicy:body.definition.arbitragePolicy??null,
      publicationOrder:null,publishedAt:null,knownFrom:null};
     const idx=defs.findIndex(d=>d.id===next.id&&d.version===next.version);
     if(idx>=0)defs[idx]=next;else defs.push(next);
@@ -242,20 +280,30 @@ test('Surface definitions renders definitions and product bindings in shared fil
   const $=s=>document.querySelector(s);
   const wait=ms=>new Promise(r=>setTimeout(r,ms));
 
-  // Editor starts blank: saving without required fields submits nothing, and transport wing rule starts explicitly blank.
+  // Editor starts blank: saving without required fields submits nothing, and transport wing rule + arbitrage policy start blank.
   $('#vol-surface-def-new').click();
   const initialWingBlank=$('#vol-surface-def-wing-rule').value==='';
+  const initialArbBlank=$('#vol-surface-def-arbitrage-policy').value==='';
   $('#vol-surface-def-save').click();await wait(20);
   const blankSaves=calls.filter(c=>c.path==='vol-surface-definitions/save').length;
 
-  // Fill explicit terms (including transport wing rule) and save draft.
+  // Selecting Raw SVI without an explicit arbitrage policy refuses locally without calling API.
   $('#vol-surface-def-code').value='nymex_on_desk';
   $('#vol-surface-def-name').value='NYMEX ON Desk';
   $('#vol-surface-def-product').value=refCatalog+'|'+refRevision+'|nymex_on';
   $('#vol-surface-def-product').dispatchEvent(new Event('change'));
-  $('#vol-surface-def-model').value='smile_quadratic_log_moneyness_v1';
+  $('#vol-surface-def-model').value='smile_svi_raw_v1';
+  $('#vol-surface-def-model').dispatchEvent(new Event('change'));
   $('#vol-surface-def-solver').value='american_futures_option_crr_v1';
+  $('#vol-surface-def-save').click();await wait(20);
+  const sviMissingPolicySaves=calls.filter(c=>c.path==='vol-surface-definitions/save').length;
+  const sviPolicyError=/static-arbitrage policy/i.test($('#vol-surface-def-error').textContent);
+
+  // Fill explicit terms (including transport wing rule and arbitrage policy) and save draft.
+  $('#vol-surface-def-model').value='smile_quadratic_log_moneyness_v1';
+  $('#vol-surface-def-model').dispatchEvent(new Event('change'));
   $('#vol-surface-def-wing-rule').value='model_continuation_v1';
+  $('#vol-surface-def-arbitrage-policy').value='refuse';
   $('#vol-surface-def-save').click();await wait(50);
   const savedCall=calls.find(c=>c.path==='vol-surface-definitions/save');
   const gridPresent=!!$('#vol-surface-def-list .tabulator');
@@ -338,9 +386,13 @@ test('Surface definitions renders definitions and product bindings in shared fil
 
   return {
    initialWingBlank,
+   initialArbBlank,
    blankSaves,
+   sviMissingPolicySaves,
+   sviPolicyError,
    savedCode:savedCall?.body?.definition?.code,
    savedWingRule:savedCall?.body?.definition?.transportWingRule,
+   savedArbPolicy:savedCall?.body?.definition?.arbitragePolicy,
    gridPresent,
    publishHiddenForEditor,
    initialShockBlank,
@@ -360,8 +412,9 @@ test('Surface definitions renders definitions and product bindings in shared fil
    bindingFormHiddenOnFail,
    truncationNoticeVisible,
    resetStayedEmpty,
-   hasRawIds:/smile_quadratic_log_moneyness_v1|american_futures_option_crr_v1|model_continuation_v1/.test(pageText),
+   hasRawIds:/smile_quadratic_log_moneyness_v1|smile_svi_raw_v1|american_futures_option_crr_v1|model_continuation_v1/.test(pageText),
    showsWingRule:pageText.includes('Model continuation (v1)'),
+   showsArbPolicy:pageText.includes('Refuse violations'),
    showsUpdated:pageText.includes('±0.05 (±5.00% relative)'),
    showsBound:pageText.includes('NYMEX ON Desk · v1'),
    refreshNetworkCalls:histCallsAfterRefresh-histCallsBeforeRefresh,
@@ -371,9 +424,13 @@ test('Surface definitions renders definitions and product bindings in shared fil
  })()`);
  assert.deepEqual(result,{
   initialWingBlank:true,
+  initialArbBlank:true,
   blankSaves:0,
+  sviMissingPolicySaves:0,
+  sviPolicyError:true,
   savedCode:'nymex_on_desk',
   savedWingRule:'model_continuation_v1',
+  savedArbPolicy:'refuse',
   gridPresent:true,
   publishHiddenForEditor:true,
   initialShockBlank:true,
@@ -395,6 +452,7 @@ test('Surface definitions renders definitions and product bindings in shared fil
   resetStayedEmpty:true,
   hasRawIds:false,
   showsWingRule:true,
+  showsArbPolicy:true,
   showsUpdated:true,
   showsBound:true,
   refreshNetworkCalls:0,

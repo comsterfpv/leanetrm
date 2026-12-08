@@ -14,7 +14,7 @@ public static class CrudeParcelCostSources
 {
     public const int MaximumRequestBytes = 256 * 1024;
     public const int MaximumWireBytes = 16 * 1024 * 1024;
-    public static bool IsCommand(string? kind) => kind is "adopt_acquisition" or "adopt_freight" or "record_determination" or "retain_statement";
+    public static bool IsCommand(string? kind) => kind is "adopt_acquisition" or "adopt_freight" or "revise_freight" or "record_determination" or "retain_statement";
 
     public static JsonElement Normalize(JsonElement body)
     {
@@ -24,6 +24,8 @@ public static class CrudeParcelCostSources
         {
             "adopt_acquisition" => [.. common, "previousEvidenceId", "sourceKind", "invoiceId", "goodsCoverage"],
             "adopt_freight" => [.. common, "coverage", "currencyCatalogId", "currencyRevisionId", "currencyCode", "claims"],
+            "revise_freight" => [.. common, "claimId", "previousRevisionId", "currencyCatalogId", "currencyRevisionId", "currencyCode",
+                "state", "amount", "cause", "reason", "documentKey", "documentRevision", "lineKey", "documentDate"],
             "record_determination" => common,
             "retain_statement" => ["kind", "parcelId", "determinationId", "evidence"],
             _ => throw CrudeParcelCostCommands.Invalid()
@@ -33,9 +35,33 @@ public static class CrudeParcelCostSources
         foreach (var field in fields)
         {
             if (field == "claims") continue;
-            result[field] = field.EndsWith("Id", StringComparison.Ordinal)
-                ? Id(body, field, field is "expectedHeadId" or "previousEvidenceId" or "invoiceId")
-                : Text(body, field, field == "evidence" ? 500 : 128);
+            if (field == "amount")
+            {
+                ExactDecimal amount;
+                try { amount = ExactDecimal.Parse(Text(body, field, 128)); }
+                catch (MarketDataException) { throw CrudeParcelCostCommands.Invalid(); }
+                if (amount.CompareTo(default(ExactDecimal)) < 0) throw CrudeParcelCostCommands.Invalid();
+                result[field] = amount.ToString();
+            }
+            else if (field == "documentDate")
+            {
+                var raw = body.GetProperty(field);
+                if (raw.ValueKind == JsonValueKind.Null) result[field] = null;
+                else
+                {
+                    var text = Text(body, field, 10);
+                    if (text.Length != 10 || !DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed) ||
+                        parsed < new DateOnly(1, 1, 1) || parsed > new DateOnly(9999, 12, 30))
+                        throw CrudeParcelCostCommands.Invalid();
+                    result[field] = parsed.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                }
+            }
+            else if (field.EndsWith("Id", StringComparison.Ordinal))
+            {
+                var nullable = (field == "expectedHeadId" && kind != "revise_freight") || field is "previousEvidenceId" or "invoiceId";
+                result[field] = Id(body, field, nullable);
+            }
+            else result[field] = Text(body, field, field is "evidence" or "reason" ? 500 : 128);
         }
         if (kind != "retain_statement")
         {
@@ -60,6 +86,15 @@ public static class CrudeParcelCostSources
             var normalized = claims.EnumerateArray().Select(Claim).OrderBy(c => (Guid)c["claimId"]!).ToArray();
             if (normalized.Select(c => c["claimId"]).Distinct().Count() != normalized.Length) throw CrudeParcelCostCommands.Invalid();
             result["claims"] = normalized;
+        }
+        if (kind == "revise_freight")
+        {
+            var state = (string)result["state"]!;
+            var cause = (string)result["cause"]!;
+            if (state is not ("estimate" or "actual") ||
+                (state == "estimate" && cause != "estimate_revision") ||
+                (state == "actual" && (cause is not ("actualization" or "actual_correction") || result["documentDate"] is null)))
+                throw CrudeParcelCostCommands.Invalid();
         }
         return JsonSerializer.SerializeToElement(result);
     }
@@ -118,7 +153,7 @@ public static class CrudeParcelCostSources
         return id;
     }
 
-    public static JsonElement Assess(JsonElement input)
+    private static (CrudeParcelCostPolicy policy, CrudeParcelCostManifest manifest, ReferenceKey currency) ReadManifest(JsonElement input)
     {
         var currency = Key(input.GetProperty("currency"));
         var quantity = Key(input.GetProperty("quantitySpecification"));
@@ -128,17 +163,26 @@ public static class CrudeParcelCostSources
         var dispatches = input.GetProperty("dispatches").EnumerateArray().Select(d => new CrudeParcelCostDispatch(
             d.GetProperty("dispatchId").GetGuid(), d.GetProperty("saleTradeId").GetGuid(), d.GetProperty("saleRevision").GetInt32(),
             d.GetProperty("ordinal").GetInt32(), new(ExactDecimal.Parse(d.Text("quantity")), quantity))).ToImmutableArray();
-        var components = input.GetProperty("components").EnumerateArray().Select(c => new CrudeParcelCostComponent(
-            c.GetProperty("componentId").GetGuid(), c.GetProperty("revisionId").GetGuid(), null,
+        return (policy, new(new(ExactDecimal.Parse(input.Text("receiptQuantity")), quantity),
+            new(ExactDecimal.Parse(input.Text("reservedQuantity")), quantity), dispatches), currency);
+    }
+
+    private static CrudeParcelCostComponent ReadComponent(JsonElement c, ReferenceKey currency) =>
+        new(c.GetProperty("componentId").GetGuid(), c.GetProperty("revisionId").GetGuid(),
+            c.TryGetProperty("predecessorId", out var pred) && pred.ValueKind != JsonValueKind.Null ? pred.GetGuid() : null,
             c.Text("kind") switch { "acquisition" => CrudeParcelCostKind.Acquisition,
                 "freight" => CrudeParcelCostKind.Freight, _ => throw CrudeParcelCostCommands.Invalid() },
             c.Text("state") switch { "missing" => CrudeParcelCostState.Missing, "estimate" => CrudeParcelCostState.Estimate,
                 "actual" => CrudeParcelCostState.Actual, _ => throw CrudeParcelCostCommands.Invalid() },
-            c.GetProperty("amount").ValueKind == JsonValueKind.Null ? null : new Money(ExactDecimal.Parse(c.Text("amount")), currency))).ToImmutableArray();
+            c.GetProperty("amount").ValueKind == JsonValueKind.Null ? null : new Money(ExactDecimal.Parse(c.Text("amount")), currency));
+
+    public static JsonElement Assess(JsonElement input)
+    {
+        var (policy, manifest, currency) = ReadManifest(input);
+        var components = input.GetProperty("components").EnumerateArray().Select(c => ReadComponent(c, currency)).ToImmutableArray();
         var coverage = input.Text("freightCoverage") switch { "unselected" => CrudeFreightCoverage.Unselected,
             "no_freight" => CrudeFreightCoverage.NoFreight, "selected_claims" => CrudeFreightCoverage.SelectedClaims, _ => throw CrudeParcelCostCommands.Invalid() };
-        var assessed = CrudeParcelCosts.Assess(policy, new(new(ExactDecimal.Parse(input.Text("receiptQuantity")), quantity),
-            new(ExactDecimal.Parse(input.Text("reservedQuantity")), quantity), dispatches), coverage, components);
+        var assessed = CrudeParcelCosts.Assess(policy, manifest, coverage, components);
         return JsonSerializer.SerializeToElement(new
         {
             complete = assessed.Complete, reasons = assessed.IncompleteReasons,
@@ -151,6 +195,38 @@ public static class CrudeParcelCostSources
                 saleRevision = d.SaleRevision, ordinal = d.Ordinal, cost = d.Cost?.Amount.ToString() })
         });
     }
+
+    public static JsonElement CorrectFreight(JsonElement input)
+    {
+        var (policy, manifest, currency) = ReadManifest(input);
+        var correction = input.GetProperty("freightCorrection");
+        var previous = ReadComponent(correction.GetProperty("previous"), currency);
+        var replacement = ReadComponent(correction.GetProperty("replacement"), currency);
+        var bridge = CrudeParcelCosts.ExplainFreightCorrection(policy, manifest, previous, replacement);
+        return JsonSerializer.SerializeToElement(new
+        {
+            componentId = bridge.ComponentId,
+            previousRevisionId = bridge.PreviousRevisionId,
+            revisionId = bridge.RevisionId,
+            previousAmount = bridge.PreviousAmount.Amount.ToString(),
+            amount = bridge.ReplacementAmount.Amount.ToString(),
+            total = bridge.Total.Amount.ToString(),
+            previousRemainingCost = bridge.PreviousRemainingCost.Amount.ToString(),
+            remainingCost = bridge.ReplacementRemainingCost.Amount.ToString(),
+            remainingCostDelta = bridge.RemainingCostDelta.Amount.ToString(),
+            dispatches = bridge.Dispatches.Select(d => new
+            {
+                dispatchId = d.DispatchId,
+                saleTradeId = d.SaleTradeId,
+                saleRevision = d.SaleRevision,
+                ordinal = d.Ordinal,
+                previousCost = d.PreviousCost.Amount.ToString(),
+                cost = d.ReplacementCost.Amount.ToString(),
+                delta = d.Delta.Amount.ToString()
+            })
+        });
+    }
+
     public static T Bounded<T>(T value)
     {
         if (JsonSerializer.SerializeToUtf8Bytes(value, JsonSerializerOptions.Web).Length > MaximumWireBytes)

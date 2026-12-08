@@ -46,6 +46,19 @@ internal sealed class PageSettings
 
     // Whether a tool the agent version switches on is offered on a turn asked from a page.
     public bool Offers(string page,string tool)=>Allowed(Entry(page,"tools",tool),Entry(Application,"tools",tool));
+
+    // Whether a tool is offered for an operation's owning page (or application for non-page scopes such as perspectives/issue_reports).
+    public bool OffersScope(string page,string tool)=>Offers(PageReports.All.Contains(page)?page:Application,tool);
+
+    // On a composite turn: turn-global search_chat_history requires every mounted panel to allow it; mounted-only tools
+    // (read_current_page, read_page_digest) require at least one open mounted panel to allow them; all other tools are
+    // offered if any mounted panel allows them and are rechecked against the exact target page/panel at execution (D549, D562).
+    public bool Offers(IEnumerable<string> pages,string tool)=>tool switch
+    {
+        "search_chat_history"=>pages.All(page=>Offers(page,tool)),
+        "read_current_page" or "read_page_digest"=>pages.Any(page=>Opens(page)&&Offers(page,tool)),
+        _=>pages.Any(page=>Offers(page,tool))
+    };
 }
 
 static class AssistantPageSettings

@@ -200,7 +200,7 @@ export function testRequest(entry:{modelId:string;reasoning:string}){
 // Administration › AI (docs/ai-assistant.md §9): Usage, Models & prices, Providers and Agents, each offered by its own
 // permission. Models & prices and Providers read both their directories, since adding a vendor's first model
 // creates its provider and a model's capabilities draw on the usage mapping its provider's adapter applies.
-export function setupAiSettings(options:{api:Api;act:(work:()=>Promise<void>)=>Promise<void>;busy:()=>boolean;zone:()=>string;identity:()=>string;tabs:()=>AiTab[]}){
+export function setupAiSettings(options:{api:Api;act:(work:()=>Promise<void>)=>Promise<void>;busy:()=>boolean;zone:()=>string;identity:()=>string;tabs:()=>AiTab[];onAgentsChanged?:()=>void}){
   const get=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
   const input=(id:string)=>get<HTMLInputElement>(id);
   const text=(id:string)=>get<HTMLInputElement|HTMLTextAreaElement>(id).value;
@@ -381,7 +381,7 @@ export function setupAiSettings(options:{api:Api;act:(work:()=>Promise<void>)=>P
     get('ai-key-pending-text').textContent=keyPending.command?`A key replacement for ${name} is unconfirmed. The providers table shows the current key once it loads. To retry, enter the same key and choose Retry; a different key is refused. Discard the request once the table shows your key.`:'';
     get<HTMLButtonElement>('ai-key-submit').disabled=busy||!!keyPending.command;get<HTMLButtonElement>('ai-key-cancel').hidden=!!keyPending.command;
   }
-  const agents=setupAgentSettings(options),usage=setupUsageSettings(options),prompts=setupPagePrompts(options),pageSettings=setupPageSettings(options);
+  const agents=setupAgentSettings({...options,onChanged:options.onAgentsChanged}),usage=setupUsageSettings(options),prompts=setupPagePrompts(options),pageSettings=setupPageSettings(options);
   async function loadModels(){
     const request=++generation,identity=options.identity();
     clearDirectories();
@@ -434,6 +434,7 @@ export function setupAiSettings(options:{api:Api;act:(work:()=>Promise<void>)=>P
     }
     holder.clear();store(holder);
     if(holder===keyPending)keyVendor=undefined;else resets[command.path]?.(command);
+    if(command.path==='settings/ai/models/rename')options.onAgentsChanged?.();
     await loadModels();
   }
   async function change(holder:PendingCommand,path:string,body:Record<string,unknown>){

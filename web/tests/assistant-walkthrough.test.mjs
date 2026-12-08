@@ -9,7 +9,7 @@ test('the cursor reaches the native control before its action and no floating bo
     await evaluate(`(async()=>{window.acted=false;window.pointed=false;const field=document.querySelector('#terms');
       window.runner=(await import('/assistant-walkthroughs.js')).setupWalkthrough({host:document.querySelector('#panel'),identity:()=> 'synthetic',context:()=> 'pin',verify:async()=>true,
         locate:()=>field,perform:async()=>{const cursor=document.querySelector('.assistant-walkthrough-cursor'),tip=cursor.getBoundingClientRect(),box=field.getBoundingClientRect();pointed=!cursor.hidden&&tip.left>=box.left&&tip.left<box.right&&tip.top>=box.top&&tip.top<box.bottom;field.value='2';acted=true;return field;}});
-      await runner.start({agentLabel:'Synthetic guide',ordinal:1,plan:{pageReport:{page:'blotter',selection:{}},context:{},steps:[{kind:'fill',page:'blotter',field:'ticket.lots',value:'2'}]}});
+      await runner.start({agentLabel:'Synthetic guide',ordinal:1,plan:{pageReport:{panels:[{panelId:'main',kind:'blotter',selection:{}}],focusedPanelId:'main'},context:{},steps:[{kind:'fill',page:'blotter',field:'ticket.lots',value:'2'}]}});
     })()`);
     assert.equal(await evaluate('acted&&pointed'),true,'the user sees where the action will happen');
     assert.equal(await evaluate("!!document.querySelector('aside.assistant-walkthrough')"),false);
@@ -24,7 +24,7 @@ test('Stop while the cursor approaches prevents the native mutation',{skip:!brow
   await withBrowserPage('<link rel="stylesheet" href="/app.css"><main id="host"><input id="terms"></main>',async evaluate=>{
     await evaluate(`(async()=>{window.effects=0;window.runner=(await import('/assistant-walkthroughs.js')).setupWalkthrough({identity:()=> 'synthetic',context:()=> 'pin',verify:async()=>true,
       locate:()=>{setTimeout(()=>runner.stop(),20);return document.querySelector('#terms');},perform:async()=>{effects++;return document.querySelector('#terms');}});
-      await runner.start({agentLabel:'Synthetic guide',ordinal:1,plan:{pageReport:{page:'blotter',selection:{}},context:{},steps:[{kind:'fill',page:'blotter',field:'ticket.lots',value:'2'}]}});})()`);
+      await runner.start({agentLabel:'Synthetic guide',ordinal:1,plan:{pageReport:{panels:[{panelId:'main',kind:'blotter',selection:{}}],focusedPanelId:'main'},context:{},steps:[{kind:'fill',page:'blotter',field:'ticket.lots',value:'2'}]}});})()`);
     assert.equal(await evaluate('effects'),0);
   });
 });
@@ -32,7 +32,7 @@ test('Stop while the cursor approaches prevents the native mutation',{skip:!brow
 test('a missing or hidden native anchor stops before sorting or filtering',{skip:!browserAvailable,timeout:browserTestTimeout},async()=>{
   await withBrowserPage('<main id="host"><input id="hidden" hidden></main>',async evaluate=>{
     await evaluate(`(async()=>{window.effects=0;window.runner=(await import('/assistant-walkthroughs.js')).setupWalkthrough({identity:()=> 'synthetic',context:()=> 'pin',verify:async()=>true,locate:step=>step.kind==='sort'?null:document.querySelector('#hidden'),perform:async()=>{effects++;return document.querySelector('#host');}});
-      for(const step of [{kind:'sort',page:'blotter',column:'book',direction:'asc'},{kind:'filter',page:'blotter',field:'book',value:'Synthetic'}])await runner.start({agentLabel:'Synthetic guide',ordinal:1,plan:{pageReport:{page:'blotter',selection:{}},context:{},steps:[step]}});})()`);
+      for(const step of [{kind:'sort',page:'blotter',column:'book',direction:'asc'},{kind:'filter',page:'blotter',field:'book',value:'Synthetic'}])await runner.start({agentLabel:'Synthetic guide',ordinal:1,plan:{pageReport:{panels:[{panelId:'main',kind:'blotter',selection:{}}],focusedPanelId:'main'},context:{},steps:[step]}});})()`);
     assert.equal(await evaluate('effects'),0);
     assert.match(await evaluate("document.querySelector('.assistant-walkthrough-status').textContent"),/Stopped at step 1/);
   });
@@ -42,7 +42,7 @@ test('a control covered during the cursor approach receives no mutation',{skip:!
   await withBrowserPage('<link rel="stylesheet" href="/app.css"><main id="host"><input id="terms" style="position:absolute;left:120px;top:150px"></main>',async evaluate=>{
     await evaluate(`(async()=>{window.effects=0;window.runner=(await import('/assistant-walkthroughs.js')).setupWalkthrough({identity:()=> 'synthetic',context:()=> 'pin',verify:async()=>true,
       locate:()=>{setTimeout(()=>{const cover=document.createElement('div');cover.style='position:fixed;inset:0;background:white;z-index:9999';document.body.append(cover);},40);return document.querySelector('#terms');},
-      perform:async()=>{effects++;return document.querySelector('#terms');}});await runner.start({agentLabel:'Synthetic guide',ordinal:1,plan:{pageReport:{page:'blotter',selection:{}},context:{},steps:[{kind:'fill',page:'blotter',field:'ticket.lots',value:'2'}]}});})()`);
+      perform:async()=>{effects++;return document.querySelector('#terms');}});await runner.start({agentLabel:'Synthetic guide',ordinal:1,plan:{pageReport:{panels:[{panelId:'main',kind:'blotter',selection:{}}],focusedPanelId:'main'},context:{},steps:[{kind:'fill',page:'blotter',field:'ticket.lots',value:'2'}]}});})()`);
     assert.equal(await evaluate('effects'),0);
     assert.match(await evaluate("document.querySelector('.assistant-walkthrough-status').textContent"),/Stopped at step 1/);
   });
@@ -52,7 +52,7 @@ test('an aimed control may disappear during its native read without cancelling t
   await withBrowserPage('<link rel="stylesheet" href="/app.css"><main id="host"><button id="source">Open ticket</button><input id="ticket" hidden></main>',async evaluate=>{
     await evaluate(`(async()=>{window.runner=(await import('/assistant-walkthroughs.js')).setupWalkthrough({identity:()=> 'synthetic',context:()=> 'pin',verify:async()=>true,locate:()=>document.querySelector('#source'),perform:async(step,signal)=>{
       document.querySelector('#source').hidden=true;await new Promise(resolve=>window.release=resolve);signal.throwIfAborted();document.querySelector('#ticket').hidden=false;return document.querySelector('#ticket');}});
-      window.running=runner.start({agentLabel:'Synthetic guide',ordinal:1,plan:{pageReport:{page:'blotter',selection:{}},context:{},steps:[{kind:'go',target:{}}]}});
+      window.running=runner.start({agentLabel:'Synthetic guide',ordinal:1,plan:{pageReport:{panels:[{panelId:'main',kind:'blotter',selection:{}}],focusedPanelId:'main'},context:{},steps:[{kind:'go',target:{}}]}});
       for(let n=0;n<100&&!window.release;n++)await new Promise(r=>setTimeout(r,10));await new Promise(r=>setTimeout(r,60));})()`);
     assert.equal(await evaluate('runner.active()'),true);
     await evaluate('release();running');
@@ -65,7 +65,7 @@ test('finishing a paused walkthrough rechecks access and fences a late check aft
   await withBrowserPage('<main></main>',async evaluate=>{
     await evaluate(`(async()=>{window.allowed=true;window.held=false;window.checks=0;window.runner=(await import('/assistant-walkthroughs.js')).setupWalkthrough({identity:()=> 'synthetic',context:()=> 'pin',
       verify:async()=>{checks++;if(held)await new Promise(r=>window.release=r);return allowed;},perform:async()=>document.querySelector('main')});
-      window.plan={agentLabel:'Synthetic guide',ordinal:1,plan:{pageReport:{page:'curves',selection:{}},context:{},steps:[{kind:'pause',page:'curves'}]}};
+      window.plan={agentLabel:'Synthetic guide',ordinal:1,plan:{pageReport:{panels:[{panelId:'main',kind:'curves',selection:{}}],focusedPanelId:'main'},context:{},steps:[{kind:'pause',page:'curves'}]}};
       window.running=runner.start(plan);for(let n=0;n<100&&!document.querySelector('.assistant-walkthrough-continue:not([hidden])');n++)await new Promise(r=>setTimeout(r,10));
       allowed=false;document.querySelector('.assistant-walkthrough-continue').click();await running;})()`);
     assert.equal(await evaluate('checks'),2);
@@ -84,7 +84,7 @@ test('a walkthrough fill stays unsaved and Stop cancels pending presentation ste
         perform:async(step,signal)=>{if(step.kind==='fill'){document.querySelector('#lots').value=step.value;effects.push('fill');return document.querySelector('#lots');}
           if(step.kind==='scroll_to'){await new Promise(resolve=>window.release=resolve);if(signal.aborted)throw Error('Stopped');effects.push('scroll');return document.querySelector('#position');}
           effects.push(step.kind);return document.querySelector('#position');}});
-      window.plan={agentLabel:'Synthetic guide',ordinal:1,plan:{pageReport:{page:'blotter',selection:{}},context:{mode:'current',contextId:null,frameId:null},steps:[
+      window.plan={agentLabel:'Synthetic guide',ordinal:1,plan:{pageReport:{panels:[{panelId:'main',kind:'blotter',selection:{}}],focusedPanelId:'main'},context:{mode:'current',contextId:null,frameId:null},steps:[
         {kind:'say',page:'blotter',text:'Terms remain unsaved.'},{kind:'fill',page:'blotter',field:'ticket.lots',value:'2'},{kind:'pause',page:'blotter'},{kind:'scroll_to',page:'blotter',widget:'positions'},{kind:'say',page:'blotter',text:'Done.'}]}};
       void runner.start(plan);for(let n=0;n<100&&!document.querySelector('.assistant-walkthrough-continue:not([hidden])');n++)await new Promise(r=>setTimeout(r,10));
     })()`);
@@ -103,9 +103,13 @@ test('a walkthrough fill stays unsaved and Stop cancels pending presentation ste
 
 test('stored walkthrough events are closed, deduplicated and hidden with their answer',()=>{
   const id='71000000-0000-4000-8000-000000000001',context={mode:'operational',contextId:null,frameId:null};
-  const data={turnId:id,hidden:null,payload:{ordinal:1,agentLabel:'Synthetic guide',plan:{pageReport:{page:'users_access',selection:{}},context,steps:[{kind:'pause',page:'users_access'}]}}};
+  const data={turnId:id,hidden:null,payload:{ordinal:1,agentLabel:'Synthetic guide',plan:{pageReport:{panels:[{panelId:'main',kind:'users_access',selection:{}}],focusedPanelId:'main'},context,steps:[{kind:'pause',page:'users_access'}]}}};
   const event=streamFrame('walkthrough','1',JSON.stringify(data));let view=applyEvent(newTurnView({id,ordinal:1,question:'Show me.'}),event);
   assert.equal(view.walkthroughs.length,1);assert.equal(applyEvent(view,event),view);
+  assert.throws(()=>streamFrame('walkthrough','2',JSON.stringify({...data,payload:{...data.payload,plan:{...data.payload.plan,pageReport:{page:'users_access',selection:{}}}}})));
+  assert.throws(()=>streamFrame('walkthrough','2',JSON.stringify({...data,payload:{...data.payload,plan:{...data.payload.plan,pageReport:{panels:[{panelId:'',kind:'users_access',selection:{}}],focusedPanelId:''}}}})));
+  assert.throws(()=>streamFrame('walkthrough','2',JSON.stringify({...data,payload:{...data.payload,plan:{...data.payload.plan,pageReport:{panels:[{panelId:'dup',kind:'users_access',selection:{}},{panelId:'dup',kind:'curves',selection:{}}],focusedPanelId:'dup'}}}})));
+  assert.throws(()=>streamFrame('walkthrough','2',JSON.stringify({...data,payload:{...data.payload,plan:{...data.payload.plan,pageReport:{panels:[{panelId:'main',kind:'users_access',selection:{},extra:true}],focusedPanelId:'main'}}}})));
   assert.throws(()=>streamFrame('walkthrough','2',JSON.stringify({...data,payload:{...data.payload,plan:{...data.payload.plan,steps:[{kind:'book',page:'blotter'}]}}})));
   view=applyEvent(view,streamFrame('walkthrough','2',JSON.stringify({turnId:id,hidden:'access_changed',payload:{hidden:'access_changed'}})));
   assert.deepEqual(view.walkthroughs,[]);
@@ -118,7 +122,7 @@ test('a walkthrough ending at Review still needs the separate Authorize click',{
         commands.push(path);if(path.endsWith('/review'))return {operation:'synthetic_command',body:{memo:'Synthetic'},parameters:{},context:{mode:'operational',cutoff:null},status:'awaiting_user_approval'};return {status:'saved'};}});
       window.runner=(await import('/assistant-walkthroughs.js')).setupWalkthrough({identity:()=> 'synthetic',context:()=> 'pin',verify:async()=>true,
         perform:async()=>{await actions.review({turnId:'71000000-0000-4000-8000-000000000001',step:2});return document.querySelector('dialog');}});
-      await runner.start({agentLabel:'Synthetic guide',ordinal:3,plan:{pageReport:{page:'blotter',selection:{}},context:{},steps:[{kind:'open',page:'blotter',pane:'review',target:null,proposalStep:2}]}});
+      await runner.start({agentLabel:'Synthetic guide',ordinal:3,plan:{pageReport:{panels:[{panelId:'main',kind:'blotter',selection:{}}],focusedPanelId:'main'},context:{},steps:[{kind:'open',page:'blotter',pane:'review',target:null,proposalStep:2}]}});
     })()`);
     assert.deepEqual(await evaluate('commands'),['assistant/actions/review']);
     assert.equal(await evaluate("document.querySelector('dialog button').disabled"),true);
@@ -135,7 +139,7 @@ test('competing input after Stop invalidates resume while runner controls do not
   await withBrowserPage('<input id="ticket">',async evaluate=>{
     await evaluate(`(async()=>{window.takeovers=0;window.runner=(await import('/assistant-walkthroughs.js')).setupWalkthrough({identity:()=> 'synthetic',context:()=> 'pin',verify:async()=>true,
       perform:async()=>document.querySelector('#ticket'),takenOver:()=>takeovers++});
-      void runner.start({agentLabel:'Synthetic guide',ordinal:1,plan:{pageReport:{page:'blotter',selection:{}},context:{},steps:[{kind:'pause',page:'blotter'}]}});
+      void runner.start({agentLabel:'Synthetic guide',ordinal:1,plan:{pageReport:{panels:[{panelId:'main',kind:'blotter',selection:{}}],focusedPanelId:'main'},context:{},steps:[{kind:'pause',page:'blotter'}]}});
       await new Promise(resolve=>setTimeout(resolve,20));document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
     })()`);
     assert.equal(await evaluate('takeovers'),0);
@@ -170,7 +174,7 @@ test('a native sheet keeps walkthrough Continue and Stop reachable while the bac
     await evaluate(`(async()=>{const {setupWalkthrough}=await import('/assistant-walkthroughs.js'),{setupSidePanel}=await import('/side-panel.js');
       window.sheet=false;window.shell=setupSidePanel(document.querySelector('#contract'),{unsaved:()=>false,confirmLeave:async()=>true,docked:()=>false,sheet:()=>sheet});await shell.show({kind:'contract',factorId:'synthetic'});
       window.runner=setupWalkthrough({host:document.querySelector('#walk-host'),identity:()=> 'synthetic',context:()=> 'pin',verify:async()=>true,perform:async()=>document.querySelector('#contract')});
-      void runner.start({agentLabel:'Synthetic guide',ordinal:1,plan:{pageReport:{page:'curves',selection:{}},context:{},steps:[{kind:'pause',page:'curves'},{kind:'say',page:'curves',text:'Continued on this sheet.'},{kind:'pause',page:'curves'}]}});
+      void runner.start({agentLabel:'Synthetic guide',ordinal:1,plan:{pageReport:{panels:[{panelId:'main',kind:'curves',selection:{}}],focusedPanelId:'main'},context:{},steps:[{kind:'pause',page:'curves'},{kind:'say',page:'curves',text:'Continued on this sheet.'},{kind:'pause',page:'curves'}]}});
       for(let n=0;n<100&&document.querySelector('.assistant-walkthrough-continue').hidden;n++)await new Promise(resolve=>setTimeout(resolve,10));sheet=true;shell.place();
     })()`);
     assert.equal(await evaluate("document.querySelector('#background').inert"),true);
@@ -190,7 +194,7 @@ test('inline controls track their control and Stop releases stale highlights',{s
   await withBrowserPage('<link rel="stylesheet" href="/app.css"><main id="host"><button id="target" style="position:absolute;left:420px;top:140px">Synthetic control</button></main>',async(evaluate,command)=>{
     await command('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
     await evaluate(`(async()=>{window.runner=(await import('/assistant-walkthroughs.js')).setupWalkthrough({identity:()=> 'synthetic',context:()=> 'pin',verify:async()=>true,perform:async()=>document.querySelector('#target')});
-      window.plan={agentLabel:'Synthetic guide',ordinal:1,plan:{pageReport:{page:'blotter',selection:{}},context:{},steps:[{kind:'scroll_to',page:'blotter',widget:'positions'},{kind:'pause',page:'blotter'}]}};
+      window.plan={agentLabel:'Synthetic guide',ordinal:1,plan:{pageReport:{panels:[{panelId:'main',kind:'blotter',selection:{}}],focusedPanelId:'main'},context:{},steps:[{kind:'scroll_to',page:'blotter',widget:'positions'},{kind:'pause',page:'blotter'}]}};
       void runner.start(plan);})()`);
     const pointsAtTarget=()=>evaluate(`(()=>{const c=document.querySelector('.assistant-walkthrough-cursor'),p=c.getBoundingClientRect(),t=document.querySelector('#target').getBoundingClientRect();return !c.hidden&&p.left>=t.left&&p.left<t.right&&p.top>=t.top&&p.top<t.bottom;})()`);
     for(let attempt=0;attempt<100&&!await pointsAtTarget();attempt++)await new Promise(resolve=>setTimeout(resolve,10));
@@ -214,7 +218,7 @@ test('a native Review dialog leaves guide controls usable without approving a ch
   await withBrowserPage('<link rel="stylesheet" href="/app.css"><main id="host"></main>',async(evaluate,command)=>{
     await evaluate(`(async()=>{window.commands=[];const actions=(await import('/assistant-actions.js')).setupAssistantActions({zone:()=> 'UTC',identity:()=> 'synthetic',changed:async()=>{},api:async(path)=>{commands.push(path);return {operation:'synthetic_command',body:{},parameters:{},context:{mode:'operational',cutoff:null},status:'awaiting_user_approval'};}});
       window.runner=(await import('/assistant-walkthroughs.js')).setupWalkthrough({identity:()=> 'synthetic',context:()=> 'pin',verify:async()=>true,perform:async()=>{await actions.review({turnId:'71000000-0000-4000-8000-000000000001',step:2});return document.querySelector('dialog');}});
-      void runner.start({agentLabel:'Synthetic guide',ordinal:1,plan:{pageReport:{page:'blotter',selection:{}},context:{},steps:[{kind:'open',page:'blotter',pane:'review',target:null,proposalStep:2},{kind:'pause',page:'blotter'},{kind:'say',page:'blotter',text:'You review this.'},{kind:'pause',page:'blotter'}]}});
+      void runner.start({agentLabel:'Synthetic guide',ordinal:1,plan:{pageReport:{panels:[{panelId:'main',kind:'blotter',selection:{}}],focusedPanelId:'main'},context:{},steps:[{kind:'open',page:'blotter',pane:'review',target:null,proposalStep:2},{kind:'pause',page:'blotter'},{kind:'say',page:'blotter',text:'You review this.'},{kind:'pause',page:'blotter'}]}});
       await new Promise(r=>setTimeout(r,450));})()`);
     const click=async selector=>{const point=await evaluate(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()`);await command('Input.dispatchMouseEvent',{type:'mousePressed',...point,button:'left',clickCount:1});await command('Input.dispatchMouseEvent',{type:'mouseReleased',...point,button:'left',clickCount:1});};
     await click('.assistant-walkthrough-continue');await evaluate('new Promise(r=>setTimeout(r,30))');
@@ -230,7 +234,7 @@ test('a native Review dialog leaves guide controls usable without approving a ch
 test('stopping a guide fences a late control and a replaced run owns its highlight',{skip:!browserAvailable,timeout:browserTestTimeout},async()=>{
   await withBrowserPage('<link rel="stylesheet" href="/app.css"><main id="host"><button id="target">Synthetic control</button></main>',async evaluate=>{
     await evaluate(`(async()=>{window.hold=true;window.runner=(await import('/assistant-walkthroughs.js')).setupWalkthrough({identity:()=> 'synthetic',context:()=> 'pin',verify:async()=>true,perform:async()=>{if(hold)await new Promise(resolve=>window.release=resolve);return document.querySelector('#target');}});
-      window.plan={agentLabel:'Synthetic guide',ordinal:1,plan:{pageReport:{page:'blotter',selection:{}},context:{},steps:[{kind:'scroll_to',page:'blotter',widget:'positions'},{kind:'pause',page:'blotter'}]}};
+      window.plan={agentLabel:'Synthetic guide',ordinal:1,plan:{pageReport:{panels:[{panelId:'main',kind:'blotter',selection:{}}],focusedPanelId:'main'},context:{},steps:[{kind:'scroll_to',page:'blotter',widget:'positions'},{kind:'pause',page:'blotter'}]}};
       window.first=runner.start(plan);for(let n=0;n<100&&!window.release;n++)await new Promise(r=>setTimeout(r,10));runner.stop();release();await first;})()`);
     assert.equal(await evaluate("!runner.active()&&document.querySelector('.assistant-walkthrough-cursor').hidden"),true);
     await evaluate("hold=false;void runner.start(plan);new Promise(r=>setTimeout(r,40))");
@@ -245,7 +249,7 @@ test('a tracking failure stops cleanly and a later run can start',{skip:!browser
   await withBrowserPage('<link rel="stylesheet" href="/app.css"><main id="host"><button id="target">Synthetic control</button></main>',async evaluate=>{
     await evaluate(`(async()=>{window.errors=[];window.addEventListener('error',e=>{errors.push(e.message);e.preventDefault();});window.failTracking=false;window.inFrame=false;const frame=requestAnimationFrame;window.requestAnimationFrame=callback=>frame(time=>{inFrame=true;try{callback(time);}finally{inFrame=false;}});
       window.runner=(await import('/assistant-walkthroughs.js')).setupWalkthrough({identity:()=> 'synthetic',context:()=>{if(failTracking&&inFrame){failTracking=false;throw Error('Synthetic context unavailable');}return 'pin';},verify:async()=>true,perform:async()=>document.querySelector('#target')});
-      window.plan={agentLabel:'Synthetic guide',ordinal:1,plan:{pageReport:{page:'blotter',selection:{}},context:{},steps:[{kind:'scroll_to',page:'blotter',widget:'positions'},{kind:'pause',page:'blotter'}]}};
+      window.plan={agentLabel:'Synthetic guide',ordinal:1,plan:{pageReport:{panels:[{panelId:'main',kind:'blotter',selection:{}}],focusedPanelId:'main'},context:{},steps:[{kind:'scroll_to',page:'blotter',widget:'positions'},{kind:'pause',page:'blotter'}]}};
       void runner.start(plan);for(let n=0;n<200&&document.querySelector('.assistant-walkthrough-continue').hidden;n++)await new Promise(r=>setTimeout(r,10));
       failTracking=true;for(let n=0;n<200&&runner.active();n++)await new Promise(r=>setTimeout(r,10));})()`);
     assert.deepEqual(await evaluate('errors'),[]);
@@ -259,7 +263,7 @@ test('a tracking failure stops cleanly and a later run can start',{skip:!browser
 test('a later page transition releases the previous pointer before awaiting native reads',{skip:!browserAvailable,timeout:browserTestTimeout},async()=>{
   await withBrowserPage('<link rel="stylesheet" href="/app.css"><main id="host"><button id="first">Positions</button><button id="second" hidden>Ticket</button></main>',async evaluate=>{
     await evaluate(`(async()=>{window.runner=(await import('/assistant-walkthroughs.js')).setupWalkthrough({identity:()=> 'synthetic',context:()=> 'pin',verify:async()=>true,perform:async step=>{if(step.kind==='scroll_to')return document.querySelector('#first');document.querySelector('#first').hidden=true;await new Promise(resolve=>window.release=resolve);document.querySelector('#second').hidden=false;return document.querySelector('#second');}});
-      void runner.start({agentLabel:'Synthetic guide',ordinal:1,plan:{pageReport:{page:'blotter',selection:{}},context:{},steps:[{kind:'scroll_to',page:'blotter',widget:'positions'},{kind:'go',target:{}},{kind:'pause',page:'blotter_new_swap'}]}});
+      void runner.start({agentLabel:'Synthetic guide',ordinal:1,plan:{pageReport:{panels:[{panelId:'main',kind:'blotter',selection:{}}],focusedPanelId:'main'},context:{},steps:[{kind:'scroll_to',page:'blotter',widget:'positions'},{kind:'go',target:{}},{kind:'pause',page:'blotter_new_swap'}]}});
       for(let n=0;n<100&&!window.release;n++)await new Promise(r=>setTimeout(r,10));await new Promise(r=>setTimeout(r,100));})()`);
     assert.equal(await evaluate('runner.active()'),true,'a native transition does not count as a vanished target');
     await evaluate('release();new Promise(r=>setTimeout(r,450))');

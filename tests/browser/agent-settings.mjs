@@ -74,7 +74,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
     +"return o[0].value===''&&o.length===d.models.length+1&&d.models.every((m,i)=>o[i+1].value===m.id&&o[i+1].textContent.endsWith('capability version '+m.version))"
     +`&&o.some(x=>x.value===${JSON.stringify(added.id)}&&x.textContent==='Browser agent model · ${identifier} (Anthropic) · capability version 1')`
     +"&&JSON.stringify([...document.querySelectorAll('#ai-agent-roles input')].map(b=>b.value))==='[\"access_administrator\",\"market_data_editor\",\"risk_analyst\",\"trader\"]'"
-    +"&&document.querySelectorAll('#ai-agent-tools input').length===18&&JSON.stringify([...document.querySelectorAll('#ai-agent-tools input')].map(b=>b.value))===JSON.stringify(d.tools.map(t=>t.code))&&document.querySelector('#ai-agent-caching').value==='';})()");
+    +"&&document.querySelectorAll('#ai-agent-tools input').length===19&&JSON.stringify([...document.querySelectorAll('#ai-agent-tools input')].map(b=>b.value))===JSON.stringify(d.tools.map(t=>t.code))&&document.querySelector('#ai-agent-caching').value==='';})()");
   await check('tool permissions use readable names while choices retain their exact codes',"(()=>{const tool=document.querySelector('#ai-agent-tools input[value=read_trades]');return tool?.closest('label').textContent.includes('Needs Read Market Data, Read Trades')&&tool.value==='read_trades';})()");
   await check('the form states the limits the API passes',"document.querySelector('#ai-agent-instructions-help').textContent==='Up to 6,000 characters, in lines.'&&document.querySelector('#ai-agent-grant-help').textContent==='Up to 90 days.'");
   await fill({caching:''});
@@ -237,12 +237,22 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   await evaluate("document.querySelector('#ai-agent-retire-confirm').checked=true");await click('#ai-agent-retire');
   await check('a retired agent is listed as retired, offers no change, and the audit records it',
     `${row('ai-agent-table',name)}?.[1]==='Retired'&&document.querySelector('#ai-agent-form').hidden&&document.querySelector('#ai-agent-publish').hidden`
-    +`&&document.querySelector('#ai-agent-retire').hidden&&${row('ai-agent-audit',name)}?.[3]==='Agent retired'`);
+    +`&&document.querySelector('#ai-agent-retire').hidden&&!document.querySelector('#ai-agent-copy').hidden&&${row('ai-agent-audit',name)}?.[3]==='Agent retired'`);
+  // Copying a retired agent creates a new agent under an explicit name and fills its form from the retired agent's newest version.
+  const copiedName='Browser copied guide '+stamp;
+  await click('#ai-agent-copy');await set('#ai-agent-copy-name',copiedName);await submit('#ai-agent-copy-form');
+  await check('Copy agent creates a new agent and pre-fills its form from the source newest version',
+    `document.querySelector('#ai-agent-title').textContent===${JSON.stringify(copiedName)}&&!document.querySelector('#ai-agent-copy-note').hidden`
+    +"&&document.querySelector('#ai-agent-description').value==='Saved by another administrator.'&&document.querySelector('#ai-agent-effort').value==='high'"
+    +"&&document.querySelector('#ai-agent-caching').value==='on'&&document.querySelector('#ai-agent-grant-days').value==='7'");
+  await submit('#ai-agent-form');
+  await check('saving the copied form creates version 1 on the copy and clears the copy note',
+    `${row('ai-agent-table',copiedName)}?.[2]==='Version 1 · draft'&&document.querySelector('#ai-agent-copy-note').hidden`);
 
   await evaluate('window.scrollTo(0,0)');await shot('ai-agents-desktop');
   await command('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await evaluate('window.scrollTo(0,0)');
   await open(other);
-  await check('the Agents tab and card avoid page-wide horizontal overflow on a phone',`!document.querySelector('#ai-agent-card').hidden&&!document.querySelector('#ai-agent-form').hidden&&${fitsWidth}`);await shot('ai-agents-mobile');
+  await check('the Agents tab and card avoid page-wide horizontal overflow on a phone',`!document.querySelector('#ai-agent-card').hidden&&!document.querySelector('#ai-agent-form').hidden&&document.querySelector('#ai-agent-copy').hidden&&${fitsWidth}`);await shot('ai-agents-mobile');
   await check('the Agents tab exposes no internal GUIDs',"!/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(document.body.innerText)");
   await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1050,deviceScaleFactor:1,mobile:false});
 
@@ -250,9 +260,9 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   // like one refused at its next read, keeps no request and no agent or form data on screen or in the page.
   const wiped=`['ai-agent-table','ai-agent-audit','ai-agent-published','ai-agent-draft','ai-agent-tools','ai-agent-roles'].every(id=>document.getElementById(id).children.length===0)`
     +"&&document.querySelector('#ai-agent-card').hidden&&document.querySelector('#ai-agent-model').options.length===1&&document.querySelector('#ai-agent-effort').options.length===1"
-    +"&&['ai-agent-title','ai-agent-facts','ai-agent-output-help','ai-agent-roles-note'].every(id=>document.getElementById(id).textContent==='')"
-    +"&&['ai-agent-name','ai-agent-description','ai-agent-instructions','ai-agent-tool-steps','ai-agent-grant-days'].every(id=>document.getElementById(id).value==='')"
-    +"&&!document.querySelector('#ai-agent-retire-confirm').checked";
+    +"&&['ai-agent-title','ai-agent-facts','ai-agent-output-help','ai-agent-roles-note','ai-agent-copy-help','ai-agent-copy-note'].every(id=>document.getElementById(id).textContent==='')"
+    +"&&['ai-agent-name','ai-agent-copy-name','ai-agent-description','ai-agent-instructions','ai-agent-tool-steps','ai-agent-grant-days'].every(id=>document.getElementById(id).value==='')"
+    +"&&document.querySelector('#ai-agent-copy-form').hidden&&document.querySelector('#ai-agent-copy-note').hidden&&!document.querySelector('#ai-agent-retire-confirm').checked";
   // The pricing session administers access too, so the run opens no third session: a preview holds at most 64.
   const revoke=async login=>side.replaceRoles((await side.call('admin')).members.find(m=>m.login===login),['viewer']);
   await persona(agentsOnly);await agentsTab();await open(other);await fill({description:'Entered before a change was refused.'});

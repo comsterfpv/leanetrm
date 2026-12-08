@@ -67,6 +67,7 @@ public static class CurveVolatilityTermStructures
     {
         ArgumentNullException.ThrowIfNull(surface);
         ArgumentNullException.ThrowIfNull(slice);
+        VolSurfaceArbitrage.RequirePricingPolicy(surface);
         var expiryUtc = slice.ExpiryAt.ToUniversalTime();
         var matching = surface.Result.Expiries
             .Where(e => e.ExpiryAt.ToUniversalTime() == expiryUtc && e.UnderlyingCode == slice.UnderlyingCode)
@@ -103,7 +104,13 @@ public static class CurveVolatilityTermStructures
         }
 
         var model = VolModels.Require(surface.ModelId);
-        var atm = model.Evaluate(surfaceExpiry.Parameters, Zero);
+        if (!model.HasValidParameters(surfaceExpiry.Parameters))
+            throw new MarketDataException("vol_surface_stale",
+                $"Bound volatility surface '{surface.ProductCode}' slice '{slice.UnderlyingCode}' has parameters incompatible with '{surface.ModelId}'.");
+        if (model.RequiresYearFraction && (surfaceExpiry.YearFraction is not { } yf || yf.CompareTo(Zero) <= 0))
+            throw new MarketDataException("vol_surface_stale",
+                $"Bound volatility surface '{surface.ProductCode}' slice '{slice.UnderlyingCode}' lacks a positive stored year fraction for '{surface.ModelId}'.");
+        var atm = model.AtTheMoneyVolatility(surfaceExpiry.Parameters, surfaceExpiry.YearFraction);
         if (atm.CompareTo(Zero) <= 0)
             throw new MarketDataException("vol_surface_atm_nonpositive",
                 $"Fitted ATM (k = 0) volatility on '{surface.ProductCode}' slice '{slice.UnderlyingCode}' is non-positive ({atm}).");
@@ -124,7 +131,8 @@ public static class CurveVolatilityTermStructures
             surface.TransportWingRule)
         {
             Slice = normalizedSlice,
-            CoordinateKind = SurfaceCoordinateKind.AtmForward
+            CoordinateKind = SurfaceCoordinateKind.AtmForward,
+            YearFraction = surfaceExpiry.YearFraction
         };
         return (ratio.Format(30, MidpointRounding.ToEven), transport);
     }

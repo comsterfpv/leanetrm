@@ -150,6 +150,7 @@ public sealed record ExchangeStagedExecutionView(
     string ExecutionPrice,
     string CurrencyCode,
     string PriceUnitCode,
+    string QuoteMultiplier,
     string? PositionEffect,
     string AccountCode,
     string ClearingFirmCode,
@@ -164,7 +165,8 @@ public sealed record ExchangeStagedExecutionView(
     ExchangeExecutionBookingView? Booking,
     ImmutableArray<Guid> MatchingAccountMappingIds,
     string? FollowUp = null,
-    ExchangeExecutionAmendmentView? Amendment = null);
+    ExchangeExecutionAmendmentView? Amendment = null,
+    string? PriceUnitLabel = null);
 
 public sealed record ExchangeBookChoice(Guid Id, string Name, Guid PortfolioId, string Portfolio);
 
@@ -442,6 +444,7 @@ internal sealed partial class ExchangeIntakeStore
                 executionPrice = e.ExecutionPrice.ToString(),
                 currencyCode = e.CurrencyCode,
                 priceUnitCode = e.PriceUnitCode,
+                quoteMultiplier = e.QuoteMultiplier.ToString(),
                 positionEffect = e.PositionEffect?.ToString(),
                 accountCode = e.AccountCode,
                 clearingFirmCode = e.ClearingFirmCode,

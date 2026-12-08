@@ -32,8 +32,8 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   await command('Page.navigate',{url:url+'/'});await wait(idle);
   await persona('risk');
   await click('#nav-dashboard');
-  await check('the Dashboard opens with no widgets, says what it reads and offers the three kinds',
-    "!document.querySelector('#dashboard-page').hidden&&document.querySelector('#status').textContent.startsWith('Dashboard · ')&&document.querySelector('#dashboard-widgets').textContent.includes('No widgets')&&[...document.querySelector('#dashboard-add select[aria-label=\"Widget kind\"]').options].map(o=>o.value).join()==='latest_levels,price_chart,positions'&&document.querySelector('#error').hidden");
+  await check('the Dashboard opens with no widgets, says what it reads and offers the widget catalog',
+    "!document.querySelector('#dashboard-page').hidden&&document.querySelector('#status').textContent.startsWith('Dashboard · ')&&document.querySelector('#dashboard-widgets').textContent.includes('No widgets')&&[...document.querySelector('#dashboard-add select[aria-label=\"Widget kind\"]').options].map(o=>o.value).join()==='curve_browser,trades,flows,power_tools,system_status,latest_levels,price_chart,positions'&&document.querySelector('#error').hidden");
   const add='#dashboard-add',kind=add+' select[aria-label="Widget kind"]',open=()=>evaluate("document.querySelector('#dashboard-add details').open=true");
   const widgets="[...document.querySelectorAll('#dashboard-widgets .dashboard-widget h3')].map(h=>h.textContent).sort().join()";
   const added=count=>wait(`document.querySelectorAll('#dashboard-widgets .dashboard-widget').length===${count}&&${idle}`);

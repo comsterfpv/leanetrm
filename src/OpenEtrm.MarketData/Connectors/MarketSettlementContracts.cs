@@ -74,6 +74,7 @@ public sealed record CapturedSettlementPrice
     public ExactDecimal Price { get; }
     public string CurrencyCode { get; }
     public string QuoteUnitCode { get; }
+    public ExactDecimal QuoteMultiplier { get; }
     public ExactDecimal? Volume { get; }
     public ExactDecimal? OpenInterest { get; }
     public string DocumentSha256 { get; }
@@ -98,6 +99,7 @@ public sealed record CapturedSettlementPrice
         ExactDecimal price,
         string currencyCode,
         string quoteUnitCode,
+        ExactDecimal quoteMultiplier,
         ExactDecimal? volume,
         ExactDecimal? openInterest,
         string documentSha256)
@@ -111,10 +113,13 @@ public sealed record CapturedSettlementPrice
             role is not (ObservationRole.DailySettlement or ObservationRole.FinalContractSettlement or ObservationRole.IndexFixing) ||
             !Enum.IsDefined(publicationState) || revisionNumber < 1 ||
             !ConnectorValidation.IsIsoCurrency(currencyCode) || !ConnectorValidation.IsCode(quoteUnitCode) ||
+            quoteMultiplier.CompareTo(default) <= 0 ||
             (volume is not null && volume.Value.CompareTo(default) < 0) ||
             (openInterest is not null && openInterest.Value.CompareTo(default) < 0) ||
             !ConnectorValidation.IsSha256(documentSha256))
-            throw Error("Supply explicit venue, contract, business date, role, publication state, currency, unit and digest fields.");
+            throw Error("Supply explicit venue, contract, business date, role, publication state, currency, unit, positive quote multiplier and digest fields.");
+        if (string.Equals(quoteUnitCode.Trim(), "therm", StringComparison.OrdinalIgnoreCase))
+            throw Error("Ambiguous bare 'therm' unit is refused; specify exact therm_ec, therm_us or therm_it.");
 
         if (optionRight is not null && !Enum.IsDefined(optionRight.Value))
             throw Error("Select a supported option right.");
@@ -139,6 +144,7 @@ public sealed record CapturedSettlementPrice
         Price = price;
         CurrencyCode = currencyCode;
         QuoteUnitCode = quoteUnitCode;
+        QuoteMultiplier = quoteMultiplier;
         Volume = volume;
         OpenInterest = openInterest;
         DocumentSha256 = documentSha256;

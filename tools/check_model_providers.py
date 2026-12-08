@@ -69,9 +69,22 @@ def run_checks(url, query, psql, manifest, temporary, environment, dotnet, admin
         'stop_turn,turn_stream,unfinished_turn,usable_agents,usage_directory,usage_report,use_agent_admission,use_grant_admission,withdraw_price,'
         'workspace_grants,action_proposal,authorize_action,action_outcome,record_action_outcome,page_prompt_directory,save_page_prompt,page_setting_directory,save_page_setting,workspace_sources,resolve_turn_context,search_history,'
         'register_turn_inputs,turn_read_inputs,issue_report_policy_directory,save_issue_report_policy,my_issue_reports,request_issue_report,'
-        'admit_issue_report_dispatch,admit_issue_report_resend,complete_issue_report,issue_report_status,admit_issue_report_lookup,abandon_issue_report').split(','))
-    private_definers = {'ask_turn_core','pin_page_prompt','pin_market_turn','start_turn_without_page_prompt','start_turn_with_page_prompt',
-        'open_test_without_prompt','pin_installation_instructions','pin_page_settings','start_turn_without_page_settings','pin_operating_limits','turn_operating_limits','pin_agent_operating_policy','pin_grant_operating_policy'}
+        'admit_issue_report_dispatch,admit_issue_report_resend,complete_issue_report,issue_report_status,admit_issue_report_lookup,abandon_issue_report,'
+        'request_agent_issue_report,complete_agent_issue_report,workspace_issue_reports,admit_issue_report_publish,complete_workspace_issue_report,'
+        'workspace_issue_report_status,admit_workspace_issue_report_lookup,admit_workspace_issue_report_resend,abandon_workspace_issue_report').split(','))
+    private_definers = {
+        "ask_turn_core",
+        "pin_market_turn",
+        "start_turn_without_page_prompt",
+        "open_test_without_prompt",
+        "guard_scope_version",
+        "pin_installation_instructions",
+        "pin_page_settings",
+        "pin_operating_limits",
+        "turn_operating_limits",
+        "pin_agent_operating_policy",
+        "pin_grant_operating_policy",
+    }
     check('runtime execution is limited to the named application operations and excludes private pin/trigger helpers',
           set(query(f"{functions} AND prosecdef;").split(',')) == public_operations | private_definers
           and set(query(f"{functions} AND has_function_privilege('preview_runtime',oid,'EXECUTE');").split(',')) == public_operations)
@@ -82,10 +95,12 @@ def run_checks(url, query, psql, manifest, temporary, environment, dotnet, admin
     check('administration operations recheck ManageModelProviders in the database')
     contexts.delegated_agent(expect('PERFORM assistant.provider_directory();', '42501'))
     check('an agent never administers providers, even under a current delegation of ManageModelProviders')
-    contexts.delegated_agent(expect(f"PERFORM assistant.request_issue_report('{uuid4()}','bug','Synthetic title','Synthetic body','synthetic-owner/synthetic-tracker');", '42501'),
+    contexts.delegated_agent(expect(f"PERFORM assistant.request_issue_report('{uuid4()}','bug','Synthetic title','Synthetic body','synthetic-owner/synthetic-tracker',NULL,NULL);", '42501'),
                              permission='SubmitIssueReports')
     contexts.delegated_agent(expect('PERFORM assistant.issue_report_policy_directory();', '42501'), permission='ManageIssueReporting')
-    check('an agent never submits an issue report or reads its policy, even under a current delegation of the permission')
+    contexts.delegated_agent(expect('PERFORM assistant.workspace_issue_reports(50,0);', '42501'), permission='ManageIssueReporting')
+    contexts.delegated_agent(expect(f"PERFORM assistant.admit_issue_report_publish('{uuid4()}',0,'synthetic-owner/synthetic-tracker');", '42501'), permission='ManageIssueReporting')
+    check('an agent never calls human or administrator issue report operations, even under a current delegation of the permission')
     for arguments in ("'00000000-0000-0000-0000-000000000000','anthropic',0,repeat('0',64)",
                       f"'{uuid4()}','anthropic',-1,repeat('0',64)", f"'{uuid4()}','anthropic',0,'not-a-digest'"):
         contexts.runtime('admin', refused(f'PERFORM assistant.credential_slot({arguments});', 'model_admin_input'))
