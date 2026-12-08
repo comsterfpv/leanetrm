@@ -205,10 +205,14 @@ public abstract record SidedInstrument : Instrument
     {
         if (id == Guid.Empty || sides.IsDefaultOrEmpty || sides.Any(m => m is null || m.Side is null))
             throw new MarketDataException("instrument_definition", "An instrument requires an exact identity and at least one valid side membership.");
-        if(sides.Any(m=>m.QuantityRatio is not null)&&this is not (ScheduledFinancialSwap or CrossCommodityScheduledSwap or OpenEtrm.MarketData.Gas.GasCompositionInstrument or OpenEtrm.MarketData.Lng.CertifiedLngInstrument or IRetainedSideComposition))
+        if(sides.Any(m=>m.QuantityRatio is not null)&&this is not (ScheduledFinancialSwap or CrossCommodityScheduledSwap or OpenEtrm.MarketData.Gas.GasCompositionInstrument or OpenEtrm.MarketData.Lng.CertifiedLngInstrument or IRetainedSideComposition or FxForwardInstrument or FxSwapInstrument))
             throw new MarketDataException("instrument_definition","Quantity-ratio memberships require an admitted normalized composition.");
         Sides = sides;
     }
+
+    protected internal virtual bool AllowsCrossCurrencySides => false;
+    protected internal virtual (ExactMoney ValuationAmount, OpenEtrm.Shared.Numerics.SignedRatio? FxFactor) TranslateContribution(
+        int slot, SideContribution native, SideValuationContext context) => (native.Contribution, null);
 
     public override UnitPricingContract Declare(UnitValuationContext context)=>
         new(Id,"independent_side_unit_pv_v1",DependenciesAt(context.Snapshot),UnitQuantity.Specification,Currency) { Time = ValuationTimeDependency.Pinned };

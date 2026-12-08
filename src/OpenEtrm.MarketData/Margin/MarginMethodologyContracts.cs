@@ -11,7 +11,9 @@ public enum MarginMethodFamily
     IceIrm2,
     IsdaSimm,
     BilateralStandardizedSchedule,
-    InternalScenarioScan
+    InternalScenarioScan,
+    IsoPjmFtrCredit,
+    IsoErcotCrrCredit
 }
 
 /// <summary>

@@ -143,6 +143,15 @@ const string malformed="The request is incomplete or malformed.";
     PostgresException p when CurveVolSurfaceBindingStore.RefusalCode(p.MessageText)
         =>(p.SqlState=="42501"?403:p.MessageText is "curve_vol_surface_binding_stale" or "curve_vol_surface_binding_request_conflict"?409:422,
             p.MessageText,CurveVolSurfaceBindingStore.Refusal(p.MessageText)),
+    PostgresException p when FxWorkspaceStore.RefusalCode(p.MessageText)
+        =>(p.SqlState=="42501"?403:p.MessageText is "fx_table_request_conflict" or "fx_table_stale" or "fx_fixing_request_conflict" or "fx_fixing_conflict" or "currency_discount_request_conflict"?409:422,
+            p.MessageText,FxWorkspaceStore.Refusal(p.MessageText)),
+    PostgresException p when FxTradeStore.RefusalCode(p.MessageText)
+        =>(p.SqlState=="42501"||p.MessageText is "fx_trade_denied" or "fx_trade_source" or "fx_trade_unavailable"?403:
+            p.MessageText is "fx_trade_request_conflict" or "fx_trade_revision_conflict" or "fx_trade_owner_changed"?409:422,
+            p.MessageText,FxTradeStore.Refusal(p.MessageText)),
+    MarketDataException m when m.Code is "fx_trade_denied" or "fx_trade_source" or "fx_trade_unavailable" => (403,m.Code,m.Message),
+    MarketDataException m when m.Code is "fx_trade_request_conflict" or "fx_trade_revision_conflict" or "fx_trade_owner_changed" => (409,m.Code,m.Message),
     MarketDataException m when m.Code is "curve_mark_request_conflict" or "curve_shock_default_request_conflict" or "vol_surface_shock_default_request_conflict" or "curve_vol_shock_default_request_conflict" or "vol_surface_definition_conflict" or "vol_surface_binding_stale" or "vol_surface_binding_request_conflict" or "curve_vol_surface_binding_stale" or "curve_vol_surface_binding_request_conflict" or "risk_job_conflict" => (409,m.Code,m.Message),
     MarketDataException m when m.Code=="curve_mark_receipt" => (503,m.Code,m.Message),
     PostgresException p when p.MessageText.StartsWith("curve_mark_",StringComparison.Ordinal)
@@ -257,16 +266,32 @@ const string malformed="The request is incomplete or malformed.";
         => (422,p.MessageText.StartsWith("exchange_",StringComparison.Ordinal)?p.MessageText:"exchange_input",ExchangeIntakeStore.Refusal(p.MessageText)),
     Exception when context.Items.ContainsKey("iso_write_attempted") && e is (NpgsqlException and not PostgresException) or OperationCanceledException
         => (503,"iso_outcome_unknown","The ISO market data operation outcome is unknown. Retry the unchanged original request ID or reload the workspace to reconcile."),
-    MarketDataException m when m.Code.StartsWith("iso_",StringComparison.Ordinal)
-        => (m.Code=="iso_denied"?403:m.Code is "iso_source_missing" or "iso_auction_missing" or "iso_market_missing" or "iso_node_missing"?404:m.Code.Contains("conflict",StringComparison.Ordinal)?409:422,m.Code,m.Message),
+    MarketDataException m when m.Code.StartsWith("iso_",StringComparison.Ordinal)||m.Code.StartsWith("ercot_",StringComparison.Ordinal)
+        => (m.Code is "iso_denied" or "iso_ftr_denied"?403:m.Code.EndsWith("_missing",StringComparison.Ordinal)?404:m.Code.Contains("conflict",StringComparison.Ordinal)||m.Code=="iso_ftr_award_already_booked"?409:422,m.Code,m.Message),
+    PostgresException p when apiPath.StartsWithSegments("/api/iso") && p.MessageText=="trade_limit_reached"
+        => (422,"trade_limit_reached","This workspace has reached its active trade limit."),
+    PostgresException p when p.MessageText.StartsWith("iso_ftr_",StringComparison.Ordinal)||p.MessageText.StartsWith("iso_arr_",StringComparison.Ordinal)||p.MessageText.StartsWith("ercot_",StringComparison.Ordinal)
+        => (p.SqlState=="42501"||p.MessageText is "iso_ftr_denied" or "iso_ftr_unavailable"?403:p.SqlState=="P0002"||p.MessageText.EndsWith("_missing",StringComparison.Ordinal)?404:p.SqlState is "40001" or "23505"||p.MessageText.Contains("conflict",StringComparison.Ordinal)||p.MessageText=="iso_ftr_award_already_booked"?409:422,p.MessageText,IsoFtrStore.Refusal(p.MessageText)),
     PostgresException p when apiPath.StartsWithSegments("/api/iso") && p.SqlState=="42501"
         => (403,p.MessageText.StartsWith("iso_",StringComparison.Ordinal)?p.MessageText:"iso_denied",IsoTopologyStore.Refusal("iso_denied")),
     PostgresException p when apiPath.StartsWithSegments("/api/iso") && p.SqlState=="P0002"
         => (404,p.MessageText.StartsWith("iso_",StringComparison.Ordinal)?p.MessageText:"iso_missing",IsoTopologyStore.Refusal(p.MessageText)),
     PostgresException p when apiPath.StartsWithSegments("/api/iso") && p.SqlState is "40001" or "23505"
         => (409,p.MessageText.StartsWith("iso_",StringComparison.Ordinal)?p.MessageText:"iso_conflict",IsoTopologyStore.Refusal(p.MessageText)),
-    PostgresException p when apiPath.StartsWithSegments("/api/iso") && p.SqlState is "22023" or "23514" or "23503" or "23502" or "22P02" or "22P05" or "22003" or "22007" or "22008" or "55000"
-        => (422,p.MessageText.StartsWith("iso_",StringComparison.Ordinal)?p.MessageText:"iso_input",IsoTopologyStore.Refusal(p.MessageText)),
+    PostgresException p when apiPath.StartsWithSegments("/api/iso") && p.SqlState is "P0001" or "22023" or "23514" or "23503" or "23502" or "22P02" or "22P05" or "22003" or "22007" or "22008" or "55000"
+        => (422,p.MessageText.StartsWith("iso_",StringComparison.Ordinal)||p.MessageText.StartsWith("ercot_",StringComparison.Ordinal)?p.MessageText:"iso_input",p.MessageText.StartsWith("iso_ftr_",StringComparison.Ordinal)||p.MessageText.StartsWith("iso_arr_",StringComparison.Ordinal)||p.MessageText.StartsWith("ercot_",StringComparison.Ordinal)?IsoFtrStore.Refusal(p.MessageText):IsoTopologyStore.Refusal(p.MessageText)),
+    Exception when context.Items.ContainsKey("curve_grid_write_attempted") && e is (NpgsqlException and not PostgresException) or OperationCanceledException
+        => (503,"curve_grid_outcome_unknown","The curve-grid operation outcome is unknown. Retry the unchanged original request or reload the workspace to reconcile."),
+    MarketDataException m when m.Code.StartsWith("curve_grid_",StringComparison.Ordinal)
+        => (m.Code=="curve_grid_denied"?403:m.Code is "curve_grid_missing" or "curve_grid_slab_missing"?404:m.Code.Contains("conflict",StringComparison.Ordinal)?409:422,m.Code,m.Message),
+    PostgresException p when (apiPath.StartsWithSegments("/api/market-data/curve-grids") || apiPath.StartsWithSegments("/api/market-data/curve-grid-slabs")) && p.SqlState=="42501"
+        => (403,p.MessageText.StartsWith("curve_grid_",StringComparison.Ordinal)?p.MessageText:"curve_grid_denied",CurveGridSlabRoutes.Refusal("curve_grid_denied")),
+    PostgresException p when (apiPath.StartsWithSegments("/api/market-data/curve-grids") || apiPath.StartsWithSegments("/api/market-data/curve-grid-slabs")) && p.SqlState is "40001" or "23505"
+        => (409,p.MessageText.StartsWith("curve_grid_",StringComparison.Ordinal)?p.MessageText:"curve_grid_conflict",CurveGridSlabRoutes.Refusal(p.MessageText)),
+    PostgresException p when (apiPath.StartsWithSegments("/api/market-data/curve-grids") || apiPath.StartsWithSegments("/api/market-data/curve-grid-slabs")) && p.SqlState=="23503" && p.MessageText=="curve_grid_missing"
+        => (404,"curve_grid_missing",CurveGridSlabRoutes.Refusal("curve_grid_missing")),
+    PostgresException p when (apiPath.StartsWithSegments("/api/market-data/curve-grids") || apiPath.StartsWithSegments("/api/market-data/curve-grid-slabs")) && p.SqlState is "P0001" or "22023" or "23514" or "23503" or "23502" or "22P02" or "22P05" or "22003" or "22007" or "22008" or "55000"
+        => (422,p.MessageText.StartsWith("curve_grid_",StringComparison.Ordinal)?p.MessageText:"curve_grid_input",CurveGridSlabRoutes.Refusal(p.MessageText)),
     Exception when context.Items.ContainsKey("fx_write_attempted") && e is (NpgsqlException and not PostgresException) or OperationCanceledException
         => (503,"fx_outcome_unknown","The FX operation outcome is unknown. Retry the unchanged original request identity or reload the workspace to reconcile."),
     PostgresException p when apiPath.StartsWithSegments("/api/fx") && p.SqlState=="42501"
@@ -475,9 +500,9 @@ const string malformed="The request is incomplete or malformed.";
     PostgresException p when p.SqlState=="P0001" && p.MessageText=="grant_unknown" => (404,p.MessageText,AgentGrants.Refusal(p.MessageText)),
     PostgresException p when p.SqlState=="P0001" && p.MessageText=="grant_conflict" => (409,p.MessageText,AgentGrants.Refusal(p.MessageText)),
     PostgresException p when p.SqlState=="P0001" && p.MessageText=="grant_input" => (422,p.MessageText,AgentGrants.Refusal(p.MessageText)),
-    PostgresException p when p.SqlState=="P0001" && p.MessageText is "turn_input" or "question_too_long" => (422,p.MessageText,AgentTurns.Refusal(p.MessageText)),
+    PostgresException p when p.SqlState=="P0001" && p.MessageText is "turn_input" or "question_too_long" or "page_report_invalid" => (422,p.MessageText,AgentTurns.Refusal(p.MessageText)),
     PostgresException p when p.SqlState=="P0001" && p.MessageText is "turn_conflict" or "conversation_agent_mismatch"
-        or "access_changed" => (409,p.MessageText,AgentTurns.Refusal(p.MessageText)),
+        or "access_changed" or "panel_prompt_budget_exceeded" => (409,p.MessageText,AgentTurns.Refusal(p.MessageText)),
     PostgresException p when p.SqlState=="P0001" && p.MessageText is "conversation_not_found" or "turn_not_found" => (404,p.MessageText,AgentTurns.Refusal(p.MessageText)),
     PostgresException p when p.SqlState=="P0001" && p.MessageText=="grant_required" => (403,p.MessageText,AgentTurns.Refusal(p.MessageText)),
     PostgresException p when p.SqlState=="P0001" && p.MessageText is "model_admin_input" or "model_identifier_invalid" or "currency_unavailable" or "parameter_required"
@@ -654,6 +679,8 @@ app.Use((context,next)=>
         size.MaxRequestBodySize=CrudeParcelCostSources.MaximumRequestBytes;
     if(size is {IsReadOnly:false}&&PortfolioRiskBatch.UsesBatchBodyLimit(path))
         size.MaxRequestBodySize=PortfolioRiskBatch.MaximumRequestBytes;
+    if(size is {IsReadOnly:false}&&CurveGridSlabRoutes.TryGetLargeBodyLimit(context.Request.Method,path,out var curveGridLimit))
+        size.MaxRequestBodySize=curveGridLimit;
     if(size is {IsReadOnly:false}&&(
         path.Equals("/api/exchange-intake/import/settlements",StringComparison.Ordinal)||
         path.Equals("/api/exchange-intake/import/clearing-statements",StringComparison.Ordinal)||
@@ -664,9 +691,17 @@ app.Use((context,next)=>
         path.Equals("/api/iso/lmp/import",StringComparison.Ordinal)||
         path.Equals("/api/iso/auctions/clearing-prices/import",StringComparison.Ordinal)||
         path.Equals("/api/iso/nodes/save",StringComparison.Ordinal)||
+        path.Equals("/api/iso/ftr/awards/import",StringComparison.Ordinal)||
+        path.Equals("/api/iso/ftr/awards/book",StringComparison.Ordinal)||
+        path.Equals("/api/iso/ftr/funding-factors/record",StringComparison.Ordinal)||
         path.Equals("/examples/exchange/api/iso/lmp/import",StringComparison.Ordinal)||
         path.Equals("/examples/exchange/api/iso/auctions/clearing-prices/import",StringComparison.Ordinal)||
-        path.Equals("/examples/exchange/api/iso/nodes/save",StringComparison.Ordinal)))
+        path.Equals("/examples/exchange/api/iso/nodes/save",StringComparison.Ordinal)||
+        path.Equals("/examples/exchange/api/iso/ftr/awards/import",StringComparison.Ordinal)||
+        path.Equals("/examples/exchange/api/iso/ftr/awards/book",StringComparison.Ordinal)||
+        path.Equals("/examples/exchange/api/iso/ftr/funding-factors/record",StringComparison.Ordinal)||
+        path.Equals("/api/interval-series/import/regional-power",StringComparison.Ordinal)||
+        path.Equals("/examples/exchange/api/interval-series/import/regional-power",StringComparison.Ordinal)))
         size.MaxRequestBodySize=4*1024*1024;
     return next(context);
 });
@@ -1038,7 +1073,7 @@ CustomCurveOperation CurrentMarketOperation(string code,string message)=>(c,perm
     {
         // Accepted commands resolve under current authority before looking up an
         // ephemeral page snapshot; a retry never requires a new pricing context.
-        if(permission is "WriteMarketDefinitions" or "SealMarketDefinitions" or "ImportObservations" or "BookTrade" or "AmendTrade" && Pin(session).Context is not null)
+        if(permission is "WriteMarketDefinitions" or "SealMarketDefinitions" or "ImportObservations" or "PublishMarketData" or "BookTrade" or "AmendTrade" && Pin(session).Context is not null)
             throw new MarketDataException(code,message);
         if(replay is not null&&await replay(connection,ct) is {} accepted)return accepted;
         var pin=Pin(session,snapshotId);
@@ -1276,6 +1311,7 @@ Task<IResult> IntervalSeriesOperation<T>(HttpContext c,string permission,Func<Np
 api.MapGet("/interval-series",(Func<HttpContext,Task<IResult>>)(c=>IntervalSeriesOperation(c,"ReadMarketData",intervalSeries.Catalog)));
 api.MapPost("/interval-series/define",(HttpContext c,IntervalSeriesDefineRequest body)=>IntervalSeriesOperation(c,"WriteMarketDefinitions",(connection,ct)=>intervalSeries.Define(connection,body,ct)));
 api.MapPost("/interval-series/revise",(HttpContext c,IntervalSeriesReviseRequest body)=>IntervalSeriesOperation(c,"ImportObservations",(connection,ct)=>intervalSeries.Revise(connection,body,ct)));
+api.MapPost("/interval-series/import/regional-power",(HttpContext c,RegionalPowerIntervalImportRequest body)=>IntervalSeriesOperation(c,"ImportObservations",(connection,ct)=>intervalSeries.ImportRegionalPower(connection,body,ct)));
 api.MapPost("/interval-series/latest",(HttpContext c,IntervalSeriesLatestRequest body)=>IntervalSeriesOperation(c,"ReadMarketData",(connection,ct)=>intervalSeries.Latest(connection,body,ct)));
 api.MapPost("/interval-series/values",(HttpContext c,IntervalSeriesReadRequest body)=>IntervalSeriesOperation(c,"ReadMarketData",(connection,ct)=>intervalSeries.Values(connection,body,ct)));
 api.MapPost("/interval-series/changes",(HttpContext c,IntervalSeriesReadRequest body)=>IntervalSeriesOperation(c,"ReadMarketData",(connection,ct)=>intervalSeries.Changes(connection,body,ct)));
@@ -2133,6 +2169,9 @@ MarginTradingOperation marginTradingOp=(c,readReq,run,requireScenario)=>TradingR
     scenario:requireScenario);
 api.MapExchangeIntake(database,futuresStore,CurrentMarketOperation("exchange_intake_historical","Return to working data to import exchange data, save mappings, promote observations, or book or amend STP executions."),sessionFuturesOp,hosted is null && database.Manifest.Mode=="local-synthetic-preview");
 api.MapIsoTopology(database,CurrentMarketOperation("iso_historical","Return to working data to record ISO market topology, pricing nodes, remaps, multi-component LMPs, or auction clearing marks."));
+api.MapCurveGridSlabs(database,CurrentMarketOperation("curve_grid_historical","Return to working data to define curve grids or publish curve-grid slabs."));
+api.MapIsoFtr(database,CurrentMarketOperation("iso_ftr_historical","Return to working data to book ISO FTR/CRR obligations, stage or book awards, or record funding and payments."));
+api.MapIsoFtrSlice3(database,CurrentMarketOperation("iso_ftr_historical","Return to working data to book ISO FTR/CRR options, record billing determinants, allocate or convert ARRs, or stage auction bid portfolios."),marginTradingOp);
 api.MapMarginAnalytics(database,futuresStore,marginTradingOp);
 api.MapPost("/physical/power-trades/get",(HttpContext c,StructuredPowerTradeReadRequest body)=>
 {
@@ -2291,7 +2330,7 @@ void RequireConvention(FuturesReadRequest body,string? expected)
 {
     if(expected==PhysicalLngStore.Convention){if(body.Convention!=expected)throw new MarketDataException("lng_context","Select the explicit supported LNG cargo valuation convention.");}
     else if(expected==PhysicalCrudeStore.Convention){if(body.Convention!=expected)throw new MarketDataException("crude_context","Select the explicit supported physical crude valuation convention.");}
-    else if(expected is SwapStore.Convention or PhysicalGasStore.Convention or TradingBlotter.Convention or RecForwardStore.Convention or HeatRateCallStore.Convention or GasStorageStore.Convention){if(body.Convention!=expected)throw new MarketDataException("valuation_convention","Select the read's explicit supported valuation convention.");}
+    else if(expected is SwapStore.Convention or PhysicalGasStore.Convention or TradingBlotter.Convention or RecForwardStore.Convention or HeatRateCallStore.Convention or GasStorageStore.Convention or FxTradeStore.Convention){if(body.Convention!=expected)throw new MarketDataException("valuation_convention","Select the read's explicit supported valuation convention.");}
     else if(expected==FuturesOptionStore.Convention)FuturesOptionStore.RequireConvention(body.Convention);
     else FuturesStore.Convention(body.Convention);
 }
@@ -2431,6 +2470,56 @@ api.MapPost("/rec/trades/book",(HttpContext c,RecForwardBookRequest body)=>Locke
             throw new MarketDataException("rec_forward_schedule","Publish the exact independently retained certificate Side schedules.");
         return Results.Ok(receipt);
     },c.RequestAborted);
+}));
+
+var fxTrades=new FxTradeStore(database);
+Task<IResult> FxTradeRead(HttpContext c,FuturesReadRequest body,
+    Func<NpgsqlConnection,PreviewData,InputFrame,ScheduleContext,bool,CancellationToken,Task<object>> work)=>TradingRead(c,
+    body??throw new MarketDataException("fx_trade_input","Select the shared financial context."),async(connection,view,ct)=>
+    {
+        using var visibility=new AsyncReadVisibility();
+        var result=await tradeReads.Read(connection,view,data=>work(connection,data,view.CalculationFrame,view.Context,view.Working,ct),ct,
+            referenceScope:ReferenceReadScope.AllVisible,observationScope:ObservationReadScope.ExactPins);
+        await visibility.Seal().Require(connection,ct);return result;
+    },expectedConvention:FxTradeStore.Convention);
+api.MapPost("/fx/trades/catalog",(HttpContext c,FxTradeCatalogRequest body)=>FxTradeRead(c,body.Context,
+    (connection,data,frame,context,current,ct)=>fxTrades.CatalogRead(connection,data,frame,context.KnownAt!,current,ct)));
+api.MapPost("/fx/trades/preview",(HttpContext c,FxTradePreviewRequest body)=>FxTradeRead(c,body.Context,
+    async(connection,data,frame,context,_,ct)=>await fxTrades.Preview(connection,data,frame,SchedulePreview.ParseAt(context.KnownAt),body,ct)));
+api.MapPost("/fx/trades/get",(HttpContext c,FxTradeReadRequest body)=>FxTradeRead(c,body.Context,
+    (connection,_,_,_,_,ct)=>fxTrades.Read(connection,body,ct)));
+api.MapPost("/fx/trades/valuation",(HttpContext c,FxTradeValuationRequest body)=>FxTradeRead(c,body.Context,
+    async(connection,data,frame,context,_,ct)=>await fxTrades.Valuation(connection,data,frame,SchedulePreview.ParseAt(context.KnownAt),body,ct)));
+api.MapPost("/fx/trades/status",(HttpContext c,FxTradeStatusRequest body)=>Locked(c,session=>
+    database.WithIdentity(Profile(session),"ReadTrades",async(connection,ct)=>
+    {
+        if(Pin(session).Context is not null)throw new MarketDataException("historical_read_only","Recover FX trade outcomes from current working data.");
+        return Results.Ok(await fxTrades.Status(connection,body,ct));
+    },c.RequestAborted)));
+api.MapPost("/fx/trades/book",(HttpContext c,FxTradeBookRequest body)=>Locked(c,async session=>
+{
+    if(Pin(session).Context is not null)throw new MarketDataException("historical_read_only","Return to working data before booking an FX trade.");
+    var profile=Profile(session);
+    var selected=await database.WithIdentity(profile,"BookTrade",async(connection,ct)=>
+    {
+        var receipt=await fxTrades.RequestStatus(connection,body,ct);
+        if(receipt is not null)return (Receipt:receipt,Prepared:(FxTradeStore.PreparedBooking?)null,Frame:(InputFrame?)null);
+        if(body.Context is null||body.Context.KnowledgeMode!="current")throw new MarketDataException("historical_read_only","Book from an explicitly selected working financial snapshot.");
+        var pin=Pin(session,body.Context.SnapshotId);
+        if(pin.Context is not null)throw new MarketDataException("historical_read_only","Book from the selected working financial snapshot.");
+        var hydrated=await Hydrate(connection,session,pin.RequireFrame(),ct);
+        var view=await TradingView.Capture(connection,new KnowledgeResolver(database.Manifest.CatalogId),hydrated,ct);
+        await view.Bind(connection,database.Manifest.CatalogId,ct);
+        var frame=view.CalculationFrame;await TradingContext.Bind(connection,database.Manifest.CatalogId,frame,view.Context,ct);
+        using var visibility=new AsyncReadVisibility();
+        var data=await MarketInputSelection.Root(database,connection,frame,ct,referenceScope:ReferenceReadScope.AllVisible,includeCalendarDays:true);
+        var prepared=await fxTrades.PrepareBook(connection,data,frame,body,ct);
+        await visibility.Seal().Require(connection,ct);
+        return (Receipt:(FxTradeBookingReceipt?)null,Prepared:(FxTradeStore.PreparedBooking?)prepared,Frame:(InputFrame?)frame);
+    },c.RequestAborted);
+    if(selected.Receipt is not null)return Results.Ok(selected.Receipt);
+    return await database.WithIdentity(profile,"BookTrade",async(connection,ct)=>
+        Results.Ok(await fxTrades.Save(connection,selected.Frame!,selected.Prepared!,ct)),c.RequestAborted);
 }));
 
 var heatRateCalls=new HeatRateCallStore(database,touStore);
@@ -3786,7 +3875,7 @@ api.MapPost("/assistant/grants/revoke",(HttpContext c,RevokeRequest body)=>Grant
 var agentTurns=new AgentTurns(database,turnScope,agentWorker,turnWorker,new AgentTools(database,marketReads,scheduleReads,partyReads,tradeReads,app.Logger){Workspace=assistantWorkspace});
 async Task<(string Mode,Guid? Retained,InputFrame? Frame)> KnowledgeAsync(PreviewSession session,AskKnowledge? knowledge,JsonElement report,CancellationToken ct)
 {
-    var page=report.GetProperty("page").GetString()!;
+    var composite=PageReports.Composite(report);
     var businessDate=PageReports.BusinessDate(report);
     var selected=session.MarketContext?.ContextId;
     var (mode,retained)=knowledge switch
@@ -3797,13 +3886,14 @@ async Task<(string Mode,Guid? Retained,InputFrame? Frame)> KnowledgeAsync(Previe
     };
     var header=knowledge.FrameId is {} chosen?HeaderFrame(session,chosen):null;
     if(header is not null&&header.ContextId!=retained)throw PinnedContext.Missing();
-    if(page=="facility_quantities")
+    var hasUndatedFacility=composite.Panels.Any(p=>p.Kind=="facility_quantities"&&p.BusinessDate is null);
+    if(hasUndatedFacility||businessDate is not null)
     {
-        if(header is not null||businessDate is null||mode=="retained"&&session.MarketContext!.EffectiveOn!=businessDate.Value.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture))throw PinnedContext.Missing();
+        if(hasUndatedFacility||header is not null||businessDate is null||mode=="retained"&&session.MarketContext!.EffectiveOn!=businessDate.Value.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture))throw PinnedContext.Missing();
         return(mode,retained,null);
     }
     var frame=header is null?null:await FrameAsync(session,header.Id,ct);
-    return mode=="current"&&frame is null&&PageReports.Operational(page)?("operational",null,null):(mode,retained,frame);
+    return mode=="current"&&frame is null&&PageReports.Operational(report)?("operational",null,null):(mode,retained,frame);
 }
 api.MapPost("/assistant/turns/ask",(HttpContext c,AskRequest body)=>Locked(c,async session=>
 {
@@ -3946,8 +4036,8 @@ ReadPlan Plan(PreviewSession session,ReadInput input)
             FuturesReadRequest=>tradeReads.Directory,
             TradingPositionsRequest body=>(connection,view,ct)=>tradeReads.Positions(connection,view,body.BookIds,body.PortfolioIds,body.Offset,body.Limit,ct),
             TradingWorkspaceRequest body=>(connection,view,ct)=>tradeReads.Workspace(connection,view,body.View,
-                body.Summaries.IsDefault?[]:body.Summaries,directory,ct,body.ReportingFx),
-            FuturesBlotterRequest body=>(connection,view,ct)=>tradeReads.Blotter(connection,view,body.View,ct,body.ReportingFx),
+                body.Summaries.IsDefault?[]:body.Summaries,directory,ct,body.ReportingFx,body.FxValuation),
+            FuturesBlotterRequest body=>(connection,view,ct)=>tradeReads.Blotter(connection,view,body.View,ct,body.ReportingFx,body.FxValuation),
             FuturesEditorRequest body=>(connection,view,ct)=>tradeReads.FuturesTrade(connection,view,body.TradeId,body.Revision,ct),
             SwapEditorRequest body=>(connection,view,ct)=>tradeReads.SwapTrade(connection,view,body.TradeId,body.Revision,ct),
             RiskScopeRequest body=>(connection,view,ct)=>tradeReads.ReadBound(connection,view,()=>RiskTradeScope.Directory(connection,database.Manifest.CatalogId,view.CalculationFrame,body,ct),ct),
@@ -4039,7 +4129,7 @@ api.MapPost("/trading/workspace",(HttpContext c,TradingWorkspaceRequest body)=>
  if(body.Context is null)throw new MarketDataException("blotter_view","Supply the selected context.");
  if(!body.Progressive)return ServeRead(c,"trading.workspace.v1",body);
  return TradingRead(c,body.Context,
-  (connection,view,ct)=>tradeReads.Workspace(connection,view,body.View,body.Summaries.IsDefault?[]:body.Summaries,directory,ct,body.ReportingFx),
+  (connection,view,ct)=>tradeReads.Workspace(connection,view,body.View,body.Summaries.IsDefault?[]:body.Summaries,directory,ct,body.ReportingFx,body.FxValuation),
   expectedConvention:TradingBlotter.Convention,combinedWorkspace:true,concurrent:true);
 });
 api.MapPost("/trading/blotter",(HttpContext c,FuturesBlotterRequest body)=>ServeRead(c,"trading.blotter.v1",

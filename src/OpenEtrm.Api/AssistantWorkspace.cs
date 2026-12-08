@@ -251,12 +251,29 @@ internal sealed class AssistantWorkspace(PreviewDatabase database,string scope,s
             ["inputFormat"]=new JsonObject{["body"]="object|null",["parameters"]="object<string,string>",["part"]="absent|{path:array<string|integer>,offset?:integer,limit?:integer}"}};
     }
 
-    public async Task<JsonArray> PresentationPages(TurnReads turn,CancellationToken ct)
+    public async Task<JsonObject> DiscoverMounted(TurnReads turn,string? id,CancellationToken ct)
+    {
+        var owner=await Reader(turn,ct);var permissions=await Permissions(owner,turn.ReadLimit,ct);
+        var mounted=PageReports.Composite(turn.PageReport).OrderedKinds;
+        var allowedPages=mounted.Where(p=>turn.Settings.Opens(p)&&turn.Settings.Offers(p,"discover_page_operations")).ToArray();
+        var snapshot=endpoints().OfType<RouteEndpoint>().ToArray();
+        var seen=new HashSet<string>(StringComparer.Ordinal);
+        var operations=new JsonArray();
+        foreach(var page in allowedPages)
+            foreach(var item in DiscoverOperations(page,id,permissions,ct,snapshot,turn.Settings))
+                if(seen.Add(item!["id"]!.GetValue<string>()))operations.Add(item.DeepClone());
+        if(id is not null&&operations.Count>0&&AssistantOperations.Find(id)!.NeedsFinancialContext)await turn.EnsureContext(ct);
+        return new(){["operations"]=operations,["mountedPanels"]=JsonSerializer.SerializeToNode(allowedPages),
+            ["context"]=JsonSerializer.SerializeToNode(id is not null&&operations.Count>0&&AssistantOperations.Find(id)!.NeedsFinancialContext?await Certificate(turn,ct):null,JsonSerializerOptions.Web),
+            ["frameId"]=turn.Pin.Frame?.Id.ToString(),
+            ["inputFormat"]=new JsonObject{["body"]="object|null",["parameters"]="object<string,string>",["part"]="absent|{path:array<string|integer>,offset?:integer,limit?:integer}"}};
+    }
+
+    public async Task<JsonArray> PresentationPages(TurnReads turn,string page,CancellationToken ct)
     {
         var owner=await Reader(turn,ct);var permissions=await Permissions(owner,turn.ReadLimit,ct);
         ct.ThrowIfCancellationRequested();
         var snapshot=endpoints().OfType<RouteEndpoint>().ToArray();var result=new JsonArray();
-        var page=turn.PageReport.GetProperty("page").GetString()!;
         foreach(var name in new[]{page,"blotter_new_trade","blotter_new_future","blotter_new_swap","blotter_new_option"}.Distinct())
         {
             var operations=DiscoverOperations(name,null,permissions,ct,snapshot,turn.Settings);
@@ -273,7 +290,7 @@ internal sealed class AssistantWorkspace(PreviewDatabase database,string scope,s
         ct.ThrowIfCancellationRequested();
         settings??=PageSettings.None;
         var visible=AssistantOperations.ForPage(page).Where(o=>(id is null||o.Id==id)&&o.Permissions.All(permissions.Contains)&&
-            (page is "all" or IssueReports.Page or Perspectives.Page||settings.Opens(page))&&settings.Allows(o)).ToArray();
+            (page is "all" or IssueReports.Page or Perspectives.Page||settings.Opens(page))&&settings.Allows(o)&&settings.OffersScope(o.Page,"discover_page_operations")).ToArray();
         var operations=new JsonArray();
         if(visible.Length==0)return operations;
         // Resolve the catalog against one read-local snapshot of the route source, never one read per operation;
@@ -293,7 +310,7 @@ internal sealed class AssistantWorkspace(PreviewDatabase database,string scope,s
 
     // With parts, a result too large for the turn's output limits is answered by its outline, and a request may name one part
     // of it (D536). Without, a request names no part and a result too large is refused whole, as before.
-    public async Task<(JsonObject Value,ImmutableArray<ReadAccess> Access)> Read(TurnReads turn,string id,JsonElement input,CancellationToken ct,bool parts=false)
+    public async Task<(JsonObject Value,ImmutableArray<ReadAccess> Access)> Read(TurnReads turn,string id,JsonElement input,CancellationToken ct,bool parts=false,string? panelId=null)
     {
         var operation=AssistantOperations.RequireRead(id);
         if(!turn.Settings.Allows(operation))throw new ToolRefusal("page_setting_denied");
@@ -309,12 +326,28 @@ internal sealed class AssistantWorkspace(PreviewDatabase database,string scope,s
         RequireFacilityContext(operation,request,certificate,false);
         RequireLifecycleContext(operation,request,turn.Pin);
         DateTimeOffset? selectedCutoff=null;
-        if(operation.CurrentOnly&&turn.PageReport.GetProperty("selection") is {} selection&&selection.TryGetProperty("operation",out var selectedOperation)&&
-            selectedOperation.GetString()==id&&selection.TryGetProperty("inputJson",out var selectedInput))
+        if(operation.CurrentOnly)
         {
-            var selected=Input(ParseInput(selectedInput.GetString()!));
-            if(selected.Body is JsonObject body&&body["knownAt"] is JsonValue known&&known.TryGetValue<string>(out var text)&&
-                DateTimeOffset.TryParse(text,CultureInfo.InvariantCulture,DateTimeStyles.None,out var cutoff))selectedCutoff=cutoff;
+            var composite=PageReports.Composite(turn.PageReport);
+            IEnumerable<MountedPanel> candidates=panelId is not null
+                ?composite.Find(panelId) is {} chosen&&turn.Settings.Opens(chosen.Kind)?[chosen]:[]
+                :new[]{composite.Focused}.Concat(composite.Panels.Where(p=>p.PanelId!=composite.FocusedPanelId)).Where(p=>turn.Settings.Opens(p.Kind));
+            var cutoffs=new List<DateTimeOffset>();
+            foreach(var panel in candidates)
+                if(panel.Selection.TryGetProperty("operation",out var selectedOperation)&&selectedOperation.GetString()==id
+                    &&panel.Selection.TryGetProperty("inputJson",out var selectedInput))
+                {
+                    var selected=Input(ParseInput(selectedInput.GetString()!));
+                    if(selected.Body is JsonObject body&&body["knownAt"] is JsonValue known&&known.TryGetValue<string>(out var text)&&
+                        DateTimeOffset.TryParse(text,CultureInfo.InvariantCulture,DateTimeStyles.None,out var cutoff))cutoffs.Add(cutoff);
+                }
+            if(cutoffs.Count>0)
+            {
+                DateTimeOffset? requested=request.Body is JsonObject reqBody&&reqBody["knownAt"] is JsonValue reqKnown
+                    &&reqKnown.TryGetValue<string>(out var reqText)&&DateTimeOffset.TryParse(reqText,CultureInfo.InvariantCulture,DateTimeStyles.None,out var parsed)
+                    ?parsed:null;
+                selectedCutoff=requested is {} r&&cutoffs.Contains(r)?r:cutoffs[0];
+            }
         }
         RequirePin(request.Body,turn.Pin,operation.CurrentOnly,selectedCutoff);
         RequirePin(request.Parameters,turn.Pin,operation.CurrentOnly);
@@ -400,7 +433,7 @@ internal sealed class AssistantWorkspace(PreviewDatabase database,string scope,s
     {
         var operation=AssistantOperations.Find(id)??throw new ToolRefusal("tool_arguments_invalid");
         if(!operation.RequiresApproval)throw new ToolRefusal("tool_arguments_invalid");
-        if(!turn.Settings.Allows(operation))throw new ToolRefusal("page_setting_denied");
+        if(!turn.Settings.Allows(operation)||!turn.Settings.OffersScope(operation.Page,"propose_page_action"))throw new ToolRefusal("page_setting_denied");
         if(!turn.Pin.Working)throw new ToolRefusal("historical_read_only");
         var owner=await Reader(turn,ct);var permissions=await Permissions(owner,turn.ReadLimit,ct);
         if(!operation.Permissions.All(permissions.Contains))throw new PreviewDeniedException();

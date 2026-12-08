@@ -8,7 +8,7 @@ import {renderChart,clearChart} from './chart-view.js';
 import {signOf} from './desk-model.js';
 import {moved,movedTotals,movedVolTotals,optionValuation,reportPresentation,riskMetricLabelsFor,volFactorShockText,volMoved,volRiskMetricLabels,type RiskMetric,type VolRiskMetric} from './risk-results.js';
 import type {RunView} from './risk-view.js';
-import {renderReportingCurrencyRisk,volFactorKindLabel,volFactorMeasureLabel,volFactorScopeLabel,type RiskFactorResult,type RiskValues,type VolRiskFactorResult,type VolRiskValues} from './risk-report.js';
+import {renderNativeFxRisk,renderReportingCurrencyRisk,volFactorKindLabel,volFactorMeasureLabel,volFactorScopeLabel,type RiskFactorResult,type RiskValues,type VolRiskFactorResult,type VolRiskValues} from './risk-report.js';
 import {publicText,displayInstant} from './market-view.js';
 import {amountText} from './amount-display.js';
 import {valuationReason} from './valuation-status.js';
@@ -83,9 +83,13 @@ export function setupRiskResults(host:HTMLElement,zone:()=>string,reportUrl:(id:
   if(retained){const link=node('a','Open retained report in Risk');link.href=reportUrl(retained);link.className='risk-report-link';head.append(link);}
   const status=node('div');status.className='risk-coverage';status.dataset.state=view.state;status.setAttribute('role','status');
   const pathLabel=view.monteCarlo?.hybrid?.approximate?'paths valued by the model':view.monteCarlo?.hybrid?.fallbackApplied?'full-PV paths · consented fallback':view.monteCarlo?.request.hybrid?'simulated paths':'full-PV paths';
-  const sensCount=view.volatilityFactors.length
-   ?(view.factors.length?`${view.factors.length} curve factors · ${view.volatilityFactors.length} volatility shocks`:`${view.volatilityFactors.length} volatility shock${view.volatilityFactors.length===1?'':'s'}`)
-   :`${view.factors.length} reported factors`;
+  const fxCount=view.fxRisk?.length??0;
+  const sensParts=[
+   ...(view.factors.length?[`${view.factors.length} curve factor${view.factors.length===1?'':'s'}`]:[]),
+   ...(view.volatilityFactors.length?[`${view.volatilityFactors.length} volatility shock${view.volatilityFactors.length===1?'':'s'}`]:[]),
+   ...(fxCount?[`${fxCount} FX shock${fxCount===1?'':'s'}`]:[]),
+  ];
+  const sensCount=sensParts.length?sensParts.join(' · '):`${view.factors.length} reported factors`;
   const counted=view.monteCarlo?`${view.monteCarlo.factors.length} factor${view.monteCarlo.factors.length===1?'':'s'} · ${view.monteCarlo.result.samples} ${pathLabel}`:view.historical?`${view.historical.factors.length} factor${view.historical.factors.length===1?'':'s'} · ${view.historical.result.samples} full-PV samples`:view.parametric?`${view.parametric.result.calibration.columns.length} factors · ${view.parametric.result.calibration.samples} common changes`:view.joint?(view.joint.kind==='scenarios'?`${view.joint.samples.length} named scenarios`:`${view.joint.derivatives.length} selected derivatives`):sensCount;
   status.append(node('strong',view.state==='running'?'Waiting for every running part':`${counted} · ${view.excluded.length} excluded positions · ${view.gaps.length} unavailable parts`));
   if(!current.scope)status.append(node('p','The original book and portfolio scope is not recorded. Complete scope coverage cannot be confirmed.'));
@@ -97,7 +101,7 @@ export function setupRiskResults(host:HTMLElement,zone:()=>string,reportUrl:(id:
   if(view.historical){renderHistorical(host,view.historical,historicalState,draw,plots,zone());return;}
   if(view.parametric){renderParametric(host,view.parametric,parametricState,draw,plots,zone());return;}
   if(view.joint){renderJointResults(host,view.joint,jointState,draw,plots,view.volatilityDynamics);return;}
-  if(!view.factors.length&&!view.volatilityFactors.length)return;
+  if(!view.factors.length&&!view.volatilityFactors.length&&!view.reportingCurrencyRisk&&!view.fxRisk?.length)return;
   const metricLabels=riskMetricLabelsFor(view.volatilityDynamics);
   function paging(label:string,page:number,size:number,total:number,set:(page:number)=>void){const bar=node('div');bar.className='risk-report-paging';for(const [text,next,disabled] of [['Previous '+label,page-1,page===0],['Next '+label,page+1,(page+1)*size>=total]] as const){const b=node('button',text);b.type='button';b.className='secondary';b.disabled=disabled;b.onclick=()=>{set(next);draw();};bar.append(b);}bar.append(node('span',`${label} ${total?page*size+1:0}–${Math.min(total,(page+1)*size)} of ${total} · display window only`));return bar;}
   if(view.factors.length){
@@ -153,6 +157,7 @@ export function setupRiskResults(host:HTMLElement,zone:()=>string,reportUrl:(id:
    const chosenVol=view.volatilityFactors.find(f=>f.id===selectedVol)??view.volatilityFactors[0];selectedVol=chosenVol.id;detailVol(selectedVolHost,chosenVol);
    host.append(section);
   }
+  if(view.fxRisk?.length)host.append(renderNativeFxRisk(view.fxRisk));
   if(view.reportingCurrencyRisk)host.append(renderReportingCurrencyRisk(view.reportingCurrencyRisk));
  }
  return {show(run:RunView|undefined){if(current?.key!==run?.key){factorPage=0;bookPage=0;volFactorPage=0;volBookPage=0;jointState=newJointView();parametricState=newParametricView();historicalState=newHistoricalView();monteCarloState=newMonteCarloView();}current=run;draw();},reset(){current=undefined;selected=undefined;selectedVol=undefined;factorPage=0;bookPage=0;volFactorPage=0;volBookPage=0;jointState=newJointView();parametricState=newParametricView();historicalState=newHistoricalView();monteCarloState=newMonteCarloView();clear();},refresh:draw};

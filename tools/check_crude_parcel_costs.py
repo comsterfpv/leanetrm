@@ -1,4 +1,4 @@
-"""Qualify F3 parcel source admission and retained statements in disposable PostgreSQL."""
+"""Qualify F3-F4 parcel source admission, late freight revisions and retained statements in disposable PostgreSQL."""
 
 from __future__ import annotations
 
@@ -15,6 +15,8 @@ from check_reference_editing import main as native_main
 from crude_fixture import REVISION
 from crude_parcel_cost_budget_checks import run_checks as check_cost_budgets
 from crude_parcel_cost_fixture import grant_financial_fixture
+from crude_parcel_cost_freight_checks import run_checks as check_freight_corrections
+from crude_parcel_cost_freight_upgrade import run_checks as check_freight_upgrade
 from crude_parcel_cost_history_checks import run_checks as check_cost_history
 from crude_parcel_cost_source_admission_checks import (
     run_checks as check_source_admission,
@@ -34,7 +36,9 @@ def main() -> None:
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--no-build", action="store_true")
     parser.add_argument(
-        "--upgrade", action="store_true", help="Populate F2 before applying F3"
+        "--upgrade",
+        action="store_true",
+        help="Populate F2 before applying F3, then populate F3 before applying F4",
     )
     args = parser.parse_args()
     os.environ["DOTNET"] = str(args.dotnet.resolve())
@@ -102,6 +106,7 @@ def main() -> None:
         report = json.loads((root / "parcel-costs.json").read_text())
         if args.upgrade:
             check_source_upgrade(query, manifest, report)
+            check_freight_upgrade(query, manifest, report)
             return
         assert report["s1"]["total"] == "7100000"
         assert report["s1"]["remainingCost"] == "1775000"
@@ -109,8 +114,9 @@ def main() -> None:
         check_cost_history(query, manifest, report)
         check_source_admission(query, manifest, report)
         check_cost_budgets(query)
+        check_freight_corrections(query, manifest, report)
         print(
-            "PASS F3 complete source admission and immutable cost statements",
+            "PASS F3-F4 complete source admission, immutable cost statements and late freight corrections",
             flush=True,
         )
 

@@ -29,8 +29,9 @@ in the merged text. This follow-up resolves those contracts before implementatio
 
 The synthetic F0 scope and 56 acceptance cases are retained with explicit edge
 cases. This design correction is merged and grants no live financial authority.
-D544 records merged F1–F2; D554 records F3 implemented in this revision;
-deployment qualification remains separate. F4–F11 remain planned.
+D544 records merged F1–F2 (PR #518); D554 records merged F3 (PR #531,
+deployment qualification remains separate); D566 records F4 implemented on
+branch `crude-parcel-cost-f4`, pending integration. F5–F11 remain planned.
 The older F0 record below remains history where this correction supersedes it.
 
 ## Parcel and shared accounting F0 — selections approved, 2026-12-05
@@ -14001,7 +14002,8 @@ separate future work.
 
 ## D554 — Reviewed parcel cost sources and immutable operational statements
 
-Implemented in this revision; deployment qualification remains separate. Migration 0522 implements F3
+Merged in PR #531 (deployment qualification remains separate; migration
+`0522_crude_parcel_cost_sources.sql`). Implements F3
 under the settled F0 financial policies. Acquisition adoption pins full goods-only
 receipt/terms or the exact active equal-total native invoice as evidence for one
 component. Initial incurred freight lines require explicit supplier, service,
@@ -14028,10 +14030,11 @@ F3 extends the session operations and adds no separate human screen. Count, work
 canonical-input and whole-wire limits are explicit refusals, never truncation or
 native physical/cash admission rules. See the [F3 contract](crude-parcel-cost.md#f3-source-adoption-and-statements-d554).
 
-F4 owns replacement freight totals and adjustment bridges; F5/F11 own consolidated
+F4 (D566) owns replacement freight totals and adjustment bridges; F5/F11 own consolidated
 human/assistant workflows. F7–F10 own AP/accruals, financial recognition, journals
 and close. F3 costs and evidence repair establish no book-completeness or
 production-accounting qualification.
+
 ## D545 — Desk perspectives (Phase 1)
 
 Status: decided by the owner (2026-12-06); Phase 1 implemented in this revision;
@@ -14234,3 +14237,736 @@ scope, relevant checks, signed commits and ordinary pushes. Merging, deployment,
 force-pushes, weakening checks and changing branch protections are excluded.
 Cloud follow-up reduces local waiting without changing the required CI gate.
 See [the operational contract](feature-evidence.md).
+
+## D559 — Raw SVI volatility smile model and explicit static-arbitrage check policies (Increment 6)
+
+Implemented on branch `vol-surface-svi-arbitrage` (Increment 6 of
+[D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects),
+migration `0525_vol_surface_svi_and_arbitrage.sql`; pending review, merge and
+deployment). Adds the Gatheral Raw SVI volatility smile parameterization
+(`smile_svi_raw_v1`) and explicit, opt-in static-arbitrage check policies
+(`report` or `refuse`) across surface definitions, fitting, bound option
+valuation, curve-to-surface ATM (`k = 0`) bindings, portfolio Risk, worker
+replay, and the Workbench UI.
+
+Decision:
+
+- **Raw SVI smile parameterization (`smile_svi_raw_v1`).** Total implied
+  variance on each fitted expiry slice is
+  `w(k) = a + b · (ρ · (k − m) + sqrt((k − m)² + σ²))` with
+  `σ̂(k) = sqrt(w(k) / T)` evaluated purely in exact 30-place half-even
+  `LatticeDecimal` (`VolModel.cs`, zero `double` or external numerical library).
+  Domain constraints are enforced explicitly: `b ≥ 0`, `|ρ| < 1`, `σ > 0`,
+  `a + b · σ · sqrt(1 − ρ²) > 0`, and `T > 0`. Fitting solves the
+  quasi-explicit Zeliade/Gatheral inner problem (`a`, `b`, `ρ`) over a
+  deterministic `(m, σ)` grid (including flat-smile boundary `b = 0` and
+  linearized boundary candidates) followed by bounded deterministic
+  Gauss–Newton refinement in `LatticeDecimal`, weighted in volatility space so
+  residuals match market volatility observations. ATM forward (`k = 0`)
+  evaluation for curve-to-surface bindings (`listed_surface_atm_v1`) and
+  sticky-moneyness transport (`sticky_moneyness_model_v1`) work through the
+  same `IVolModel` boundary (`Evaluate(k, yearFraction, parameters)`).
+- **Five model-declared shockable parameters (`IVolModel.Parameters`).** Raw
+  SVI declares `a` (`vegaSviA`, total-variance level), `b` (`vegaSviB`, wing
+  slope), `rho` (`vegaSviRho`, orientation / skew), `m` (`vegaSviM`, horizontal
+  translation), and `sigma` (`vegaSviSigma`, ATM smoothness) with explicit
+  parameter bounds, exact unit descriptors and half-nominal-double central
+  difference sizing in both sensitivity and joint derivative risk. Unlike
+  quadratic level `a`, Raw SVI's `a` shifts total variance `w(k)` non-uniformly
+  in `σ̂(k) = sqrt(w(k) / T)`, so `a` has no false collinearity with parallel
+  `absolute` annualized volatility bumps.
+- **Explicit nullable `arbitrage_policy` with zero synthetic backfill.**
+  Migration `0525_vol_surface_svi_and_arbitrage.sql` adds nullable
+  `arbitrage_policy text CHECK (arbitrage_policy IN ('report', 'refuse'))` to
+  `market_data.vol_surface_definition_versions` and
+  `market_data.vol_surface_definition_commands` with zero backfill on pre-0525
+  quadratic definitions. `smile_svi_raw_v1` definitions require an explicit
+  `arbitragePolicy` (`report` or `refuse`); omitting it refuses with
+  `vol_arbitrage_policy_required` across domain, API and SQL. Pre-0524
+  quadratic definitions retain `arbitrage_policy = NULL` (no check run) while
+  new quadratic definitions may also explicitly opt into `report` or `refuse`;
+  pre-0525 D238 save request digests remain byte-identical when
+  `arbitragePolicy` is omitted.
+- **Discrete, continuous and same-underlying calendar checks
+  (`VolSurfaceArbitrage`).** Every surface fitted under `report` or `refuse`
+  retains a structured `arbitrage` receipt (`policy`, `status`,
+  `violationCount`, `violations[]`, and `checkedSliceCount`):
+  - *Discrete listed-strike checks (American and European):* call and put
+    vertical spread monotonicity and non-uniform butterfly convexity across
+    listed settled strikes (`discrete_call_monotonicity`,
+    `discrete_put_monotonicity`, `discrete_call_butterfly`,
+    `discrete_put_butterfly`).
+  - *Discrete European OTM call-strip parity checks (European Black-76 only,
+    never applied to American CRR):* reconstructs the European call strip via
+    put-call parity across OTM strikes and checks both straddling monotonicity
+    (`discrete_european_otm_monotonicity`) and butterfly convexity
+    (`discrete_european_otm_butterfly`).
+  - *Continuous smooth-smile checks (European smooth parameterizations only,
+    skipped on American CRR):* Gatheral butterfly density
+    `g(k) = (1 − k·w′/(2w))² − (w′²/4)·(1/w + 1/4) + w″/2 ≥ 0` over an explicit
+    deterministic log-moneyness grid (`continuous_butterfly_density`) and the
+    Raw SVI Roger Lee asymptotic wing bound `b·(1 + |ρ|) ≤ 2`
+    (`continuous_svi_wing_bound`).
+  - *Same-underlying calendar monotonicity (serial / weekly options only):*
+    checks discrete listed-option monotonicity (`discrete_calendar`) and
+    continuous total variance `w(k, T₂) ≥ w(k, T₁)` (`continuous_calendar`)
+    strictly across slices sharing one exact underlying futures contract
+    (`underlyingCode`), spanning intermediate gap expiries and missing
+    intermediate strikes. Distinct delivery-month underlyings are never
+    compared for calendar arbitrage so commodity seasonality is preserved.
+- **End-to-end `refuse` enforcement (fit, persistence, reads and worker
+  replay).** Under `arbitragePolicy = 'refuse'`, any violation fails the fit
+  deterministically with `vol_surface_arbitrage_refused` and records no surface
+  revision. Both SQL persistence (`trading.record_vol_surface_revision`,
+  `risk.finish_vol_surface_fit`) and every pricing/worker read
+  (`security.read_bound_vol_surface`, `VolSurfaceBindingStore.ResolveBoundSurface`,
+  `FuturesOptionPricing.PrepareFromSurface`,
+  `CurveVolatilityTermStructures.ResolveAtmVolatility`,
+  `risk.retain_vol_surfaces`, `risk.read_job_vol_surfaces`) independently verify
+  that a `refuse`-policy surface carries `policy = 'refuse'`, `status = 'clean'`,
+  numeric `violationCount = 0`, AND an empty `violations` array `[]`, refusing
+  `vol_surface_arbitrage_refused` on any violation, omission or forged receipt.
+- **Quick-Delta projection for general smile models (`SurfaceAxes`).** Quick
+  Delta projection on `smile_svi_raw_v1` uses a deterministic fitted-range
+  `[k_min, k_max]` probe scan (uniform subintervals plus grid strikes and SVI
+  `m`/vertex landmarks) with `LatticeDecimal` bisection and explicit multi-root
+  ambiguity refusal (`vol_axis_ambiguous_root`) rather than unbounded
+  extrapolation or silent root picking.
+- **Upgrade path (D541).** Migration `0525_vol_surface_svi_and_arbitrage.sql`
+  upgrades directly from `0524` with predecessor-hash/fingerprint guards across
+  all twelve patched SQL functions, adds zero `xid8` columns, fabricates zero
+  definitions or policies, and preserves all pre-0525 definitions and surfaces
+  unchanged.
+
+Rejected: Silent default `arbitragePolicy` on `smile_svi_raw_v1`; applying
+European put-call parity or continuous `g(k)` density checks to American CRR
+settlements; comparing total variance across distinct delivery-month
+underlyings; floating-point `double` calibration or third-party numerical
+solvers; marking Raw SVI `a` collinear with parallel `absolute` volatility
+bumps; silently picking one root when Quick Delta is non-monotonic.
+
+Remaining limitations: Increment 7 (OTC off-anchor strike and same-underlying
+time interpolation), Increment 8 Slices 8B–8C (extrinsic gas storage and
+thermal tolling `Side` pricers), SABR/local/stochastic volatility models, and
+hosted production deployment remain separate work.
+
+## D560 — Bounded trading and reference visibility, single-pass lifecycle authorization and per-trade futures margin discovery
+
+Status: implemented and locally verified on PR branch
+`fix/bounded-trading-visibility-lifecycle-auth` (migration
+`0526_bounded_trading_visibility_and_lifecycle_auth.sql`); merge, updated full
+CI and deployment qualification remain separate gates.
+
+Multi-month catalogs with over a hundred trading publications hit the unchanged
+5-second `OpenEtrm.Worker` SQL command budget (`Command Timeout=5`,
+`Maximum Pool Size=2`, `work_mem=4MB`) during native D493 close-triggered
+`futures.margin` sweeps because four per-row multipliers compounded across
+`automation.close_sweep_candidates` and `FuturesLifecycleActions.Discover`:
+
+1. `security.visible_trading_publications()` joined `trading.knowledge_receipts`
+   against `security.operation_knowledge` / `security.operation_trading` (two
+   separate reads of `security.operation_read_inputs`) and checked
+   `IN (SELECT security.trading_catalogs('ReadTrades'))` per publication row,
+   invoking `security.market_access` and `automation.lifecycle_context_until`
+   $O(N_{\text{publications}})$ times per call. The sibling catalog visibility
+   functions `security.visible_reference_revisions()`,
+   `security.visible_market_revisions()` and `security.visible_curve_grid_slabs()`
+   had the same per-row catalog predicate pattern on unbound reads, and
+   `security.ppa_visible_at(...)` joined `operation_knowledge` and
+   `operation_trading` twice per call.
+2. `automation.close_sweep_candidates(...)` evaluated `security.ppa_visible_at(...)`
+   inside `LATERAL` revision lookups joined against every policy occurrence in
+   `futures_margin_policy_occurrences`, multiplying visibility and authority
+   calls by $O(N_{\text{adoptions}} \times N_{\text{occurrences}})$ when
+   multiple trades shared a multi-month margin policy.
+3. `automation.lifecycle_context_until(uuid, text)` invoked
+   `automation.lifecycle_permissions` four times and re-evaluated principal
+   permissions in nested per-permission loops via
+   `automation.pilot_service_eligible` and `automation.lifecycle_until`,
+   scanning `security.role_permissions` dozens of times per `authority_until`
+   or `has_permission` call.
+4. `FuturesLifecycleActions.Discover` (`src/OpenEtrm.Api/FuturesLifecycleActions.cs`)
+   evaluated `settlement_data.read_futures_margin_state(...)` once per matching
+   occurrence row only to project `->> 'version'`, multiplying repeated trade
+   state reads by the number of due occurrences per trade.
+
+Migration `0526_bounded_trading_visibility_and_lifecycle_auth.sql` locks
+`security.epoch FOR UPDATE` and `pg_advisory_xact_lock(730849102)`, and fails
+closed unless all 21 replaced or depended helpers match their exact reviewed
+SHA-256 definitions (`COLLATE "C"`), `openetrm_security_owner` ownership,
+`SECURITY DEFINER`, `NOT STRICT`, `NOT LEAKPROOF`, volatility, `PARALLEL UNSAFE`,
+`search_path=pg_catalog` and exact ACLs (`acldefault` aware), and unless all
+3 operation-cut views (`security.operation_read_inputs`,
+`security.operation_knowledge` and `security.operation_trading`) match their
+exact `pg_get_viewdef` SHA-256 digests, `relkind='v'`, `relpersistence='p'`,
+`NOT relhastriggers`, `openetrm_security_owner` ownership, `reloptions`, exact
+sorted `relacl`, absence of column-level `attacl`/`atthasdef`, and exact single
+`_RETURN` `pg_rewrite` rule. It then applies:
+
+- **Single-cut, bounded catalog and close-sweep visibility.**
+  `security.visible_trading_publications()` and `security.ppa_visible_at(...)`
+  read `security.operation_read_inputs` directly once rather than joining
+  `operation_knowledge` and `operation_trading` twice.
+  `security.visible_trading_publications()`,
+  `security.visible_reference_revisions()`, `security.visible_market_revisions()`
+  and `security.visible_curve_grid_slabs()` hoist the bound operation read cut
+  once and evaluate `security.trading_catalogs(...)`, `security.market_catalogs(...)`
+  and `security.reference_catalogs(...)` once per call (using materialized CTEs
+  and fail-closed `NOT EXISTS` guards rather than three-valued `NOT IN`).
+  `automation.close_sweep_candidates(...)` hoists `security.trading_access` and
+  the bound `security.operation_read_inputs` cut once per page in materialized
+  `access` / `cut` CTEs and resolves visible `future_heads`, `option_heads` and
+  `swap_heads` once per trade before joining policy occurrences or filtering by
+  enrolled `books` / `binding_id`. No visibility, effective-time,
+  knowledge-cutoff or current-authority predicate changes.
+- **Set-based, single-pass lifecycle authorization.** Adds internal owner-only
+  `security.grants_until(uuid, uuid, uuid, text[], timestamptz)` (rejecting
+  `NULL`, empty, non-1D, or `NULL`-element permission arrays and `NULL`/infinite
+  instants; taking `max(granted_to)` over non-revoked active grants per
+  permission and `min` across all required permissions) and internal owner-only
+  `automation.lifecycle_grants_until(automation.jobs, uuid, timestamptz, text[])`,
+  with explicit `REVOKE ALL` from `PUBLIC`, `openetrm_runtime`,
+  `openetrm_risk_worker`, `openetrm_scheduler` and `openetrm_authenticator`.
+  `automation.lifecycle_authorized` and `automation.lifecycle_until` use
+  `lifecycle_grants_until` while preserving `automation.authorized_pre_pilot(j)`
+  for exact parity on non-current `checked_at` callers.
+  `automation.lifecycle_context_until` performs one pass over the lifecycle run,
+  job, worker, security epoch, single `lifecycle_permissions` lookup and
+  `lifecycle_grants_until`, using NULL-safe comparisons and failing closed if
+  the resolved grant deadline has already passed (`<= clock_timestamp()`).
+- **Per-trade futures margin state discovery.** `FuturesLifecycleActions.Discover`
+  evaluates `settlement_data.read_futures_margin_state(...)` in a `MATERIALIZED`
+  CTE keyed by distinct `(catalog_id, trade_id, binding_id)` only after all
+  trade, adoption, policy, RLS, `o.at <= $2` and physical-delivery filters
+  complete, then joins the state version back to each due occurrence row.
+
+Rejected: relaxing `OpenEtrm.Worker`'s 5-second command timeout, connection pool
+or `work_mem` budgets; caching authorization decisions across calls or
+transactions; weakening `authorized_pre_pilot` parity on non-current `checked_at`
+reads; bypassing `operation_knowledge`/`operation_trading` without guarding
+their view contracts; and skipping `security.epoch` or helper tamper attestation
+in the migration.
+
+Remaining limitations: updated full multi-group CI execution, PR review/merge
+and any hosted deployment qualification remain separate gates. Local disposable
+PostgreSQL 19.0 checks establish $O(1)$ per-call visibility/auth evaluation and
+sub-5-second synthetic worker execution rather than a general production latency
+SLA. See [the context contract](context.md#bounded-trading-and-reference-visibility-and-lifecycle-authorization-d560)
+and [verification](verification.md#bounded-trading-visibility-and-lifecycle-authorization-d560).
+
+## D561 — ISO FTR / CRR / TCR / TCC obligations (Slice 2)
+
+Implemented on pending PR #542 (branch `iso-slice-2-ftr-obligations`, migration
+`0527_iso_ftr_obligations.sql`, pending review, merge and deployment). Implements
+Slice 2 of the seven-slice
+[FTR and ISO products design](superpowers/specs/2026-12-05-ftr-and-iso-products-design.md)
+on top of merged Slice 1 ([ISO market topology and LMPs](iso-topology-and-lmp.md),
+D548, PR #531). See [ISO FTR / CRR / TCR / TCC obligations](iso-ftr-obligations.md)
+and the [pilot operations upgrade record](hosted-pilot.md#iso-ftr--crr--tcr--tcc-obligations-d561-migration-0527-pending-pr-542).
+
+Decision.
+- **Mandatory `Instrument`/`Side` composition (D417) and unit/Side reuse (D516).**
+  `IsoTransmissionRightInstrument` derives from `SidedInstrument` and composes
+  `IsoNodeCongestionSide` (sink `+s`, source `-s` where $s \in \{+1,-1\}$ is the
+  sealed ISO congestion sign, `-1` for NYISO) or `IsoPathCongestionSide` (`+1`,
+  declaring strictly its explicit corridor curve with zero nodal dependencies),
+  plus `IsoFtrAcquisitionSide` (`-1`). Economic parameters carry
+  `[EconomicDefinition]` and `[IdentityField]` (including explicit contract
+  `DeliveryFrom`/`DeliveryTo` on `IsoFtrAcquisitionSide`), deduplicate atomically
+  on booking by canonical SHA-256 identity with distinct per-trade `binding_id`s,
+  validate via `InstrumentIdentityMap.Retain`, share unit PV across books
+  (`UnitPricerCalls == 1`) and share nodal `Side` evaluations across paths
+  touching a common node (`UniqueSideCalculations`), and run through generic
+  scenario shocks in `RiskEngine` and the durable async risk worker with zero
+  ISO-specific shock code.
+- **Zero silent defaults on valuation, actual fixing, and acquisition billing.**
+  Booking requires explicit `definitionRevisionId`, `actualRuleVersion`
+  (`pjm_da_normal_release_replay_v1` or `interval_actual_due_v1`),
+  `valuationPolicy` (`nodal_congestion_curve_v1`, `path_spread_curve_v1`, or
+  `mark_to_auction_nodal_v1` normalized via `IsoAuctionMarkNormalizer`),
+  `billingSchedulePolicy` (`upfront_auction_invoice_v1`,
+  `pro_rata_monthly_installment_v1`, `pro_rata_daily_installment_v1` weighted by
+  exact TOU hours per operating day skipping zero-hour weekends/holidays and
+  preserving DST 23h/25h weights, or `secondary_bilateral_v1` permitted strictly
+  on `secondary_transfer`), explicit `paymentLagDays` (`0..90`) or
+  `upfrontPaymentAtUtc`, and explicit `acquisitionKind` (`primary_auction`,
+  `arr_self_schedule_zero_cost`, or `secondary_transfer` with explicit
+  `gross_target_allocation_v1` vs. `iso_funded_passthrough_v1` and pinned primary
+  trade reference). Recorded acquisition payments integrate with
+  `PaymentSideState` / `CashflowBindingValuation` so paid upfront invoices drop
+  `AcquisitionCostPv` to `0`, while `iso_ftr_record_payment` atomically enforces
+  installment ordinal bounds, sign direction, and exact arbitrary-precision
+  rational cumulative conservation under an advisory lock.
+- **Native participant-account operating-hour funding and reviewed award intake.**
+  `DetermineAccountHourFunding` aggregates active primary positions per
+  `(isoAccountId, hourStartUtc)` strictly from certified DA hourly LMP actuals in
+  `power_data.component_prices` (no caller payoff overrides) and recorded hourly
+  funding ratios in `[0, 1]`, applying proration strictly when net target > 0 and
+  billing net counterflow hours at 100%, with optional conserving trade-level
+  shortfall attribution (`pro_rata_positive_targets_v1`) and separate monthly
+  excess / annual surplus true-up / CRR balancing-account distributions. Bulk
+  CSV/JSON auction award intake enforces a 1 MB raw UTF-8 cap, closed 14-column
+  schema, SHA-256 verification, atomic reviewed booking under a parent D238
+  receipt (`book_staged_awards`), and 4 MiB gateway/API body limits.
+- **Security, D238, D375, and D542.** Migration `0527_iso_ftr_obligations.sql`
+  adds 15 immutable `openetrm_security_owner` tables with `ENABLE`+`FORCE ROW
+  LEVEL SECURITY` (`private_storage`), 14 runtime-only `SECURITY DEFINER` RPCs
+  (explicitly denied to `PUBLIC` and `openetrm_risk_worker`), 3 risk-worker-admitted
+  read RPCs (`iso_ftr_position_scope`, `read_iso_ftr_positions`,
+  `read_iso_ftr_node_evidence`), and 3 owner-only internal helpers (all pinned to
+  `search_path = pg_catalog`, `TimeZone = 'UTC'`). Historical views fail closed
+  on cross-catalog mismatch, require explicit effective-date `as_of`, hide
+  future-effective trades and post-cutoff records, and refuse writes.
+  `GET /api/iso/ftr/catalog` scopes visibility by capability so `editor`
+  (`ImportObservations` / `WriteMarketDefinitions` without `ReadTrades`) stages
+  awards and records funding factors without trade or legal-entity leakage while
+  `viewer` receives `403`. `trading_ledger.trades` (`D542`) remains untouched.
+  `blotter_new_ftr` and `blotter_iso_ftr` are registered in `assistant.prompt_pages`
+  and `PageReports.NotSupported` without AI tools or write grants.
+- **Upgrade path (D541).** Migration `0527_iso_ftr_obligations.sql` upgrades
+  directly from `0526` with no conversion of existing trades, positions, cash or
+  valuations; verified on a populated disposable PostgreSQL 19 cluster via
+  `tools/check_iso_ftr.py` including D542 official trade-ledger boundary checks.
+
+Rejected. Caller-supplied funding payoff overrides; silent default actual rules,
+payment lags, or upfront dates; permitting `secondary_bilateral_v1` on primary
+auction or ARR trades; per-trade funding proration instead of participant-account
+operating-hour netting; ISO-specific shock paths outside `RiskEngine`; or
+client-side pricing/TOU/funding math in TypeScript.
+
+Remaining limitations. FTR/CRR options (Bachelier model, ERCOT RN derating), ARR
+financial revenue streams, bid staging and ISO credit assessment remain Slice 3;
+virtuals remain Slice 4; ISO settlement statements and charge codes remain
+Slice 5; capacity and ancillary services remain Slice 6; DA/RT physical schedules
+and IBTs remain Slice 7; downstream bilateral secondary-entitlement invoicing,
+live ISO portal scraping and AI assistant FTR tools remain future work.
+
+## D562 — Panel-scoped assistant prompt governance and canonical composite page report (`turns_v24`)
+
+Status: proposed on PR branch (2026-12-07), implementing Phase 2A of
+[desk perspectives and skins](superpowers/specs/2026-12-06-desk-perspectives-and-skins-design.md#72-panel--and-capability-scoped-prompts-and-composite-page_report)
+under D541 and D549.
+
+### Why
+
+Single-page assistant assumptions (`assistant.is_prompt_page(text)` string-patched
+by later module migrations, single-row `assistant.turn_prompt_pins(turn_id)`,
+flat `{"page","selection"}` page reports, and parameterless current-page tools)
+prevent multi-panel composed docks from attaching governance prompts per
+registered panel kind without per-skin administrator authoring. Under D541, the
+cutover must keep one canonical implementation (`turns_v24`), retire the
+superseded schema and wrapper chain, preserve all recorded history, and enforce
+an explicit upgrade transition.
+
+### The decision
+
+- **Relational panel catalog (`assistant.prompt_panel_scopes`).** Migration
+  `0528_assistant_panel_scopes.sql` replaces `assistant.is_prompt_page(text)`
+  with `assistant.prompt_panel_scopes(panel_kind, module_code)` (58 registered
+  panel kinds, owned by `openetrm_security_owner`, forced RLS, zero runtime
+  table privileges, immutable trigger). Future modules register panel kinds by
+  inserting rows rather than string-patching a shared SQL function. To keep
+  `pg_dump`/`pg_restore` independent of table copy order while enforcing RLS,
+  table-scanning `CHECK` constraints on `assistant.page_prompt_versions` and
+  `assistant.page_setting_versions` are replaced with `SECURITY DEFINER`
+  `BEFORE INSERT` `scope_check` triggers (`assistant.guard_scope_version()`).
+- **Unified multi-scope prompt pinning and explicit 18,000-character budget.**
+  Single-row `assistant.turn_prompt_pins` is losslessly backfilled into
+  `assistant.turn_instruction_pins(turn_id, scope)` and dropped. On new turns,
+  trigger `pin_turn_instructions` runs after `page_settings` and pins
+  `application`, agent `tool:*` scopes, and distinct open mounted panel kinds
+  (excluding any panel closed by pinned `PageSettings` `page: "deny"`). If the
+  combined length of pinned panel prompts exceeds 18,000 characters, admission
+  refuses atomically with `panel_prompt_budget_exceeded` (HTTP 409) — never
+  silent truncation. Superseded `start_turn` wrappers
+  (`start_turn_with_page_prompt`, `start_turn_without_page_settings`) are
+  collapsed into one `assistant.start_turn(uuid, bytea)` returning
+  `panelPrompts` keyed by `panelKind`. `TurnWorker.Instructions` joins
+  `applicationPrompt`, agent `instructions`, and open mounted `panelPrompts`
+  ordered focused-panel-first then mount order, deduplicated by panel kind.
+- **Canonical composite `page_report` (`turns_v24`).** Every ask submits
+  `{"panels":[{"panelId","kind","selection",...}],"focusedPanelId"}` (1–6
+  mounted panels, unique `panelId` matching `^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`,
+  `focusedPanelId` present, PostgreSQL `jsonb::text` length ≤ 12,288 bytes,
+  consistent valid ISO `businessDate` across dated `facility_quantities` /
+  `physical_operations` panels, and no mixing of operating-date or undated
+  `facility_quantities` panels with a financial `frameId`). Standalone pages
+  emit a 1-element `panels` array with `panelId: "main"`. Legacy flat
+  `{"page","selection"}` reports are refused (`page_report_invalid`, HTTP 422);
+  no dual reader is retained (D541).
+- **Per-panel tool targeting and D549 isolation.** `read_current_page` accepts
+  `{"panelId": string | null}`, `read_page_digest` accepts
+  `{"mode": "overview" | "controls", "panelId": string | null}`, and
+  `discover_page_operations` accepts
+  `{"page": string | null, "panelId": string | null, "operation": string | null}`
+  (refusing both `page` and `panelId`, and supporting `page: "mounted"` across
+  open allowed mounted panels). Every tool enforces live user/agent permissions
+  and pinned `PageSettings` (D549) against the exact target panel or operation
+  scope; `search_chat_history` requires every mounted panel to allow it;
+  `read_current_page` and `read_page_digest` are offered only when at least one
+  open mounted panel allows them.
+- **Built-in desk preset alignment.** Built-in presets in `Perspectives.cs`
+  include `iso-auctions` (`ISO LMPs & auctions`) in `Power & ISO` and
+  `fx-markets` (`FX markets`) in `Risk & Settlements`.
+- **D541 upgrade transition and recovery.** Migration `0528` pins all 25 SQL
+  helpers it modifies, drops, or relies on, locks `assistant.turns` in `SHARE`
+  mode, and refuses with `assistant_panel_scopes_upgrade: unfinished
+  earlier-runtime turns` (SQLSTATE `55000`) while any non-`turns_v24` turn is
+  `queued`, `running`, or `cancel_requested`. Prerequisite: start the installed
+  release once and stop it so its assistant worker interrupts unfinished
+  earlier-runtime turns, take a verified pre-upgrade backup, then apply `0528`
+  and deploy matching `turns_v24` API, worker, and browser assets together. All
+  finished earlier-runtime turns, prompt/setting versions, and command receipts
+  stay as recorded without conversion. Returning to an earlier release requires
+  restoring the pre-upgrade backup.
+
+## D563 — Durable FX risk-job table pinning and persisted `fx_convert` custom curve nodes
+
+Implemented on local branch `fx-phase4-worker-regional-hedges` (pending review;
+not merged or deployed). Extends merged [D552](#d552--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace)
+so reporting-currency FX overlays, FX sensitivity bumps and `fx_convert` custom
+curves execute durably in `risk.jobs` / `risk-worker` with bit-for-bit parity
+against interactive previews.
+
+- **Schema & worker pin contract (`0529_fx_risk_jobs_and_custom_curve_nodes.sql`).**
+  - Adds `fx_convert` to `market_data.custom_curve_nodes.kind`, installs trigger
+    `fx_convert_publication` (`market_data.guard_fx_convert_publication()`)
+    enforcing exact parameter keys (`targetCurrency`, `targetQuantity`,
+    `targetMultiplier`, `fxDateBasis`, `conversionPolicy`, optional `fxSource`)
+    and strict input edges, and updates `market_data.recipe_price_units()` to
+    propagate converted price units and refuse missing `fxSource` on
+    cross-currency nodes as well as non-empty `fxSource` on same-currency nodes.
+  - Adds private immutable table `risk.job_fx_tables` (`openetrm_security_owner`,
+    forced RLS, immutability triggers, `purpose IN ('reporting_fx_v1',
+    'custom_curve_fx_v1')`, extended to `'instrument_fx_v1'` in D565).
+  - Installs deferred constraint trigger `retained_fx_tables`
+    (`risk.retain_fx_tables()`) validating `reportingFx`, `fxBumps`, explicit
+    `fxTablePins` visibility under D375 commit-certified `cut`, uniqueness of
+    unversioned `fxSource` in `market_data.fx_tables` at `cut`, and exact match
+    between job custom-curve `fx_convert` dependencies and pinned tables.
+  - Patches `risk.guard_run()` so multipart runs enforce identical `reportingFx`
+    and `fxBumps` across all parts, and adds `risk.read_job_fx_tables(job_id,
+    token)` (`SECURITY DEFINER`, granted only to `openetrm_risk_worker`) gated
+    on `risk.owned_attempt`, live permissions, `reference_access` and D375
+    `trading.knowledge_receipts.known_from <= cut.known_at`.
+- **Managed API, worker & UI.**
+  `CustomCurves.cs` / `CustomCurves.Connected.cs` / `CustomCurves.Published.cs`
+  resolve and emit `FxTablePins` (consuming pinned worker tables when present
+  rather than reading live tables). `RiskJobs.cs`, `RiskWorker.cs` and
+  `PortfolioRiskPreview.cs` admit `reportingFx`, `fxBumps` and
+  `custom_curve_fx_v1` pins on queued jobs so later FX table revisions never
+  drift a queued or replayed run. `web/src/risk-results.ts`, `risk-scenarios.ts`
+  and `risk-view.ts` retain and verify `reportingCurrencyRisk` across multipart
+  jobs and exports.
+- **Upgrade path (D541).** Migration `0529` upgrades directly from `0528` with
+  no stored business-data conversion; pre-`0529` `risk.jobs` rows remain valid
+  and replay identically. Verified on a populated disposable PostgreSQL 19
+  database via `tools/check_fx_and_regional_upgrade.py` and live worker checks
+  in `tools/check_fx_workspace.py`.
+
+Rejected. Reading live latest FX tables inside `risk-worker` without an exact
+job-level pin; allowing silent FX table inference for cross-currency
+`fx_convert` custom curves; weakening multipart run consistency checks.
+
+## D564 — Regional exchange intake quote multipliers, exact therms and DST power interval import
+
+Implemented on local branch `fx-phase4-worker-regional-hedges` (pending review;
+not merged or deployed). Extends merged [D553](#d553--positive-quote-multipliers-across-regional-commodity-modules-captured-iana-dst-gas-day-clocks-and-multi-currency-display-hygiene)
+and [D527](#d527--persisted-exchange-settlement-and-clearing-statement-intake-reviewed-native-observation-promotion-and-shared-table-workspace)
+for Canadian (AECO) and European (UK NBP, TTF, EEX, EPEX SPOT) market intake.
+
+- **Positive `quote_multiplier` & exact therm units (`0530_regional_exchange_intake_multipliers.sql`).**
+  - Adds `quote_multiplier ref_data.exact_number NOT NULL DEFAULT 1 CHECK (quote_multiplier > 0)`
+    to `market_data.exchange_settlement_revisions` and
+    `market_data.exchange_execution_revisions`, backfilling existing rows to `1`
+    while keeping `fact_hash` backward-compatible for `quote_multiplier = 1`
+    and detecting conflicts on multiplier changes.
+  - Refuses bare `"therm"` unconditionally in SQL (`record_exchange_settlement_batch`,
+    `record_exchange_execution_batch`), C# domain contracts and parsers; requires
+    explicit `therm_ec` (`52753/500000 GJ`, EC/UK NBP) or `therm_us`
+    (`263701/2500000 GJ`, US) with exact rational conversions.
+  - Updates native observation promotion (`promote_exchange_settlement`) and STP
+    execution booking (`ExchangeStpStore`) to verify exact `quote_multiplier`
+    parity (`422 exchange_promote_unit` / `422 exchange_book_input` on mismatch)
+    rather than hardcoding `multiplier = 1`.
+- **Clean-room regional parsers, loopback proxies and EPEX SPOT DST power intervals.**
+  - `RegionalMarketIntakeParsers`, `RegionalSettlementPriceAdapter` and
+    local-only `SyntheticRegionalSettlementProxyHandler` support bounded
+    operator-retained CSV/JSON intake for AECO (`CAD/GJ`), UK NBP
+    (`GBP/therm_ec × 0.01`), TTF (`EUR/MWh`) and EEX (`EUR/MWh`), refusing
+    duplicate JSON keys (including case variants), malformed quoted CSV cells
+    and out-of-scope records.
+  - Adds `POST /api/interval-series/import/regional-power` (4 MiB Kestrel and
+    Nginx `deploy/nginx.conf.template` limit, `ImportObservations` working
+    authority) in `IntervalSeriesStore.ImportRegionalPower` for EPEX SPOT
+    60-minute and 15-minute day-ahead power intervals, validating complete
+    23h/24h/25h operating days against captured IANA clocks (`Europe/Berlin`,
+    `Europe/Paris`, `Europe/Amsterdam`, `Europe/London`), strict UTC uniqueness
+    and gap-free contiguity, and computing exact Baseload and Peakload
+    summaries in the managed backend.
+- **Upgrade path (D541).** Migration `0530` upgrades directly from `0529` with
+  additive `quote_multiplier` columns defaulted to `1`; pre-`0530` staged
+  settlements, executions and D238 replay receipts remain untouched and
+  compatible. Verified on a populated PostgreSQL 19 cluster via
+  `tools/check_fx_and_regional_upgrade.py` and `tools/run_preview.py
+  --exchange-intake-check`.
+
+Rejected. Silent fallback from bare `"therm"` to either `therm_ec` or
+`therm_us`; inferring sub-unit `0.01` pence scaling from currency code alone;
+using host OS timezone rules instead of captured IANA clocks for European DST
+power intervals.
+
+Remaining limitations. Live licensed exchange/vendor API credentials, scheduled
+connector polling jobs and production holiday calendars remain separate
+installation/future work.
+
+## D565 — Cross-currency `SidedInstrument` legs and bookable FX Forward and FX Swap hedges
+
+Implemented on local branch `fx-phase4-worker-regional-hedges` (pending review;
+not merged or deployed). Introduces bookable cross-currency FX hedge instruments
+under the mandatory `Instrument`/`Side` boundary, D417/D516 canonical cross-book
+unit reuse, D542 official trade-ledger isolation and durable `risk-worker`
+execution.
+
+- **Domain & valuation boundary (`OpenEtrm.MarketData`, `OpenEtrm.Rates`).**
+  - Extends `SidedInstrument` with `AllowsCrossCurrencySides` (default `false`,
+    preserving strict same-currency enforcement for all existing instruments)
+    and virtual `TranslateContribution(...)`, plus `FxRateInput`,
+    `FxValuationPolicy` (`fx_two_curve_spot_pv_v1`, `fx_observed_forward_pv_v1`)
+    and `UnitPricingContract.FxInputs`.
+  - Adds immutable `[EconomicDefinition]` `CurrencyCashSide` (`1` unit of
+    `PaymentCurrency` on `ValueDate`, `ValueTimingKind.UtcPaymentDay`, refusing
+    overdue value dates with `fx_delivery_due`), scalable `FxForwardInstrument`
+    (`2` `CurrencyCashSide`s) and scalable `FxSwapInstrument` (`4`
+    `CurrencyCashSide`s with exact coprime `FarBaseRatio` for even or uneven
+    swaps). Both set `ValuationTimeDependency` to
+    `PaymentDatePolicy.OverdueBoundary(...)` so same-day settlement dates value
+    intraday cleanly while rolling past the value date is refused.
+  - Adds `MultiCurrencyDefaultDiscounting` composing one
+    `CurrencyDefaultDiscounting` per currency and exposing per-payment `Inputs`
+    evidence so `ParallelRateShift` produces exact independent Base Rate Rho
+    and Quote Rate Rho and portfolio risk reports retain full `discountInputs`
+    evidence.
+  - Extends `ConnectedScenario`, `ConnectedValuation`, `PreparedValuationEnvironment`,
+    `RiskEngine` (`WithFxShifts`, `SameFxScenario`, `SameFxInputs`) and
+    `FxPortfolioRisk` so FX hedges reprice exclusively through immutable market
+    scenarios, share unit calculations across books, invalidate caches on
+    relevant FX shifts and never silently infer an FX table, conversion path or
+    discount curve.
+- **Database schema, D542 ledger boundary and durable worker pinning (`0531_fx_instruments_and_cross_currency_sides.sql`).**
+  - Adds immutable catalog table `trading.fx_instruments` (canonical
+    `economic_hash` + `economic_terms` deduplication across books and booking
+    instants using `0001-01-01+00` matching `0443`/`0447`), private D542 ledger
+    table `trading_ledger.fx_trade_revisions` + official view
+    `trading.fx_trade_revisions WITH (security_invoker=true) WHERE official`,
+    and D238 receipt table `trading.fx_booking_requests`.
+  - Adds `SECURITY DEFINER` RPCs (`security.fx_trade_scope`, `fx_trade_owner`,
+    `fx_trade_booking_status`, `fx_trade_booking_replay`, `book_fx_trade`,
+    `fx_trade_position_scope`, `read_fx_trade_positions`) owned by
+    `openetrm_security_owner` with narrow grants (`openetrm_runtime`; worker
+    read-only scope/position grants to `openetrm_risk_worker`).
+  - Extends `risk.job_fx_tables` with `'instrument_fx_v1'`, updates
+    `risk.retain_fx_tables()`, `risk.read_job_fx_tables()`, `risk.retain_axes()`
+    and `risk.guard_run()` to support `fxValuation` pinning, currency existence
+    checks against `ref_data.currencies` and FX-only sensitivity runs
+    (`bumps = []` when `fxBumps` is non-empty).
+- **Managed API, Blotter, Portfolio Risk & UI.**
+  - Adds `/api/fx/trades/{catalog,preview,book,status,get,valuation}`
+    (`FxTradeStore`, `FxTradePositions`, `FxTradePortfolio`, `FxTradeBlotter`).
+  - Integrates FX hedges into the Trading Blotter (explicit `fxValuation`
+    values FX rows; omitted `fxValuation` explicitly reports
+    `unavailableReason = "fx_table_not_selected"`, keeping `executionPrice` and
+    `fixedPrice` null and `priceNavigation = false`), Portfolio Risk (native
+    `fxRisk` + shared FX shift cache with `reportingCurrencyRisk`, FX-only runs
+    and bit-for-bit durable `risk-worker` parity), Assistant page reporting
+    (`blotter_new_fx`, `blotter_fx_trade` leaking no unsent browser state), and
+    presentation-only UI (`web/src/fx-trade-view.ts`, `renderNativeFxRisk` in
+    `web/src/risk-report.ts`, `risk-results-view.ts`, `new-trade.ts`).
+- **Upgrade path (D541).** Migration `0531` upgrades directly from `0530` with
+  pinned predecessor SHA-256 guards and no stored business-data conversion.
+  Verified on a populated disposable PostgreSQL 19 cluster via
+  `tools/check_fx_and_regional_upgrade.py`, `tools/check_trade_ledger.py`
+  (all 17 trade tables), `tools/run_preview.py --fx-workspace-check`,
+  `OpenEtrm.Rates.Checks`, `OpenEtrm.MarketData.Checks` (including
+  `InstrumentScheduleChecks`, `UnitReuseChecks` and `SideCompositionChecks`)
+  and real headless Chrome tests (`web/tests/fx-trade-browser.test.mjs`).
+
+Rejected. Side-free FX forward/swap leaf instruments; silent fallback to latest
+FX table or inferred triangulation paths on Blotter/Risk; storing FX trades
+outside the D542 `trading_ledger` + official view boundary; bypassing
+`Instrument`/`Side` scenario repricing to estimate FX Delta from notionals.
+
+Remaining limitations. Cross-currency correlation marks / `CorrelationShift`,
+Black-76 quanto and compo options, cross-currency heat-rate call options
+(Phase 4A), FX maturity cash-settlement lifecycle (`fx_delivery_due` post-value
+date settlement), and hosted deployment qualification remain separate future
+work.
+
+## D566 — Late freight revisions, adjustment bridges and lifetime revision bounds
+
+Date: 2026-12-07. Status: implemented on branch `crude-parcel-cost-f4`, pending
+integration (migration `0532_crude_parcel_freight_corrections.sql`).
+
+Context. F3 (D554) admitted initial incurred freight claims and retained cost
+statements, leaving replacement freight totals and adjustment explanations to F4.
+Late freight invoices arrive after partial or complete dispatch; revising a claim
+must replace that claim's total without overwriting original assignments,
+rewriting earlier statements or creating an additive charge, and must serialize
+against concurrent dispatches, source reuse and policy/source head changes.
+
+Decision.
+- **Additive schema and D541 zero-invented-data upgrade.** Migration
+  `0532_crude_parcel_freight_corrections.sql` guards all ten replaced `0522`
+  helper/security functions by exact body digest, signature, volatility, defaults,
+  argument names and `COLLATE "C"` locale-independent ACLs before altering
+  `accounting.crude_freight_revisions` with nullable `cause`, `reason` and
+  `document_date` columns, a self-loop guard (`previous_id IS DISTINCT FROM id`)
+  and linear chain foreign keys. Pre-existing F3 revision-1 rows keep `NULL`
+  metadata without invented causes, reasons or dates. Two immutable FORCE-RLS
+  tables (`accounting.crude_freight_adjustments` and
+  `accounting.crude_freight_adjustment_allocations`, with zero runtime table
+  grants) store each revision's adjustment header and per-dispatch/stock deltas
+  reconciling exactly to `total_delta`.
+- **Closed `revise_freight` command and transitions.** Extends the existing
+  session `/api/crude/parcels/cost-scope/preview`, `record` and `status` routes
+  under `ReadParcelCosts` + `RecordParcelCosts` and full source authority, with
+  no new permissions, automatic role grants or UI screens. Admits closed
+  `(cause, state)` pairs: `estimate -> estimate` (`estimate_revision`,
+  `documentDate = null`), `estimate -> actual` (`actualization`, calendar
+  `YYYY-MM-DD` `documentDate`) and `actual -> actual` (`actual_correction`,
+  calendar `YYYY-MM-DD` `documentDate`). Refuses actual-to-estimate regression
+  (`crude_cost_predecessor`), duplicate actual `(supplier_id, document_key, line_key)`
+  across claims, parcels or document revisions (`crude_cost_source_reuse`),
+  non-current predecessor or moved heads (`crude_cost_stale`) and claim-set/no-freight
+  changes (`crude_cost_coverage`).
+- **Independent managed and SQL predecessor-difference bridges.** Managed
+  `CrudeParcelCosts.ExplainFreightCorrection` / `CorrectFreight` and SQL
+  `accounting.crude_freight_adjustment_result` independently compute predecessor
+  and replacement allocations over one complete current dispatch manifest under
+  cumulative minor-unit ties-to-even rounding and subtract predecessor from
+  replacement. Increases, reductions (including to zero), unchanged-amount
+  actualization (CP05: zero monetary delta with updated source version invalidating
+  stale reviews) and mixed-sign penny-rounding deltas (CP08) commit atomically
+  with the revision, determination, allocations and authenticated request receipt.
+  Incomplete parcels record freight adjustments while leaving aggregate parcel/
+  dispatch costs `null`.
+- **Immutable statements, authority hygiene and CP26 bounds.** Retained statements
+  expose the determination's own `freightAdjustment` plus ordered cumulative
+  `freightAdjustments` through that statement's cutoff without altering earlier
+  retained statements (S0/S1). Cross-parcel statement mismatches refuse
+  `403 crude_cost_source`, commit-time source authority runs immediately before
+  returning reads, and `operation_id` conflict checks follow authority validation
+  so unauthorized callers cannot probe accepted operation IDs. Private helper
+  `accounting.require_crude_cost_parcel_access` enforces the parcel and pinned-trade
+  authority checks without scanning unrelated catalog trades. Lifetime accepted
+  freight revisions are capped at 10,000 total across all claims per enrollment
+  (retries, semantic no-ops and rollbacks consume none), and complete retained
+  statement payloads exceeding the 16 MiB wire budget refuse `crude_cost_budget`
+  atomically before commit. Native dispatch stays decoupled from financial heads
+  and budgets. See the [F4 contract](crude-parcel-cost.md#f4-late-freight-revisions-and-adjustment-bridges-d566).
+
+Rejected. Additive incremental freight rows; overwriting earlier dispatch costs
+or retained statements; inventing synthetic cause/reason/date values on upgraded
+F3 revision-1 rows; subtracting an earlier statement with a different dispatch
+manifest; allowing actual-to-estimate downgrade or unsupported backdating;
+silently truncating statements or freight adjustment history at wire limits.
+
+Remaining limitations. Consolidated human UI and assistant integration remain
+F5/F11; broader CP26 benchmarks and CI routing remain F6; AP/accruals, invoice
+matching, revenue/COGS recognition, journals, inventory measurement and financial
+close remain F7–F10. F4 establishes no production-accounting qualification.
+
+## D567 — ISO FTR / CRR options, ARRs, auction bid staging, and ISO credit assessment (Slice 3)
+
+Implemented locally on branch `iso-slice-3-options-arrs-credit` (migration
+`0533_iso_ftr_options_arrs_bids_credit.sql`, stacked on Slice 2 pending PR #542 /
+D561; pending review, merge and deployment). Implements Slice 3 of the
+seven-slice
+[FTR and ISO products design](superpowers/specs/2026-12-05-ftr-and-iso-products-design.md)
+on top of merged Slice 1 ([ISO market topology and LMPs](iso-topology-and-lmp.md),
+D548) and Slice 2 ([ISO FTR / CRR / TCR / TCC obligations](iso-ftr-obligations.md),
+D561). See [ISO FTR / CRR options, ARRs, auction bid staging, and ISO credit assessment](iso-ftr-options-arrs-credit.md)
+and the [pilot operations upgrade record](hosted-pilot.md#iso-ftr--crr-options-arrs-bid-staging-and-iso-credit-d567-migration-0533).
+
+Decision.
+- **Deterministic Bachelier normal spread-option pricing and D417/D516 option composition.**
+  `IsoPathCongestionOptionSide` (`Side`) and `IsoTransmissionRightInstrument.CreateOption`
+  (`SidedInstrument`, composing `path_congestion_option` `+1` and `acquisition_cost`
+  `-1`) extend ISO transmission rights to capability-gated FTR/CRR options while
+  refusing options in non-option ISOs (`ftr_supports_options = false`, including
+  NYISO, ISO-NE, MISO, CAISO and SPP) across domain, SQL and UI. Hourly spread
+  options price via `BachelierSpreadCall` in 30-digit fixed-point `LatticeDecimal`
+  with 90-digit-guard `NormalDistribution.Pdf` (exact normal call formula handling
+  negative/zero congestion spreads with deep-OTM non-negativity and `<1e-10`
+  quadrature oracle agreement) under explicit `bachelier_hourly_spread_option_v1`
+  (`path_normal_spread_vol_v1` or `nodal_normal_vol_with_correlation_v1`),
+  `mark_to_auction_option_v1` (`per_mw_hour`, `per_mw_period`, `per_mw_calendar_day`),
+  or `path_option_mark_v1`. Options deduplicate atomically across books (D516) and
+  reprice generically through `RiskEngine` and `--risk-worker` with strictly
+  positive Gamma for long positions and zero ISO-specific shock paths.
+- **Explicit ERCOT CRR Option Hub/LZ vs. §7.9.1.2 Resource-Node admission and derating.**
+  ERCOT options require an explicit settlement policy: `ercot_crr_option_hub_lz_v1`
+  admits only `HU`/`LZ`/`SH`/`AH` sink settlement points (refusing Resource Nodes
+  with `ercot_option_settlement_point`); `ercot_rn_ptp_option_derated_v1` admits
+  `RN`/`PCCRN`/`LCCRN`/`PUN` sinks and requires certified hourly §7.9.1.2 billing
+  determinants (`DeratingAmountPerMw` and `HedgeValuePerMw` in
+  `settlement_data.iso_billing_determinants`) for settled/due hours, refusing
+  missing determinants (`ercot_rn_option_determinants_missing`) rather than
+  silently substituting un-derated SPP spreads. ERCOT `option_with_refund` is
+  explicitly refused (`ercot_option_refund_unsupported`).
+- **LSE Auction Revenue Rights (ARRs) and atomic MW-conserving self-schedule conversion.**
+  `IsoArrInstrument` (`SidedInstrument`) composes `IsoArrSide` pinned to an
+  allocation `StageCode` and `LinkedAuctionId`, valuing remaining unconverted
+  cash ARR MW from D375-visible linked auction obligation clearing marks.
+  `POST /api/iso/ftr/arrs/convert` (`security.iso_arr_convert_to_ftr`) acquires an
+  advisory transaction lock, verifies $0 < Q_{\text{convert}} \le Q_{\text{allocated}} - Q_{\text{converted}}$
+  (`iso_arr_over_conversion`), atomically books a linked Slice 2 zero-cost FTR
+  obligation (`arr_self_schedule_zero_cost`, `acquisitionPrice = 0`) matching the
+  ARR's exact path/TOU/window/account/book, and records the conversion lineage.
+  Fully converted ARRs (`RemainingCashArrMw == 0`) value to exact `0` so Blotter
+  and portfolio PV never double-count.
+- **Pre-auction bid staging and live merit-order reconciliation.**
+  Immutable bid portfolio revisions (`trading.iso_auction_bid_portfolios` /
+  `iso_auction_bids`, 1–500 blocks, optional credit limit, refusing option bids in
+  non-option ISOs) reconcile live on read (`GET /api/iso/ftr/bids`) via
+  `IsoAuctionBidReconciler.Reconcile` in merit order against staged Slice 2 awards
+  into `ClearedFull`, `ClearedPartial`, `Rejected`, and `UnmatchedAward` lines
+  with exact clearing margin and credit headroom.
+- **Clean-room ISO FTR / CRR credit methodologies in `Risk → Margin`.**
+  `PjmFtrCreditMethodology` (`MarginMethodFamily.IsoPjmFtrCredit`,
+  `pjm_ftr_credit_v1`) and `ErcotCrrCreditMethodology`
+  (`MarginMethodFamily.IsoErcotCrrCredit`, `ercot_crr_credit_v1`) require explicit
+  pinned tariff parameters (zero silent defaults; `422 iso_credit_parameters`),
+  exclude other-ISO positions explicitly, apply negative-value obligation buffers
+  without applying negative-value buffers to long CRR options, and return
+  `MarginResultKind.InternalEstimate` (`isOfficialClearingStatement = false`) with
+  deterministic SHA-256 input/output digests via both `POST /api/margin/evaluate`
+  and `POST /api/iso/ftr/credit/evaluate`.
+- **Security, D238, D375, and D542.** Migration `0533_iso_ftr_options_arrs_bids_credit.sql`
+  adds 12 immutable `openetrm_security_owner` tables with `ENABLE`+`FORCE ROW
+  LEVEL SECURITY` (`private_storage`, `owner_access`, `immutable_record`), 8
+  runtime-only `SECURITY DEFINER` RPCs (revoked from `PUBLIC` and
+  `openetrm_risk_worker`), and 6 risk-worker-admitted position/evidence RPCs (all
+  pinned to `search_path = pg_catalog`, `TimeZone = 'UTC'`, checking the 100k
+  trade ceiling and keeping `trading_ledger.trades` D542 untouched). Historical
+  contexts isolate post-cutoff conversions, bids, and determinants and refuse
+  writes. `deploy/nginx.conf.template` and `Program.cs` enforce a 4 MiB body cap
+  on `/api/iso/ftr/bids/save` and `/api/iso/ftr/options/determinants/record`.
+- **Upgrade path (D541).** Migration `0533_iso_ftr_options_arrs_bids_credit.sql`
+  upgrades directly from `0532` with zero conversion of pre-existing business
+  data; verified on a populated disposable PostgreSQL 19 cluster via
+  `tools/check_iso_ftr_slice3.py` including D542 official trade-ledger checks.
+
+Rejected. Log-normal Black-76 on signed congestion spreads; silently falling back
+to un-derated SPP spreads when ERCOT §7.9.1.2 RN billing determinants are absent;
+admitting ERCOT Resource-Node sinks under Hub/LZ option policy or admitting
+`option_with_refund` without a refund-cap protocol; silent PJM/ERCOT credit
+tariff defaults; double-counting converted ARR MW alongside linked zero-cost FTRs;
+or client-side option/credit/reconciliation arithmetic in TypeScript.
+
+Remaining limitations. Virtuals and convergence bids remain Slice 4; ISO
+settlement statements and charge codes remain Slice 5; capacity and ancillary
+services remain Slice 6; DA/RT physical schedules and IBTs remain Slice 7; ERCOT
+Option with Refund, option installment payment recording, persisted historical
+credit runs, and live ISO portal scraping remain future work.
+

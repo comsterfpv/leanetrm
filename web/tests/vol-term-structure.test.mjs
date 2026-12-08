@@ -24,3 +24,21 @@ test('an expiry that is not fitted has no level, slope or curvature: nothing is 
 test('a fitted expiry without its parameters is refused, not drawn at some other level',()=>{
  assert.throws(()=>termPoints({...surface,expiries:[expiry('2027-01-26T19:30:00+00:00','fitted',null)]}),/parameters/);
 });
+
+test('Raw SVI uses backend atTheMoneyVolatility directly with zero browser math and retains all 5 SVI parameters',()=>{
+ const sviSurface={
+  modelId:'smile_svi_raw_v1',strikeAxis:[],series:[],sensitivities:null,expiries:[
+   expiry('2027-01-26T19:30:00+00:00','fitted',{a:'0.04',b:'0.12',rho:'-0.3',m:'0.01',sigma:'0.2'},{atTheMoneyVolatility:'0.3578912345'}),
+   expiry('2027-02-23T19:30:00+00:00','vol_fit_insufficient_strikes',null),
+  ],
+ };
+ assert.deepEqual(termPoints(sviSurface),[
+  {
+   expiryAt:'2027-01-26T19:30:00+00:00',status:'fitted',level:'0.3578912345',slope:null,curvature:null,
+   svi:{a:'0.04',b:'0.12',rho:'-0.3',m:'0.01',sigma:'0.2'},points:7,rmsResidual:'0.0012',
+  },
+  {expiryAt:'2027-02-23T19:30:00+00:00',status:'vol_fit_insufficient_strikes',level:null,slope:null,curvature:null,points:0,rmsResidual:null},
+ ]);
+ assert.throws(()=>termPoints({...sviSurface,expiries:[expiry('2027-01-26T19:30:00+00:00','fitted',{a:'0.04',b:'0.12',rho:'-0.3',m:'0.01',sigma:'0.2'})]}),/at-the-money volatility/);
+ assert.throws(()=>termPoints({...sviSurface,expiries:[expiry('2027-01-26T19:30:00+00:00','fitted',{a:'0.04',b:'0.12',rho:'-0.3',m:'0.01'},{atTheMoneyVolatility:'0.35'})]}),/Raw SVI parameters/);
+});

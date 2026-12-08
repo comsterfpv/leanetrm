@@ -245,15 +245,17 @@ def run_checks(url, query, psql, manifest, environment):
         held = conversations[owner, agent_state['id']]
         held[2] += 1
         identity = str(uuid4())
-        page = json.dumps({'page': 'curves', 'selection': {'curve': mark}})
-        outcome = "'model_provider_overloaded'" if state == 'failed' else 'NULL'
-        answer = f'Synthetic answer {mark}' if state == 'completed' else ''
-        cancelled = f"'{asked}'::timestamptz+interval '1 second'" if state == 'cancelled' else 'NULL'
-        ended = f"'{asked}'::timestamptz+interval '1 minute'" if state in ('completed', 'failed', 'cancelled', 'interrupted') else 'NULL'
-        query(f"INSERT INTO assistant.turns VALUES('{identity}','{held[0]}','{tenant}','{workspace}',{held[2]},'{owner}','{uuid4()}','{agent_state['id']}',1,"
-              f"false,'{held[1]}','Synthetic question {mark}','{page}','{manifest['catalogId']}','current',NULL,NULL,NULL,NULL,NULL,NULL,"
-              f"ARRAY[]::uuid[],'turns_v23','{state}',{outcome},NULL,'{answer}',false,{generation},'{'0' * 64}','{'0' * 64}','Synthetic usage',"
-              f"'{asked}'::timestamptz+interval '30 minutes','{asked}','{asked}',{cancelled},NULL,{ended});")
+        page = json.dumps({"panels": [{"panelId": "main", "kind": "curves", "selection": {"curve": mark}}], "focusedPanelId": "main"})
+        outcome = "'model_provider_overloaded'" if state == "failed" else "NULL"
+        answer = f"Synthetic answer {mark}" if state == "completed" else ""
+        cancelled = f"'{asked}'::timestamptz+interval '1 second'" if state == "cancelled" else "NULL"
+        ended = f"'{asked}'::timestamptz+interval '1 minute'" if state in ("completed", "failed", "cancelled", "interrupted") else "NULL"
+        query(
+            f"INSERT INTO assistant.turns VALUES('{identity}','{held[0]}','{tenant}','{workspace}',{held[2]},'{owner}','{uuid4()}','{agent_state['id']}',1,"
+            f"false,'{held[1]}','Synthetic question {mark}','{page}','{manifest['catalogId']}','current',NULL,NULL,NULL,NULL,NULL,NULL,"
+            f"ARRAY[]::uuid[],'turns_v24','{state}',{outcome},NULL,'{answer}',false,{generation},'{'0' * 64}','{'0' * 64}','Synthetic usage',"
+            f"'{asked}'::timestamptz+interval '30 minutes','{asked}','{asked}',{cancelled},NULL,{ended});"
+        )
         turns[key] = (identity, owner, agent_state['id'], state)
 
     def call(key, model_id, start, day=None, turn_key=None, attempt=1, outcome='succeeded', status='recognized', counts=(1, 0, 0, 1, 0)):

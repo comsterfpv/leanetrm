@@ -10,7 +10,7 @@ static class AssistantWalkthroughChecks
         if(!AgentTools.Offered(["present_walkthrough"]).Any())throw new Exception("A version cannot explicitly enable the presentation walkthrough tool.");
         var catalog=Guid.NewGuid();var manifest=new PreviewManifest("synthetic",catalog,Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),[],null);
         var pin=TurnPin.From(JsonSerializer.SerializeToElement(new{mode="operational",contextId=(Guid?)null,cutoff="2026-10-21T12:00:00Z",frameId=(Guid?)null}),JsonSerializer.SerializeToElement((object?)null),catalog,manifest);
-        var report=JsonSerializer.SerializeToElement(new{page="blotter",selection=new{}});var targets=new TurnTargets();
+        var report=JsonSerializer.SerializeToElement(new{panels=new[]{new{panelId="main",kind="blotter",selection=new{}}},focusedPanelId="main"});var targets=new TurnTargets();
         var trade=Guid.Parse("71000000-0000-4000-8000-000000000001");
         targets.Published(new("read_page_digest","workspace.digest_v1",null,null,DateTimeOffset.UtcNow,[],"{}",ToolStepEnd.Result){ReadPages=["blotter"],Issued=[new("n1",new("blotter",null,"page","Blotter")),new("n2",NavigationTargets.Trade(trade,"future",1,"TR-000001"))]});
         JsonElement Json(string text)=>JsonDocument.Parse(text).RootElement.Clone();
@@ -41,16 +41,16 @@ static class AssistantWalkthroughChecks
         Refuses("""[{"kind":"select","page":"blotter","focus":{"tradeIds":["71000000-0000-4000-8000-000000000002"],"pivotCell":null}}]""");
         Refuses("""[{"kind":"sort","page":"blotter","column":"authorize","direction":"desc"}]""");
         Refuses("""[{"kind":"open","page":"blotter","pane":"review","target":null,"proposalStep":9}]""");
-        var selectedReport=Json("""{"page":"blotter","selection":{},"focus":{"tradeIds":[],"pivotCell":{"keys":{"groupId":"0000000000000000000000000000000000000000000000000000000000000000"},"measure":"executionPnl"}}}""");
+        var selectedReport=Json("""{"panels":[{"panelId":"main","kind":"blotter","selection":{},"focus":{"tradeIds":[],"pivotCell":{"keys":{"groupId":"0000000000000000000000000000000000000000000000000000000000000000"},"measure":"executionPnl"}}}],"focusedPanelId":"main"}""");
         var selectCell=Json("""[{"kind":"select","page":"blotter","focus":{"tradeIds":[],"pivotCell":{"keys":{"groupId":"0000000000000000000000000000000000000000000000000000000000000000"},"measure":"executionPnl"}}}]""");
         try{WalkthroughPlans.Validate(selectCell,selectedReport,"",targets,pin);throw new Exception("An admitted browser pointer was mistaken for a server-read pivot.");}
         catch(ToolRefusal e) when(e.Code=="walkthrough_plan_invalid"){}
-        targets.Published(new("read_page_digest","workspace.digest_v1",null,null,DateTimeOffset.UtcNow,[],"{}",ToolStepEnd.Result){ReadFocus=selectedReport.GetProperty("focus")});
+        targets.Published(new("read_page_digest","workspace.digest_v1",null,null,DateTimeOffset.UtcNow,[],"{}",ToolStepEnd.Result){ReadFocus=PageReports.Focused(selectedReport).Raw.GetProperty("focus")});
         if(WalkthroughPlans.Validate(selectCell,selectedReport,"",targets,pin).Count!=1)throw new Exception("A server-resolved pivot focus could not be presented.");
         var administration=new TurnTargets();
         administration.Published(new("read_workspace_page","workspace.page_v1",null,null,DateTimeOffset.UtcNow,[],"{}",ToolStepEnd.Result){ReadPages=["users_access"]});
         administration.Published(new("propose_page_action","workspace.propose_v1",null,null,DateTimeOffset.UtcNow,[],"{}",ToolStepEnd.Result){ProposalPage="users_access"});
-        if(WalkthroughPlans.Validate(Json("""[{"kind":"open","page":"users_access","pane":"review","target":null,"proposalStep":2}]"""),Json("""{"page":"users_access","selection":{}}"""),"",administration,pin).Count!=1)throw new Exception("A read administrative page cannot open its own proposal for review.");
+        if(WalkthroughPlans.Validate(Json("""[{"kind":"open","page":"users_access","pane":"review","target":null,"proposalStep":2}]"""),Json("""{"panels":[{"panelId":"main","kind":"users_access","selection":{}}],"focusedPanelId":"main"}"""),"",administration,pin).Count!=1)throw new Exception("A read administrative page cannot open its own proposal for review.");
         const string fill="""[{"kind":"open","page":"blotter","pane":"new_future","target":null,"proposalStep":null},{"kind":"fill","page":"blotter","field":"ticket.lots","value":"2"}]""";
         const string explicitAsk="Fill unsaved futures ticket\nSet ticket.lots = \"2\"";
         if(WalkthroughPlans.Validate(Json(fill),report,explicitAsk,targets,pin)[1]!["value"]!.GetValue<string>()!="2")throw new Exception("An explicit term was not retained.");

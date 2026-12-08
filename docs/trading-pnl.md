@@ -16,13 +16,13 @@ ownership and several other products still lack complete general-report
 integration; component valuation checks do not establish that coverage.
 The [FX design](fx-reporting-design.md) selects curves and reporting P&L first,
 with explicit synthetic zero basis; hedges and basis calibration follow later.
-Implemented in this revision (D552–D553; deployment qualification remains separate), Trading P&L supports endpoint knowledge selection,
-persisted user-supplied FX spot/forward tables (`0520`, `fx.table`) alongside
-managed CIP FX curves, and North American/European reporting clocks (`UTC`,
+Merged on `master` (PR #531, D552–D553; deployment qualification remains
+separate), Trading P&L supports endpoint knowledge selection, persisted
+user-supplied FX spot/forward tables (`0520`, `fx.table`) alongside managed CIP
+FX curves, and North American/European reporting clocks (`UTC`,
 `America/New_York`, `America/Chicago`, `America/Edmonton`, `Europe/London`,
 `Europe/Amsterdam`, `Europe/Berlin`). Native lifecycle integration into the
 public report, fee balance bridges and population replay remain open.
-Deployment qualification remains separate.
 
 ## Original and restated endpoint contexts (D510)
 

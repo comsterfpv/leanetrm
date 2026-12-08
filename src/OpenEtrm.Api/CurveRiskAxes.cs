@@ -23,7 +23,8 @@ public sealed record CurveShiftRequest(CurveRiskAxisRequest Factor,string Size,s
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record PortfolioRiskCatalogRequest(FuturesReadRequest Context,ImmutableArray<Guid> BookIds,ImmutableArray<Guid> PortfolioIds,
     ImmutableArray<Guid>? TradeIds=null,
-    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]PortfolioValuationPolicy? PricingPolicy=null);
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]PortfolioValuationPolicy? PricingPolicy=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]FxValuationSelection? FxValuation=null);
 
 public sealed record PortfolioRiskAxis(string Id,DefinitionRevision Market,CurveRiskAxisRequest Request,
     CurveShockCoordinate Coordinate,CurveShockTarget Target,PriceUnit Unit,string Label,

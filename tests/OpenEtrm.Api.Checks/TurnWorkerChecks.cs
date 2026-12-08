@@ -10,16 +10,17 @@ static class TurnWorkerChecks
 {
     public static void Run()
     {
-        using var configured=JsonDocument.Parse("""{"applicationPrompt":"Synthetic installation guidance.","instructions":"Synthetic agent guidance.","pagePrompt":"Synthetic page guidance."}""");
-        Require(TurnWorker.Instructions(configured.RootElement)=="Synthetic installation guidance.\n\nSynthetic agent guidance.\n\nSynthetic page guidance.",
-            "only the three pinned configuration values become instructions, in application, agent, page order");
-        using var unconfigured=JsonDocument.Parse("""{"instructions":"Synthetic agent guidance."}""");
-        Require(TurnWorker.Instructions(unconfigured.RootElement)=="Synthetic agent guidance.","an installation without optional guidance adds no bundled prompt");
+        using var configured=JsonDocument.Parse("""{"applicationPrompt":"Synthetic installation guidance.","instructions":"Synthetic agent guidance.","panelPrompts":{"curves":"Synthetic panel guidance."}}""");
+        using var report=JsonDocument.Parse("""{"panels":[{"panelId":"main","kind":"curves","selection":{"view":"curves","curve":null}}],"focusedPanelId":"main"}""");
+        Require(TurnWorker.Instructions(configured.RootElement,report.RootElement)=="Synthetic installation guidance.\n\nSynthetic agent guidance.\n\nSynthetic panel guidance.",
+            "only the pinned configuration values become instructions, in application, agent, panel order");
+        using var unconfigured=JsonDocument.Parse("""{"instructions":"Synthetic agent guidance.","panelPrompts":{"curves":""}}""");
+        Require(TurnWorker.Instructions(unconfigured.RootElement,report.RootElement)=="Synthetic agent guidance.","an installation without optional guidance adds no bundled prompt");
         using var guidance=JsonDocument.Parse("""{"read_market_data":"Synthetic market tool guidance."}""");
         var offered=AgentTools.Offered(["read_market_data","navigate"],guidance.RootElement);
         Require(offered.Single(t=>t.Name=="read_market_data").Description=="Synthetic market tool guidance."&&
             offered.Single(t=>t.Name=="navigate").Description=="", "tool instructions come only from the pinned configuration, including explicit absence");
-        Console.WriteLine("PASS application, agent, page and tool guidance uses only installation configuration");
+        Console.WriteLine("PASS application, agent, panel and tool guidance uses only installation configuration");
         // One byte first, so a piece's last character would straddle the bound.
         var text="b"+string.Concat(Enumerable.Repeat("a€😀",1000));
         var chunks=TurnWorker.Chunks(text,2048).ToArray();

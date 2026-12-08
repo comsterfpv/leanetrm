@@ -251,7 +251,7 @@ test('saving and publishing an agent refreshes the open Assistant panel so it ne
           throw Error('Unexpected assistant path: '+path);
         },
         act:async work=>work(),
-        place:()=>({page:'market',report:{page:'curves',selection:{view:'curves',curve:null}},context:{mode:'current',frameId:'72000000-0000-4000-8000-000000000099',frameLabel:'Synthetic close'}}),
+        place:()=>({page:'market',report:{panels:[{panelId:'main',kind:'curves',selection:{view:'curves',curve:null}}],focusedPanelId:'main'},context:{mode:'current',frameId:'72000000-0000-4000-8000-000000000099',frameLabel:'Synthetic close'}}),
         names:()=>({curve:String,table:String}),trade:()=>undefined,unsaved:()=>false,open:async()=>{},go:async()=>{},restore:async()=>{}
       });
       window.onAgentsChanged=()=>window.assistant.refreshAgents();

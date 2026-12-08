@@ -18,7 +18,7 @@ from fake_model_provider import recording, stream, tool_use
 from preview_client import initial_frame
 
 ASK, STOP, GRANTS = 'assistant/turns/ask', 'assistant/turns/stop', 'assistant/grants'
-REPORT = {'page': 'curves', 'selection': {'view': 'curve', 'curve': 'future'}}
+REPORT = {"panels": [{"panelId": "main", "kind": "curves", "selection": {"view": "curve", "curve": "future"}}], "focusedPanelId": "main"}
 ENDED = ('completed', 'failed', 'cancelled', 'interrupted')
 STORED = ('accepted', 'step', 'navigation', 'text', 'usage', *ENDED)
 CORS = ('access-control-allow-origin', 'access-control-allow-credentials', 'access-control-allow-headers', 'access-control-allow-methods')

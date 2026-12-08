@@ -30,7 +30,7 @@ test('assistant authorization and page prompts require explicit human controls',
     assert.deepEqual(await evaluate("calls.find(c=>c.path.endsWith('/authorize')).body"),{turnId:'a1000000-0000-0000-0000-000000000001',step:2},'authorization identifies the retained proposal and cannot replace its payload');
     await evaluate(`(async()=>{actions.reset();window.prompts=(await import('/page-prompts.js')).setupPagePrompts({api,identity:()=>identity,busy:()=>false,act:async work=>{try{await work();}catch{}}});await prompts.load();})()`);
     assert.equal(await evaluate("calls.filter(c=>c.path.endsWith('/save')).length"),0);
-    assert.deepEqual(await evaluate('[...document.querySelectorAll("#ai-prompt-page optgroup")].map(g=>g.label)'),['Application','Pages','Tools','Provider test']);
+    assert.deepEqual(await evaluate('[...document.querySelectorAll("#ai-prompt-page optgroup")].map(g=>g.label)'),['Application','Panels','Tools','Provider test']);
     assert.equal(await evaluate('document.querySelector("#ai-prompt-instructions").value'),'','a new installation scope has no bundled guidance');
     assert.match(await evaluate('document.querySelector("#ai-prompt-version").textContent'),/Nothing is added/);
     await evaluate('document.querySelector("#ai-prompt-page").value="curves";document.querySelector("#ai-prompt-page").dispatchEvent(new Event("change"))');

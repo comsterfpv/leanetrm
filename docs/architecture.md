@@ -59,31 +59,88 @@ versioned network models and pricing nodes, exact-rational acyclic node remaps,
 multi-component LMP storage alongside untouched `power_data.prices` (with
 atomic 4-component identity validation including NYISO `-1` congestion sign and
 ERCOT single SPP), unit-basis-aware auction clearing normalization, and two
-presentation-only screens (**ISO markets & nodes** and **ISO LMPs & auctions**).
-FTR/CRR/TCR/TCC booking, valuation, risk, virtuals, charge-code settlements,
-capacity/ancillary services and DA/RT physical schedules remain Slices 2–7; see
-[ISO market topology and LMPs](iso-topology-and-lmp.md).
+presentation-only screens (**ISO markets & nodes** and **ISO LMPs & auctions**);
+see [ISO market topology and LMPs](iso-topology-and-lmp.md).
 
-## FX tables, reporting translation and regional foundations (D552–D553)
+D561, implemented on pending PR #542 (branch `iso-slice-2-ftr-obligations`,
+migration `0527_iso_ftr_obligations.sql`, pending review, merge and deployment), implements
+Slice 2: FTR/CRR/TCR/TCC obligation trades (`IsoTransmissionRightInstrument`
+composing reusable `IsoNodeCongestionSide` / `IsoPathCongestionSide` and
+`IsoFtrAcquisitionSide` under D417/D516), nodal/path-spread/mark-to-auction
+valuation, generic scenario-shock risk (including durable async risk worker
+parity), upfront and TOU-weighted pro-rata acquisition billing with atomic SQL
+payment conservation, reviewed CSV/JSON auction award intake, native
+participant-account operating-hour congestion funding computed strictly from
+certified DA hourly LMP actuals, and presentation-only Blotter, New trade,
+Award intake and Account funding workflows; see
+[ISO FTR / CRR / TCR / TCC obligations](iso-ftr-obligations.md).
+
+D567, implemented locally on branch `iso-slice-3-options-arrs-credit`
+(migration `0533_iso_ftr_options_arrs_bids_credit.sql`, stacked on pending PR
+#542; pending review, merge and deployment), implements Slice 3:
+capability-gated FTR/CRR options (`IsoPathCongestionOptionSide` +
+`IsoTransmissionRightInstrument.CreateOption`) priced by a deterministic
+30-digit Bachelier normal spread-call engine (`BachelierSpreadCall`,
+`NormalDistribution.Pdf`), option mark-to-auction, or path option marks,
+explicit ERCOT Hub/LZ vs. Protocols §7.9.1.2 derated Resource-Node admission
+with certified hourly billing determinants (`settlement_data.iso_billing_determinants`),
+LSE Auction Revenue Rights (`IsoArrInstrument`/`IsoArrSide`) with atomic
+MW-conserving self-schedule conversion into zero-cost FTR obligations
+(`POST /api/iso/ftr/arrs/convert`), immutable pre-auction bid portfolios with
+live merit-order reconciliation (`IsoAuctionBidReconciler`), and clean-room
+`IsoPjmFtrCredit` (`pjm_ftr_credit_v1`) and `IsoErcotCrrCredit`
+(`ercot_crr_credit_v1`) `InternalEstimate` methodologies in `Risk → Margin`.
+Virtuals (Slice 4), charge-code settlements (Slice 5), capacity/ancillary
+services (Slice 6) and DA/RT physical schedules/IBTs (Slice 7) remain future
+work; see [ISO FTR / CRR options, ARRs, auction bid staging, and ISO credit assessment](iso-ftr-options-arrs-credit.md).
+
+## FX tables, reporting translation, regional intake and FX hedges (D552–D553, D563–D565)
 
 The [FX design](fx-reporting-design.md) extends the currency boundary with typed
 spot/forward inputs and a shared reporting valuation projection, preserving
-native Instrument/Side PV and scenario-based repricing. In this revision
-(deployment qualification remains separate), D552 adds persisted immutable user-supplied FX spot/forward tables and
-currency discount-default / fixing governance RPCs
+native Instrument/Side PV and scenario-based repricing. Merged on `master` (PR
+#531; deployment qualification remains separate), D552 adds persisted immutable
+user-supplied FX spot/forward tables and currency discount-default / fixing
+governance RPCs
 (`0520_fx_tables_and_discount_defaults.sql`), connected `fx_convert` recipes and
 `GraphSession<T>.WithOverlay(...)` / `FxShift` scenario layers, exact
 base/up/down reporting FX Delta and Gamma (`FxPortfolioRisk`), Blotter / P&L /
 Portfolio Risk `reportingFx` integration, and the presentation-only
-**Markets → FX markets** workspace. D553 (`0521_regional_multipliers_dst_and_power_currencies.sql`)
-lifts `multiplier = 1` restrictions to strictly positive quote multipliers across
+**Markets → FX markets** workspace; and D553
+(`0521_regional_multipliers_dst_and_power_currencies.sql`) lifts
+`multiplier = 1` restrictions to strictly positive quote multipliers across
 regional commodity modules (HRCO, certified LNG, crude, gas storage, curve/vol
-marks, power previews and exchange intake), admits captured IANA DST gas-day
-clocks (`ref_data.clock_captures`) for physical gas and gas storage, and
-standardizes backend-owned currency labels and regional reporting clocks.
-Cross-currency `SidedInstrument` legs, quanto/compo payoffs, cross-currency
-correlation marks / `CorrelationShift`, durable background `risk.jobs` FX
-overlays and FX hedges remain future consumers.
+marks and power previews), admits captured IANA DST gas-day clocks
+(`ref_data.clock_captures`) for physical gas and gas storage, and standardizes
+backend-owned currency labels and regional reporting clocks.
+
+Implemented on local branch `fx-phase4-worker-regional-hedges` (pending review;
+not merged or deployed):
+- **D563 (`0529_fx_risk_jobs_and_custom_curve_nodes.sql`):** persists
+  `fx_convert` custom curve nodes with SQL publication/unit guards and adds
+  durable `risk.job_fx_tables` pinning (`reporting_fx_v1`, `custom_curve_fx_v1`)
+  and lease-fenced `risk.read_job_fx_tables()` for bit-for-bit `risk-worker`
+  replay.
+- **D564 (`0530_regional_exchange_intake_multipliers.sql`):** admits positive
+  `quote_multiplier` across exchange settlement and STP intake, refuses bare
+  `"therm"` in favour of exact `therm_ec`/`therm_us`, and adds clean-room
+  regional CSV/JSON settlement parsers/proxies (AECO, UK NBP, TTF, EEX) plus
+  `POST /api/interval-series/import/regional-power` for EPEX SPOT 60m/15m
+  23h/24h/25h captured-IANA DST power intervals.
+- **D565 (`0531_fx_instruments_and_cross_currency_sides.sql`):** extends
+  `SidedInstrument` for cross-currency `CurrencyCashSide` composition, adds
+  bookable scalable `FxForwardInstrument` (2 Sides) and `FxSwapInstrument`
+  (4 Sides) hedges with D417/D516 canonical cross-book unit reuse,
+  `MultiCurrencyDefaultDiscounting` (independent Base and Quote Rate Rho),
+  D542 `trading_ledger.fx_trade_revisions` + official view, `/api/fx/trades/*`,
+  Blotter `fxValuation` integration, FX-only sensitivity runs, durable
+  `instrument_fx_v1` worker pinning and presentation-only FX deal ticket /
+  inspection / native FX risk UI.
+
+Cross-currency correlation marks / `CorrelationShift`, Black-76 quanto/compo
+and cross-currency HRCO payoffs (Phase 4A), FX maturity cash-settlement
+lifecycle (`fx_delivery_due`), and live licensed vendor/exchange feed polling
+remain future consumers.
 
 ## Front-to-back product scope and proposed extensions
 
@@ -112,9 +169,11 @@ allocation, back office and accounting close. The [cost contract](crude-parcel-c
 [delivery plan](crude-parcel-plan.md) specify staged delivery. PR #514 merged the
 F0 review corrections. PR #518 merged F1–F2: exact
 cost allocation, accepted accounting-book coverage, enrollment and native dispatch
-participation. F3 source adoption and retained cost statements are implemented in
-this revision; deployment qualification remains separate. Freight corrections, shared financial UI,
-journals and close remain F4–F11 work. The named synthetic book, account map, authority and exception
+participation. PR #531 merged F3: source adoption, invoice/void participation,
+equal evidence repair and retained cost statements (deployment qualification
+remains separate). F4 late freight revisions and adjustment bridges (D566,
+migration 0532) are implemented on branch `crude-parcel-cost-f4`, pending
+integration. Shared financial UI, journals and close remain F5–F11 work. The named synthetic book, account map, authority and exception
 boundaries are approved design selections; production-book applicability and
 activation remain separate gates. PR #511 merged #499's F0 design, and PR #492
 integrated the earlier #493 design.
@@ -198,6 +257,20 @@ These are shared product requirements, not crude-only interface conventions.
 
 ## Decision and contract record
 
+D560 (**implemented on PR branch `fix/bounded-trading-visibility-lifecycle-auth`**;
+migration `0526_bounded_trading_visibility_and_lifecycle_auth.sql`; merge, full
+CI and deployment qualification remain separate) hoists single-cut catalog and
+close-sweep visibility checks across `security.visible_trading_publications()`,
+`visible_reference_revisions()`, `visible_market_revisions()`,
+`visible_curve_grid_slabs()`, `security.ppa_visible_at(...)` and
+`automation.close_sweep_candidates(...)`, evaluates lifecycle worker permission
+sets in a single set-based pass via internal owner-only `security.grants_until`
+and `automation.lifecycle_grants_until` (preserving `authorized_pre_pilot`
+parity on non-current `checked_at` checks), and deduplicates
+`settlement_data.read_futures_margin_state` to once per distinct matched trade
+in `FuturesLifecycleActions.Discover` under the unchanged 5-second worker
+command budget. See [D560](decisions.md#d560--bounded-trading-and-reference-visibility-single-pass-lifecycle-authorization-and-per-trade-futures-margin-discovery).
+
 D533 corrections developed in PR #485 and merged through PR #490 add exact
 native receipt/reservation fulfillment,
 so parcel allocations and native physical events share capacity without duplicate
@@ -242,11 +315,19 @@ pending participation. Exact trade/book FKs include the official trade class,
 while reads continue through the official views. Native structural constraints
 are visible in existing parcel details and never depend on hidden finance state.
 This phase supplies no financial recognition, journals or close.
-D554 (**implemented in this revision; deployment qualification remains separate**; migration 0522) adds
+D554 (**merged in PR #531**, deployment qualification remains separate;
+migration 0522) adds
 reviewed acquisition/freight adoption, independent native cost validation,
 immutable determinations/statements and invoice/void participation with explicit
 equal-total evidence repair. Native facts remain governed by native authority.
-See the [F3 boundary](crude-parcel-cost.md#f3-source-adoption-and-statements-d554)
+D566 (**implemented on branch `crude-parcel-cost-f4`, pending integration**;
+migration 0532) adds closed `revise_freight` replacement totals, relational
+adjustment bridges over one current dispatch manifest, immutable cumulative
+statement adjustment history, 10,000 lifetime multi-claim revision bounds and
+pre-commit 16 MiB statement wire enforcement, without inventing F3 revision-1
+metadata or changing earlier retained statements.
+See the [F3 boundary](crude-parcel-cost.md#f3-source-adoption-and-statements-d554),
+[F4 boundary](crude-parcel-cost.md#f4-late-freight-revisions-and-adjustment-bridges-d566)
 and [remaining phases](crude-parcel-plan.md).
 
 D531 (**merged on master in PR #484**, deployment qualification is separate;
@@ -1589,21 +1670,33 @@ D427 additionally saves the human's personal chat-history search opt-in here.
 Turn admission reads and pins that choice on the server; it cannot grant another
 person's data or replace current user/agent authority.
 
-D545 (Phase 1, implemented in this revision; deployment qualification remains separate) adds account-owned
+D545 (Phase 1, merged; deployment qualification remains separate) adds account-owned
 **Desk perspectives** (`0523_presentation_perspectives.sql`) strictly inside one
 `security.workspace` — never as a replacement for tenant/workspace isolation.
 A perspective selects built-in permission-filtered desk presets (`All`,
-`Power & ISO`, `Gas`, `Crude`, `LNG`, `Risk & Settlements`) or personal
-sidebar groupings, pinned saved Blotter views, `schedulingDesk` and landing
-view, enforced with forced row-level security (`security.perspective_identity()`),
-D79 layout purity and D238 request-id replay. Inside `All`, `Scheduling` retains
-D461's desk switcher (`Gas | Power | Crude | LNG`). The workspace AI assistant
-can inspect permitted pages (`perspectives.catalog_v1`) and propose
-human-approved saves or switches (`perspectives.save_v1`,
-`perspectives.select_v1`) with a backend-validated plain-language preview.
-Phases 2–3 (panel-scoped assistant prompt cutover, composite `page_report`,
-composed multi-pane docks, selection channels and shared templates) remain
-proposed in
+`Power & ISO` including `iso-auctions`, `Gas`, `Crude`, `LNG`, and
+`Risk & Settlements` including `fx-markets`) or personal sidebar groupings,
+pinned saved Blotter views, `schedulingDesk` and landing view, enforced with
+forced row-level security (`security.perspective_identity()`), D79 layout purity
+and D238 request-id replay. Inside `All`, `Scheduling` retains D461's desk
+switcher (`Gas | Power | Crude | LNG`). The workspace AI assistant can inspect
+permitted pages (`perspectives.catalog_v1`) and propose human-approved saves or
+switches (`perspectives.save_v1`, `perspectives.select_v1`) with a
+backend-validated plain-language preview.
+
+D562 (Phase 2A, implemented on PR branch; deployment qualification remains
+separate) completes the panel-scoped assistant cutover (`0528_assistant_panel_scopes.sql`,
+runtime `turns_v24`): `assistant.prompt_panel_scopes(panel_kind, module_code)`
+replaces string-patched `assistant.is_prompt_page(text)`, unified
+`assistant.turn_instruction_pins` replaces single-row `assistant.turn_prompt_pins`
+with an explicit 18,000-character combined open-panel prompt budget at admission,
+canonical composite `page_report` (`panels[]` + `focusedPanelId`, 1–6 panels,
+≤ 12,288 bytes) replaces flat page reports without dual readers (D541), and
+`read_current_page`, `read_page_digest` and `discover_page_operations` support
+explicit `panelId` / `"mounted"` targeting with independent per-panel
+authorization and `PageSettings` (D549) isolation. Phases 2B–3 (composed
+multi-pane docks, typed selection channels and workspace-shared read-only
+templates) remain proposed in
 [desk perspectives and skins](superpowers/specs/2026-12-06-desk-perspectives-and-skins-design.md).
 
 Modules have explicit contracts. The domain and numerical core do not depend on
@@ -4015,3 +4108,18 @@ distinct from primitive inputs. Yield scenarios add the same decimal annual rate
 to every tenor of an exact declared curve before ordinary Instrument/Side PV.
 Rate conventions and original observation evidence remain intact; dependency
 declarations select affected work rather than assigning exposure.
+
+
+### Raw SVI smile model and static-arbitrage policy boundary (D559)
+
+Implemented on branch `vol-surface-svi-arbitrage` (pending review, merge and
+deployment), [volatility surfaces](vol-surfaces.md#raw-svi-volatility-smile-model-and-static-arbitrage-checks-d558)
+extend `IVolModel` with the Gatheral Raw SVI total-variance smile
+(`smile_svi_raw_v1`, pure `LatticeDecimal` calibration and five shockable model
+parameters `a`, `b`, `rho`, `m`, `sigma`) and add explicit nullable
+`arbitrage_policy` (`report` or `refuse`, required on Raw SVI, zero backfill on
+pre-0525 quadratic definitions). Discrete listed-strike monotonicity/convexity,
+European OTM put-call-parity and continuous Gatheral `g(k)` / Roger Lee wing
+checks (never applied to American CRR), and strictly same-underlying calendar
+monotonicity (preserving seasonal futures curves) execute in the managed
+backend and are enforced through SQL admission, pricing reads and worker replay.
