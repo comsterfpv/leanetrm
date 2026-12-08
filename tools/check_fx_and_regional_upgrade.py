@@ -1644,10 +1644,13 @@ def qualification() -> None:
             flush=True,
         )
 
+    # Check the upgrade as 0531 leaves it. A later control-plane migration advances
+    # the security generation, which by design refuses the risk job queued before it.
     main(
         checks=after,
         before_migration=before_with_0528,
         fixture_factory=lambda _root: ("", "", "", {}),
+        through_migration="0531",
     )
 
 
