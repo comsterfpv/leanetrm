@@ -1832,16 +1832,16 @@ def run_upgrade_check() -> None:
         ref, market, sec, manifest = baseline(ROOT)
         load_fixture(query, ref, market, sec, manifest)
         query(trading_fixture(manifest["catalogId"]))
-        assert query("SELECT assistant.is_prompt_page('blotter_new_ftr');") == "f"
-        assert query("SELECT assistant.is_prompt_page('blotter_iso_ftr');") == "f"
+        assert query("SELECT assistant.is_prompt_scope('blotter_new_ftr');") == "f"
+        assert query("SELECT assistant.is_prompt_scope('blotter_iso_ftr');") == "f"
         retained["manifest"] = manifest
 
     def after(query: Callable[[str], str], _manifest: dict[str, Any]) -> None:
         assert "manifest" in retained, "Migration 0527 before-hook did not execute"
 
         # 1. Assistant prompt pages registered without granting tools/writes
-        assert query("SELECT assistant.is_prompt_page('blotter_new_ftr');") == "t"
-        assert query("SELECT assistant.is_prompt_page('blotter_iso_ftr');") == "t"
+        assert query("SELECT assistant.is_prompt_scope('blotter_new_ftr');") == "t"
+        assert query("SELECT assistant.is_prompt_scope('blotter_iso_ftr');") == "t"
 
         # 2. All 15 operational tables enforce owner, FORCE RLS, private_storage, and immutable_record trigger
         for schema_name, table_name in OPERATIONAL_TABLES:

@@ -361,7 +361,7 @@ def _check_populated_upgrade(query: Callable[[str], str], body: str) -> None:
         "pins_exact": True,
         "null_pin_preserved": True,
         "curves_pin_preserved": True,
-        "panel_scope_count": 58,
+        "panel_scope_count": 60,
         "panel_scope_rls": True,
         "panel_scope_runtime_privs": False,
         "scope_triggers_replaced_checks": True,

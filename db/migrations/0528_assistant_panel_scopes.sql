@@ -16,7 +16,7 @@ SELECT pg_advisory_xact_lock(730849102);
 DO $guard$DECLARE expected jsonb;helper pg_proc;actual_acl jsonb;expected_acl jsonb;BEGIN
  FOR expected IN SELECT value FROM jsonb_array_elements($assistant_helpers$
 [
- {"signature":"assistant.is_prompt_page(text)","definition":"54117fabd992480d6b384105874aed43b7ada45bc3ca4451362934c97ba98cf6","owner":"openetrm_security_owner","config":["search_path=pg_catalog"],"strict":false,"definer":false,"parallel":"u","leakproof":false,"volatility":"i","acl":["openetrm_security_owner=X/openetrm_security_owner"]},
+ {"signature":"assistant.is_prompt_page(text)","definition":"d04a84942afe7304e1611dddf60154249e2ff119d109f2d1211db9650a1d58a3","owner":"openetrm_security_owner","config":["search_path=pg_catalog"],"strict":false,"definer":false,"parallel":"u","leakproof":false,"volatility":"i","acl":["openetrm_security_owner=X/openetrm_security_owner"]},
  {"signature":"assistant.is_prompt_scope(text)","definition":"aeac0242020cfa4114cb7f26b350d732310efff2c28635fc2f06393765b37b55","owner":"openetrm_security_owner","config":["search_path=pg_catalog"],"strict":false,"definer":false,"parallel":"u","leakproof":false,"volatility":"s","acl":["openetrm_security_owner=X/openetrm_security_owner"]},
  {"signature":"assistant.is_setting_scope(text)","definition":"85dae311a8fe698a87749ef4beb3161b9fbc163a8c03788dd4ff1b5e4dd5377a","owner":"openetrm_security_owner","config":["search_path=pg_catalog"],"strict":false,"definer":false,"parallel":"u","leakproof":false,"volatility":"s","acl":["openetrm_security_owner=X/openetrm_security_owner"]},
  {"signature":"assistant.pin_page_prompt()","definition":"7403aabcf9732e36ce0b7fa21212311f0d110fda5f8269a9eebdcf38d4bebc0e","owner":"openetrm_security_owner","config":["search_path=pg_catalog"],"strict":false,"definer":true,"parallel":"u","leakproof":false,"volatility":"v","acl":["openetrm_security_owner=X/openetrm_security_owner"]},
@@ -79,7 +79,8 @@ INSERT INTO assistant.prompt_panel_scopes(panel_kind,module_code) VALUES
  ('lifecycle','core'),('options','core'),('parties','core'),('reference_data','core'),('risk_jobs','core'),
  ('schedules','core'),('settings_ai','core'),('users_access','core'),('vol_surface_definitions','core'),
  ('vol_surfaces','core'),
- ('blotter_new_heat_rate_call','power'),('blotter_new_ppa','power'),('blotter_new_rec','power'),
+ ('blotter_iso_ftr','power'),('blotter_new_ftr','power'),('blotter_new_heat_rate_call','power'),
+ ('blotter_new_ppa','power'),('blotter_new_rec','power'),
  ('blotter_operating_right','power'),('blotter_rec_forward','power'),('delivery_prices','power'),
  ('iso_auctions','power'),('iso_markets','power'),('physical_power','power'),('power_tous','power'),
  ('ppa','power'),('rec_inventory','power'),
@@ -93,7 +94,7 @@ INSERT INTO assistant.prompt_panel_scopes(panel_kind,module_code) VALUES
  ('blotter_new_lng','lng'),
  ('physical_operations','physical');
 DO $catalog_parity$BEGIN
- IF (SELECT count(*) FROM assistant.prompt_panel_scopes)<>58
+ IF (SELECT count(*) FROM assistant.prompt_panel_scopes)<>60
   OR EXISTS(SELECT 1 FROM assistant.prompt_panel_scopes WHERE NOT assistant.is_prompt_page(panel_kind)) THEN
   RAISE EXCEPTION 'assistant_panel_scopes_upgrade: panel catalog mismatch';
  END IF;

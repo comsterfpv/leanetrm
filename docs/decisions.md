@@ -14563,8 +14563,9 @@ an explicit upgrade transition.
 
 - **Relational panel catalog (`assistant.prompt_panel_scopes`).** Migration
   `0528_assistant_panel_scopes.sql` replaces `assistant.is_prompt_page(text)`
-  with `assistant.prompt_panel_scopes(panel_kind, module_code)` (58 registered
-  panel kinds, owned by `openetrm_security_owner`, forced RLS, zero runtime
+  with `assistant.prompt_panel_scopes(panel_kind, module_code)` (60 registered
+  panel kinds, including the ISO FTR entry and detail panels that migration
+  `0527` adds to the retired helper, owned by `openetrm_security_owner`, forced RLS, zero runtime
   table privileges, immutable trigger). Future modules register panel kinds by
   inserting rows rather than string-patching a shared SQL function. To keep
   `pg_dump`/`pg_restore` independent of table copy order while enforcing RLS,

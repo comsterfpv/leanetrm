@@ -54,8 +54,9 @@ Recent schema groups and their contracts:
 - [0528](migrations/0528_assistant_panel_scopes.sql) retires string-patched
   `assistant.is_prompt_page(text)`, single-row `assistant.turn_prompt_pins` and
   the superseded `start_turn` wrapper chain in favor of the relational
-  `assistant.prompt_panel_scopes(panel_kind, module_code)` catalog (58 panel
-  kinds, forced RLS, immutable), `pg_dump`-safe `SECURITY DEFINER`
+  `assistant.prompt_panel_scopes(panel_kind, module_code)` catalog (60 panel
+  kinds, including the ISO FTR entry and detail panels from 0527, forced RLS,
+  immutable), `pg_dump`-safe `SECURITY DEFINER`
   `scope_check` triggers on `page_prompt_versions`/`page_setting_versions`,
   unified multi-scope `assistant.turn_instruction_pins`, canonical composite
   `page_report` validation (`turns_v24`, 1–6 panels, ≤ 12,288 bytes), and an
