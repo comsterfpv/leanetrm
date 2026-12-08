@@ -1,4 +1,4 @@
-"""Pre-0524 upgrade checks for panel-scoped assistant prompts and composite page reports (D562)."""
+"""Pre-0528 upgrade checks for panel-scoped assistant prompts and composite page reports (D562)."""
 
 import json
 from collections.abc import Callable, Mapping

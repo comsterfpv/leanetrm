@@ -113,7 +113,7 @@ internal static class VolSurfaceSviArbitrageApiChecks
         Require(projected["projection"]?["x"]?["id"]?.GetValue<string>() == SurfaceAxes.QuickDelta,
             "ProjectContent projects stored SVI surface onto QuickDelta axis cleanly");
 
-        // Pre-0523 quadratic JSON continuity: omits atTheMoneyVolatility & arbitrage, and removing 'c' still triggers vol_axis_inputs_missing!
+        // Pre-0525 quadratic JSON continuity: omits atTheMoneyVolatility & arbitrage, and removing 'c' still triggers vol_axis_inputs_missing!
         var quad = VolModels.Require(VolModels.QuadraticLogMoneyness);
         var quadBuilt = VolSurfaces.Build(quad, [expiryInput], [.. series], ExactDecimal.Parse("0.20")) with
         {
