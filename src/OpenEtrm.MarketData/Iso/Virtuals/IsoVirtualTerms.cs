@@ -157,6 +157,9 @@ public static class IsoVirtualPolicies
                 break;
 
             case IsoVirtualKind.UpToCongestion:
+                if (!string.Equals(market.Code, "pjm", StringComparison.Ordinal))
+                    throw new MarketDataException("iso_virtual_policy_mismatch",
+                        "Up-to-Congestion (UTC) and its settlement policies are supported only for PJM.");
                 if (market.LmpStructure != IsoLmpStructure.EnergyCongestionLoss)
                     throw new MarketDataException("iso_virtual_policy_mismatch",
                         $"Up-to-Congestion (UTC) requires a decomposed Energy+Congestion+Loss LMP market; '{market.Code}' uses Single SPP.");
@@ -386,4 +389,3 @@ public sealed record IsoVirtualActualHour
 [EconomicDefinition("iso_virtual_actual_binding_v1")]
 public sealed record IsoVirtualActualBinding(
     [property: IdentityField] ImmutableArray<IsoVirtualActualHour> ActualHours);
-

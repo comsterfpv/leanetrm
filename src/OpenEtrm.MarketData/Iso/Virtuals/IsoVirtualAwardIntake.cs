@@ -237,9 +237,15 @@ public static class IsoVirtualAwardIntake
             }
             else if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("rows", out var rProp) && rProp.ValueKind == JsonValueKind.Array)
             {
+                var seenRows = false;
                 foreach (var p in doc.RootElement.EnumerateObject())
+                {
                     if (p.Name != "rows")
                         throw new MarketDataException("iso_virtual_intake", $"Unsupported JSON top-level field '{p.Name}'.");
+                    if (seenRows)
+                        throw new MarketDataException("iso_virtual_intake", "Duplicate JSON top-level field 'rows'.");
+                    seenRows = true;
+                }
                 arrayEl = rProp;
             }
             else

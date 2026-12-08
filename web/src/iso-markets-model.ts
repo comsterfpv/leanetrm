@@ -159,6 +159,7 @@ export function formatCurrencyAmount(amount:string|null|undefined,currencyCode:s
 
 export function buildTopologyQuery(params:{
  iso?:string;modelId?:string;nodeKind?:string;search?:string;limit?:number;offset?:number;snapshotId?:string;
+ referenceCatalogId?:string;referenceRevisionId?:string;
 }):string{
  const q=new URLSearchParams();
  if(params.iso)q.set('iso',params.iso);
@@ -168,6 +169,8 @@ export function buildTopologyQuery(params:{
  if(params.limit!==undefined)q.set('limit',String(params.limit));
  if(params.offset!==undefined)q.set('offset',String(params.offset));
  if(params.snapshotId)q.set('snapshotId',params.snapshotId);
+ if(params.referenceCatalogId)q.set('referenceCatalogId',params.referenceCatalogId);
+ if(params.referenceRevisionId)q.set('referenceRevisionId',params.referenceRevisionId);
  const s=q.toString();
  return s?`iso/topology?${s}`:'iso/topology';
 }
@@ -334,4 +337,3 @@ export function formatVirtualHourLabel(hourBeginning:number,dstOccurrence:number
 export function formatVirtualPath(sourceCode:string,sinkCode:string|null|undefined):string{
  return sinkCode?`${sourceCode} → ${sinkCode}`:sourceCode;
 }
-

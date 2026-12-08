@@ -15400,6 +15400,13 @@ Obligation (`dam_ptp_obligation` / PTP)**. See
   actual-hour evidence flows through `PricingBindingIdentity`
   (`IsoVirtualActualBinding`) so Side economic identity remains purely
   contractual.
+- **PJM-only Up-to-Congestion admission:** `up_to_congestion` and the
+  `pjm_utc_congestion_only_v1` / `pjm_utc_congestion_plus_loss_v1` policies
+  require the sealed market code `pjm` in both the managed contract and SQL
+  booking operation. Matching LMP component structure in another ISO does
+  not establish the same product or settlement policy. Manual booking exposes
+  UTC only for PJM; daily award intake and direct bookings enforce the same
+  boundary.
 - **Native 23h / 24h / 25h DST and fixed-EST MISO compilation:** Every strip
   pins one `OperatingDate` and 1–25 exact UTC hourly slots validated against
   `IsoMarketContract.CompileDayAheadIntervals(...)`. Spring-forward DST yields
@@ -15464,4 +15471,3 @@ Rejected:
 - Hardcoding 24-hour operating days in TypeScript or omitting fixed-EST MISO
   handling; all operating-day slot compilation comes from the managed backend
   `IsoMarketContract.CompileDayAheadIntervals`.
-

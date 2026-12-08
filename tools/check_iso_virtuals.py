@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import Callable
 from datetime import datetime, timedelta
@@ -309,7 +310,14 @@ def run_checks(
                     "displayName": "MISO Indiana Hub",
                     "nodeKind": "hub",
                     "activeFrom": "2020-01-01",
-                }
+                },
+                {
+                    "nodeCode": "MISO_OTHER_HUB",
+                    "externalNodeId": "SYNTHETIC.OTHER.HUB",
+                    "displayName": "MISO Synthetic Other Hub",
+                    "nodeKind": "hub",
+                    "activeFrom": "2020-01-01",
+                },
             ],
         },
     )
@@ -329,6 +337,7 @@ def run_checks(
     hb_incomplete = nodes_by_iso[("ercot", "HB_INCOMPLETE")]
     th_np15 = nodes_by_iso[("caiso", "TH_NP15")]
     miso_hub = nodes_by_iso[("miso", "MISO_HUB")]
+    miso_other_hub = nodes_by_iso[("miso", "MISO_OTHER_HUB")]
 
     books = ftr_cat["books"]
     assert len(books) >= 2, books
@@ -1426,6 +1435,128 @@ def run_checks(
     assert det2["created"] is False and det2["inputSha256"] == det1["inputSha256"], det2
     dets = trader.call(f"iso/virtuals/determinations?tradeId={pjm_inc_1['tradeId']}")
     assert len(dets["determinations"]) == 1, dets
+
+    # A later knowledge cutoff does not make a trade effective on an earlier day.
+    historical = PreviewClient(url)
+    historical.bootstrap()
+    historical.call("profile", {"profile": "trader"})
+    cutoff_after_determination = query(
+        "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC',"
+        '\'YYYY-MM-DD"T"HH24:MI:SS.US"Z"\');'
+    ).strip()
+    for effective_on, expected_count in (("2020-12-17", 0), ("2020-12-18", 1)):
+        historical.call(
+            "market/context",
+            {
+                "effectiveOn": effective_on,
+                "knownAt": cutoff_after_determination,
+                "mode": "at",
+                "selection": "latest_correction",
+            },
+        )
+        visible_trades = historical.call(
+            f"iso/virtuals/trades?tradeId={pjm_inc_1['tradeId']}"
+        )["trades"]
+        assert len(visible_trades) == expected_count, visible_trades
+        filtered_determinations = historical.call(
+            f"iso/virtuals/determinations?tradeId={pjm_inc_1['tradeId']}"
+        )["determinations"]
+        assert len(filtered_determinations) == expected_count, (
+            f"Historical business date {effective_on} exposed determinations "
+            f"outside its visible trade scope: {filtered_determinations}"
+        )
+        all_determinations = historical.call("iso/virtuals/determinations")[
+            "determinations"
+        ]
+        assert (
+            sum(d["tradeId"] == pjm_inc_1["tradeId"] for d in all_determinations)
+            == expected_count
+        ), all_determinations
+
+    # Runtime SQL must reject non-PJM UTC even when callers bypass managed parsing.
+    from check_booked_side_programs import runtime_query
+
+    for settlement_policy in (
+        "pjm_utc_congestion_only_v1",
+        "pjm_utc_congestion_plus_loss_v1",
+    ):
+        refused = trader.call(
+            "iso/virtuals/book",
+            {
+                **pjm_inc_req,
+                "requestId": str(uuid4()),
+                "isoMarketCode": "miso",
+                "isoAccountId": miso_acct["accountId"],
+                "sourceNodeId": miso_hub,
+                "sinkNodeId": miso_other_hub,
+                "virtualKind": "up_to_congestion",
+                "settlementPolicy": settlement_policy,
+                "operatingDate": "2020-03-08",
+                "slots": make_slots(miso_spring["hours"], "5", "4.00"),
+            },
+            expected=422,
+        )
+        assert refused["code"] == "iso_virtual_policy_mismatch", refused
+
+        row = {
+            **make_slots(miso_spring["hours"][:1], "5", "4.00")[0],
+            "stripKey": "synthetic-miso-utc-refusal",
+            "isoAccountId": miso_acct["accountId"],
+            "externalAwardId": "synthetic-miso-utc-refusal",
+            "operatingDate": "2020-03-08",
+            "virtualKind": "up_to_congestion",
+            "sourceNodeId": miso_hub,
+            "sinkNodeId": miso_other_hub,
+            "settlementPolicy": settlement_policy,
+            "rtSourcePolicy": "hourly_integrated_rt_lmp_v1",
+            "valuationPolicy": "intraday_rt_forward_mark_v1",
+            "currencyCode": "usd",
+        }
+        stage_payload = (
+            json.dumps(
+                {
+                    "isoReferenceCatalogId": ref_cat,
+                    "isoReferenceRevisionId": ref_rev,
+                    "isoMarketCode": "miso",
+                    "provenanceKind": "SyntheticFixture",
+                    "sourceFormat": "json",
+                    "documentSha256": "0" * 64,
+                    "rows": [row],
+                }
+            )
+            .encode()
+            .hex()
+        )
+        _expect_sql_error(
+            lambda sql: runtime_query(
+                query, manifest, sql, profile="editor", commit=False
+            ),
+            f"SELECT security.iso_virtual_stage_awards('{manifest['catalogId']}',"
+            f"'{uuid4()}',convert_from(decode('{stage_payload}','hex'),'UTF8')::jsonb);",
+            "iso_virtual_policy_mismatch",
+        )
+
+        # Reuse a real persisted booking payload and change its market admission.
+        book_payload = json.loads(
+            query(
+                "SELECT request::text FROM trading.trades "
+                f"WHERE catalog_id='{manifest['catalogId']}' AND id='{miso_dec['tradeId']}';"
+            )
+        )
+        book_payload.update(
+            tradeId=str(uuid4()),
+            virtualKind="up_to_congestion",
+            sinkNodeId=miso_other_hub,
+            settlementPolicy=settlement_policy,
+        )
+        encoded_booking = json.dumps(book_payload).encode().hex()
+        _expect_sql_error(
+            lambda sql: runtime_query(query, manifest, sql, commit=False),
+            f"SELECT security.iso_virtual_book('{manifest['catalogId']}','{uuid4()}',"
+            f"convert_from(decode('{encoded_booking}','hex'),'UTF8')::jsonb,"
+            f"'{_fmt_utc(dec18_at)}'::timestamptz);",
+            "iso_virtual_policy_mismatch",
+        )
 
     # 11. D375 knowledge-cutoff isolation: import provider_revision=2 on NODE_A 2020-11-01 hour 0 (36 -> 38)
     import_csv(

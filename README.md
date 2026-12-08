@@ -601,7 +601,10 @@ statement reconciliation and financial-accounting work for each.
   booking; immutable SHA-256 DART settlement determination receipts; and
   presentation-only Blotter (`VIRTUAL` pill, `ISO virtual DART P&L` tile,
   23h–25h detail matrix) plus **Virtuals & UTC** and **Virtual award intake**
-  tabs. ISO charge-code statements (Slice 5), capacity/ancillary products
+  tabs. Manual booking searches and pages pricing nodes within its selected
+  market; manual and staged-strip booking capture explicit forward/DART curve
+  bindings, and Up-to-Congestion is admitted only for PJM. ISO charge-code
+  statements (Slice 5), capacity/ancillary products
   (Slice 6) and DA/RT physical schedules/IBTs (Slice 7) remain unimplemented.
   See [ISO virtuals and convergence bids](docs/iso-virtuals-and-utc.md).
 

@@ -138,7 +138,11 @@ transaction retains a clean write context); and `ReadTrades` gates virtual
 position, batch, determination and operating-hour reads. All read RPCs enforce
 `security.iso_ftr_visible`, `security.reference_access`,
 `security.reference_version_visible`, and D375 knowledge-cutoff isolation;
-direct runtime table reads return 0 rows under `FORCE ROW LEVEL SECURITY`. See
+determination reads additionally bind the selected trade business context and
+require the exact trade binding to be visible at its business effective time and
+knowledge cutoff. A later cutoff does not admit a future-effective trade's
+determination into an earlier business view. Direct runtime table reads return
+0 rows under `FORCE ROW LEVEL SECURITY`. See
 [iso-virtuals-and-utc.md](iso-virtuals-and-utc.md).
 
 Status: current security persistence, scoped role templates and PostgreSQL RLS are

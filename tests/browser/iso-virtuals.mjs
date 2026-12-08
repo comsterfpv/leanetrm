@@ -77,6 +77,13 @@ export async function run({command,evaluate,wait,click,set,persona,check,shot,id
   await set('#iso-virtual-book-op-date','2020-11-01');
   await click('#iso-virtual-load-hours');
   await wait("document.querySelector('#iso-auctions-page').textContent.includes('Loaded 25 native operating hours')&&"+idle,15000);
+  await wait("[...document.querySelector('#iso-virtual-book-source').options].some(o=>o.textContent.includes('NODE_A'))",15000);
+  await evaluate(`(()=>{
+    const source=document.querySelector('#iso-virtual-book-source');
+    source.value=[...source.options].find(o=>o.textContent.includes('NODE_A')).value;
+    source.dispatchEvent(new Event('change',{bubbles:true}));
+  })()`);
+  await set('#iso-virtual-book-rtNodeCurve','none');
   await set('#iso-virtual-book-trade-date','2020-10-31');
   await set('#iso-virtual-book-payment-at','2020-11-08T13:00');
   await set('#iso-virtual-book-mw','1');
@@ -135,6 +142,13 @@ export async function run({command,evaluate,wait,click,set,persona,check,shot,id
   })()`);
   await set('#iso-virtual-intake-trade-date','2020-10-31');
   await set('#iso-virtual-intake-payment-at','2020-11-08T13:00');
+  await evaluate(`(()=>{
+    const selected=document.querySelector('[data-strip-key]:checked');
+    const pricing=[...document.querySelectorAll('[data-virtual-strip-curves]')].find(p=>p.dataset.virtualStripCurves===selected.dataset.stripKey);
+    for(const input of pricing.querySelectorAll('select:not(:disabled)')){
+      input.value='none';input.dispatchEvent(new Event('change',{bubbles:true}));
+    }
+  })()`);
   await click('#iso-virtual-intake-book-btn');
   await wait("document.querySelector('#iso-auctions-page').textContent.includes('Booked 1 staged virtual strip atomically')&&"+idle,20000);
   await shot('iso-virtual-intake');

@@ -447,7 +447,7 @@ BEGIN
  IF v_kind IN('virtual_supply','virtual_demand') THEN
   IF sink_node IS NOT NULL OR settle_pol<>'energy_da_rt_spread_v1' THEN RAISE EXCEPTION 'iso_virtual_policy_mismatch';END IF;
  ELSIF v_kind='up_to_congestion' THEN
-  IF mkt_rec.lmp_structure<>'energy_congestion_loss' OR sink_node IS NULL OR sink_node=src_node
+  IF mkt_rec.code<>'pjm' OR mkt_rec.lmp_structure<>'energy_congestion_loss' OR sink_node IS NULL OR sink_node=src_node
    OR settle_pol NOT IN('pjm_utc_congestion_only_v1','pjm_utc_congestion_plus_loss_v1')
   THEN RAISE EXCEPTION 'iso_virtual_policy_mismatch';END IF;
  ELSIF v_kind='dam_ptp_obligation' THEN
@@ -708,6 +708,8 @@ BEGIN
   v_pol:=row_el->>'valuationPolicy';
   ccy:=row_el->>'currencyCode';
 
+  IF iso_code<>'pjm' AND (v_kind='up_to_congestion' OR s_pol IN('pjm_utc_congestion_only_v1','pjm_utc_congestion_plus_loss_v1'))
+  THEN RAISE EXCEPTION 'iso_virtual_policy_mismatch';END IF;
   IF r_pol IS DISTINCT FROM expected_rt THEN RAISE EXCEPTION 'iso_virtual_rt_basis_mismatch';END IF;
   IF ccy IS DISTINCT FROM mkt_rec.currency_code THEN RAISE EXCEPTION 'iso_virtual_currency';END IF;
   k:=acct_id::text||'|'||to_char(op_date,'YYYY-MM-DD')||'|'||ext_id;
@@ -1055,9 +1057,10 @@ END$$;
 -- Read D375-visible ISO virtual DART determinations for UI inspection
 CREATE FUNCTION security.iso_virtual_read_determinations(catalog uuid,iso_market text DEFAULT NULL,trade_filter uuid DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog SET TimeZone='UTC' AS $$
-DECLARE rows_json jsonb;
+DECLARE rows_json jsonb;positions jsonb;
 BEGIN
- PERFORM security.iso_ftr_scope(catalog,'ReadTrades',false);
+ positions:=security.iso_virtual_position_scope(catalog,ARRAY[]::uuid[],ARRAY[]::uuid[],
+  CASE WHEN trade_filter IS NULL THEN NULL ELSE ARRAY[trade_filter] END);
  SELECT coalesce(jsonb_agg(jsonb_build_object(
    'id',d.id,'tradeId',d.trade_id,'bindingId',d.binding_id,
    'tradeReference','TR-'||lpad(tr.reference_number::text,greatest(6,length(tr.reference_number::text)),'0'),
@@ -1082,6 +1085,9 @@ BEGIN
   JOIN trading.iso_virtual_trade_revisions rv ON(rv.catalog_id,rv.trade_id,rv.binding_id)=(d.catalog_id,d.trade_id,d.binding_id)
   JOIN trading.iso_virtual_instruments vi ON(vi.catalog_id,vi.instrument_id)=(rv.catalog_id,rv.instrument_id)
   WHERE d.catalog_id=catalog AND security.iso_ftr_visible(d.catalog_id,d.publication_order)
+   AND EXISTS(SELECT 1 FROM jsonb_array_elements(positions) visible(position)
+    WHERE(d.trade_id,d.binding_id,rv.revision)=
+     ((visible.position->>'trade_id')::uuid,(visible.position->>'binding_id')::uuid,(visible.position->>'revision')::integer))
    AND security.reference_access(vi.iso_reference_catalog_id,'ReadMarketData')
    AND security.reference_version_visible(vi.iso_reference_catalog_id,vi.iso_reference_revision_id)
    AND (iso_market IS NULL OR d.iso_market_code=iso_market)

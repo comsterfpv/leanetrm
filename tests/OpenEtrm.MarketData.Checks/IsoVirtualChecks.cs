@@ -441,6 +441,13 @@ internal static class IsoVirtualChecks
         AssertEqual(sumRt, decBd.RtFloatingValue, "Vertical sum(hourly RtCash) == RtFloatingValue (P2-1)");
 
         // 7. Strict capability & market-rule refusals (zero silent defaults!)
+        foreach (var nonPjmMarket in new[] { miso, caiso })
+        {
+            foreach (var pjmPolicy in new[] { IsoVirtualSettlementPolicy.PjmUtcCongestionOnly, IsoVirtualSettlementPolicy.PjmUtcCongestionPlusLoss })
+                ExpectError("iso_virtual_policy_mismatch", () => IsoVirtualPolicies.ValidateContractAlignment(
+                    nonPjmMarket, IsoVirtualKind.UpToCongestion, pjmPolicy,
+                    IsoVirtualPolicies.ExpectedRtSourcePolicy(nonPjmMarket), IsoVirtualValuationPolicy.IntradayRtForwardMark));
+        }
         ExpectError("iso_virtual_policy_mismatch", () => IsoVirtualInstrument.CreatePath(
             Guid.NewGuid(), ercot, ErcotClock, ercotDay, IsoVirtualKind.UpToCongestion,
             nodeA, nodeB, IsoVirtualSettlementPolicy.PjmUtcCongestionOnly, IsoVirtualRtSourcePolicy.HourlyMean15mSpp,
@@ -538,6 +545,14 @@ internal static class IsoVirtualChecks
         ExpectError("iso_virtual_slot", () => IsoVirtualAwardIntake.ParseAndGroup("json", naiveJson, pjm, PjmClock));
         var collideJson = """[{"external_award_id":"C1","externalAwardId":"C2","external_account_id":"PJM-V-01","operating_date":"2026-11-01","virtual_kind":"virtual_supply","source_node_code":"NODE_A","hour_start_utc":"2026-11-01T04:00:00Z","hour_end_utc":"2026-11-01T05:00:00Z","hour_beginning":0,"dst_occurrence":1,"cleared_mw":"10","cleared_da_price":"48.50","settlement_policy":"energy_da_rt_spread_v1","rt_source_policy":"hourly_integrated_rt_lmp_v1","valuation_policy":"intraday_rt_forward_mark_v1","currency_code":"usd"}]""";
         ExpectError("iso_virtual_intake", () => IsoVirtualAwardIntake.ParseAndGroup("json", collideJson, pjm, PjmClock));
+
+        var validJson = naiveJson.Replace("T04:00:00\"", "T04:00:00Z\"", StringComparison.Ordinal)
+            .Replace("T05:00:00\"", "T05:00:00Z\"", StringComparison.Ordinal);
+        var secondValidJson = validJson.Replace("\"N1\"", "\"N2\"", StringComparison.Ordinal);
+        AssertEqual(IsoVirtualAwardIntake.ParseAndGroup("json", "{\"rows\":" + validJson + "}", pjm, PjmClock).TotalRows,
+            1, "A single top-level rows array is accepted");
+        ExpectError("iso_virtual_intake", () => IsoVirtualAwardIntake.ParseAndGroup("json",
+            "{\"rows\":" + validJson + ",\"rows\":" + secondValidJson + "}", pjm, PjmClock));
 
         // Settlement determination receipt SHA-256 determinism
         var det1 = IsoVirtualSettlementCalculator.BuildDetermination(incDirect, bdDirect, new DateTimeOffset(2026, 11, 2, 12, 0, 0, TimeSpan.Zero));

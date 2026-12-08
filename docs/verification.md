@@ -14109,6 +14109,43 @@ Not yet run on this commit: full hosted Linux CI across all verification
 groups, hosted Feature video run, Docker release qualification, and hosted
 deployment. Slices 5–7 remain future work.
 
+#### Slice 4 follow-up validation — 2026-12-08
+
+Validated the follow-up changes on `iso-slice-4-virtuals-and-utc`, retaining
+`a3882110` as their parent, on macOS with .NET SDK 10.0.402, stock PostgreSQL
+19.0 and headless Chrome. Synthetic data and disposable owned databases only.
+
+- Regression checks failed before their corresponding fixes for duplicate
+  top-level JSON `rows`, non-PJM UTC admission, an earlier business date with a
+  later knowledge cutoff exposing a future-effective trade's determination,
+  direct SQL non-PJM UTC award staging, pricing nodes beyond the first page,
+  and omitted staged-strip curve inputs.
+- API and worker builds passed with zero warnings or errors.
+  `OpenEtrm.MarketData.Checks --iso-virtuals`, `--unit-reuse` and
+  `--instrument-schedule` passed, including all 35 concrete instrument families.
+- `npm run build --prefix web` passed. The five focused suites
+  `iso-virtuals-form-browser`, `iso-virtuals`, `iso-markets`, `summary-strip`
+  and `valuation-status` passed all 40 checks, including four real-browser
+  form regressions for searched/paged nodes, PJM-only UTC and explicit
+  per-strip RT/DART/path/loss inputs.
+- `tools/run_preview.py --no-build --iso-virtuals-check --browser-check`
+  passed the complete Slice 4 HTTP, PostgreSQL, generic risk and durable-worker
+  suite plus all six owned Chrome checks. Both targeted and unfiltered
+  determination reads agreed with trade visibility before and at the trade's
+  effective day under one later cutoff. HTTP and direct SQL refused both PJM
+  UTC policies for MISO, while supported PJM flows passed. The runner removed
+  its owned disposable database after completion.
+- The 114 Python checks in `test_check_all`, `test_decision_numbers`,
+  `test_module_boundaries` and `test_migration_identity` passed with Python 3.13.
+  Pinned Ruff lint/format and ty checks passed for `tools/check_iso_virtuals.py`.
+  Relative-link validation found no missing targets in the 22 changed Markdown
+  documents.
+
+Hosted Linux CI, a feature-video recording for the ISO workflow, Docker release
+qualification and deployment remain pending. The earlier broader test record
+above describes the staged implementation; it is not a claim that every suite
+was rerun for these follow-up changes.
+
 ### Raw SVI smile model and static-arbitrage policies (D559)
 
 Implemented on branch `vol-surface-svi-arbitrage` (migration

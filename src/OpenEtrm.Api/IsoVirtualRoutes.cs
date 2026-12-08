@@ -138,8 +138,9 @@ public static class IsoVirtualRoutes
         api.MapGet("/iso/virtuals/determinations", (Func<HttpContext, Task<IResult>>)((HttpContext context) =>
             operation(context, "ReadTrades",
                 SnapshotWithAllowedKeys(context.Request.Query, "iso_virtual_input", "snapshotId", "iso", "tradeId"),
-                async (connection, _, ct) =>
+                async (connection, pin, ct) =>
                 {
+                    _ = await ResolveAndBindTradeRead(connection, database, pin, ct);
                     var q = context.Request.Query;
                     var tradeId = ParseOptionalGuid(SingleParam(q, "tradeId", "iso_virtual_input"), "iso_virtual_input");
                     return Results.Ok(await new IsoVirtualStore(database).ReadDeterminations(

@@ -2,6 +2,7 @@ import type {Holding} from './desk-model.js';
 import {auditDetails,isoProvenanceLabel} from './display-labels.js';
 import {
  MAX_ISO_UPLOAD_BYTES,
+ buildTopologyQuery,
  formatCurrencyAmount,
  formatVirtualHourLabel,
  formatVirtualPath,
@@ -13,6 +14,7 @@ import {
  isoVirtualValuationLabel,
  marketName,
  type IsoTopologyResponse,
+ type IsoPricingNodeRow,
  type IsoVirtualAwardBatchesResponse,
  type IsoVirtualOperatingHoursResponse,
  type IsoVirtualTradeDetail,
@@ -56,6 +58,57 @@ interface AccountsAndMappingsPayload{
 interface FtrCatalogMeta{
  definitionRevisionId:string|null;
  curves:{curveCode:string;contracts:{contractId:string;deliveryFrom:string;deliveryTo:string}[]}[];
+}
+
+type VirtualCurveRole='rtNodeCurve'|'dartSpreadCurve'|'rtSourceCurve'|'rtSinkCurve'|'rtSourceLossCurve'|'rtSinkLossCurve';
+type VirtualCurveValues=Partial<Record<VirtualCurveRole,string>>;
+const virtualCurveLabels:Record<VirtualCurveRole,string>={
+ rtNodeCurve:'RT node forward curve',dartSpreadCurve:'DART spread curve',
+ rtSourceCurve:'RT source forward curve',rtSinkCurve:'RT sink forward curve',
+ rtSourceLossCurve:'RT source marginal-loss curve',rtSinkLossCurve:'RT sink marginal-loss curve',
+};
+
+// Both booking forms edit the same explicit curve bindings. The backend validates
+// their units, policies and pricing coverage; no curve is selected from mark levels.
+function createVirtualCurveFields(catalog:FtrCatalogMeta|null,prefix:string,values:VirtualCurveValues={}){
+ const fields=el('div',undefined,'exchange-intake-fields');
+ const controls=new Map<VirtualCurveRole,{select:HTMLSelectElement;label:HTMLElement}>();
+ let active:VirtualCurveRole[]=[];
+ for(const role of Object.keys(virtualCurveLabels) as VirtualCurveRole[]){
+  const select=el('select');select.id=`${prefix}-${role}`;select.dataset.virtualCurve=role;
+  select.append(new Option('Choose a curve or no curve…',''),new Option('No curve (settled hours only)','none'));
+  for(const curve of catalog?.curves??[])for(const contract of curve.contracts)
+   select.append(new Option(`${curve.curveCode} · ${contract.deliveryFrom} to ${contract.deliveryTo}`,`${curve.curveCode}|${contract.contractId}`));
+  select.value=values[role]??'';
+  select.onchange=()=>{values[role]=select.value;};
+  const label=wrap(virtualCurveLabels[role],select);fields.append(label);controls.set(role,{select,label});
+ }
+ return {
+  element:fields,
+  setPolicy(kind:string,valuation:string,settlement:string){
+   const path=kind==='up_to_congestion'||kind==='dam_ptp_obligation';
+   active=valuation==='explicit_dart_spread_mark_v1'?['dartSpreadCurve']
+    :!path?['rtNodeCurve']
+    :settlement==='pjm_utc_congestion_plus_loss_v1'?['rtSourceCurve','rtSinkCurve','rtSourceLossCurve','rtSinkLossCurve']
+    :['rtSourceCurve','rtSinkCurve'];
+   for(const [role,{select,label}] of controls){
+    const shown=active.includes(role);label.hidden=!shown;select.disabled=!shown;
+    if(!shown){select.value='';delete values[role];}
+   }
+  },
+  read(){
+   const curves:Partial<Record<VirtualCurveRole,{curveCode:string;contractId:string}>>={};
+   let omitted=0;
+   for(const role of active){
+    const value=controls.get(role)!.select.value;
+    if(!value)throw Error(`Choose ${virtualCurveLabels[role].toLowerCase()}, or explicitly select no curve for settled hours.`);
+    if(value==='none'){omitted++;continue;}
+    const [curveCode,contractId]=value.split('|');curves[role]={curveCode,contractId};
+   }
+   if(omitted&&omitted!==active.length)throw Error('Choose the complete set of forward and marginal-loss curves for this policy, or explicitly omit all curves for settled hours.');
+   return omitted===active.length?null:curves;
+  },
+ };
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string,className?:string):HTMLElementTagNameMap[K]{
@@ -121,6 +174,7 @@ export function createIsoVirtualsTabs(h:IsoVirtualsHost){
  let dateFilter='';
  let operatingHours:IsoVirtualOperatingHoursResponse|null=null;
  const selectedStripKeys=new Set<string>();
+ const stripCurveValues=new Map<string,VirtualCurveValues>();
  const pendingBook=createPendingRequest();
  const pendingImport=createPendingRequest();
  const pendingBulkBook=createPendingRequest();
@@ -391,73 +445,81 @@ export function createIsoVirtualsTabs(h:IsoVirtualsHost){
   const mwIn=el('input');mwIn.id='iso-virtual-book-mw';mwIn.type='text';mwIn.placeholder='Cleared MW per hour (e.g. 25)';
   const daPriceIn=el('input');daPriceIn.id='iso-virtual-book-da-price';daPriceIn.type='text';daPriceIn.placeholder='Cleared DA price / spread (e.g. 42.50)';
 
-  const makeCurveSelect=(id:string,emptyLabel:string)=>{
-   const sel=el('select');sel.id=id;
-   sel.append(new Option(emptyLabel,''));
-   for(const c of catalogMeta?.curves??[]){
-    for(const ct of c.contracts)sel.append(new Option(`${c.curveCode} · ${ct.deliveryFrom} to ${ct.deliveryTo}`,`${c.curveCode}|${ct.contractId}`));
+  const curveFields=createVirtualCurveFields(catalogMeta,'iso-virtual-book');
+  const syncCurveControls=()=>curveFields.setPolicy(kindSel.value,valSel.value,settleSel.value);
+
+  const nodeSearch=el('input');nodeSearch.type='search';nodeSearch.id='iso-virtual-node-search';
+  const nodeFind=el('button','Find pricing nodes','secondary');nodeFind.type='button';nodeFind.id='iso-virtual-node-find';
+  const nodePrev=el('button','Previous nodes','secondary');nodePrev.type='button';nodePrev.id='iso-virtual-node-prev';
+  const nodeNext=el('button','Next nodes','secondary');nodeNext.type='button';nodeNext.id='iso-virtual-node-next';
+  const nodeStatus=el('p',undefined,'field-help');nodeStatus.setAttribute('role','status');
+  const nodeActions=el('div',undefined,'exchange-intake-action-box');nodeActions.append(nodeFind,nodePrev,nodeNext);
+  let nodeRequest=0,nodeOffset=0,nodeHasMore=false,nodeLoading=false;
+  let nodeRows:IsoPricingNodeRow[]=[];
+  const selectedNodes=new Map<HTMLSelectElement,IsoPricingNodeRow>();
+  const drawNodeChoices=()=>{
+   for(const select of [srcSel,sinkSel]){
+    const selected=selectedNodes.get(select);
+    const offered=selected&&!nodeRows.some(n=>n.id===selected.id)?[selected,...nodeRows]:nodeRows;
+    select.replaceChildren(new Option(select===srcSel?'Choose source node…':'Choose sink node…',''),...offered.map(n=>new Option(`${n.nodeCode} · ${n.displayName}`,n.id)));
+    select.value=selected?.id??'';
    }
-   return sel;
   };
-  const nodeCurveSel=makeCurveSelect('iso-virtual-book-curve','None (settled operating day)');
-  const srcCurveSel=makeCurveSelect('iso-virtual-book-source-curve','None (settled operating day)');
-  const sinkCurveSel=makeCurveSelect('iso-virtual-book-sink-curve','None (settled operating day)');
-  const srcLossCurveSel=makeCurveSelect('iso-virtual-book-source-loss-curve','None (settled operating day)');
-  const sinkLossCurveSel=makeCurveSelect('iso-virtual-book-sink-loss-curve','None (settled operating day)');
-
-  const nodeCurveWrap=wrap('RT forward / DART curve (optional)',nodeCurveSel);
-  const srcCurveWrap=wrap('RT source forward curve (optional)',srcCurveSel);
-  const sinkCurveWrap=wrap('RT sink forward curve (optional)',sinkCurveSel);
-  const srcLossCurveWrap=wrap('RT source marginal-loss curve (optional)',srcLossCurveSel);
-  const sinkLossCurveWrap=wrap('RT sink marginal-loss curve (optional)',sinkLossCurveSel);
-
-  const syncCurveControls=()=>{
-   const k=kindSel.value;
-   const isPath=k==='up_to_congestion'||k==='dam_ptp_obligation';
-   const isDart=valSel.value==='explicit_dart_spread_mark_v1';
-   const isLoss=settleSel.value==='pjm_utc_congestion_plus_loss_v1';
-   const useSingle=!isPath||isDart;
-   nodeCurveWrap.hidden=!useSingle;
-   nodeCurveSel.disabled=!useSingle;
-   if(!useSingle)nodeCurveSel.value='';
-   srcCurveWrap.hidden=useSingle;
-   sinkCurveWrap.hidden=useSingle;
-   srcCurveSel.disabled=useSingle;
-   sinkCurveSel.disabled=useSingle;
-   if(useSingle){srcCurveSel.value='';sinkCurveSel.value='';}
-   const useLoss=!useSingle&&isLoss;
-   srcLossCurveWrap.hidden=!useLoss;
-   sinkLossCurveWrap.hidden=!useLoss;
-   srcLossCurveSel.disabled=!useLoss;
-   sinkLossCurveSel.disabled=!useLoss;
-   if(!useLoss){srcLossCurveSel.value='';sinkLossCurveSel.value='';}
+  const syncNodeControls=()=>{
+   srcSel.disabled=nodeLoading;
+   sinkSel.disabled=nodeLoading||!(kindSel.value==='up_to_congestion'||kindSel.value==='dam_ptp_obligation');
+   nodeFind.disabled=nodeLoading;nodePrev.disabled=nodeLoading||nodeOffset===0;nodeNext.disabled=nodeLoading||!nodeHasMore;
   };
+  for(const select of [srcSel,sinkSel])select.onchange=()=>{
+   const selected=nodeRows.find(n=>n.id===select.value)??selectedNodes.get(select);
+   if(selected&&select.value===selected.id)selectedNodes.set(select,selected);else selectedNodes.delete(select);
+  };
+  const loadNodes=async(offset:number)=>{
+   const request=++nodeRequest,iso=isoSel.value;
+   nodeLoading=true;syncNodeControls();nodeStatus.textContent='Loading pricing nodes…';
+   try{
+    const response=await h.api<IsoTopologyResponse>(buildTopologyQuery({
+     iso,search:nodeSearch.value.trim(),limit:200,offset,snapshotId:h.snapshotId()||undefined,
+     referenceCatalogId:topology.referenceCatalogId,referenceRevisionId:topology.referenceRevisionId,
+    }));
+    if(request!==nodeRequest)return;
+    nodeRows=response.nodesPage.rows.filter(n=>n.isoMarketCode===iso);
+    nodeOffset=response.nodesPage.offset;nodeHasMore=response.nodesPage.hasMore;
+    drawNodeChoices();
+    nodeStatus.textContent=nodeRows.length?`Showing pricing nodes ${nodeOffset+1}–${nodeOffset+nodeRows.length} of ${response.nodesPage.total}.`:'No pricing nodes match this market and search.';
+   }catch(error){
+    if(request!==nodeRequest)return;
+    nodeRows=[];nodeOffset=0;nodeHasMore=false;drawNodeChoices();nodeStatus.textContent=errMsg(error);
+   }finally{
+    if(request===nodeRequest){nodeLoading=false;syncNodeControls();}
+   }
+  };
+  nodeFind.onclick=()=>{if(!h.isDisabled())void loadNodes(0);};
+  nodePrev.onclick=()=>{if(!h.isDisabled())void loadNodes(Math.max(0,nodeOffset-200));};
+  nodeNext.onclick=()=>{if(!h.isDisabled())void loadNodes(nodeOffset+200);};
+  nodeSearch.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();nodeFind.click();}};
 
   const syncMarketOptions=()=>{
    const mkt=topology.markets.find(m=>m.code===isoSel.value);
    const isSpp=mkt?.lmpStructure==='single_spp';
    const prevKind=kindSel.value;
-   const allowedKinds=isSpp
-    ?['virtual_supply','virtual_demand','dam_ptp_obligation']
-    :['virtual_supply','virtual_demand','up_to_congestion'];
+   const allowedKinds=['virtual_supply','virtual_demand',...(isSpp?['dam_ptp_obligation']:isoSel.value==='pjm'?['up_to_congestion']:[])];
    kindSel.replaceChildren(...allowedKinds.map(k=>new Option(isoVirtualKindLabel(k),k)));
    if(allowedKinds.includes(prevKind))kindSel.value=prevKind;
 
-   const isoNodes=topology.nodesPage.rows.filter(n=>n.isoMarketCode===isoSel.value);
-   srcSel.replaceChildren(...isoNodes.map(n=>new Option(`${n.nodeCode} · ${n.displayName}`,n.id)));
-   sinkSel.replaceChildren(new Option('None (single node)',''),...isoNodes.map(n=>new Option(`${n.nodeCode} · ${n.displayName}`,n.id)));
-   if(isoNodes.length>1)sinkSel.value=isoNodes[1].id;
+   selectedNodes.clear();nodeRows=[];nodeSearch.value='';nodeOffset=0;nodeHasMore=false;drawNodeChoices();
 
    const isoAccts=accts.accounts.filter(a=>a.isoMarketCode===isoSel.value);
    acctSel.replaceChildren(...isoAccts.map(a=>new Option(`${a.externalAccountId} · ${a.displayName}`,a.id)));
    syncKindOptions();
+   void loadNodes(0);
   };
 
   const syncKindOptions=()=>{
    const k=kindSel.value;
    const isPath=k==='up_to_congestion'||k==='dam_ptp_obligation';
-   sinkSel.disabled=!isPath;
-   if(!isPath)sinkSel.value='';
+   if(!isPath){sinkSel.value='';selectedNodes.delete(sinkSel);}
+   syncNodeControls();
    const policies=k==='up_to_congestion'
     ?['pjm_utc_congestion_only_v1','pjm_utc_congestion_plus_loss_v1']
     :k==='dam_ptp_obligation'
@@ -503,6 +565,9 @@ export function createIsoVirtualsTabs(h:IsoVirtualsHost){
    wrap('Virtual product',kindSel),
    wrap('Settlement policy',settleSel),
    wrap('Valuation policy',valSel),
+   wrap('Search pricing nodes in this ISO market',nodeSearch),
+   nodeActions,
+   nodeStatus,
    wrap('Source pricing node',srcSel),
    wrap('Sink pricing node (path only)',sinkSel),
    wrap('ISO participant account',acctSel),
@@ -513,11 +578,6 @@ export function createIsoVirtualsTabs(h:IsoVirtualsHost){
    payLbl,
    wrap('Cleared MW (all loaded hours)',mwIn),
    wrap('Cleared DA price (all loaded hours)',daPriceIn),
-   nodeCurveWrap,
-   srcCurveWrap,
-   sinkCurveWrap,
-   srcLossCurveWrap,
-   sinkLossCurveWrap,
   );
 
   const info=el('p',operatingHours
@@ -526,7 +586,7 @@ export function createIsoVirtualsTabs(h:IsoVirtualsHost){
 
   const bookBtn=el('button','Book virtual strip','primary');bookBtn.type='submit';bookBtn.id='iso-virtual-book-submit';
   const actBox=el('div',undefined,'exchange-intake-action-box');actBox.append(loadHoursBtn,bookBtn);
-  form.append(fields,info,actBox);
+  form.append(fields,curveFields.element,info,actBox);
 
   form.onsubmit=async ev=>{
    ev.preventDefault();if(h.isDisabled())return;
@@ -538,6 +598,7 @@ export function createIsoVirtualsTabs(h:IsoVirtualsHost){
    const daText=daPriceIn.value.trim();
    if(!mwText||!daText){h.setMessage('Enter explicit cleared MW and cleared DA price values.');return;}
    if(!tradeDateIn.value){h.setMessage('Enter an explicit trade date.');return;}
+   if(nodeLoading||!srcSel.value){h.setMessage('Choose a source pricing node after its market choices finish loading.');return;}
    if(!catalogMeta?.definitionRevisionId){h.setMessage('No sealed market-data definition revision is available.');return;}
 
    h.setBusy(true);h.setMessage('');
@@ -546,28 +607,7 @@ export function createIsoVirtualsTabs(h:IsoVirtualsHost){
     const [leId,leRev]=leSel.value.split('|');
     const [cpId,cpRev]=cpSel.value.split('|');
     const isPath=kindSel.value==='up_to_congestion'||kindSel.value==='dam_ptp_obligation';
-    const parseCurve=(v:string)=>{if(!v)return null;const [curveCode,contractId]=v.split('|');return {curveCode,contractId};};
-    let curves:Record<string,unknown>|null=null;
-    if(valSel.value==='explicit_dart_spread_mark_v1'){
-     const ds=parseCurve(nodeCurveSel.value);
-     if(ds)curves={dartSpreadCurve:ds};
-    }else if(!isPath){
-     const rn=parseCurve(nodeCurveSel.value);
-     if(rn)curves={rtNodeCurve:rn};
-    }else{
-     const rSrc=parseCurve(srcCurveSel.value);
-     const rSink=parseCurve(sinkCurveSel.value);
-     const rSrcL=parseCurve(srcLossCurveSel.value);
-     const rSinkL=parseCurve(sinkLossCurveSel.value);
-     if(rSrc||rSink||rSrcL||rSinkL){
-      curves={
-       ...(rSink?{rtSinkCurve:rSink}:{}),
-       ...(rSrc?{rtSourceCurve:rSrc}:{}),
-       ...(rSinkL?{rtSinkLossCurve:rSinkL}:{}),
-       ...(rSrcL?{rtSourceLossCurve:rSrcL}:{}),
-      };
-     }
-    }
+    const curves=curveFields.read();
 
     const bodyPayload={
      snapshotId:h.snapshotId()||null,
@@ -662,12 +702,14 @@ export function createIsoVirtualsTabs(h:IsoVirtualsHost){
    const payControl=zonedField(payIn,h.zone,h.api,{allowNow:true});
 
    const checkList=el('div',undefined,'exchange-intake-checklist');
+   const stripCurveFields=new Map<string,ReturnType<typeof createVirtualCurveFields>>();
    const matchingUnbooked=()=>{
     const activeMap=accountsData!.mappings.find(m=>m.id===mapSel.value);
     return activeMap?unbooked.filter(s=>s.isoAccountId===activeMap.isoAccountId):[];
    };
    const renderChecklist=()=>{
     checkList.replaceChildren();
+    stripCurveFields.clear();
     const list=matchingUnbooked();
     if(!list.length){
      checkList.append(el('p','No unbooked staged strips match the selected ISO participant account mapping.','field-help'));
@@ -677,10 +719,23 @@ export function createIsoVirtualsTabs(h:IsoVirtualsHost){
      const key=`${s.batchId}|${s.stripKey}`;
      const cb=el('input');cb.type='checkbox';cb.checked=selectedStripKeys.has(key);
      cb.dataset.stripKey=s.stripKey;
-     cb.onchange=()=>{if(cb.checked)selectedStripKeys.add(key);else selectedStripKeys.delete(key);};
+     const pricing=el('div');pricing.hidden=true;
+     const showPricing=()=>{
+      if(cb.checked&&!stripCurveFields.has(key)){
+       let values=stripCurveValues.get(key);
+       if(!values){values={};stripCurveValues.set(key,values);}
+       const curveFields=createVirtualCurveFields(catalogMeta,`iso-virtual-strip-${stripCurveFields.size}`,values);
+       curveFields.setPolicy(s.virtualKind,s.valuationPolicy,s.settlementPolicy);
+       stripCurveFields.set(key,curveFields);pricing.dataset.virtualStripCurves=s.stripKey;
+       pricing.append(el('p',`${isoVirtualValuationLabel(s.valuationPolicy)} · ${isoVirtualSettlementLabel(s.settlementPolicy)}`,'field-help'),curveFields.element);
+      }
+      pricing.hidden=!cb.checked;
+     };
+     cb.onchange=()=>{if(cb.checked)selectedStripKeys.add(key);else selectedStripKeys.delete(key);showPricing();};
+     showPricing();
      const lbl=el('label',`${s.operatingDate} · ${s.externalAccountId} · ${isoVirtualKindLabel(s.virtualKind)} · ${formatVirtualPath(s.sourceNodeCode,s.sinkNodeCode)} (${s.slotCount}h, ${s.totalClearedMwh} MWh)`);
      lbl.prepend(cb);
-     checkList.append(lbl);
+     checkList.append(lbl,pricing);
     }
    };
    mapSel.onchange=()=>{selectedStripKeys.clear();renderChecklist();};
@@ -706,11 +761,12 @@ export function createIsoVirtualsTabs(h:IsoVirtualsHost){
       definitionRevisionId:catalogMeta.definitionRevisionId,
       tradeDate:tdIn.value,
       paymentAtUtc:payUtc,
-      strips:chosen.map(s=>({batchId:s.batchId,stripKey:s.stripKey,accountMappingId:mapSel.value})),
+      strips:chosen.map(s=>({batchId:s.batchId,stripKey:s.stripKey,accountMappingId:mapSel.value,curves:stripCurveFields.get(`${s.batchId}|${s.stripKey}`)!.read()})),
      };
      const requestId=pendingBulkBook.forPayload(payload);
      const res=await h.api<{bookedCount:number}>('iso/virtuals/awards/book',{requestId,...payload});
      pendingBulkBook.clear();
+     for(const s of chosen)stripCurveValues.delete(`${s.batchId}|${s.stripKey}`);
      selectedStripKeys.clear();
      await h.reload();
      h.setMessage(`Booked ${res.bookedCount} staged virtual strip${res.bookedCount===1?'':'s'} atomically.`);
@@ -779,7 +835,7 @@ export function createIsoVirtualsTabs(h:IsoVirtualsHost){
   renderVirtualIntakeTab,
   reset(){
    trades=[];selectedTradeId=null;tradeDetail=null;batches=null;accountsData=null;catalogMeta=null;accessError=null;
-   operatingHours=null;selectedStripKeys.clear();
+   operatingHours=null;selectedStripKeys.clear();stripCurveValues.clear();
    pendingBook.clear();pendingImport.clear();pendingBulkBook.clear();pendingDetermination.clear();
   },
  };
