@@ -1,9 +1,9 @@
 # Local verification and continuous integration
 
-## Concurrent verification lanes (D558, PR #474 branch)
+## Concurrent verification lanes (D571, PR #474 branch)
 
 Verified on 3 December 2026 on local branch `test-cleanup`, for decision
-[D558](decisions.md#d558--concurrent-verification-lanes-inside-a-job-pr-474-branch).
+[D571](decisions.md#d571--concurrent-verification-lanes-inside-a-job-pr-474-branch).
 The groups ran in a Linux x86-64 container limited to 4 processors, with .NET
 SDK 10.0.402, Node 24.22.0, stock PostgreSQL 19.0 and headless Google Chrome
 158, from a disposable repository holding a copy of the working tree. Every
@@ -86,7 +86,7 @@ do not split.
 ### Post-merge maintainer follow-up (7 December 2026)
 
 Merged `origin/master` (`f14545c`, keeping `9685c11`'s verified PostgreSQL 19.0
-lock refresh and renumbering `D528` to `D558`), explicitly refused `--jobs > 1`
+lock refresh and renumbering `D528` to `D558`, now `D571`), explicitly refused `--jobs > 1`
 for `--group all` and `--group repository`, added upfront `CHECK_PROJECTS`
 builds to `managed` preparation so `check_monte_carlo_numerics.py` and
 `check_gas_swing_unit_numerics.py` always have `OpenEtrm.MarketData.Checks.dll`

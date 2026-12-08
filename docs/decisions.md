@@ -15167,10 +15167,10 @@ Stage 0 checks in `docs/module-ownership.json`,
 Stage 0 changes no runtime behavior, database schema, calculation or UI.
 Stages 1–6 remain unimplemented.
 
-## D558 — Concurrent verification lanes inside a job (PR #474 branch)
+## D571 — Concurrent verification lanes inside a job (PR #474 branch)
 
 D405 runs each verification group as one job whose checks run one after another,
-so a job lasts the sum of its checks. D558 lets `tools/check_all.py --jobs N` run
+so a job lasts the sum of its checks. D571 lets `tools/check_all.py --jobs N` run
 a lane-capable group's checks in up to N concurrent lanes on the same runner. It
 changes no check, group or selection rule, and the default remains one sequential
 run in the checkout.
@@ -15201,7 +15201,7 @@ hosted full PR run passed all 20 groups in 48 minutes and a second passed 19 of
 `check_vol_surface_close_sweeps.py` (before 6 December managed hot-path
 optimizations cut that fit to 29 s sequentially on `master`). Other windows of a
 few seconds remain in the native helpers; the
-[verification record](verification.md#concurrent-verification-lanes-d558-pr-474-branch)
+[verification record](verification.md#concurrent-verification-lanes-d571-pr-474-branch)
 states what was run.
 
 Lanes are separate checkouts because disposable databases are not the only

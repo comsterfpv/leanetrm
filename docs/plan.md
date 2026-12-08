@@ -1888,7 +1888,7 @@ selection and coverage-derived dependency analysis remain future work. See
 [CI impact selection](ci-impact.md) for implemented boundaries and qualification.
 Gas native, browser and preview consumers run as three independently prepared
 jobs to keep the existing complete workload within each job's time budget.
-D558 (PR #474 branch) runs a lane-capable group's checks in concurrent lanes,
+D571 (PR #474 branch) runs a lane-capable group's checks in concurrent lanes,
 each in its own prepared copy of the checkout. After three lanes passed one
 hosted full run in 40 minutes and timed out four checks in another, CI uses two
 lanes for `database` and the integration groups (one 4 December hosted full run
