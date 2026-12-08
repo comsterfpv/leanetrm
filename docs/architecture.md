@@ -1,5 +1,13 @@
 # Architecture and domain contracts
 
+The [feature evidence pilot](feature-evidence.md), implemented on this branch
+pending merge, records shared frontend acceptance flows against newly owned
+synthetic API/database/browser resources. It adds no product UI or alternative
+business operation. Videos carry source identity and supplement correctness
+checks; a pull request that changes `web/src/` links one or states why none
+applies. Remote PR follow-up has an explicit single-writer handoff and requires
+verified Cloud repository/CI access; no autonomous merge or deployment is added.
+
 D524 and D525 (merged on master in PR #469) add worker-specific lifecycle
 polling and an authorized [end-of-day status view](end-of-day.md). Calendar-aware
 close status and visible enrolled processing remain separate from financial sign-off.
@@ -4021,3 +4029,18 @@ distinct from primitive inputs. Yield scenarios add the same decimal annual rate
 to every tenor of an exact declared curve before ordinary Instrument/Side PV.
 Rate conventions and original observation evidence remain intact; dependency
 declarations select affected work rather than assigning exposure.
+
+
+### Raw SVI smile model and static-arbitrage policy boundary (D559)
+
+Implemented on branch `vol-surface-svi-arbitrage` (pending review, merge and
+deployment), [volatility surfaces](vol-surfaces.md#raw-svi-volatility-smile-model-and-static-arbitrage-checks-d558)
+extend `IVolModel` with the Gatheral Raw SVI total-variance smile
+(`smile_svi_raw_v1`, pure `LatticeDecimal` calibration and five shockable model
+parameters `a`, `b`, `rho`, `m`, `sigma`) and add explicit nullable
+`arbitrage_policy` (`report` or `refuse`, required on Raw SVI, zero backfill on
+pre-0525 quadratic definitions). Discrete listed-strike monotonicity/convexity,
+European OTM put-call-parity and continuous Gatheral `g(k)` / Roger Lee wing
+checks (never applied to American CRR), and strictly same-underlying calendar
+monotonicity (preserving seasonal futures curves) execute in the managed
+backend and are enforced through SQL admission, pricing reads and worker replay.

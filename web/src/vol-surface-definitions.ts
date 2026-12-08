@@ -12,6 +12,7 @@ import {
  type CurveVolSourceMode,
  type CurveVolSurfaceBindingRevision,
  type CurveVolSurfaceBindingState,
+ type VolArbitragePolicy,
  type VolSurfaceBindingRevision,
  type VolSurfaceBindingState,
  type VolSurfaceDefinitionSelection,
@@ -22,6 +23,10 @@ import {
  type VolSurfaceShockDefaultState,
  type VolSurfaceShockOwner,
  type VolTransportWingRule,
+ VOL_MODELS,
+ arbitragePolicyLabel,
+ arbitrageStatusLabel,
+ arbitrageViolationKindLabel,
  curveVolOwnerKey,
  curveVolShockDefaultRows,
  curveVolSourceModeLabel,
@@ -48,6 +53,7 @@ export {
  type CurveVolSourceMode,
  type CurveVolSurfaceBindingRevision,
  type CurveVolSurfaceBindingState,
+ type VolArbitragePolicy,
  type VolSurfaceBindingRevision,
  type VolSurfaceBindingState,
  type VolSurfaceDefinitionSelection,
@@ -58,6 +64,10 @@ export {
  type VolSurfaceShockDefaultState,
  type VolSurfaceShockOwner,
  type VolTransportWingRule,
+ VOL_MODELS,
+ arbitragePolicyLabel,
+ arbitrageStatusLabel,
+ arbitrageViolationKindLabel,
  curveVolOwnerKey,
  curveVolShockDefaultRows,
  curveVolSourceModeLabel,
@@ -103,7 +113,7 @@ export function setupVolSurfaceDefinitionEditor(o:{
 }){
  const element=el('div');element.className='card vol-surface-definitions-editor';
  const heading=el('h2','Surface definitions');
- const intro=el('p','Versioned volatility surface definitions pin an option product, volatility model, solver policy and optional sticky-moneyness transport wing rule. Publishing requires an explicit absolute or relative default volatility shock; subsequent default shock changes and certified product surface bindings are recorded as dated revisions.');
+ const intro=el('p','Versioned volatility surface definitions pin an option product, volatility model, solver policy, optional sticky-moneyness transport wing rule and static-arbitrage check policy. Publishing requires an explicit absolute or relative default volatility shock; subsequent default shock changes and certified product surface bindings are recorded as dated revisions.');
  intro.className='muted';
 
  const toolbar=el('div');toolbar.className='schedule-actions';
@@ -124,7 +134,10 @@ export function setupVolSurfaceDefinitionEditor(o:{
  const productSelect=el('select');productSelect.id='vol-surface-def-product';
  const productHint=el('p');productHint.className='field-help';productHint.id='vol-surface-def-product-hint';
  const modelSelect=el('select');modelSelect.id='vol-surface-def-model';
- modelSelect.append(new Option('Choose volatility model…',''),new Option(volModelLabel('smile_quadratic_log_moneyness_v1'),'smile_quadratic_log_moneyness_v1'));
+ modelSelect.append(
+  new Option('Choose volatility model…',''),
+  ...VOL_MODELS.map(id=>new Option(volModelLabel(id),id)),
+ );
  const solverSelect=el('select');solverSelect.id='vol-surface-def-solver';
  solverSelect.append(
   new Option('Choose solver policy…',''),
@@ -139,6 +152,20 @@ export function setupVolSurfaceDefinitionEditor(o:{
  );
  const wingRuleHint=el('p','Optional: leave blank if this surface is used for sticky strike only. Sticky-moneyness dynamics requires an explicit wing rule.');
  wingRuleHint.className='field-help';wingRuleHint.id='vol-surface-def-wing-rule-hint';
+ const arbitragePolicySelect=el('select');arbitragePolicySelect.id='vol-surface-def-arbitrage-policy';
+ arbitragePolicySelect.append(
+  new Option('Not configured (quadratic only)',''),
+  new Option(arbitragePolicyLabel('report'),'report'),
+  new Option(arbitragePolicyLabel('refuse'),'refuse'),
+ );
+ const arbitragePolicyHint=el('p','Optional for Quadratic; required for Raw SVI. Choose Report violations to retain diagnostics or Refuse violations to block fitting and pricing on arbitrage.');
+ arbitragePolicyHint.className='field-help';arbitragePolicyHint.id='vol-surface-def-arbitrage-policy-hint';
+ const syncArbitragePolicyHint=()=>{
+  arbitragePolicyHint.textContent=modelSelect.value==='smile_svi_raw_v1'
+   ?'Required for Raw SVI: choose Report violations to retain diagnostics or Refuse violations to block fitting and pricing on arbitrage.'
+   :'Optional for Quadratic: choose Report violations or Refuse violations to run static-arbitrage checks on each fit.';
+ };
+ modelSelect.onchange=syncArbitragePolicyHint;
 
  const fieldRow=(caption:string,control:HTMLElement,help?:HTMLElement)=>{
   const row=el('div'),label=el('label',caption);label.htmlFor=control.id;row.append(label,control);if(help)row.append(help);return row;
@@ -152,6 +179,7 @@ export function setupVolSurfaceDefinitionEditor(o:{
   fieldRow('Volatility model',modelSelect),
   fieldRow('Solver policy',solverSelect),
   fieldRow('Transport wing rule',wingRuleSelect,wingRuleHint),
+  fieldRow('Arbitrage check policy',arbitragePolicySelect,arbitragePolicyHint),
  );
 
  const basisSelect=(id:string)=>{
@@ -343,10 +371,10 @@ export function setupVolSurfaceDefinitionEditor(o:{
   if(!library.definitions.length)return;
   const rows=volSurfaceDefinitionRows(library.definitions,statesByKey);
   renderDataGrid(listHost,'vol-surface-definitions','catalog',
-   ['Name','Code','Product','Model','Solver policy','Transport wing rule','State','Version','Active default shock'],
-   rows,[7],o.isBusy,
+   ['Name','Code','Product','Model','Solver policy','Transport wing rule','Arbitrage policy','State','Version','Active default shock'],
+   rows,[8],o.isBusy,
    {
-    keys:['name','code','product','model','solver','wingRule','state','version','shock'],
+    keys:['name','code','product','model','solver','wingRule','arbitragePolicy','state','version','shock'],
     rowKeys:library.definitions.map(d=>surfaceDefinitionKey(d.id,d.version)),
     layout:gridLayout,
     onLayout(next){gridLayout=next;},
@@ -431,6 +459,8 @@ export function setupVolSurfaceDefinitionEditor(o:{
   modelSelect.value=def.model;
   solverSelect.value=def.solverPolicy;
   wingRuleSelect.value=def.transportWingRule??'';
+  arbitragePolicySelect.value=def.arbitragePolicy??'';
+  syncArbitragePolicyHint();
 
   const unavailable=o.authoringUnavailable();
   const canAuthor=library.canEdit&&!unavailable;
@@ -469,13 +499,15 @@ export function setupVolSurfaceDefinitionEditor(o:{
   pendingSave=undefined;pendingPublish=undefined;pendingShock=undefined;
   detail.hidden=false;
   detailTitle.textContent='New volatility surface definition (draft)';
-  detailMeta.textContent='Choose an exact listed option product, volatility model, matching solver policy and optional transport wing rule. Nothing is pre-filled.';
+  detailMeta.textContent='Choose an exact listed option product, volatility model, matching solver policy, optional transport wing rule and static-arbitrage policy (required for Raw SVI). Nothing is pre-filled.';
   codeInput.value='';
   nameInput.value='';
   renderProductOptions('');
   modelSelect.value='';
   solverSelect.value='';
   wingRuleSelect.value='';
+  arbitragePolicySelect.value='';
+  syncArbitragePolicyHint();
   headHasEffectiveAt=false;
   renderDetailControls(true,false,false);
   saveBtn.hidden=false;saveBtn.textContent='Save draft';
@@ -495,13 +527,19 @@ export function setupVolSurfaceDefinitionEditor(o:{
   const prodParts=productSelect.value.split('|');
   const model=modelSelect.value,solverPolicy=solverSelect.value;
   const wingRule=wingRuleSelect.value;
+  const arbitragePolicy=arbitragePolicySelect.value;
   if(!code||!name||prodParts.length!==3||!model||!solverPolicy){
    errorNote.textContent='Complete code, name, option product, volatility model and solver policy before saving.';
    errorNote.hidden=false;return;
   }
+  if(model==='smile_svi_raw_v1'&&!arbitragePolicy){
+   errorNote.textContent='Choose an explicit static-arbitrage policy (Report violations or Refuse violations) before saving a Raw SVI definition.';
+   errorNote.hidden=false;return;
+  }
   const body={
    definition:{code,name,product:{referenceCatalogId:prodParts[0],referenceRevisionId:prodParts[1],code:prodParts[2]},model,solverPolicy,
-    ...(wingRule?{transportWingRule:wingRule as VolTransportWingRule}:{})},
+    ...(wingRule?{transportWingRule:wingRule as VolTransportWingRule}:{}),
+    ...(arbitragePolicy?{arbitragePolicy:arbitragePolicy as VolArbitragePolicy}:{})},
    id:opened?.id??null,version:opened?.version??null,generation:opened?.generation??null,expectedState:opened?.state??null,
   };
   const key=JSON.stringify(body);
@@ -807,6 +845,7 @@ export function setupVolSurfaceDefinitionEditor(o:{
   modelSelect.disabled=busy||!formEditable;
   solverSelect.disabled=busy||!formEditable;
   wingRuleSelect.disabled=busy||!formEditable;
+  arbitragePolicySelect.disabled=busy||!formEditable;
   publishBasis.disabled=busy;
   publishStability.disabled(busy);
   publishShock.disabled=busy;
@@ -854,6 +893,8 @@ export function setupVolSurfaceDefinitionEditor(o:{
   pendingSave=undefined;pendingPublish=undefined;pendingShock=undefined;pendingBinding=undefined;
   headHasEffectiveAt=false;bindingHeadHasEffectiveAt=false;renderDetailControls(false,true,true);
   wingRuleSelect.value='';
+  arbitragePolicySelect.value='';
+  syncArbitragePolicyHint();
   publishBasis.value='';publishShock.value='';publishStability.set();syncShockBasisCopy('',publishShock,publishHelp,'Required on publish: ');
   shockBasis.value='';shockAmount.value='';shockStability.set();syncShockBasisCopy('',shockAmount,shockHelp,'Explicit shock: ');
   bindingEffective.value='';bindingReason.value='';bindingFromStart.checked=false;bindingEffectiveRow.hidden=false;bindingForm.hidden=true;

@@ -267,6 +267,18 @@ const string malformed="The request is incomplete or malformed.";
         => (409,p.MessageText.StartsWith("iso_",StringComparison.Ordinal)?p.MessageText:"iso_conflict",IsoTopologyStore.Refusal(p.MessageText)),
     PostgresException p when apiPath.StartsWithSegments("/api/iso") && p.SqlState is "22023" or "23514" or "23503" or "23502" or "22P02" or "22P05" or "22003" or "22007" or "22008" or "55000"
         => (422,p.MessageText.StartsWith("iso_",StringComparison.Ordinal)?p.MessageText:"iso_input",IsoTopologyStore.Refusal(p.MessageText)),
+    Exception when context.Items.ContainsKey("curve_grid_write_attempted") && e is (NpgsqlException and not PostgresException) or OperationCanceledException
+        => (503,"curve_grid_outcome_unknown","The curve-grid operation outcome is unknown. Retry the unchanged original request or reload the workspace to reconcile."),
+    MarketDataException m when m.Code.StartsWith("curve_grid_",StringComparison.Ordinal)
+        => (m.Code=="curve_grid_denied"?403:m.Code is "curve_grid_missing" or "curve_grid_slab_missing"?404:m.Code.Contains("conflict",StringComparison.Ordinal)?409:422,m.Code,m.Message),
+    PostgresException p when (apiPath.StartsWithSegments("/api/market-data/curve-grids") || apiPath.StartsWithSegments("/api/market-data/curve-grid-slabs")) && p.SqlState=="42501"
+        => (403,p.MessageText.StartsWith("curve_grid_",StringComparison.Ordinal)?p.MessageText:"curve_grid_denied",CurveGridSlabRoutes.Refusal("curve_grid_denied")),
+    PostgresException p when (apiPath.StartsWithSegments("/api/market-data/curve-grids") || apiPath.StartsWithSegments("/api/market-data/curve-grid-slabs")) && p.SqlState is "40001" or "23505"
+        => (409,p.MessageText.StartsWith("curve_grid_",StringComparison.Ordinal)?p.MessageText:"curve_grid_conflict",CurveGridSlabRoutes.Refusal(p.MessageText)),
+    PostgresException p when (apiPath.StartsWithSegments("/api/market-data/curve-grids") || apiPath.StartsWithSegments("/api/market-data/curve-grid-slabs")) && p.SqlState=="23503" && p.MessageText=="curve_grid_missing"
+        => (404,"curve_grid_missing",CurveGridSlabRoutes.Refusal("curve_grid_missing")),
+    PostgresException p when (apiPath.StartsWithSegments("/api/market-data/curve-grids") || apiPath.StartsWithSegments("/api/market-data/curve-grid-slabs")) && p.SqlState is "P0001" or "22023" or "23514" or "23503" or "23502" or "22P02" or "22P05" or "22003" or "22007" or "22008" or "55000"
+        => (422,p.MessageText.StartsWith("curve_grid_",StringComparison.Ordinal)?p.MessageText:"curve_grid_input",CurveGridSlabRoutes.Refusal(p.MessageText)),
     Exception when context.Items.ContainsKey("fx_write_attempted") && e is (NpgsqlException and not PostgresException) or OperationCanceledException
         => (503,"fx_outcome_unknown","The FX operation outcome is unknown. Retry the unchanged original request identity or reload the workspace to reconcile."),
     PostgresException p when apiPath.StartsWithSegments("/api/fx") && p.SqlState=="42501"
@@ -654,6 +666,8 @@ app.Use((context,next)=>
         size.MaxRequestBodySize=CrudeParcelCostSources.MaximumRequestBytes;
     if(size is {IsReadOnly:false}&&PortfolioRiskBatch.UsesBatchBodyLimit(path))
         size.MaxRequestBodySize=PortfolioRiskBatch.MaximumRequestBytes;
+    if(size is {IsReadOnly:false}&&CurveGridSlabRoutes.TryGetLargeBodyLimit(context.Request.Method,path,out var curveGridLimit))
+        size.MaxRequestBodySize=curveGridLimit;
     if(size is {IsReadOnly:false}&&(
         path.Equals("/api/exchange-intake/import/settlements",StringComparison.Ordinal)||
         path.Equals("/api/exchange-intake/import/clearing-statements",StringComparison.Ordinal)||
@@ -1038,7 +1052,7 @@ CustomCurveOperation CurrentMarketOperation(string code,string message)=>(c,perm
     {
         // Accepted commands resolve under current authority before looking up an
         // ephemeral page snapshot; a retry never requires a new pricing context.
-        if(permission is "WriteMarketDefinitions" or "SealMarketDefinitions" or "ImportObservations" or "BookTrade" or "AmendTrade" && Pin(session).Context is not null)
+        if(permission is "WriteMarketDefinitions" or "SealMarketDefinitions" or "ImportObservations" or "PublishMarketData" or "BookTrade" or "AmendTrade" && Pin(session).Context is not null)
             throw new MarketDataException(code,message);
         if(replay is not null&&await replay(connection,ct) is {} accepted)return accepted;
         var pin=Pin(session,snapshotId);
@@ -2133,6 +2147,7 @@ MarginTradingOperation marginTradingOp=(c,readReq,run,requireScenario)=>TradingR
     scenario:requireScenario);
 api.MapExchangeIntake(database,futuresStore,CurrentMarketOperation("exchange_intake_historical","Return to working data to import exchange data, save mappings, promote observations, or book or amend STP executions."),sessionFuturesOp,hosted is null && database.Manifest.Mode=="local-synthetic-preview");
 api.MapIsoTopology(database,CurrentMarketOperation("iso_historical","Return to working data to record ISO market topology, pricing nodes, remaps, multi-component LMPs, or auction clearing marks."));
+api.MapCurveGridSlabs(database,CurrentMarketOperation("curve_grid_historical","Return to working data to define curve grids or publish curve-grid slabs."));
 api.MapMarginAnalytics(database,futuresStore,marginTradingOp);
 api.MapPost("/physical/power-trades/get",(HttpContext c,StructuredPowerTradeReadRequest body)=>
 {

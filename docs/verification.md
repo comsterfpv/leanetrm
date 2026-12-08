@@ -109,6 +109,193 @@ stock PostgreSQL 19.0 (`/usr/lib/postgresql/19/bin`) and .NET SDK `10.0.402`:
 - **Remaining gates:** Updated full 20-group Linux CI on the PR, PR review/merge
   and deployment qualification remain separate gates.
 
+## P48A/P48B end-to-end API, PostgreSQL migration `0524`, `SealedCurveModelCache` and `CurveGridSlabRoutes` (`perf/p48ab-receipts-cache-api`, PR branch)
+
+Verified on 7 December 2026 on PR branch `perf/p48ab-receipts-cache-api`
+(merged with `origin/master` `efc2bd9` after PR #531, PR #532, PR #534, PR #535,
+PR #536, and PR #539; pending review and merge; not deployed or qualified for
+production; architecture proposal
+[P48](decisions.md#proposed-architecture-p-records) /
+[ftr-scale-architecture-design.md](ftr-scale-architecture-design.md)), in a
+Linux x86-64 virtual machine with 2 vCPUs, stock PostgreSQL `19.0`
+(`--with-lz4`, `en_US.UTF-8` locale on storage/receipt upgrade clusters),
+Python `3.12`, and .NET 10 (host SDK `10.0.115` used via an external scratch
+`global.json`; repository `global.json` remains untouched at `10.0.402`). All
+checks below ran after merging `8f89bde`, renumbering to migration `0524`,
+applying locale-independent `COLLATE "C"` ACL ordering, and resolving every
+finding from independent adversarial code and security review against isolated
+disposable PostgreSQL 19 clusters with synthetic data.
+
+| Check | Result |
+| --- | --- |
+| Release builds (`OpenEtrm.Api`, `OpenEtrm.Api.Checks`, `OpenEtrm.MarketData.Checks` including transitive `OpenEtrm.Shared`, `OpenEtrm.Security`, `OpenEtrm.MarketData`, `OpenEtrm.Rates`, `OpenEtrm.Automation`) | Passed, 0 warnings, 0 errors |
+| `OpenEtrm.Api.Checks --p48ab-api` | **9/9** checks passed: `SealedCurveModelCache` positive-capacity & O(1) LRU eviction, strict refusal/bypass on draft/empty/non-sealed/invalid-key revisions, catalog/revision/generation and mandatory reference-catalog/reference-revision isolation, 8-thread concurrent `GetOrAdd` canonical identity & bounded capacity, `PreviewData` sealed `CurveModel` reuse and generation-bump invalidation, `Binary64ReceiptPayload` exact 6-key wire schema & `(0, 16]` threshold validation, `UnderStatedPricingPolicy` / `RiskPricingPolicies.StatedId` exclusion of `deterministic_binary64_v1` reports while preserving exact-rational & pre-0524 summaries, `PortfolioRiskPreview.PrepareParts` refusal of binary64 multipart batches, and `CurveGridSlabRoutes` `POST`-only 6 MiB / 12 MiB limits, pre-allocation Base64 bounds, SHA-256 digest, bounded point-slice (`null` vs `"0"`), partial/oversized-slice, explicit role, and plain-domain-language error checks |
+| `OpenEtrm.Api.Checks` regression suites (default suite, `--preview-data`, `--p48b-slab-store`) | Passed: default API checks (including 10/10 preview adapter checks), **46/46** `--preview-data` checks, and `--p48b-slab-store` typed binary wire parity & null guards |
+| `OpenEtrm.MarketData.Checks` (`--p48a-numerics`, `--p48b-slab-codec`) | Passed: `ExactDecimalInt128Checks` + `DeterministicBinary64Checks` (covering compile-only `RiskEngine.ValidateBinary64` with zero scenario graph evaluation on supported swaps and American-option refusal, exact `BigInteger` weight ratios, and both transient and `RetainedSideSchedules`-attached dated `FinancialSwapInstrument`s against `CalculateExact` with bit-identical multi-thread parity) and `CurveGridSlabCodecChecks` (`480k-pt` encode `18.25 ms`, decode+SHA-256 `18.46 ms`, zero-point-array `InspectSummary` `112 B` allocated with tamper refusal) |
+| Native PostgreSQL 19 (`en_US.UTF-8`) + live HTTP API + `RiskWorker` + live `SealedCurveModelCache` suite (`python3 tools/check_binary64_receipts_and_slabs.py --pg-bin /usr/lib/postgresql/19/bin --dotnet /usr/lib/dotnet/dotnet --no-build`) | **14/14** checks passed (exit 0): migration `0524` locale-independent (`COLLATE "C"`) D541 predecessor drift, caller `search_path`, and missing-helper refusals on all 5 guarded helpers (`risk.guard_inputs`, `risk.submit`, `risk.finish_inline_report`, `risk.summary_inline_report`, `risk.read`); clean populated `0523 -> 0524` upgrade preserving pre-existing completed & queued exact-rational `risk.jobs` rows with `numerical_policy='exact_rational_portfolio_repricing_v1'` and `NULL` `binary64_receipt`; table CHECK constraints, `risk.guard_inputs()` immutability/write-once enforcement, SQL `risk.submit`/`risk.finish` guards (`holdings`/`volatilityDynamics` refusal, `cancellationWarningDigitsThreshold > 16` rejection, and omission of `numericalPolicy` on non-portfolio `vol_surface_fit_v1` summaries); `/api/portfolio/risk/catalog` exact default + `deterministic_binary64_v1` opt-in advertisement; synchronous `POST /api/portfolio/risk` exact-oracle parity, valid 6-key `binary64Receipt` and cancellation diagnostics on booked `RetainedSchedule` swaps; HTTP 422 `unsupported_numerical_policy` refusals on null/unknown policies, `holdings`/omitted detail, queued binary64+FX requests, and `FuturesContract` holdings; queued `POST /api/portfolio/risk/jobs` D238 replay + HTTP 409 `risk_job_conflict` across differing policies; live `RiskWorker --once` executing both `deterministic_binary64_v1` and `exact_rational_portfolio_repricing_v1` jobs plus real 8 MiB+ staged `risk.report_chunks` binary64 job confirming `underStatedPricingPolicy=false` / `statedPricingPolicyId=null` on inline & chunked binary64 jobs and `true` / `"base"` on exact jobs; full `CurveGridSlabRoutes` HTTP API (RBAC 403, SHA-256 422, transposed payload 422 via PostgreSQL `publish_curve_grid_slab`, D238 replay/409, 404, preliminary-after-final refusal, required `businessDate` PK disambiguating identical `slabId` across dates, paged `/headers` & bounded node-slice `/{slabId}` with explicit `null` vs `"0"`, working-mode `?knownAt=` D375 cutoff & future-revision hiding, historical-view write refusal 422 `curve_grid_historical`); and live PG19 shared `SealedCurveModelCache` cross-instance reuse and draft-revision refusal |
+| Native PostgreSQL 19 regression suites (`tools/check_curve_grid_slabs.py --no-build`, `tools/check_reference_schema.py --market --security`, `tools/check_relation_grant_order.py`) | Passed (exit 0): **34/34** P48B storage/partitioning/live-store checks (`en_US.UTF-8`), **173/173** combined-schema checks, and deterministic `0519` relation-grant & cross-role complete schema fingerprint parity across all migrations through `0524` |
+| Python unit, standalone, lint & type checks (`python3 -m unittest tests/test_public_routes.py tests/test_check_all.py tests/test_migration_identity.py`, `python3 tools/check_standalone.py`, `uv run --locked ruff check` / `ruff format --check` / `ty check`) | **83/83** unit tests passed (including `deploy/nginx.conf.template` 6 MiB `/curve-grids` and 12 MiB `/curve-grid-slabs` gateway rendering checks); `check_standalone.py` passed (`13` managed projects); `tools/check_binary64_receipts_and_slabs.py` passed `ruff check`, `ruff format --check`, and `ty check` in full with 0 diagnostics; 0 diagnostics on touched ranges in `tests/test_public_routes.py`, `tools/check_all.py`, and `tests/test_check_all.py` |
+
+Remaining limits noted explicitly: full browser suites, `run_preview.py` full
+preview sweep, Docker PG18→19 copy upgrade (`check_postgresql_upgrade.py`),
+pinned SDK `10.0.402` CI, and cross-architecture arm64 hardware checks were not
+run in this worktree verification; first-class FTR `Side` definitions,
+binomial-tree `binary64` solvers, `COPY TO STDOUT (FORMAT BINARY)` streaming,
+and remaining P48C extensions remain planned.
+## P48C Side-level CSR, qualified intra-hub cancellation skipping and Low-Rank Factor Monte Carlo (`perf/p48c-side-csr-lowrank-mc`, PR branch)
+
+Verified on 7 December 2026 on PR branch `perf/p48c-side-csr-lowrank-mc`
+(branched from `master` `01733d2` after PR #531 merged, then merged with
+`origin/master` `efc2bd9` after PR #535/#536/#539; pending review and merge;
+not deployed or qualified for production; architecture proposal
+[P48](decisions.md#proposed-architecture-p-records) /
+[ftr-scale-architecture-design.md](ftr-scale-architecture-design.md)), in a Linux
+x86-64 virtual machine with 2 logical CPUs (`Intel Xeon @ 2.30 GHz`, AVX2+FMA) and
+`.NET 10.0.15` (host SDK `10.0.115` used via an external scratch `global.json`;
+repository `global.json` remains untouched at `10.0.402`).
+
+| Check | Result |
+| --- | --- |
+| Release builds (`OpenEtrm.MarketData.Checks`, `OpenEtrm.Shared.Checks`, `OpenEtrm.Api.Checks`) | Passed, 0 warnings, 0 errors |
+| `OpenEtrm.MarketData.Checks --p48c-checks` | **14/14** passed: Side-level CSR shared-`Side` indexing & leaf `FuturesContract` dispatch; qualified intra-hub cancellation skipping bit-for-bit exact rational parity (`Books` & `Holdings`, 1T & 4T); safety invariants refusing non-zero net shift, `ScaleAdd`, asymmetric `QuantityRatio`, differing monthly allocations, differing payment dates/discounts, and nonlinear instruments; exact curve quote-bounds validation preservation on cancelled spreads; depth-1 layered base scenario (`WithShifts`) cancellation skipping exact `GraphWork` and rational parity (zero extra `baseMarket.Price` calls or `ReusedReads`); `DeterministicCounterRng` statelessness, order-independence, negative-index refusal, and 200k-draw moment/CDF checks; `LowRankFactorMonteCarlo` explicit opt-in policy, bounds, Kirk domain refusal (1T & 4T) and cancellation; $F=500 > 128$, $K=16$ linear analytical Gaussian VaR/ES & Euler component reconciliation oracle; multi-book complete-pivoted $B \times B$ PSD Cholesky exact cross-book idiosyncratic cancellation (including irrational $\sqrt{2}$ variance, 3-book offset + independent node, shared option-node linear hedge, multi-scale 3-book and 2-book residual-variance preservation, extreme $\sigma=10^{-180}, w=10^{180}$ and $\sigma=10^{180}, w=10^{-180}$ scaling, and small-scale $10^{-20}$ per-entry reconstruction); Bachelier + Kirk nonlinear FTR option independent brute-force pathwise oracle plus 4-lane/8-lane AVX2 `BachelierOptionPrice4/8` & `KirkSpreadCallPrice4/8` bit-identity and explicit invalid-parameter refusal (`right`, `stdDev`, `strike`, `discount`); strict `1T == 2T == 4T == 8T` bit-for-bit determinism across $K \in \{16, 32, 64, 100\}$; and canonical `+0.0` base option PV normalization, dual-fault 8-path lowest-lane exception precedence, and scale-safe `StdDevPnL` above $10^{154}$ |
+| `OpenEtrm.MarketData.Checks` full default suite + targeted `--p48a-numerics`, `--p48c-csr-dispatch`, `--curves-graph-opt` | Passed (**879/879** managed core checks, including `14/14` `P48cLowRankAndSideCsrChecks`, `DeterministicBinary64Checks` exact `GraphWork` parity with `NodeEpoch` pre-filtering, and `CurvesAndGraphOptimizationChecks` mid-run parallel cancellation with caller-token propagation and cached `BaseSideContexts` discount reuse) |
+| `OpenEtrm.Shared.Checks` (Release) | Passed |
+| `OpenEtrm.Api.Checks` (Release) | Passed (all preview adapter, layout, PPA, risk job and bundle checks) |
+| `python3 tools/check_standalone.py` | Passed (`13` managed projects; standalone boundary verified) |
+| `OpenEtrm.MarketData.Checks --p48c-bench` (uncontended Release, 3-sample median after Tier-1 warm-up on 2-vCPU X64 AVX2+FMA) | Linear 48k obligations (`480k` pts, $K=32$, `10k` paths, 2T, `activeOptIdioNodes=0`): median **98.71 ms** (`92.58–119.21 ms`, `8.16 MiB` alloc); Mixed 50k FTR spreads with hub/zone options (`48k` obl + `1.5k` Bachelier + `500` Kirk = `20M` option-path evals, `480k` pts, $K=32$, `10k` paths, `activeOptIdioNodes=0`): 2T median **642.01 ms** (`619.84–689.87 ms`, `9.03 MiB` alloc, `189.5 MiB` RSS; 1T median `1,178.50 ms`, `1.84×` speedup, `1T == 2T` bit-identical); Mixed 50k FTR spreads with nodal idiosyncratic options (`activeOptIdioNodes=1,000`, `10M` additional counter-RNG nodal draws): 2T median **1,283.20 ms** (`1,277.99–1,479.06 ms`, `9.67 MiB` alloc, `189.5 MiB` RSS, `1T == 2T` bit-identical); Side-CSR + Cancellation Skipping (`100` nodes × `6m`, `600` intra-hub spreads, `6` per-month hub bumps = `13` scenarios): `1,199.51 ms` (`1,800` unitCalls) → **378.66 ms** (`600` unitCalls, `1,200` skipped, **3.17×** speedup, exact rational parity); see [risk-benchmark.md](risk-benchmark.md) |
+
+Remaining limits noted explicitly: database, live HTTP API, worker, browser, arm64 cross-architecture, and pinned SDK `10.0.402` CI checks were not run on this branch; API/database job-receipt persistence for `low_rank_factor_mc_binary64_v1` and first-class FTR `Side` definitions remain planned work.
+
+## Feature evidence requirement and per-flow recording — 2026-12-07
+
+Commits `712258f` and `cb89e84`, after `ca491206` on PR #535's branch, make the
+recording a requirement for new or materially changed GUI workflows and record
+each flow a pull request changes ([the evidence contract](feature-evidence.md),
+D558). The checks below ran locally; hosted CI and the Feature video and Feature
+evidence workflows report on the pull request.
+
+Clean commit `cb89e849f86405f6d0f92274a6372876fdddbdeb` recorded the party
+revision flow (`--flow party-revision`) in a Linux cloud container, as root
+inside an unprivileged user namespace, with PostgreSQL 19.0, .NET 10.0.402, Node
+24.22.0, Chrome for Testing 158.0.8127.88 and FFmpeg/ffprobe 6.1.1. Every
+business assertion of the shared flow passed. The result is a 30.9-second
+1440×1000 H.264 video with a caption track and a manifest naming that commit
+(`dirty: false`). All four media hashes match the manifest, the whole video
+decoded without errors, and the filled entry form and the saved result, with
+revision 2, the locked identity code and both names in history, were inspected.
+
+An independent review of the first local version found five issues, fixed with
+regression tests:
+
+- A GUI change started no recording, and the check accepted a link to any run
+  of the repository. A change under `web/src/` now records every flow. The
+  check asks GitHub whether a linked run is a completed, successful Feature
+  video run of the pull request's head branch and repository that still keeps
+  an unexpired MP4; an unknown run is refused, and an unanswered lookup fails
+  with a request to rerun.
+- A pull request to a branch other than the default always failed, because its
+  diff was refused. The check now compares the tested merge with its first
+  parent for any target; CI selection keeps the default-branch guard.
+- Fenced code, unclosed comments, indented and closed headings, repeated
+  sections and list, quote, task-box and bold forms of the reason did not
+  follow GitHub's rendering. Run against both versions, the earlier check
+  handled 17 of 22 such cases wrongly; the new check handles all 22.
+- Capture and publication tests passed with a hard-coded flow. They now use a
+  synthetic flow, and CRLF with closing hashes and a multi-line comment are
+  covered.
+- The guidance described one recording script per flow, omitted the recorder's
+  fixed fixtures and limits, skipped misnamed scripts silently and checked
+  closed pull requests. AGENTS.md, the guide, the template, plan.md,
+  CONTRIBUTING.md and D558 now agree; a misnamed `record-*.mjs` fails flow
+  selection; the check runs only on open pull requests; harness files the
+  recorder calls directly re-record every flow.
+
+At `cb89e84` the complete Python discovery suite passed (394 tests, in the user
+namespace), including 48 CI impact, 18 feature video and 21 feature evidence
+tests, as did the standalone dependency boundary and the four Node capture
+checks. The new Python files pass locked Ruff lint and format in full; the
+changed definitions in `tools/ci_impact.py` and `tests/test_ci_impact.py` pass
+both within their ranges. ty reports only the existing `log_message` override in
+`tests/test_ci_impact.py`: the six caller diagnostics that the new
+`changed_paths` return type introduced are fixed in `cb89e84`. Both workflow
+files parse as YAML; actionlint was not available.
+
+One `gh api` query of this repository's Feature video runs confirmed the fields
+the check compares, including a workflow `path` without a ref suffix. The
+check's own GitHub lookup ran only against a fake opener in tests.
+
+## Feature evidence pilot — 2026-12-07
+
+Clean commit `63c0a2454193d321a0af88765ca63609d468756a` recorded the shared
+synthetic party revision flow against a disposable PostgreSQL 19.0 database,
+this checkout's API and an owned Chrome browser. The result is a 30.47-second
+1440×1000 H.264 MP4 with captions, saved-result image and source manifest
+(`dirty: false`). The complete media decoded successfully; captured form and
+retained-history frames were visually inspected. Node 24.22.0, .NET 10.0.402,
+Chrome 158 and FFmpeg/ffprobe 9.1 were used on macOS. Generated media stays out
+of Git; the supplemental workflow produces downloadable evidence on Linux.
+
+The complete existing party browser suite passed, including immutable identity,
+both retained names, oversized-input refusal, uncertain-save retries under
+changed authority, recovery after a failed read and read-only access. The
+repository verification group passed (357 discovery tests at that run, 36
+settlement specification tests and the owned browser/process checks). The later
+Node-version guard and final recorder state passed all four focused Python and
+four JavaScript checks. New Python files passed pinned Ruff lint/format and ty;
+the added verification-runner line introduced no scoped findings. Workflow YAML
+parsed successfully. API/worker builds had zero warnings and errors.
+
+Independent review found a capture-directory cleanup issue when process shutdown
+was unconfirmed. Frames now share the owned database root and its retention
+gate; the failure-injection regression passed and follow-up review was clear.
+The initial visual check also led to explicit framing of the form and retained
+history.
+
+The [first Linux artifact run](https://github.com/zerodrift/leanetrm/actions/runs/47838182639)
+also passed: 30.63 seconds, clean tested merge
+`13b109665a59c780fd451d6a1fbb116e36d5eac9`, whose parents are master `777f2cee`
+and PR head `566c2942`. The downloaded bundle's manifest identity and every
+media hash were verified. The [artifact](https://github.com/zerodrift/leanetrm/actions/runs/47838182639/artifacts/16069075452)
+is retained for 30 days. These exact revisions identify the evidence; later
+documentation updates do not imply that all current-head CI has finished.
+
+The initial Cloud submission reported no available environment and created no
+task. A subsequent bounded Cloud follow-up on draft PR #535 verified the exact
+starting head `6023ba675fb4705499005496c50eaf4ecb0c37f3`, repository write
+permission, Actions/review reads and an ordinary Git push dry run from its
+isolated checkout. There were no inline review threads. Independent adversarial
+review of the branch found no actionable defects.
+
+Four additional Python regressions exercise the actual publication entry point:
+source changes, incomplete capture/cleanup and unavailable tool provenance leave
+no completed bundle or staging directory; an existing evidence directory remains
+untouched and prevents capture. All eight focused Python checks and four capture
+checks passed, with Node pinned to 24.22.0. The recorder and its Python tests
+passed locked Ruff lint/format and ty. These changes add tests and verification
+documentation; recording behavior is unchanged.
+
+The broader local checks passed: 362 Python discovery tests, 36 independent
+settlement specification tests, the standalone dependency boundary, six owned
+process-cleanup checks, and 66 browser-harness/diagnostic checks. Four optional
+real-browser fence checks were skipped because that invocation did not configure
+the browser executable. This follow-up did not rerun the full database/party
+integration suite locally; the existing recording and hosted CI identify that
+evidence separately.
+
+The [current starting-head video run](https://github.com/zerodrift/leanetrm/actions/runs/47839462538)
+passed against clean merge `3a329afb2bfdbbad60d19c23526468801e973dc6`, whose
+parents are base `777f2cee` and PR head `6023ba67`. The downloaded
+[bundle](https://github.com/zerodrift/leanetrm/actions/runs/47839462538/artifacts/16068173723)
+contains a 30.90-second 1440×1000 H.264 video with timed captions. Its source
+digest was independently recomputed from the merge's 4,382 Git blobs; the archive
+digest and all media hashes match. Full video decode passed and the final image
+was visually inspected for both retained revisions. Current-head CI completion
+is reported on the PR separately from this recording evidence.
+
+Broader workflow coverage and human acceptance of the format remain pending.
+No production or financial qualification is claimed; see
+[the evidence contract](feature-evidence.md).
+
 ## P48D `.NET 10` SoA curve DAG & FTR compute kernel (`perf/p48d-soa-ftr-kernel`, PR branch)
 
 Verified on 6 December 2026 on PR branch `perf/p48d-soa-ftr-kernel` (over
@@ -13242,3 +13429,87 @@ clone with original-row and sequence preservation. All 34 disposable PostgreSQL
 19/LZ4 storage and typed C# hydration checks passed locally; the full default
 preview check also passed. A fresh complete rehearsal and exact-release
 qualification remain required before activation.
+
+### Raw SVI smile model and static-arbitrage policies (D559)
+
+Implemented on branch `vol-surface-svi-arbitrage` (migration
+`0525_vol_surface_svi_and_arbitrage.sql`; pending review, merge and deployment).
+All checks ran against isolated disposable stock PostgreSQL 19, .NET 10, Node
+and headless Chrome using synthetic market fixtures only.
+
+- **Managed builds (`0 Warning(s), 0 Error(s)`):** `src/OpenEtrm.Api`,
+  `src/OpenEtrm.Worker`, `tests/OpenEtrm.MarketData.Checks` and
+  `tests/OpenEtrm.Api.Checks` built cleanly (`--no-restore`).
+- **Managed domain checks (`OpenEtrm.MarketData.Checks`):**
+  - `--vol-surface-svi-arbitrage` (8/8 passed): deterministic Raw SVI
+    `LatticeDecimal` calibration against independent skewed, flat, near-linear
+    and extreme-skew (`ρ = −0.95`) oracles; strike-coverage, year-fraction and
+    parameter-domain guards; sticky-moneyness transport, 5-parameter shifts,
+    ATM (`k = 0`) resolution and fitted-range Quick-Delta projection with
+    multi-root ambiguity detection (`vol_axis_ambiguous_root`); explicit
+    `arbitragePolicy` enforcement on Raw SVI vs optional on quadratic; discrete
+    call/put monotonicity and non-uniform butterfly convexity plus European OTM
+    put-call-parity straddling monotonicity/butterfly (skipped on American CRR);
+    continuous Gatheral `g(k) ≥ 0` and Roger Lee wing bound (European only);
+    same-underlying calendar checks spanning intermediate gap expiries and
+    missing strikes while permitting seasonal drops across delivery months; and
+    `refuse`-policy clean-receipt verification (including rejecting forged
+    `status = 'clean'` with non-empty `violations`).
+  - Regression suites: `--vol-surface` (22/22 passed),
+    `--vol-surface-model-slice-vegas` (8/8 passed) and
+    `--curve-vol-term-structures` (7/7 passed).
+- **Managed API checks (`OpenEtrm.Api.Checks`):**
+  - `--vol-surface-svi-arbitrage` (3/3 passed): store policy/refusal mapping;
+    Raw SVI JSON encoding, `DecodeContent` validation (missing quadratic `c`,
+    missing SVI `rho`, inconsistent arbitrage receipt) and `ProjectContent`
+    round-trip for both clean `refuse` surfaces and `report` surfaces carrying
+    non-empty `SurfaceArbitrageViolation` entries with omitted nullable fields;
+    and 5-parameter SVI portfolio vegas without false collinearity.
+  - Regression suites: `--vol-surface-model-slice-vegas` (3/3 passed),
+    `--vol-surface-close-sweeps` (passed) and `--curve-vol-term-structures`
+    (7/7 passed).
+- **Native PostgreSQL 19 migration & SQL check
+  (`tools/check_vol_surface_svi_arbitrage.py --pg-bin /usr/lib/postgresql/19/bin`):**
+  19/19 passed — predecessor SHA-256 drift guard, clean 0525 upgrade over
+  pre-0525 definitions with `openetrm_security_owner` ownership across all 12
+  patched functions, zero synthetic backfill (`arbitragePolicy = null`) and
+  D238 save replay continuity/conflict, `vol_arbitrage_policy_required` and
+  `vol_surface_definition` refusals, `finish_vol_surface_fit` refusal of
+  violated/missing/forged receipts, exact SVI parameter and half-nominal-double
+  joint derivative bounds on `retain_vol_surfaces`, 5-parameter + parallel
+  absolute admission without false collinearity, and `vol_surface_arbitrage_refused`
+  across `read_bound_vol_surface`, `retain_vol_surfaces` and
+  `read_job_vol_surfaces` for violated, missing and forged clean-with-violations
+  receipts.
+- **Live HTTP + PostgreSQL 19 + risk worker qualification
+  (`tools/run_preview.py --no-build --vol-surface-svi-check`):** 9/9 passed —
+  definition policy refusals (`422 vol_arbitrage_policy_required` /
+  `vol_surface_definition`), untouched exchange fixture failing `refuse` fit
+  with `vol_surface_arbitrage_refused` (no revision written) and completing
+  `report` fit with `violations_reported`, recorded clean skewed SVI close
+  fitting cleanly under `refuse` with 5 SVI parameters + backend ATM vol +
+  Quick-Delta projection, `portfolio/risk/catalog` exposing all 5 SVI
+  `modelParameters` without false collinearity, interactive 5-parameter +
+  parallel vegas with `calibrationTreePrices == 0`, refusal of quadratic `c`
+  (`vol_model_param`) and out-of-range `rho` (`risk_bump`), and bit-for-bit
+  queued `--risk-worker once` replay parity.
+- **Workbench UI (`npm --prefix web run build` + unit & headless Chrome browser
+  tests):** 75/75 passed across `vol-surface-browser.test.mjs`,
+  `vol-surface-definitions.test.mjs`, `vol-term-structure.test.mjs`,
+  `vol-surface.test.mjs`, `vol-surface-sweep-browser.test.mjs`,
+  `risk-scenarios.test.mjs` and `risk-results.test.mjs`.
+- **Repository Python checks & static hygiene:** all repository tests in
+  `tests/test_*.py` (including `test_check_all.py` and
+  `test_migration_identity.py`) passed; `tools/check_deployment.py` passed;
+  pinned `uv run --locked ruff check`, `ruff format --check` and `ty check`
+  passed with zero diagnostics on all new Python files and changed scopes.
+
+Independent adversarial review identified 10 findings across numerical
+conditioning/overflow, European OTM parity monotonicity, gap-spanning calendar
+checks, forged clean-with-violations JSON receipts, joint-derivative SVI bounds,
+Quick-Delta multi-root ambiguity, `DecodeContent` validation and UI labels; all
+10 were fixed with dedicated regression checks before final verification.
+
+Not run: full `tools/check_all.py`, Docker release qualification, hosted Linux
+CI and production deployment. Increment 7, Increment 8 Slices 8B–8C and
+production activation remain future work.

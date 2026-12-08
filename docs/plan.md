@@ -1,5 +1,29 @@
 # Delivery plan and acceptance criteria
 
+Feature evidence pilot (implemented on this branch, pending merge): a reusable
+viewport recorder shares the party revision acceptance flow and packages a
+captioned 30–90 second video, saved-result image and source manifest. A separate
+CI workflow retains completed artifacts without adding a required merge gate.
+Frontend business PRs include a video or explain applicability; backend-only
+changes use ordinary test evidence. Initial macOS and Linux recordings passed;
+the Linux bundle's clean tested merge revision and media hashes were verified
+(see the dated verification record). A subsequent bounded Cloud follow-up on
+draft PR #535 verified the expected branch head, repository write access,
+Actions/review access and an ordinary push dry run in an isolated checkout.
+Independent review found no actionable defects; four additional publication
+failure regressions passed. Current-head CI status is recorded on the PR, not
+inferred from earlier runs. Human acceptance of the recording format remains.
+The initial failed Cloud launch remains historical evidence. Each new or changed
+GUI workflow can now add its own flow (`--flow`); the Feature video workflow
+records the flows a pull request's diff touches, and every flow when `web/src/`
+or the recorder changes, and keeps an unzipped MP4 of each. The Feature evidence
+check requires, when `web/src/` changes, a stated reason or a link to a
+successful recording run of the pull request's branch, which it confirms with
+GitHub (implemented on this branch, pending merge). Recording
+existing workflows that no change touches remains planned; do not build
+duplicate commodity screens or a second demo suite.
+See [feature evidence and remote follow-up](feature-evidence.md).
+
 This revision integrates the scope of consolidation PR #531 and Desk Perspectives
 PR #532, with contiguous migrations through `0523_presentation_perspectives.sql`
 on `master` plus `0524_bounded_trading_visibility_and_lifecycle_auth.sql` (D558)
@@ -375,22 +399,43 @@ explicit. Planned delivery areas include:
   `market_data.interval_series_values`, statement-level
   `guard_definition`/`guard_observation` triggers, `CurveGridSlabCodec`
   `ftr_slab_i64e6_v1`, typed binary `CurveGridSlabStore` and
-  `PreviewDatabase.ReadObservationRows`) are **merged on `master` via PR #531**;
-  deployment qualification remains separate. On branch `perf/p48d-soa-ftr-kernel`
-  (pending review and merge; not deployed or qualified), the `.NET 10` P48D SoA
-  curve DAG & FTR compute kernel (`CurveTopologyCodec` `ftr_topology_v1`,
-  `CurveDagSoa`, `MarketSlabView`, `PortfolioSoa`, `FtrSoaEngine` with black-box
-  sparse CSR ladder, qualified intra-hub zero-net-shift cancellation skipping,
-  and qualified Sparse Linear Incidence $J^T w$ adjoint accelerator with
-  `VerifyAcceleratorAgainstBlackBox`) is implemented and benchmarked on a 20,000
-  × 24 (480,000-point) grid with 50,000 FTR spreads (see
-  [risk-benchmark.md](risk-benchmark.md) and
-  [verification.md](verification.md)). Persisted P48A job-receipt storage/API
-  wiring, remaining P48C items (`ConnectedPortfolioRisk` Side-level CSR,
-  first-class persisted FTR `Instrument`/`Side` booking/UI compositions,
-  reverse-mode AAD, low-rank factor Monte Carlo), API/worker wiring to load
-  persisted slabs into `FtrSoaEngine`, distributed sharding, paged 20k+ curve UI
-  tables, and arm64 cross-arch CI remain planned.
+  `PreviewDatabase.ReadObservationRows`) are **merged on `master` via PR #531**,
+  and the `.NET 10` P48D SoA curve DAG & FTR compute kernel (`CurveTopologyCodec`
+  `ftr_topology_v1`, `CurveDagSoa`, `MarketSlabView`, `PortfolioSoa`,
+  `FtrSoaEngine` with black-box sparse CSR ladder, qualified intra-hub
+  zero-net-shift cancellation skipping, and qualified Sparse Linear Incidence
+  $J^T w$ adjoint accelerator with `VerifyAcceleratorAgainstBlackBox`) is
+  **merged on `master` via PR #536** (deployment qualification remains separate).
+  On pending PR branch `perf/p48ab-receipts-cache-api` (PR #538, not merged,
+  deployed, or qualified), end-to-end P48A/P48B API & PostgreSQL wiring is
+  implemented: migration `0524_binary64_risk_receipts_and_policy.sql` (persisted
+  `numerical_policy` and `binary64_receipt` on `risk.jobs` with D541
+  populated-upgrade preservation), explicit opt-in `deterministic_binary64_v1`
+  across `/api/portfolio/risk*` and `RiskWorker` (including booked dated
+  `RetainedSchedule` swaps), bounded LRU `SealedCurveModelCache` wired into
+  `PreviewDatabase.Read` and `RiskWorker`, and bounded paged HTTP
+  `CurveGridSlabRoutes` with matching `deploy/nginx.conf.template` body limits.
+  Remaining P48A/P48B/P48C/P48D items (first-class persisted FTR
+  `Instrument`/`Side` booking/UI compositions, binomial-tree `binary64`,
+  `ConnectedPortfolioRisk` Side-level CSR, low-rank factor Monte Carlo,
+  `COPY BINARY`, API/worker wiring to load persisted slabs into `FtrSoaEngine`,
+  reverse-mode AAD, distributed sharding, paged 20k+ curve UI tables, and arm64
+  cross-arch CI) remain planned/pending. On PR branch
+  `perf/p48c-side-csr-lowrank-mc` (PR #537, pending review and
+  merge; not deployed or qualified), P48C Side-level CSR
+  (`curveNode -> Side -> unitScope -> bookNetHoldings`), qualified intra-hub
+  cancellation skipping (`NodeEpoch` pre-filter, cached `BaseSideContexts` discounts
+  and base price ratios, exact quote-bounds preservation), `DeterministicCounterRng`
+  (`philox4x32_10_polar_ieee754_v1`), and opt-in `LowRankFactorMonteCarlo`
+  (`low_rank_factor_mc_binary64_v1`, $K \in [1, 100]$, $F \le 4\text{M}$, complete-pivoted
+  $B \times B$ multi-book PSD idiosyncratic Cholesky, 8-path SIMD FMA + bit-identical
+  AVX2 `BachelierOptionPrice8`/`KirkSpreadCallPrice8`, worker-local scratch reuse,
+  scale-safe `StdDev`, and SoA canonical reduction) are implemented. Persisted
+  P48A/P48C job-receipt storage/API wiring, first-class persisted FTR
+  `Instrument`/`Side` booking/UI compositions, API/worker wiring to load
+  persisted slabs into `FtrSoaEngine`, reverse-mode AAD, distributed sharding,
+  paged 20k+ curve UI tables, arm64 cross-arch CI, and production qualification
+  remain planned/pending.
 
 The remaining proposed delivery boundaries do not imply implemented modules
 or committed completion dates. First contracts, markets, methods and accounting
@@ -3738,10 +3783,9 @@ curves that have none. Related increments and remaining scope:
      same-scope `absolute` vs level-parameter collinearity refusal
      (`vol_surface_shock_collinear`), and `FuturesOptionInstrument` remaining
      surface-unaware.
-   - **Increment 8, Slice 8A (implemented on the local integration under review,
+   - **Increment 8, Slice 8A (merged on `master`,
      [D537](decisions.md#d537--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a),
-     migration `0489_curve_volatility_term_structures.sql`; pending review,
-     merge and deployment):** first-class curve volatility term structures with
+     migration `0489_curve_volatility_term_structures.sql`; not yet deployed):** first-class curve volatility term structures with
      dated shock defaults (`market_data.curve_vol_shock_defaults`),
      whole-curve and exact `YYYY-MM` monthly-bucket vegas and stresses, explicit
      opt-in curve-to-surface ATM (`k = 0`) bindings
@@ -3752,9 +3796,20 @@ curves that have none. Related increments and remaining scope:
      `risk.job_curve_vol_bindings`, `risk.read_job_curve_vol_bindings`), Joint
      Risk volatility derivative axes (`Vega`, `Volga`, `Vanna`, `Cross-volga`)
      and named `surfaceVolatility` scenarios, and presentation-only Workbench UI.
-   - **Increments 6–7 & Increment 8 Slices 8B–8C (planned):**
-     - **Increment 6:** SVI with discrete and continuous butterfly checks and
-       same-underlying calendar checks.
+   - **Increment 6 (implemented on branch `vol-surface-svi-arbitrage`,
+     [D559](decisions.md#d559--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6),
+     migration `0525_vol_surface_svi_and_arbitrage.sql`; pending review, merge
+     and deployment):** Gatheral Raw SVI volatility smile model
+     (`smile_svi_raw_v1`) in pure `LatticeDecimal` with five model-declared
+     shockable parameters (`a`, `b`, `rho`, `m`, `sigma`), fitted-range
+     Quick-Delta root solving with ambiguity detection (`vol_axis_ambiguous_root`),
+     and explicit nullable `arbitrage_policy` (`report` | `refuse`, required on
+     Raw SVI with zero backfill on pre-0525 quadratic definitions) enforcing
+     discrete strike monotonicity/butterfly, European OTM parity and continuous
+     Gatheral `g(k)` / Roger Lee wing bounds (European only), and strictly
+     same-underlying calendar monotonicity across fit, persistence, bound
+     pricing reads, worker replay and Workbench UI.
+   - **Increment 7 & Increment 8 Slices 8B–8C (planned):**
      - **Increment 7:** over-the-counter off-anchor strike interpolation and
        same-underlying time interpolation.
      - **Increment 8, Slice 8B — Extrinsic commercial gas storage (deferred
@@ -4308,4 +4363,3 @@ executable PJM and ERCOT acceptance suites:
 | 5 | ISO settlement statements, charge-code reconciliation, resettlements and disputes ([iso-settlement-charges.md](iso-settlement-charges.md)) | Not started |
 | 6 | ISO capacity (RPM, ICAP, FCM, PRA, RA; ERCOT energy-only refusal) and ancillary services | Not started |
 | 7 | DA/RT physical energy schedules, internal bilateral transactions (IBTs) and real-time imbalance | Not started |
-

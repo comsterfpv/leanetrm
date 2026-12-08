@@ -193,8 +193,8 @@ public sealed class ConnectedScenario
                     if(matched.ParallelSurface&&runningParams is not null&&input.Transport is {} transport)
                     {
                         var model=Options.VolModels.Require(transport.ModelId);
-                        if(model.Parameters.Any(p=>p.CollinearWithBasis==Options.VolSurfaceShockDefault.Absolute))
-                            runningParams=new Options.SmileParameters(runningParams.A+Options.LatticeDecimal.From(matched.Size),runningParams.B,runningParams.C);
+                        if(model.Parameters.FirstOrDefault(p=>p.CollinearWithBasis==Options.VolSurfaceShockDefault.Absolute) is {} collinear)
+                            runningParams=model.ShiftParameter(runningParams,collinear.Name,Options.LatticeDecimal.From(matched.Size));
                     }
                 }
                 else if(matched.Convention==VolatilityShift.ParentMultiplicative)value*=new SignedRatio(1,1)+size;

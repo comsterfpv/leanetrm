@@ -910,7 +910,7 @@ class CheckAllTests(unittest.TestCase):
         runs = [c for c in commands if '--project' in c and c[c.index('--project') + 1] == market]
         self.assertEqual([c[c.index('--project') + 2:] for c in runs],
                          [[], ['--', '--futures-options'], ['--', '--spread-options'], ['--', '--unit-reuse'], ['--', '--exercise-rights'],
-                          ['--', '--gas-swing'], ['--', '--vol-surface'], ['--', '--curve-shock-defaults'], ['--', '--vol-surface-definitions'], ['--', '--vol-surface-valuation'], ['--', '--vol-surface-shocks'], ['--', '--vol-surface-sticky-moneyness'], ['--', '--vol-surface-model-slice-vegas'], ['--', '--curve-vol-term-structures'], ['--', '--calendar-policy'], ['--', '--payment-date-policy'],
+                          ['--', '--gas-swing'], ['--', '--vol-surface'], ['--', '--curve-shock-defaults'], ['--', '--vol-surface-definitions'], ['--', '--vol-surface-valuation'], ['--', '--vol-surface-shocks'], ['--', '--vol-surface-sticky-moneyness'], ['--', '--vol-surface-model-slice-vegas'], ['--', '--vol-surface-svi-arbitrage'], ['--', '--curve-vol-term-structures'], ['--', '--calendar-policy'], ['--', '--payment-date-policy'],
                           ['--', '--schedule-pivot'], ['--', '--fx-reporting'], ['--', '--regional'], ['--', '--hybrid-monte-carlo-risk'], ['--', '--execution-commissions'],
                           ['--', '--exchange-connectors'], ['--', '--margin-adapters'], ['--', '--p48b-slab-codec'], ['--', '--iso-topology'],
                           *[['--', flag] for flag in ('--power-flat', '--power-atc', '--power-product-averages',
@@ -1115,9 +1115,11 @@ class CheckAllTests(unittest.TestCase):
                     "--vol-surface-close-sweeps",
                     "--vol-surface-sticky-moneyness",
                     "--vol-surface-model-slice-vegas",
+                    "--vol-surface-svi-arbitrage",
                     "--curve-vol-term-structures",
                     "--programmatic-api",
                     "--p48b-slab-store",
+                    "--p48ab-api",
                     "--iso-topology",
                     "--perspectives",
                     "--close-risk",
@@ -1650,6 +1652,67 @@ class CheckAllTests(unittest.TestCase):
                 group,
             )
 
+    def test_vol_surface_svi_arbitrage_checks_run_in_gate(self) -> None:
+        for group in ("all", *ALL_GROUPS):
+            commands: list[list[str]] = []
+            run_checks(
+                Path("/pg"),
+                Path("/sdk"),
+                Path("/browser"),
+                group=group,
+                run=lambda command, **options: commands.append(command),
+            )
+            managed = [
+                command
+                for command in commands
+                if "--vol-surface-svi-arbitrage" in command
+            ]
+            self.assertEqual(
+                managed,
+                [
+                    [
+                        "/sdk",
+                        "run",
+                        "--no-restore",
+                        "--project",
+                        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+                        "--",
+                        "--vol-surface-svi-arbitrage",
+                    ],
+                    [
+                        "/sdk",
+                        "run",
+                        "--no-restore",
+                        "--project",
+                        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+                        "--",
+                        "--vol-surface-svi-arbitrage",
+                    ],
+                ]
+                if group in ("all", "managed")
+                else [],
+                group,
+            )
+            native = [
+                command
+                for command in commands
+                if "tools/check_vol_surface_svi_arbitrage.py" in command
+            ]
+            self.assertEqual(
+                native,
+                [
+                    [
+                        sys.executable,
+                        "tools/check_vol_surface_svi_arbitrage.py",
+                        "--pg-bin",
+                        "/pg",
+                    ]
+                ]
+                if group in ("all", "database")
+                else [],
+                group,
+            )
+
     def test_single_pass_permission_dispatch_check_runs_in_gate(self):
         for group in ('all', *ALL_GROUPS):
             commands = []
@@ -1882,6 +1945,57 @@ class CheckAllTests(unittest.TestCase):
                     [
                         sys.executable,
                         "tools/check_curve_grid_slabs.py",
+                        "--pg-bin",
+                        "/pg",
+                        "--dotnet",
+                        "/sdk",
+                        "--no-build",
+                    ]
+                ]
+                if group in ("all", "database")
+                else [],
+                group,
+            )
+
+    def test_p48ab_binary64_and_slabs_checks_run_in_gate(self) -> None:
+        for group in ("all", *ALL_GROUPS):
+            commands: list[list[str]] = []
+            run_checks(
+                Path("/pg"),
+                Path("/sdk"),
+                Path("/browser"),
+                group=group,
+                run=lambda command, **options: commands.append(command),
+            )
+            managed = [command for command in commands if "--p48ab-api" in command]
+            self.assertEqual(
+                managed,
+                [
+                    [
+                        "/sdk",
+                        "run",
+                        "--no-restore",
+                        "--project",
+                        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+                        "--",
+                        "--p48ab-api",
+                    ]
+                ]
+                if group in ("all", "managed")
+                else [],
+                group,
+            )
+            native = [
+                command
+                for command in commands
+                if "tools/check_binary64_receipts_and_slabs.py" in command
+            ]
+            self.assertEqual(
+                native,
+                [
+                    [
+                        sys.executable,
+                        "tools/check_binary64_receipts_and_slabs.py",
                         "--pg-bin",
                         "/pg",
                         "--dotnet",

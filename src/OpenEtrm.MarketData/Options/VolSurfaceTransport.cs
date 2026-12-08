@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using OpenEtrm.MarketData.Risk;
 using OpenEtrm.MarketData.Trading;
 using OpenEtrm.Shared.Numerics;
@@ -32,7 +33,7 @@ public enum SurfaceCoordinateKind
 }
 
 /// <summary>
-/// Scenario-owned smooth smile-transport and slice metadata attached to a surface-backed volatility input (D512 Increment 3 / D522; Increment 5 / D528; Increment 8A / D537).
+/// Scenario-owned smooth smile-transport and slice metadata attached to a surface-backed volatility input (D512 Increment 3 / D522; Increment 5 / D528; Increment 6 SVI; Increment 8A / D537).
 /// Kept invisible to instruments (Principle 1): pricers read only PricingInputs.Volatility while ConnectedScenario performs transport and model-parameter shifts.
 /// </summary>
 public sealed record SurfaceSliceTransport(
@@ -48,10 +49,12 @@ public sealed record SurfaceSliceTransport(
 {
     public SurfaceSliceKey? Slice { get; init; }
     public SurfaceCoordinateKind CoordinateKind { get; init; } = SurfaceCoordinateKind.ListedAnchor;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public LatticeDecimal? YearFraction { get; init; }
 }
 
 /// <summary>
-/// Smooth sticky-moneyness smile transport, model-parameter shift evaluation, and fixed-strike / fixed-moneyness P&amp;L volatility movement helpers (D512 Increment 3 / D522; Increment 5 / D528; Increment 8A / D537).
+/// Smooth sticky-moneyness smile transport, model-parameter shift evaluation, and fixed-strike / fixed-moneyness P&amp;L volatility movement helpers (D512 Increment 3 / D522; Increment 5 / D528; Increment 6 SVI; Increment 8A / D537).
 /// </summary>
 public static class VolSurfaceTransport
 {
@@ -72,6 +75,12 @@ public static class VolSurfaceTransport
         if (transport.ExpiryStatus != "fitted" || transport.Parameters is null)
             throw new MarketDataException("vol_model_param_unfitted",
                 $"The targeted volatility surface expiry is not fitted ('{transport.ExpiryStatus}'); model-parameter shifts refuse gap expiries without fallback.");
+        if (!model.HasValidParameters(transport.Parameters))
+            throw new MarketDataException("vol_surface_stale",
+                $"The stored smile parameters do not match volatility model '{model.Id}'.");
+        if (model.RequiresYearFraction && (transport.YearFraction is not { } yf || yf.CompareTo(Zero) <= 0))
+            throw new MarketDataException("vol_surface_stale",
+                $"Volatility model '{model.Id}' requires a positive stored expiry year fraction for model-parameter shifts.");
         if (transport.CoordinateKind == SurfaceCoordinateKind.ListedAnchor &&
             (transport.BaseFutures.CompareTo(Zero) <= 0 || transport.Strike.CompareTo(default) <= 0))
             throw new MarketDataException("scenario_volatility",
@@ -108,8 +117,8 @@ public static class VolSurfaceTransport
             k = (LatticeDecimal.From(valid.Strike) / referenceFutures).Ln();
         }
         nextParameters = model.ShiftParameter(current, parameter, LatticeDecimal.From(size));
-        var hatCurr = model.Evaluate(current, k);
-        var hatNext = model.Evaluate(nextParameters, k);
+        var hatCurr = model.Evaluate(current, k, valid.YearFraction);
+        var hatNext = model.Evaluate(nextParameters, k, valid.YearFraction);
         if (hatCurr.CompareTo(Zero) <= 0 || hatNext.CompareTo(Zero) <= 0)
             throw new MarketDataException("scenario_volatility",
                 "Model-parameter volatility shift produced a non-positive smile volatility.");
@@ -152,7 +161,13 @@ public static class VolSurfaceTransport
             throw new MarketDataException("scenario_volatility",
                 "Sticky-moneyness smile transport requires positive base futures and option strike prices.");
         }
-        _ = VolModels.Require(transport.ModelId);
+        var model = VolModels.Require(transport.ModelId);
+        if (!model.HasValidParameters(transport.Parameters))
+            throw new MarketDataException("vol_surface_stale",
+                $"The stored smile parameters do not match volatility model '{model.Id}'.");
+        if (model.RequiresYearFraction && (transport.YearFraction is not { } yf || yf.CompareTo(Zero) <= 0))
+            throw new MarketDataException("vol_surface_stale",
+                $"Volatility model '{model.Id}' requires a positive stored expiry year fraction for sticky-moneyness transport.");
         return transport;
     }
 
@@ -181,8 +196,8 @@ public static class VolSurfaceTransport
             throw new MarketDataException("vol_dynamics_wing_refused",
                 "The shocked log-moneyness moved outside the expiry's fitted strike range under the definition's refuse transport wing rule.");
 
-        var hatBase = model.Evaluate(valid.Parameters!, kBase);
-        var hatShocked = model.Evaluate(valid.Parameters!, kShocked);
+        var hatBase = model.Evaluate(valid.Parameters!, kBase, valid.YearFraction);
+        var hatShocked = model.Evaluate(valid.Parameters!, kShocked, valid.YearFraction);
         if (hatBase.CompareTo(Zero) <= 0 || hatShocked.CompareTo(Zero) <= 0)
             throw new MarketDataException("vol_dynamics_nonpositive",
                 "Smooth model continuation evaluated to a non-positive volatility at the transported moneyness.");

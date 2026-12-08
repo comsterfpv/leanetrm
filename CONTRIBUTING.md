@@ -110,6 +110,15 @@ and [delivery plan](docs/plan.md). Start new behavior and bug fixes with a
 meaningful failing behavior check, and run the relevant
 [verification checks](docs/verification.md).
 
+For new or materially changed frontend business workflows, link a short
+synthetic recording under the PR's Feature evidence heading, or start a line
+there with `Not applicable:` and the reason; the Feature evidence check enforces
+this for changes under `web/src/` and confirms a linked run with GitHub. Reuse
+the acceptance flow and combine related actions in one recording. The
+[feature evidence guide](docs/feature-evidence.md) describes how to add and
+record a flow, artifact provenance, what the check accepts and a bounded remote
+PR follow-up handoff.
+
 For a small, concrete operating contribution, start with the
 [Scheduling workflow roadmap](docs/scheduling-roadmap.md). It distinguishes
 working features from TBD areas, including crude parcels, pipeline movements
