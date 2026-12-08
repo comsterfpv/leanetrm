@@ -30,7 +30,8 @@ The dashboard workspace flow (`dashboard-widgets`) reuses
 market, trade, delivery, selected power and status widgets, moves/resizes a card,
 creates a dock split, resizes its divider and reloads the saved arrangement. The
 recording shows the standard fixture's empty trade scope explicitly; the native
-dashboard check also covers seeded trade-row inspection and narrow layouts.
+dashboard check also covers seeded trade-row inspection and narrow layouts. Both
+select the fixture's example market date before opening dashboard widgets.
 
 ## Record a flow
 
