@@ -132,13 +132,15 @@ public static class VolSurfaceDynamics
         dynamics == StickyMoneynessModel ? FixedMoneynessVega : FixedStrikeVega;
 }
 
-/// <summary>Draft terms of a versioned volatility surface definition (D512, Increment 1; optional wing rule in Increment 3).</summary>
+/// <summary>Draft terms of a versioned volatility surface definition (D512, Increment 1; wing rule Increment 3; arbitrage policy Increment 6).</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record VolSurfaceDefinitionDraft(string? Code, string? Name, string? ProductCode, string? ModelId, string? SolverPolicy,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TransportWingRule = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TransportWingRule = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ArbitragePolicy = null);
 
 /// <summary>Exact published surface definition reference retained on a fitted surface revision.</summary>
-public sealed record SurfaceDefinitionRef(Guid Id, int Version, string Code, string Name, string? TransportWingRule = null);
+public sealed record SurfaceDefinitionRef(Guid Id, int Version, string Code, string Name, string? TransportWingRule = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ArbitragePolicy = null);
 
 /// <summary>Exact dated shock-default revision retained on a fitted surface revision.</summary>
 public sealed record SurfaceShockDefaultRef(Guid RevisionId, int Revision, string Basis, ExactDecimal Amount);
@@ -160,6 +162,10 @@ public sealed record BoundVolSurface(
     /// <summary>Optional explicit model-transport wing rule from the published surface definition (D512 Increment 3). Null on pre-0473 definitions.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? TransportWingRule { get; init; }
+
+    /// <summary>Optional explicit static-arbitrage check policy from the published surface definition (D512 Increment 6). Null on pre-0525 quadratic definitions.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ArbitragePolicy { get; init; }
 }
 
 public static partial class VolSurfaceDefinitions
@@ -199,7 +205,8 @@ public static partial class VolSurfaceDefinitions
         if (draft.SolverPolicy != expectedSolver)
             throw Invalid($"Select solver policy '{expectedSolver}' for exercise style '{exerciseStyle}'.");
         var wingRule = VolTransportWingRules.ValidateOptional(draft.TransportWingRule);
-        return new(code, name, product, model.Id, expectedSolver, wingRule);
+        var arbitragePolicy = VolArbitragePolicies.ValidateForModel(model.Id, draft.ArbitragePolicy);
+        return new(code, name, product, model.Id, expectedSolver, wingRule, arbitragePolicy);
     }
 
     private static MarketDataException Invalid(string message) => new("vol_surface_definition", message);

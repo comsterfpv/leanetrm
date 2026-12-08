@@ -27,7 +27,8 @@ test('three selected positions produce exactly their ids and no table evidence',
         focus:{tradeIds:selected.map(key=>key.split(':')[0]),pivotCell:null}});
     })()`);
     const ids=await evaluate('ids.slice(0,3)'),report=await evaluate('report');
-    assert.deepEqual(report.focus,{tradeIds:ids,pivotCell:null});
+    assert.deepEqual(report.panels[0].focus,{tradeIds:ids,pivotCell:null});
+    assert.equal(report.focusedPanelId,'main');
     assert.doesNotMatch(JSON.stringify(report),/987654|Synthetic cell|binding/);
     assert.equal(await evaluate("document.querySelectorAll('.tabulator-row[aria-selected=true]').length"),3);
     await evaluate(`(()=>{

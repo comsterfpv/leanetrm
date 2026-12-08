@@ -441,9 +441,9 @@ as well as volatility stress layers. Under
 `sticky_moneyness_model_v1`), advancing `runningParams.A` across parallel
 `ParentAdditive` layers, and exposing `ShiftedVolatilitySlices` so
 `BookValuation.PV` skips unaffected slices while keeping `Scenario.Id` hashes
-byte-identical for omitted slices/parameters. On the local integration under review
-([D537](decisions.md#d537--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a),
-Increment 8 Slice 8A of D512; pending review and merge), `ConnectedScenario`
+byte-identical for omitted slices/parameters. Under
+[D537](decisions.md#d537--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a)
+(merged on `master`, Increment 8 Slice 8A of D512; not yet deployed), `ConnectedScenario`
 and `PreparedValuationEnvironment` additionally support exact `YYYY-MM`
 `BucketMonth` targeting (`ShiftedVolatilityBuckets`) for curve volatility term
 structures (`CurveVolatilityTermStructures.TargetId`), `SurfaceCoordinateKind.AtmForward`
@@ -451,8 +451,14 @@ evaluation at exact `k = 0` (`SmileSlide == 0` under `sticky_moneyness_model_v1`
 while enforcing `transport_wing_rule = refuse` outside `[k_min, k_max]`), and
 per-source `volatilityDynamics` scoping so mixed portfolios combining
 sticky-moneyness listed options and direct curve-vol structured instruments
-evaluate cleanly in one scenario graph. SVI / arbitrage checks (Increment 6),
-OTC off-anchor strike/time interpolation (Increment 7), and extrinsic gas
+evaluate cleanly in one scenario graph. On branch `vol-surface-svi-arbitrage`
+([D559](decisions.md#d559--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6),
+Increment 6 of D512; pending review, merge and deployment), `IVolModel`
+additionally supports Gatheral Raw SVI (`smile_svi_raw_v1`) with five shockable
+parameters (`a`, `b`, `rho`, `m`, `sigma`), sticky-moneyness and ATM (`k = 0`)
+evaluation in exact `LatticeDecimal`, and explicit static-arbitrage policy
+enforcement (`report` | `refuse`) across fit, bound reads and worker replay.
+OTC off-anchor strike/time interpolation (Increment 7) and extrinsic gas
 storage / thermal tolling `Side` pricers (Increment 8 Slices 8B–8C) remain
 planned increments in D512
 ([design](superpowers/specs/2026-12-01-vol-surface-market-objects-design.md)).

@@ -23,6 +23,8 @@ public sealed record RiskWorkerConfiguration(string ConnectionFile,int LeaseSeco
 // durable queue; their only coordination is PostgreSQL's lease/publication fence.
 public static class RiskWorker
 {
+    private static readonly SealedCurveModelCache WorkerCurveModels = new();
+
     public static async Task<int> Run(string[] args)
     {
         if(args is not ["once"] and not ["serve"])throw new ArgumentException("Choose once or serve for the risk worker.");
@@ -242,7 +244,7 @@ public static class RiskWorker
             {
                 await using var rejected=source.CreateCommand("SELECT risk.finish($1,$2,NULL,$3)");
                 rejected.Parameters.AddWithValue(id);rejected.Parameters.AddWithValue(lease);
-                rejected.Parameters.AddWithValue(fits||p.MessageText=="risk_report_manifest"?p.MessageText:"risk_result_limit");
+                rejected.Parameters.AddWithValue(fits||p.MessageText is "risk_report_manifest" or "risk_job_input"?p.MessageText:"risk_result_limit");
                 var state=await rejected.ExecuteScalarAsync(CancellationToken.None);
                 if(Equals(state,"cancellation_requested"))await AcknowledgeStopped(source,id,lease);
                 else Console.WriteLine($"RISK_JOB {id} {state}");
@@ -305,7 +307,9 @@ public static class RiskWorker
         if(encoded.Inline is {} inline)return inline;
         // Only fields used by retained-job status/policy summaries live beside
         // the manifest. The complete financial report is in the verified chunks.
-        var summary=new JsonObject{["inputs"]=new JsonObject{["pricingPolicy"]=report["inputs"]?["pricingPolicy"]?.DeepClone()}};
+        var summary=new JsonObject{["inputs"]=new JsonObject{["pricingPolicy"]=report["inputs"]?["pricingPolicy"]?.DeepClone()},
+            ["numericalPolicy"]=report["numericalPolicy"]?.DeepClone()};
+        if(report["binary64Receipt"] is {} binary64Receipt)summary["binary64Receipt"]=binary64Receipt.DeepClone();
         foreach(var kind in new[]{"parametric","historical","monteCarlo"})
             if(report[kind] is {} study)
                 summary[kind]=new JsonObject{["result"]=new JsonObject{["available"]=study["result"]?["available"]?.DeepClone()},
@@ -354,7 +358,7 @@ public static class RiskWorker
                 p.Value.CurveContracts.ToDictionary(c=>c.Key,c=>c.Value.ToArray()),p.Value.FrozenObservationIds.ToArray())])).ToArray(),
             FuturesConvention:sourceConventions[0]);
         var context=(await new KnowledgeResolver(catalog).Read(connection,requestContext.ContextId!.Value,ct)).Context;
-        await using var database=new PreviewDatabase(manifest,source);
+        await using var database=new PreviewDatabase(manifest,source,WorkerCurveModels);
         using var admissions=database.OwnReadTransaction(connection,transaction);
         var data=await RetainedFrames.ReadBoundJobInputs(database,connection,frame,revision,ReferenceReadScope.TradeValuation,ct);
         var markets=ImmutableArray.CreateBuilder<(PreviewData Data,InputFrame Frame)>();

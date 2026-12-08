@@ -232,8 +232,9 @@ public static class RiskJobs
         if(receipt["result"] is JsonObject result)
         {
             var summary=result["reportStorage"] is null?result:result["summary"]!;
-            receipt["underStatedPricingPolicy"]=PortfolioRiskPreview.UnderStatedPricingPolicy(summary);
-            receipt["statedPricingPolicyId"]=RiskPricingPolicies.StatedId(summary);
+            var isBinary64Job=PortfolioRiskPreview.IsBinary64(receipt["numericalPolicy"]?.GetValue<string>());
+            receipt["underStatedPricingPolicy"]=!isBinary64Job&&PortfolioRiskPreview.UnderStatedPricingPolicy(summary);
+            receipt["statedPricingPolicyId"]=isBinary64Job?null:RiskPricingPolicies.StatedId(summary);
             if(result["reportStorage"] is {} artifact)
             {
                 receipt["resultArtifact"]=artifact.DeepClone();receipt["result"]=null;
@@ -311,6 +312,7 @@ public static class RiskJobs
             string c when VolSurfaceBindingStore.RefusalCode(c)=>VolSurfaceBindingStore.Refusal(c),
             string c when CurveVolSurfaceBindingStore.RefusalCode(c)=>CurveVolSurfaceBindingStore.Refusal(c),
             string c when c.StartsWith("curve_vol_shock_default",StringComparison.Ordinal)||c=="curve_vol_shock_owner"=>CurveVolShockDefaultStore.Refusal(c),
+            "unsupported_numerical_policy"=>"The selected numerical policy does not support this risk mode or one or more instruments in the portfolio. Use exact rational portfolio repricing instead.",
             string c when FxWorkspaceStore.RefusalCode(c)=>FxWorkspaceStore.Refusal(c),
             string c when FxTradeStore.RefusalCode(c)=>FxTradeStore.Refusal(c),
             _=>"The risk job could not complete under its retained inputs and current authority."

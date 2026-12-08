@@ -267,15 +267,29 @@ const string malformed="The request is incomplete or malformed.";
     Exception when context.Items.ContainsKey("iso_write_attempted") && e is (NpgsqlException and not PostgresException) or OperationCanceledException
         => (503,"iso_outcome_unknown","The ISO market data operation outcome is unknown. Retry the unchanged original request ID or reload the workspace to reconcile."),
     MarketDataException m when m.Code.StartsWith("iso_",StringComparison.Ordinal)
-        => (m.Code=="iso_denied"?403:m.Code is "iso_source_missing" or "iso_auction_missing" or "iso_market_missing" or "iso_node_missing"?404:m.Code.Contains("conflict",StringComparison.Ordinal)?409:422,m.Code,m.Message),
+        => (m.Code is "iso_denied" or "iso_ftr_denied"?403:m.Code.EndsWith("_missing",StringComparison.Ordinal)?404:m.Code.Contains("conflict",StringComparison.Ordinal)||m.Code=="iso_ftr_award_already_booked"?409:422,m.Code,m.Message),
+    PostgresException p when p.MessageText.StartsWith("iso_ftr_",StringComparison.Ordinal)
+        => (p.SqlState=="42501"||p.MessageText is "iso_ftr_denied" or "iso_ftr_unavailable"?403:p.SqlState=="P0002"||p.MessageText.EndsWith("_missing",StringComparison.Ordinal)?404:p.SqlState is "40001" or "23505"||p.MessageText.Contains("conflict",StringComparison.Ordinal)||p.MessageText=="iso_ftr_award_already_booked"?409:422,p.MessageText,IsoFtrStore.Refusal(p.MessageText)),
     PostgresException p when apiPath.StartsWithSegments("/api/iso") && p.SqlState=="42501"
         => (403,p.MessageText.StartsWith("iso_",StringComparison.Ordinal)?p.MessageText:"iso_denied",IsoTopologyStore.Refusal("iso_denied")),
     PostgresException p when apiPath.StartsWithSegments("/api/iso") && p.SqlState=="P0002"
         => (404,p.MessageText.StartsWith("iso_",StringComparison.Ordinal)?p.MessageText:"iso_missing",IsoTopologyStore.Refusal(p.MessageText)),
     PostgresException p when apiPath.StartsWithSegments("/api/iso") && p.SqlState is "40001" or "23505"
         => (409,p.MessageText.StartsWith("iso_",StringComparison.Ordinal)?p.MessageText:"iso_conflict",IsoTopologyStore.Refusal(p.MessageText)),
-    PostgresException p when apiPath.StartsWithSegments("/api/iso") && p.SqlState is "22023" or "23514" or "23503" or "23502" or "22P02" or "22P05" or "22003" or "22007" or "22008" or "55000"
-        => (422,p.MessageText.StartsWith("iso_",StringComparison.Ordinal)?p.MessageText:"iso_input",IsoTopologyStore.Refusal(p.MessageText)),
+    PostgresException p when apiPath.StartsWithSegments("/api/iso") && p.SqlState is "P0001" or "22023" or "23514" or "23503" or "23502" or "22P02" or "22P05" or "22003" or "22007" or "22008" or "55000"
+        => (422,p.MessageText.StartsWith("iso_",StringComparison.Ordinal)?p.MessageText:"iso_input",p.MessageText.StartsWith("iso_ftr_",StringComparison.Ordinal)?IsoFtrStore.Refusal(p.MessageText):IsoTopologyStore.Refusal(p.MessageText)),
+    Exception when context.Items.ContainsKey("curve_grid_write_attempted") && e is (NpgsqlException and not PostgresException) or OperationCanceledException
+        => (503,"curve_grid_outcome_unknown","The curve-grid operation outcome is unknown. Retry the unchanged original request or reload the workspace to reconcile."),
+    MarketDataException m when m.Code.StartsWith("curve_grid_",StringComparison.Ordinal)
+        => (m.Code=="curve_grid_denied"?403:m.Code is "curve_grid_missing" or "curve_grid_slab_missing"?404:m.Code.Contains("conflict",StringComparison.Ordinal)?409:422,m.Code,m.Message),
+    PostgresException p when (apiPath.StartsWithSegments("/api/market-data/curve-grids") || apiPath.StartsWithSegments("/api/market-data/curve-grid-slabs")) && p.SqlState=="42501"
+        => (403,p.MessageText.StartsWith("curve_grid_",StringComparison.Ordinal)?p.MessageText:"curve_grid_denied",CurveGridSlabRoutes.Refusal("curve_grid_denied")),
+    PostgresException p when (apiPath.StartsWithSegments("/api/market-data/curve-grids") || apiPath.StartsWithSegments("/api/market-data/curve-grid-slabs")) && p.SqlState is "40001" or "23505"
+        => (409,p.MessageText.StartsWith("curve_grid_",StringComparison.Ordinal)?p.MessageText:"curve_grid_conflict",CurveGridSlabRoutes.Refusal(p.MessageText)),
+    PostgresException p when (apiPath.StartsWithSegments("/api/market-data/curve-grids") || apiPath.StartsWithSegments("/api/market-data/curve-grid-slabs")) && p.SqlState=="23503" && p.MessageText=="curve_grid_missing"
+        => (404,"curve_grid_missing",CurveGridSlabRoutes.Refusal("curve_grid_missing")),
+    PostgresException p when (apiPath.StartsWithSegments("/api/market-data/curve-grids") || apiPath.StartsWithSegments("/api/market-data/curve-grid-slabs")) && p.SqlState is "P0001" or "22023" or "23514" or "23503" or "23502" or "22P02" or "22P05" or "22003" or "22007" or "22008" or "55000"
+        => (422,p.MessageText.StartsWith("curve_grid_",StringComparison.Ordinal)?p.MessageText:"curve_grid_input",CurveGridSlabRoutes.Refusal(p.MessageText)),
     Exception when context.Items.ContainsKey("fx_write_attempted") && e is (NpgsqlException and not PostgresException) or OperationCanceledException
         => (503,"fx_outcome_unknown","The FX operation outcome is unknown. Retry the unchanged original request identity or reload the workspace to reconcile."),
     PostgresException p when apiPath.StartsWithSegments("/api/fx") && p.SqlState=="42501"
@@ -484,9 +498,9 @@ const string malformed="The request is incomplete or malformed.";
     PostgresException p when p.SqlState=="P0001" && p.MessageText=="grant_unknown" => (404,p.MessageText,AgentGrants.Refusal(p.MessageText)),
     PostgresException p when p.SqlState=="P0001" && p.MessageText=="grant_conflict" => (409,p.MessageText,AgentGrants.Refusal(p.MessageText)),
     PostgresException p when p.SqlState=="P0001" && p.MessageText=="grant_input" => (422,p.MessageText,AgentGrants.Refusal(p.MessageText)),
-    PostgresException p when p.SqlState=="P0001" && p.MessageText is "turn_input" or "question_too_long" => (422,p.MessageText,AgentTurns.Refusal(p.MessageText)),
+    PostgresException p when p.SqlState=="P0001" && p.MessageText is "turn_input" or "question_too_long" or "page_report_invalid" => (422,p.MessageText,AgentTurns.Refusal(p.MessageText)),
     PostgresException p when p.SqlState=="P0001" && p.MessageText is "turn_conflict" or "conversation_agent_mismatch"
-        or "access_changed" => (409,p.MessageText,AgentTurns.Refusal(p.MessageText)),
+        or "access_changed" or "panel_prompt_budget_exceeded" => (409,p.MessageText,AgentTurns.Refusal(p.MessageText)),
     PostgresException p when p.SqlState=="P0001" && p.MessageText is "conversation_not_found" or "turn_not_found" => (404,p.MessageText,AgentTurns.Refusal(p.MessageText)),
     PostgresException p when p.SqlState=="P0001" && p.MessageText=="grant_required" => (403,p.MessageText,AgentTurns.Refusal(p.MessageText)),
     PostgresException p when p.SqlState=="P0001" && p.MessageText is "model_admin_input" or "model_identifier_invalid" or "currency_unavailable" or "parameter_required"
@@ -663,6 +677,8 @@ app.Use((context,next)=>
         size.MaxRequestBodySize=CrudeParcelCostSources.MaximumRequestBytes;
     if(size is {IsReadOnly:false}&&PortfolioRiskBatch.UsesBatchBodyLimit(path))
         size.MaxRequestBodySize=PortfolioRiskBatch.MaximumRequestBytes;
+    if(size is {IsReadOnly:false}&&CurveGridSlabRoutes.TryGetLargeBodyLimit(context.Request.Method,path,out var curveGridLimit))
+        size.MaxRequestBodySize=curveGridLimit;
     if(size is {IsReadOnly:false}&&(
         path.Equals("/api/exchange-intake/import/settlements",StringComparison.Ordinal)||
         path.Equals("/api/exchange-intake/import/clearing-statements",StringComparison.Ordinal)||
@@ -673,9 +689,15 @@ app.Use((context,next)=>
         path.Equals("/api/iso/lmp/import",StringComparison.Ordinal)||
         path.Equals("/api/iso/auctions/clearing-prices/import",StringComparison.Ordinal)||
         path.Equals("/api/iso/nodes/save",StringComparison.Ordinal)||
+        path.Equals("/api/iso/ftr/awards/import",StringComparison.Ordinal)||
+        path.Equals("/api/iso/ftr/awards/book",StringComparison.Ordinal)||
+        path.Equals("/api/iso/ftr/funding-factors/record",StringComparison.Ordinal)||
         path.Equals("/examples/exchange/api/iso/lmp/import",StringComparison.Ordinal)||
         path.Equals("/examples/exchange/api/iso/auctions/clearing-prices/import",StringComparison.Ordinal)||
         path.Equals("/examples/exchange/api/iso/nodes/save",StringComparison.Ordinal)||
+        path.Equals("/examples/exchange/api/iso/ftr/awards/import",StringComparison.Ordinal)||
+        path.Equals("/examples/exchange/api/iso/ftr/awards/book",StringComparison.Ordinal)||
+        path.Equals("/examples/exchange/api/iso/ftr/funding-factors/record",StringComparison.Ordinal)||
         path.Equals("/api/interval-series/import/regional-power",StringComparison.Ordinal)||
         path.Equals("/examples/exchange/api/interval-series/import/regional-power",StringComparison.Ordinal)))
         size.MaxRequestBodySize=4*1024*1024;
@@ -1049,7 +1071,7 @@ CustomCurveOperation CurrentMarketOperation(string code,string message)=>(c,perm
     {
         // Accepted commands resolve under current authority before looking up an
         // ephemeral page snapshot; a retry never requires a new pricing context.
-        if(permission is "WriteMarketDefinitions" or "SealMarketDefinitions" or "ImportObservations" or "BookTrade" or "AmendTrade" && Pin(session).Context is not null)
+        if(permission is "WriteMarketDefinitions" or "SealMarketDefinitions" or "ImportObservations" or "PublishMarketData" or "BookTrade" or "AmendTrade" && Pin(session).Context is not null)
             throw new MarketDataException(code,message);
         if(replay is not null&&await replay(connection,ct) is {} accepted)return accepted;
         var pin=Pin(session,snapshotId);
@@ -2145,6 +2167,8 @@ MarginTradingOperation marginTradingOp=(c,readReq,run,requireScenario)=>TradingR
     scenario:requireScenario);
 api.MapExchangeIntake(database,futuresStore,CurrentMarketOperation("exchange_intake_historical","Return to working data to import exchange data, save mappings, promote observations, or book or amend STP executions."),sessionFuturesOp,hosted is null && database.Manifest.Mode=="local-synthetic-preview");
 api.MapIsoTopology(database,CurrentMarketOperation("iso_historical","Return to working data to record ISO market topology, pricing nodes, remaps, multi-component LMPs, or auction clearing marks."));
+api.MapCurveGridSlabs(database,CurrentMarketOperation("curve_grid_historical","Return to working data to define curve grids or publish curve-grid slabs."));
+api.MapIsoFtr(database,CurrentMarketOperation("iso_ftr_historical","Return to working data to book ISO FTR/CRR obligations, stage or book awards, or record funding and payments."));
 api.MapMarginAnalytics(database,futuresStore,marginTradingOp);
 api.MapPost("/physical/power-trades/get",(HttpContext c,StructuredPowerTradeReadRequest body)=>
 {
@@ -3848,7 +3872,7 @@ api.MapPost("/assistant/grants/revoke",(HttpContext c,RevokeRequest body)=>Grant
 var agentTurns=new AgentTurns(database,turnScope,agentWorker,turnWorker,new AgentTools(database,marketReads,scheduleReads,partyReads,tradeReads,app.Logger){Workspace=assistantWorkspace});
 async Task<(string Mode,Guid? Retained,InputFrame? Frame)> KnowledgeAsync(PreviewSession session,AskKnowledge? knowledge,JsonElement report,CancellationToken ct)
 {
-    var page=report.GetProperty("page").GetString()!;
+    var composite=PageReports.Composite(report);
     var businessDate=PageReports.BusinessDate(report);
     var selected=session.MarketContext?.ContextId;
     var (mode,retained)=knowledge switch
@@ -3859,13 +3883,14 @@ async Task<(string Mode,Guid? Retained,InputFrame? Frame)> KnowledgeAsync(Previe
     };
     var header=knowledge.FrameId is {} chosen?HeaderFrame(session,chosen):null;
     if(header is not null&&header.ContextId!=retained)throw PinnedContext.Missing();
-    if(page=="facility_quantities")
+    var hasUndatedFacility=composite.Panels.Any(p=>p.Kind=="facility_quantities"&&p.BusinessDate is null);
+    if(hasUndatedFacility||businessDate is not null)
     {
-        if(header is not null||businessDate is null||mode=="retained"&&session.MarketContext!.EffectiveOn!=businessDate.Value.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture))throw PinnedContext.Missing();
+        if(hasUndatedFacility||header is not null||businessDate is null||mode=="retained"&&session.MarketContext!.EffectiveOn!=businessDate.Value.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture))throw PinnedContext.Missing();
         return(mode,retained,null);
     }
     var frame=header is null?null:await FrameAsync(session,header.Id,ct);
-    return mode=="current"&&frame is null&&PageReports.Operational(page)?("operational",null,null):(mode,retained,frame);
+    return mode=="current"&&frame is null&&PageReports.Operational(report)?("operational",null,null):(mode,retained,frame);
 }
 api.MapPost("/assistant/turns/ask",(HttpContext c,AskRequest body)=>Locked(c,async session=>
 {

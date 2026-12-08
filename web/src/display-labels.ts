@@ -293,6 +293,42 @@ const isoProvenanceLabels:Record<string,string>={
  OperatorRetainedFile:'Operator-retained file',
  SyntheticFixture:'Synthetic test fixture',
 };
+const isoFtrValuationPolicyLabels:Record<string,string>={
+ nodal_congestion_curve_v1:'Nodal congestion curves',
+ path_spread_curve_v1:'Path spread curve',
+ mark_to_auction_nodal_v1:'Mark-to-auction (nodal)',
+};
+const isoFtrAcquisitionKindLabels:Record<string,string>={
+ primary_auction:'Primary auction award',
+ arr_self_schedule_zero_cost:'ARR self-schedule (zero cost)',
+ secondary_transfer:'Secondary transfer',
+};
+const isoFtrEntitlementBasisLabels:Record<string,string>={
+ gross_target_allocation_v1:'Gross target allocation',
+ iso_funded_passthrough_v1:'ISO-funded passthrough',
+};
+const isoFtrBillingPolicyLabels:Record<string,string>={
+ upfront_auction_invoice_v1:'Upfront auction invoice',
+ pro_rata_monthly_installment_v1:'Pro-rata monthly installments',
+ pro_rata_daily_installment_v1:'Pro-rata daily installments',
+ secondary_bilateral_v1:'Secondary bilateral settlement',
+};
+const isoFtrExcessKindLabels:Record<string,string>={
+ monthly_excess_allocation:'Monthly excess allocation',
+ annual_surplus_true_up:'Annual surplus true-up',
+ crr_balancing_account_distribution:'CRR balancing account distribution',
+};
+const isoFtrFundingAttributionLabels:Record<string,string>={
+ pro_rata_positive_targets_v1:'Pro-rata to positive targets',
+};
+const isoAccountRoleLabels:Record<string,string>={
+ ftr_participant:'FTR / CRR participant',
+ virtual_trader:'Virtual trader',
+ generator:'Generator',
+ lse:'Load-serving entity (LSE)',
+ qse:'Qualified scheduling entity (QSE)',
+ scheduling_coordinator:'Scheduling coordinator',
+};
 
 export const isoLmpStructureLabel=(code:string|null|undefined)=>lookup(isoLmpStructureLabels,code);
 export const isoVirtualRtBasisLabel=(code:string|null|undefined)=>lookup(isoVirtualRtBasisLabels,code);
@@ -309,6 +345,13 @@ export const isoRightTypeLabel=(code:string|null|undefined)=>lookup(isoRightType
 export const isoPriceUnitBasisLabel=(code:string|null|undefined)=>lookup(isoPriceUnitBasisLabels,code);
 export const isoAuctionStatusLabel=(code:string|null|undefined)=>lookup(isoAuctionStatusLabels,code);
 export const isoProvenanceLabel=(code:string|null|undefined)=>lookup(isoProvenanceLabels,code);
+export const isoFtrValuationPolicyLabel=(code:string|null|undefined)=>lookup(isoFtrValuationPolicyLabels,code);
+export const isoFtrAcquisitionKindLabel=(code:string|null|undefined)=>lookup(isoFtrAcquisitionKindLabels,code);
+export const isoFtrEntitlementBasisLabel=(code:string|null|undefined)=>lookup(isoFtrEntitlementBasisLabels,code);
+export const isoFtrBillingPolicyLabel=(code:string|null|undefined)=>lookup(isoFtrBillingPolicyLabels,code);
+export const isoFtrExcessKindLabel=(code:string|null|undefined)=>lookup(isoFtrExcessKindLabels,code);
+export const isoFtrFundingAttributionLabel=(code:string|null|undefined)=>lookup(isoFtrFundingAttributionLabels,code);
+export const isoAccountRoleLabel=(code:string|null|undefined)=>lookup(isoAccountRoleLabels,code);
 
 export const fxInstrumentKindLabels:Readonly<Record<string,string>>={
  fx_forward:'FX forward',

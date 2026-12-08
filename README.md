@@ -133,7 +133,8 @@ are included in the implemented inventory.
 ### Trade capture and commercial controls
 
 - **Trade capture:** futures, listed American and European options on futures,
-  financial gas and power swaps, factor swaps, PPAs and (on local branch
+  financial gas and power swaps, factor swaps, PPAs, (on pending PR #542,
+  [D561](docs/iso-ftr-obligations.md)) ISO FTR/CRR/TCR/TCC obligations and (on local branch
   `fx-phase4-worker-regional-hedges`, D561) bookable FX Forwards and FX Swaps
   with exact party references and retained history. **New trade** groups
   instruments by product family. From a supported
@@ -550,9 +551,23 @@ statement reconciliation and financial-accounting work for each.
   retained-file import, unit-basis-aware auction clearing normalization
   (`per_mw_hour`, `per_mw_period`, `per_mw_calendar_day`), and two
   presentation-only workspaces (**Reference Data → ISO markets & nodes** and
-  **Markets → ISO LMPs & auctions**). FTR/CRR/TCR/TCC trading, virtuals, ISO
-  charge-code statements, capacity/ancillary products and DA/RT physical
-  schedules remain Slices 2–7. See [ISO market topology and LMPs](docs/iso-topology-and-lmp.md).
+  **Markets → ISO LMPs & auctions**). See [ISO market topology and LMPs](docs/iso-topology-and-lmp.md).
+- **ISO FTR / CRR / TCR / TCC obligations (D561, pending PR #542, branch `iso-slice-2-ftr-obligations`, migration `0527_iso_ftr_obligations.sql`, pending review and merge):**
+  D417/D516 `SidedInstrument`/`Side` obligation booking and atomic cross-book /
+  cross-path Side deduplication (`IsoTransmissionRightInstrument`,
+  `IsoNodeCongestionSide`, `IsoPathCongestionSide`, `IsoFtrAcquisitionSide`),
+  explicit nodal-curve / path-spread / mark-to-auction valuation (with NYISO `-1`
+  congestion sign and DST-safe actual fixing), generic scenario-shock risk and
+  durable async risk worker parity, upfront and TOU-weighted pro-rata
+  acquisition billing with atomic SQL payment conservation, reviewed CSV/JSON
+  auction award intake, native participant-account operating-hour congestion
+  funding computed strictly from certified DA hourly LMP actuals (plus separate
+  excess congestion / annual true-up distributions), and presentation-only
+  Blotter, New trade, Award intake and Account funding workflows. FTR/CRR
+  options, ARRs, bid staging and ISO credit (Slice 3), virtuals (Slice 4), ISO
+  charge-code statements (Slice 5), capacity/ancillary products (Slice 6) and
+  DA/RT physical schedules/IBTs (Slice 7) remain unimplemented. See
+  [ISO FTR / CRR / TCR / TCC obligations](docs/iso-ftr-obligations.md).
 
 ### P&L, scenarios and portfolio risk
 
@@ -728,11 +743,15 @@ statement reconciliation and financial-accounting work for each.
   [Side inspection limits](docs/side-schedules.md#implementer-contract-d353)
 - **Dashboard:** account-owned layouts, curve levels/history and positions from
   saved risk run definitions; see [implemented widgets and limits](docs/market-dashboard.md)
-- **Perspectives (D545, Phase 1 on PR branch):** account-owned sidebar curation
-  strictly within one workspace (built-in permission-filtered desk presets
-  `All`, `Power & ISO`, `Gas`, `Crude`, `LNG` and `Risk & Settlements`, plus
-  personal sidebar groupings, pinned Blotter views, landing views and
-  review-and-confirm AI assistant proposals); see
+- **Perspectives (D545 Phase 1 merged; D562 Phase 2A on PR branch):** account-owned
+  sidebar curation strictly within one workspace (built-in permission-filtered
+  desk presets `All`, `Power & ISO` including ISO LMPs & auctions, `Gas`,
+  `Crude`, `LNG`, and `Risk & Settlements` including FX markets, plus personal
+  sidebar groupings, pinned Blotter views, landing views and review-and-confirm
+  AI assistant proposals), backed by panel-scoped assistant prompt governance
+  (`assistant.prompt_panel_scopes`, 18,000-character combined open-panel prompt
+  budget) and canonical composite `page_report` (`turns_v24`, `panelId` tool
+  targeting); see
   [desk perspectives design](docs/superpowers/specs/2026-12-06-desk-perspectives-and-skins-design.md)
 - **History:** browse supported market and trade history at explicit business and
   knowledge times; trading-history cutover boundaries refuse earlier trade contexts.
@@ -846,12 +865,18 @@ implemented inventory above and do not establish deployed capabilities.
 exact-rational node remaps, multi-component LMP validation/spreads and
 unit-basis-aware auction clearing marks are implemented in this revision
 (D548; deployment qualification remains separate; see
-[ISO market topology and LMPs](docs/iso-topology-and-lmp.md)). FTR/CRR/TCR/TCC
-booking, valuation, risk and settlement (Slices 2–3), INC/DEC bids and ISO
-virtual supply/demand trades (Slice 4), capacity/ancillary products (Slice 6)
-and DA/RT physical schedules/IBTs (Slice 7) remain outside current product
-coverage. Virtual PPAs are a separate, supported contract type. Transmission
-scheduling is explicitly TBD in the [Scheduling roadmap](docs/scheduling-roadmap.md).
+[ISO market topology and LMPs](docs/iso-topology-and-lmp.md)). Slice 2
+FTR/CRR/TCR/TCC obligation booking, valuation, generic scenario risk,
+acquisition billing, award intake and participant-account operating-hour
+funding are implemented on pending PR #542 (branch `iso-slice-2-ftr-obligations`,
+D561, migration `0527`, pending review and merge; see
+[ISO FTR / CRR / TCR / TCC obligations](docs/iso-ftr-obligations.md)). FTR/CRR
+options, ARRs, bid staging and ISO credit (Slice 3), INC/DEC bids and ISO
+virtual supply/demand trades (Slice 4), ISO charge-code settlement
+reconciliation (Slice 5), capacity/ancillary products (Slice 6) and DA/RT
+physical schedules/IBTs (Slice 7) remain outside current product coverage.
+Virtual PPAs are a separate, supported contract type. Transmission scheduling
+is explicitly TBD in the [Scheduling roadmap](docs/scheduling-roadmap.md).
 The implementation records do not establish performance as the sole remaining
 FTR blocker.
 
@@ -910,13 +935,19 @@ not yet deployed), and per-slice parallel shocks plus model-parameter (`a`, `b`,
 not yet deployed). First-class curve volatility term structures, opt-in ATM
 (`k = 0`) curve-to-surface bindings, HRCO unified curve marks, lifted
 portfolio-wide pinning, and Joint Risk volatility axes / `surfaceVolatility`
-scenarios (Increment 8 Slice 8A) are implemented on the local integration under review
+scenarios (Increment 8 Slice 8A) are merged on `master`
 ([D537](docs/decisions.md#d537--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a),
-pending review, merge and deployment). SVI/arbitrage checks (Increment 6), OTC
-off-anchor strike/time interpolation (Increment 7), extrinsic gas storage and
-thermal tolling `Side` pricers (Increment 8 Slices 8B–8C), and fuller vomma,
-skew-slope, correlation and rate effects in P&L explain remain planned
-increments in [D512](docs/decisions.md#d512--volatility-surfaces-as-priced-market-objects).
+not yet deployed). Gatheral Raw SVI smiles (`smile_svi_raw_v1`, five shockable
+parameters) and explicit static-arbitrage check policies (`report` | `refuse`:
+discrete strike monotonicity/butterfly, European OTM parity and continuous
+`g(k)` / Roger Lee wing checks, and same-underlying calendar monotonicity)
+(Increment 6) are implemented on branch `vol-surface-svi-arbitrage`
+([D559](docs/decisions.md#d559--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6),
+pending review, merge and deployment). OTC off-anchor strike/time interpolation
+(Increment 7), extrinsic gas storage and thermal tolling `Side` pricers
+(Increment 8 Slices 8B–8C), and fuller vomma, skew-slope, correlation and rate
+effects in P&L explain remain planned increments in
+[D512](docs/decisions.md#d512--volatility-surfaces-as-priced-market-objects).
 See [currency scope](docs/currency-and-price-units.md),
 [FX curves and reporting-currency P&L](docs/fx-reporting-design.md),
 [volatility surfaces](docs/vol-surfaces.md) and
@@ -1040,6 +1071,7 @@ automatically enrolled or ready to net.
 - [Front-to-back workflow and commodity coverage](docs/front-to-back-coverage.md)
 - [Crude parcel, LNG cargo and NGL accounting](docs/parcel-cargo-accounting.md)
 - [ISO market topology, pricing nodes, multi-component LMPs and auction clearing marks](docs/iso-topology-and-lmp.md)
+- [ISO FTR / CRR / TCR / TCC obligations](docs/iso-ftr-obligations.md)
 - [ISO/RTO settlement charges and reconciliation](docs/iso-settlement-charges.md)
 - [Accounting coverage and policy boundary](docs/accounting-policy-boundary.md)
 - [Netting, margin methodologies and collateral design](docs/cross-trade-netting-margin-design.md)

@@ -86,10 +86,15 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         FuturesRisk.Implementation,SwapStore.Convention,RateCurveMath.Policy,DiscountInterpolation.Policy,QuoteBump.Convention,"trading_tick",1,"estimate_until_actual_v1",
         FuturesOptionValuationPolicy.Release2);
     internal static PortfolioValuationPolicy AccountingPricingPolicy=>PricingPolicy;
+    // Whether a retained report was calculated under exact rational portfolio repricing
+    // (preserving compatibility with pre-0524 summaries that omitted numericalPolicy).
+    internal static bool IsExactRationalReport(JsonObject value) =>
+        value["binary64Receipt"] is null
+        && value["numericalPolicy"]?.GetValue<string>() is null or RiskEngine.ExactNumericalPolicy;
     // Whether a retained run was valued under the pricing policy the catalog states now. A page opens a retained run as a
-    // scope's current report only then. A result that states no pricing policy is not.
+    // scope's current report only then. A result that states no pricing policy or uses a non-exact numerical policy is not.
     internal static bool UnderStatedPricingPolicy(JsonNode? result,PortfolioValuationPolicy? selected=null)=>
-        result is JsonObject&&result["inputs"] is JsonObject inputs&&inputs["pricingPolicy"] is {} policy&&
+        result is JsonObject value&&IsExactRationalReport(value)&&value["inputs"] is JsonObject inputs&&inputs["pricingPolicy"] is {} policy&&
         JsonNode.DeepEquals(policy,JsonSerializer.SerializeToNode(selected??PricingPolicy,RiskJobs.Json));
     internal sealed record PreparedReportingFx(FxReportingSelection Selection,FxObservedTable Table,Guid TableRevisionId,
         ImmutableDictionary<ReferenceKey,ImmutableArray<FxTableLeg>> Paths,ImmutableArray<FxBumpSpecification> Bumps,
@@ -153,7 +158,11 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
             books=portfolio.Positions.GroupBy(p=>p.BookId).Select(g=>new{bookId=g.Key}),excludedPositions=portfolio.Excluded,
             measures=portfolio.Positions.Select(p=>p.Measure).Distinct().Order().Select(m=>new{measure=m,measureLabel=MeasureLabel(m)}),
             bumpConvention=ConnectedRiskBump.Convention,stressConvention=CurveShift.ParentAdditive,convention=Convention,
-            numericalPolicy=RiskEngine.ExactNumericalPolicy,pricingPolicy=pricing,
+            numericalPolicy=RiskEngine.ExactNumericalPolicy,
+            numericalPolicies=new object[]{
+                new{id=RiskEngine.ExactNumericalPolicy,label="Exact rational portfolio repricing",optIn=false},
+                new{id=DeterministicBinary64.PolicyId,label="Deterministic IEEE-754 binary64 (explicit opt-in)",optIn=true}},
+            pricingPolicy=pricing,
             history=HistoryCapabilities(portfolio),limits=Limits,
             parametric=ParametricCapabilities(),historical=HistoricalCapabilities(),monteCarlo=MonteCarloCapabilities(portfolio),
             volatilityInputs=portfolio.Markets.SelectMany(m=>m.Connected.UnitContracts).SelectMany(c=>c.Volatility).Distinct().OrderBy(v=>v.Id),
@@ -260,11 +269,12 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         var shockStates=await VolSurfaceShockDefaultStore.ReadActive(connection,catalog,contextId,asOf,owners,ct);
         var shocksByDef=shockStates.ToDictionary(s=>(s.Owner.DefinitionId,s.Owner.Version),s=>s.Selected);
         var rawDefs=await LifecycleNative.Read(connection,"SELECT security.read_vol_surface_definitions($1,$2::uuid)::text",ct,catalog,contextId);
-        var defsByKey=new Dictionary<(Guid Id,int Version),(string Code,string Name,string? TransportWingRule)>();
+        var defsByKey=new Dictionary<(Guid Id,int Version),(string Code,string Name,string? TransportWingRule,string? ArbitragePolicy)>();
         foreach(var item in rawDefs.EnumerateArray())
             if(item.Text("state")=="published")
                 defsByKey[(item.Id("id"),item.GetProperty("version").GetInt32())]=(item.Text("code"),item.Text("name"),
-                    item.TryGetProperty("transportWingRule",out var rule)&&rule.ValueKind==JsonValueKind.String?rule.GetString():null);
+                    item.TryGetProperty("transportWingRule",out var rule)&&rule.ValueKind==JsonValueKind.String?rule.GetString():null,
+                    item.TryGetProperty("arbitragePolicy",out var arbPol)&&arbPol.ValueKind==JsonValueKind.String?arbPol.GetString():null);
         var allVolInputs=portfolio.Markets.SelectMany(m=>m.Connected.UnitContracts).SelectMany(c=>c.Volatility)
             .Where(v=>v.SurfaceId is not null).ToArray();
         var activeCounts=allVolInputs.GroupBy(v=>v.SurfaceId!.Value).ToDictionary(g=>g.Key,g=>g.Count());
@@ -289,6 +299,9 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
             }).ToArray());
         var surfaceBound=portfolio.Policy.FuturesOptions?.ScenarioPolicy==FuturesOptionPricing.SurfaceBoundScenarioPolicy;
         var heldOptionProducts=surfaceBound?[]:HeldOptionProducts(portfolio);
+        static object? FormatSmileParameters(string modelId,SmileParameters? p)=>p is null?null:modelId==VolModels.SviRaw
+            ?new{a=p.A.ToString(),b=p.B.ToString(),rho=p.Rho?.ToString(),m=p.M?.ToString(),sigma=p.Sigma?.ToString()}
+            :new{a=p.A.ToString(),b=p.B.ToString(),c=p.C?.ToString()};
         return [..portfolio.VolSurfaceBindings
             .Where(pin=>surfaceBound||!heldOptionProducts.Contains(pin.Product))
             .Select(pin=>
@@ -315,7 +328,7 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
                     status,
                     fitted=status=="fitted",
                     activeSeriesCount=row.Count,
-                    parameters=parameters is { } p?new{a=p.A.ToString(),b=p.B.ToString(),c=p.C.ToString()}:null,
+                    parameters=FormatSmileParameters(pin.Model,parameters),
                     target=sliceTarget.Request
                 };
             }).ToArray();
@@ -347,6 +360,8 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
                 definitionCode=def.Code??pin.Product.Code,
                 definitionName=def.Name??pin.Product.Code,
                 transportWingRule=def.TransportWingRule,
+                arbitragePolicy=def.ArbitragePolicy,
+                arbitrage=boundSurface?.Result.Arbitrage is {} arb?new{policy=arb.Policy,status=arb.Status,violationCount=arb.ViolationCount}:null,
                 model=pin.Model,
                 solverPolicy=pin.SolverPolicy,
                 activeSeriesCount=activeCounts.GetValueOrDefault(pin.SurfaceRevisionId),
@@ -655,6 +670,13 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         ImmutableArray<CurveRiskSettingsReceipt> retainedPriceSettings=default)
     {
         VolSurfaceDynamics.ValidateOptional(body.VolatilityDynamics);
+        if(body.Convention!=Convention)
+            throw new MarketDataException("risk_convention","Select the supported portfolio convention, explicit numerical policy and bounded explicit curve-coordinate or volatility bumps.");
+        RequireSupportedNumericalPolicy(body.NumericalPolicy);
+        var binary64=IsBinary64(body.NumericalPolicy);
+        var rawVolBumps=body.VolatilityBumps is {IsDefault:false} vb?vb:ImmutableArray<VolSurfaceBumpRequest>.Empty;
+        var rawVolStress=body.VolatilityStress is {IsDefault:false} vs?vs:ImmutableArray<VolSurfaceShiftRequest>.Empty;
+        if(binary64)RequireBinary64RequestMode(body,rawVolBumps,rawVolStress);
         if(body.PriceSettings is not null&&(body.Economic is not null||body.Parametric is not null||body.Historical is not null||body.MonteCarlo is not null))
             throw new MarketDataException("risk_settings","This calculation does not accept the configured price-sensitivity contract.");
         if(historyPlan is null&&body.Parametric?.PriceSettings is {} statisticalSettings)
@@ -671,8 +693,6 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
             if(policyHistory is not null)RiskPricingPolicies.RequireScopePolicy(policyHistory.Scope,policyHistory.PricingPolicy);
         var detail=body.Detail switch{null or "holdings"=>RiskDetail.Holdings,"books"=>RiskDetail.Books,
             _=>throw new MarketDataException("risk_detail","Choose holdings or books for the result detail.")};
-        var rawVolBumps=body.VolatilityBumps is {IsDefault:false} vb?vb:ImmutableArray<VolSurfaceBumpRequest>.Empty;
-        var rawVolStress=body.VolatilityStress is {IsDefault:false} vs?vs:ImmutableArray<VolSurfaceShiftRequest>.Empty;
         if(body.MonteCarlo is {} simulationRequest)ValidateMonteCarlo(body,simulationRequest);
         if(body.Historical is {} historicalRequest)ValidateHistorical(body,historicalRequest);
         var configuredVolatility=rawVolBumps.Any(b=>b?.Settings is not null)||
@@ -681,15 +701,16 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         if(body.Parametric is {} statistical)ValidateParametric(body,statistical);
         var maxBumps=detail==RiskDetail.Books?MaxBooksBumps:MaxHoldingsBumps;
         var totalRawBumps=(body.Bumps.IsDefault?0:body.Bumps.Length)+rawVolBumps.Length;
-        if(body.Convention!=Convention||body.NumericalPolicy!=RiskEngine.ExactNumericalPolicy||body.Bumps.IsDefault||
+        if(body.Bumps.IsDefault||
             (body.Joint is null?body.Parametric is null&&body.Historical is null&&body.MonteCarlo is null&&totalRawBumps==0&&!hasFxBumps||totalRawBumps>maxBumps
                 :!body.Bumps.IsEmpty||!rawVolBumps.IsEmpty)||
             body.Bumps.Any(b=>b is null)||rawVolBumps.Any(b=>b is null))
-            throw new MarketDataException("risk_convention","Select the supported portfolio convention, exact numerical policy and bounded explicit curve-coordinate, volatility or FX bumps.");
+            throw new MarketDataException("risk_convention","Select the supported portfolio convention, explicit numerical policy and bounded explicit curve-coordinate, volatility or FX bumps.");
         var rawStressCount=(body.Stress.IsDefault?0:body.Stress.Length)+rawVolStress.Length;
         if(rawStressCount>MaxStress||(!body.Stress.IsDefault&&body.Stress.Any(s=>s is null))||rawVolStress.Any(s=>s is null))
             throw new MarketDataException("risk_stress","Select at most sixteen explicit parent-relative curve or volatility shifts.");
         var (portfolio,bookIds,books)=await PreparePortfolio(connection,data,frame,body.BookIds,body.PortfolioIds,body.PricingPolicy!,ct,supplemental,retained,body.TradeIds,body.VolatilityDynamics,body.FxValuation);
+        if(binary64)ValidateBinary64Portfolio(portfolio,ct);
         var volatilitySettings=ImmutableArray.CreateBuilder<VolatilityRiskSettingsReceipt>();
         if(configuredVolatility)
         {
@@ -956,6 +977,7 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         if(prepared.Request.Historical is not null)return CalculateHistorical(prepared,ct);
         if(prepared.Request.Parametric is not null)return CalculateParametric(prepared,ct);
         if(prepared.Joint is not null)return CalculateJoint(prepared,ct);
+        if(IsBinary64(prepared.Request.NumericalPolicy))return CalculateBinary64(prepared,ct);
         var trees=prepared.Portfolio.Options?.TreePrices??0;
         var run=PortfolioValuation.Calculate(prepared.Portfolio,prepared.Bumps,prepared.Stress,prepared.VolatilityBumps,prepared.VolatilityStress,prepared.Detail,ct);
         return PresentSensitivity(prepared,run,trees,ct);
@@ -1278,6 +1300,7 @@ public sealed partial class PortfolioRiskPreview(PreviewDatabase database)
         CrudePositions.Measure=>"Crude contractual PV",LngPositions.Measure=>"LNG contractual PV",FuturesOptionPositions.Measure=>FuturesOptionPositions.MeasureLabel,
         OperatingPositions.Measure=>"Supplied operating-right PV",
         RecPositions.Measure=>"Certificate contractual PV",HeatRateCallPositions.Measure=>HeatRateCallPositions.MeasureLabel,GasStoragePositions.Measure=>GasStoragePositions.MeasureLabel,
+        IsoFtrPositions.Measure=>IsoFtrPositions.MeasureLabel,
         GasPositions.Measure=>"Gas contractual PV",GasPositions.LifecycleMeasure=>"Gas "+GasPositions.LifecycleLabel.ToLowerInvariant(),
         GasParkLoanTicket.Measure=>"Remaining scheduled plan PV",GasOwnedPortfolio.Measure=>"Independent gas holdings and cash PV",
         GasParkCustodyTicket.Measure=>GasParkCustodyTicketStore.MeasureLabel,
