@@ -10,22 +10,36 @@ general browser or terminal runtime. Execution contracts, admission and local/
 installation qualification must be recorded before that scope is advertised as
 available.
 
-## Page identity and observation (D468)
+## Page identity and observation (D468, D562)
 
 The rendered `data-assistant-*` attributes locate presentation targets, review
 controls and modal sheets for walkthroughs. They are not a hidden page-data feed.
-The browser builds an explicit page report from each controller's state when a
-question is sent. The server validates and retains that report. Page reads use
-authorized native operations, not the rendered HTML or unsaved form values.
+The browser builds an explicit canonical composite `pageReport`
+(`{"panels":[{"panelId":"main","kind":"...","selection":{...}}],"focusedPanelId":"main"}`,
+1–6 mounted panels, unique `panelId`s, ≤ 12,288 bytes in PostgreSQL `jsonb::text`
+form; standalone pages emit a 1-element `panels` array with `panelId: "main"`)
+from each controller's state when a question is sent (`turns_v24`, migration
+0528, D562). Legacy flat `{"page","selection"}` reports are refused
+(`page_report_invalid`, HTTP 422). The server validates and retains that report.
+Page reads use authorized native operations, not the rendered HTML or unsaved
+form values.
 
-`read_workspace_page` returns selection pointers only for the page from which the
-question was asked. Its `pageStateSource` is `question` for that page and
-`unobserved` for another destination; an unobserved destination has an empty
-selection. Reading its operation catalog does not establish what the browser
-currently displays. `read_page_digest` similarly names `pageStateSource: question`
-and distinguishes `coverage: data`, `controls`, or `identity_and_selection`.
-`data` describes that digest's bounded data projection, not exhaustive page
-coverage. These fields do not change financial context acquisition or authority.
+- `read_current_page` accepts `{"panelId": string | null}` (defaulting to
+  `focusedPanelId`), dispatching the mounted panel's registered reader under
+  live permissions and that panel's pinned `PageSettings` (D549).
+- `read_page_digest` accepts `{"mode": "overview" | "controls", "panelId": string | null}`,
+  naming `pageStateSource: question` and distinguishing `coverage: data`,
+  `controls`, or `identity_and_selection`. `data` describes that digest's
+  bounded data projection, not exhaustive page coverage.
+- `discover_page_operations` accepts `{"page": string | null, "panelId": string | null, "operation": string | null}`,
+  refusing both `page` and `panelId`, defaulting to `focusedPanelId` when both
+  are null, and supporting `page: "mounted"` to union operations across open
+  mounted panels allowed by live permissions and `PageSettings`.
+- `read_workspace_page` returns selection pointers only for a mounted panel
+  matching the requested destination (`pageStateSource: question`); an unmounted
+  destination returns `pageStateSource: unobserved` with an empty selection.
+  Reading its operation catalog does not establish what the browser currently
+  displays. These fields do not change financial context acquisition or authority.
 
 The question's page snapshot and financial context have different purposes.
 Changing a page after asking does not rewrite its report or repin the turn's
@@ -61,7 +75,7 @@ qualify model task completion or a deployed installation:
 
 | View | Current page information and remaining boundary |
 | --- | --- |
-| Blotter, supported saved trades and futures/swap entry | Selection, bounded data summaries, issued targets and the richest typed presentation controls; unsupported product inspectors and entries retain separate identity-only reports. |
+| Blotter, supported saved trades and futures/swap entry | Selection, bounded data summaries, issued targets and the richest typed presentation controls; unsupported product inspectors and entries (including FX Forward / FX Swap entry `blotter_new_fx` and booked FX hedge inspection `blotter_fx_trade`, D565 on local branch `fx-phase4-worker-regional-hedges`) retain separate identity-only reports without exposing unsaved draft values. |
 | Trade deliveries | Desk and exact selection; selected gas-day automatic reading retrieves operations. Quantity heads and facility allocations are separate native reads and are not composed into this page result. Other tabs/families can return operation metadata without their displayed data. |
 | Facility allocations | Native quantity directory or explicitly selected ledger under the operating date and cutoff. |
 | Other Facilities views, including Nominations and Receipts & dispatches | Separate identity-only reports. Outlook, trades, definitions, physical activity, capacity, route plans and both delivery workbenches still need qualified page readers and control adapters. |
@@ -70,7 +84,7 @@ qualify model task completion or a deployed installation:
 | Lifecycle, setup, delivery prices, interval data/curves and administration | Native operation catalogs with the existing qualified selected/directory reads; catalog discovery alone does not imply full page coverage. |
 | Dashboard (D559, branch implementation) | Catalog/layout discovery and approved add-or-replace widget or full-layout commands. Layout evidence does not certify displayed financial values. Registered widget configurations only. |
 | Volatility surfaces and options (D550) | Native workspace operation catalogs and supported readers; operation discovery does not certify every displayed value. |
-| Operating facilities, REC inventory, physical booking pages | Identity-only reports where admitted. Contract pricing, Publications and curve-mark authoring currently leave the panel unavailable. |
+| Operating facilities, REC inventory, physical booking pages, ISO markets/auctions (`iso_markets`, `iso_auctions`) and ISO FTR entry/detail (`blotter_new_ftr`, `blotter_iso_ftr`, D561 on pending PR #542) | Identity-only reports where admitted (`PageReports.NotSupported` for ISO markets/auctions and ISO FTR entry/detail, granting no assistant read or write tools). Contract pricing, Publications and curve-mark authoring currently leave the panel unavailable. |
 
 Non-Blotter presentation generally supports issued destinations, explanation,
 review, pause and page scrolling. Physical trade/day/stage selection is not yet
@@ -209,7 +223,7 @@ before metadata work and between operations; the configured read bound is unchan
 | Interval/delivery data | Source/series catalogs, selected windows, corrections and supported curve/quantity previews |
 | Jobs/infrastructure | Existing directory, job creation/update/control and typed node operations |
 | Administration/AI | Account, provider/model configuration, agent creation, Publish and Retire, usage and page guidance |
-| [Issue reports](issue-reports.md#the-assistant) | The person's own reports, and a drafted report for their authorization (D467) |
+| [Issue reports](issue-reports.md#the-assistant) | The person's own reports (`issue-reports_v1`), a drafted report for their authorization (`issue-reports_command_v1`, D467), and the opt-in `submit_issue_report` agent tool (`issue_reports.submit_v1`, D568, local branch) gated by agent version, explicit user grant, D549 page settings and workspace automatic policy |
 | Desk perspectives (D545, PR branch) | Current-only catalog read (`perspectives.catalog_v1`) and human-approved personal perspective save/select (`perspectives.save_v1`, `perspectives.select_v1`) with a backend-validated plain-language review preview; deletion is excluded |
 
 The browser reports selected retained risk jobs and displayed delivery/interval

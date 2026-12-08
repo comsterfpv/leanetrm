@@ -34,7 +34,7 @@ def run_checks(url, query, manifest, fake, booking):
         fake.respond(stream(recording(identifier,text='Synthetic reviewed cash result.')))
         turn=owner.call('assistant/turns/ask',dict(operationId=str(uuid4()),conversationId=None,agentId=agent['id'],version=1,
             question='Inspect the explicit physical cash operation and prepare it for review.',
-            pageReport=dict(page='physical_operations',businessDate=day,selection={}),
+            pageReport={"panels": [{"panelId": "main", "kind": "physical_operations", "businessDate": day, "selection": {}}], "focusedPanelId": "main"},
             knowledge=knowledge or dict(mode='current',contextId=None,frameId=None)))['turn']
         deadline=time.monotonic()+40
         while turn['state'] not in ('completed','failed','cancelled','interrupted'):
@@ -52,7 +52,7 @@ def run_checks(url, query, manifest, fake, booking):
     def propose(rows):
         preview=rows[0]['data'];previews.append(preview)
         return 'propose_page_action',op('receipt',{**request,'previewHash':preview['previewHash']})
-    turn,results=ask([('discover_page_operations',dict(page='physical_operations',operation='crude.indexed.receipt.preview_v1')),preview,propose])
+    turn,results=ask([('discover_page_operations',{"page": "physical_operations", "panelId": None, "operation": "crude.indexed.receipt.preview_v1"}),preview,propose])
     assert results[1]['data']['calculation']['data']['quantity']=='1000',results
     assert owner.call('crude/indexed/read',dict(context=current,tradeId=trade))['state']['receipts']==[]
     approval=dict(turnId=turn['id'],step=3)
@@ -83,7 +83,7 @@ def run_checks(url, query, manifest, fake, booking):
           source_code,source_event_id,'assistant_after_cutoff',role,'final',observed_at,clock_timestamp(),value,id
           FROM market_data.observations WHERE(catalog_id,id)=('{CAT}','{prior}');""")
         return 'read_page_operation',op('determination.preview',{**determination,'context':{**current,'knowledgeMode':'retained','retained':certificate}})
-    _,priced=ask([('discover_page_operations',dict(page='physical_operations',operation='crude.indexed.determination.preview_v1')),pinned_price])
+    _,priced=ask([('discover_page_operations',{"page": "physical_operations", "panelId": None, "operation": "crude.indexed.determination.preview_v1"}),pinned_price])
     reviewed=priced[1]['data']
     assert prior in json.dumps(reviewed) and changed not in json.dumps(reviewed),reviewed
     refused=owner.call('crude/indexed/determination',{**determination,'previewHash':reviewed['previewHash']},expected=409)

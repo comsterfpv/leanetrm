@@ -20,7 +20,7 @@ static class AssistantWorkspaceChecks
             catch(ToolRefusal e) when(e.Code=="tool_arguments_invalid"){}
         }
         var historyTurn=new TurnReads(TurnPin.Deferred("operational",null,null,null),new("synthetic_agent",Guid.NewGuid()),
-            JsonSerializer.SerializeToElement(new{page="settings_ai",selection=new{}}),["search_chat_history"],Guid.NewGuid(),TimeSpan.FromSeconds(1),new(500,65536));
+            JsonSerializer.SerializeToElement(new{panels=new[]{new{panelId="main",kind="settings_ai",selection=new{}}},focusedPanelId="main"}),["search_chat_history"],Guid.NewGuid(),TimeSpan.FromSeconds(1),new(500,65536));
         var historyRequest=new ModelToolRequest("synthetic_search","search_chat_history",JsonSerializer.SerializeToElement(new{query="synthetic",before=(string?)null}));
         try{AgentTools.Requested(historyTurn,historyRequest);throw new Exception("A configured tool cannot bypass personal history consent.");}
         catch(ToolRefusal e) when(e.Code=="history_search_disabled"){}
@@ -29,18 +29,19 @@ static class AssistantWorkspaceChecks
         DiscoveryWork();
         SettingsPrecedence();
         RoutingTableWork().GetAwaiter().GetResult();
+        static JsonElement PanelReport(string page,object? selection=null)=>JsonSerializer.SerializeToElement(new{panels=new[]{new{panelId="main",kind=page,selection=selection??new{}}},focusedPanelId="main"});
         foreach(var page in new[]{"physical_operations","dashboard","crude_setup","vol_surfaces","options","facility_quantities","facility_outlook","facility_trades","curve_definitions","vol_surface_definitions"})
         {
-            PageReports.Require(JsonSerializer.SerializeToElement(new{page,selection=new{}}));
-            if((page is "facility_outlook" or "facility_trades" or "curve_definitions")&&(PageReports.Dispatch(JsonSerializer.SerializeToElement(new{page,selection=new{}})) is not null||PageReports.Opens(page)))
+            PageReports.Require(PanelReport(page));
+            if((page is "facility_outlook" or "facility_trades" or "curve_definitions")&&(PageReports.Dispatch(PanelReport(page)) is not null||PageReports.Opens(page)))
                 throw new Exception("An identity-only page gained a reader or navigation target.");
             // D550: the surface and option pages are read; Surface definitions issues no target of its own.
-            if(page is "vol_surfaces" or "options" or "vol_surface_definitions"&&(PageReports.Dispatch(JsonSerializer.SerializeToElement(new{page,selection=new{}})) is null||PageReports.Opens(page)!=(page!="vol_surface_definitions")))
+            if(page is "vol_surfaces" or "options" or "vol_surface_definitions"&&(PageReports.Dispatch(PanelReport(page)) is null||PageReports.Opens(page)!=(page!="vol_surface_definitions")))
                 throw new Exception("A surface or option page lost its reader or changed its navigation.");
             foreach(var invalid in new[]{"{\"value\":\"918273\"}","{}"})
             foreach(var extra in invalid=="{}"?new[]{",\"layout\":{}",",\"view\":{}",",\"focus\":{}"}:new[]{""})
             {
-                try{PageReports.Require(JsonDocument.Parse("{\"page\":\""+page+"\",\"selection\":"+invalid+extra+"}").RootElement);throw new Exception("Browser values or Blotter fields entered an identity-only report.");}
+                try{PageReports.Require(JsonDocument.Parse("{\"panels\":[{\"panelId\":\"main\",\"kind\":\""+page+"\",\"selection\":"+invalid+extra+"}],\"focusedPanelId\":\"main\"}").RootElement);throw new Exception("Browser values or Blotter fields entered an identity-only report.");}
                 catch(OpenEtrm.MarketData.MarketDataException e) when(e.Code=="page_report_invalid"){}
             }
         }
@@ -52,7 +53,7 @@ static class AssistantWorkspaceChecks
         foreach(var page in pages)
         {
             // Risk names the view it shows (D392); the other pages show one view as they open.
-            var report=page=="risk_jobs"?JsonSerializer.SerializeToElement(new{page,selection=new{view="reports"}}):JsonSerializer.SerializeToElement(new{page,selection=new{}});
+            var report=page=="risk_jobs"?PanelReport(page,new{view="reports"}):PanelReport(page);
             PageReports.Require(report);
             if(PageReports.Dispatch(report)?.Call is null)
                 throw new Exception($"The assistant cannot inspect {page}.");
@@ -151,7 +152,7 @@ static class AssistantWorkspaceChecks
     {
         var gas=new Dictionary<string,object?>{["tradeId"]=Guid.NewGuid(),["bindingId"]=Guid.NewGuid(),["revision"]=2,["instrumentType"]="physical_gas",
             ["tab"]="delivery",["day"]="2020-12-19",["obligationId"]=Guid.NewGuid(),["stage"]=1};
-        JsonElement Report(Dictionary<string,object?> selection)=>JsonSerializer.SerializeToElement(new{page="physical_operations",selection});
+        JsonElement Report(Dictionary<string,object?> selection)=>JsonSerializer.SerializeToElement(new{panels=new[]{new{panelId="main",kind="physical_operations",selection}},focusedPanelId="main"});
         Dictionary<string,object?> With(string key,object? value)=>new(gas){[key]=value};
         foreach(var desk in new[]{"gas","crude","lng"})PageReports.Require(Report(new(){["desk"]=desk}));
         foreach(var valid in new[]{gas,new(gas){["day"]=null,["obligationId"]=null,["stage"]=null},
@@ -185,7 +186,7 @@ static class AssistantWorkspaceChecks
     {
         var catalog=Guid.NewGuid();var id=Guid.NewGuid();
         var manifest=new PreviewManifest("local-synthetic-preview",catalog,Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),[],null);
-        var report=JsonSerializer.SerializeToElement(new{page="facility_quantities",businessDate="2021-01-15",selection=new{ledgerId=(Guid?)null}});
+        var report=JsonSerializer.SerializeToElement(new{panels=new[]{new{panelId="main",kind="facility_quantities",businessDate="2021-01-15",selection=new{ledgerId=(Guid?)null}}},focusedPanelId="main"});
         PageReports.Require(report);
         var context=JsonSerializer.SerializeToElement(new{mode="current",contextId=id,frameId=(Guid?)null,cutoff="2026-11-05T12:00:00Z"});
         var pin=TurnPin.From(context,JsonSerializer.SerializeToElement((object?)null),catalog,manifest,report);
@@ -195,7 +196,7 @@ static class AssistantWorkspaceChecks
         try{pin.Exact(certificate with{EffectiveOn="2021-01-16"});throw new Exception("A different business date was accepted.");}catch(InvalidOperationException){}
         foreach(var page in new[]{"gas_setup","crude_setup","curves"})
         {
-            try{PageReports.Require(JsonSerializer.SerializeToElement(new{page,businessDate="2021-01-15",selection=new{}}));throw new Exception("Another page accepted a facility date.");}
+            try{PageReports.Require(JsonSerializer.SerializeToElement(new{panels=new[]{new{panelId="main",kind=page,businessDate="2021-01-15",selection=new{}}},focusedPanelId="main"}));throw new Exception("Another page accepted a facility date.");}
             catch(OpenEtrm.MarketData.MarketDataException e)when(e.Code=="page_report_invalid"){}
         }
         var operation=AssistantOperations.RequireRead("facilities.quantities.directory_v1");

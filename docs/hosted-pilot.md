@@ -138,6 +138,31 @@ the backup taken before the upgrade.
   on the upgraded schema. Prerequisite: no `turns_v22` turn is queued, running
   or cancelling. The migration refuses until then; starting the installed
   release once and stopping it ends such turns as interrupted.
+- **Single-page assistant prompts, flat `page_report` and `turns_v23` (migration 0528, D562).**
+  Asks require the canonical composite `pageReport`
+  (`{"panels":[...],"focusedPanelId":"..."}`, 1–6 panels, ≤ 12,288 bytes in
+  PostgreSQL `jsonb::text` form) and run only under `turns_v24`. Legacy flat
+  `{"page","selection"}` reports are refused with `page_report_invalid` (HTTP
+  422), and docks whose open mounted panels' combined prompt lengths exceed
+  18,000 characters are refused atomically with `panel_prompt_budget_exceeded`
+  (HTTP 409). Tool inputs require explicit `panelId` (`string | null`) on
+  `read_current_page`, `read_page_digest` and `discover_page_operations`.
+  Migration `0528` backfills `assistant.turn_prompt_pins` into
+  `assistant.turn_instruction_pins`, installs `assistant.prompt_panel_scopes`
+  and `pg_dump`-safe `scope_check` triggers, and drops
+  `assistant.turn_prompt_pins`, `assistant.is_prompt_page(text)`,
+  `assistant.pin_page_prompt()`, `assistant.start_turn_with_page_prompt(uuid,bytea)`
+  and `assistant.start_turn_without_page_settings(uuid,bytea)`. Finished
+  `turns_v22` and `turns_v23` turns, prompt/setting versions and command
+  receipts stay as recorded without conversion. Any API or worker from a release
+  carrying `turns_v23` (before `0528`) will fail asks and `start_turn` while
+  serving on the upgraded schema; deploy matching `turns_v24` API, worker and
+  browser assets together. Prerequisite: no non-`turns_v24` turn is `queued`,
+  `running` or `cancel_requested`. The migration refuses with SQLSTATE `55000`
+  until then; starting the installed release once and stopping it ends
+  unfinished earlier-runtime turns as `interrupted`. Recovery: take a verified
+  backup before applying `0528`; returning to an earlier release requires
+  restoring that pre-upgrade backup.
 - **Agent-version save without an operating role (migration 0495).**
   `POST /api/settings/ai/agents/save` and the original
   `assistant.save_agent_version` signature are removed. Save through
@@ -290,6 +315,125 @@ the backup taken before the upgrade.
   [coordinated cutover](#optional-retained-risk-workers) drains admitted work.
   A job still queued after it stays queued until it is cancelled; queue it
   again from this release.
+- **Persisted `deterministic_binary64_v1` risk receipts and numerical policy
+  (migration 0524, pending PR branch `perf/p48ab-receipts-cache-api`).**
+  Migration `0524_binary64_risk_receipts_and_policy.sql` is an additive schema
+  transition on `risk.jobs` guarded by `p48a_receipt_upgrade` across its five
+  predecessor risk helpers (`risk.guard_inputs`, `risk.submit`,
+  `risk.finish_inline_report`, `risk.summary_inline_report`, `risk.read`) using
+  locale-independent `C`-collation ACL comparisons.
+  Pre-existing `risk.jobs` rows receive `numerical_policy =
+  'exact_rational_portfolio_repricing_v1'` and `binary64_receipt = NULL` without
+  rewriting any retained result, request, or receipt; `numerical_policy` is
+  immutable after admission and `binary64_receipt` is write-once on completion.
+  Exact-rational portfolio repricing remains the default on
+  `/api/portfolio/risk/catalog`, while `deterministic_binary64_v1` is explicit
+  opt-in only for static curve-bump `books` runs over supported instruments and
+  refuses unsupported modes or instruments with `unsupported_numerical_policy`.
+  Prerequisite: none (no required intermediate stop). An installed API or worker
+  from before migration 0524 continues running exact-rational jobs on the
+  upgraded schema until cutover; queued jobs retain their engine fingerprint, so
+  only matching-release workers claim `deterministic_binary64_v1` runs. To return
+  to an earlier release after applying migration 0524, restore the pre-upgrade
+  backup. The hosted gateway template (`deploy/nginx.conf.template`) adds
+  matching `6m` (`6144 KiB`) and `12m` (`12288 KiB`) body limits and JSON `413`
+  responses for `POST /api/market-data/curve-grids` and
+  `POST /api/market-data/curve-grid-slabs`; re-render the gateway configuration
+  when deploying curve-grid write routes.
+
+### ISO FTR / CRR / TCR / TCC obligations (D561, migration 0527, pending PR #542)
+
+Migration [0527_iso_ftr_obligations.sql](../db/migrations/0527_iso_ftr_obligations.sql)
+adds Slice 2 ISO FTR/CRR/TCR/TCC obligation persistence and applies directly
+after `0526_bounded_trading_visibility_and_lifecycle_auth.sql` with no intermediate stop and zero
+conversion or rewrite of existing trades, positions, market data, closes or
+retained results. Prerequisites: schema through `0526`, a verified pre-upgrade
+backup, and matching API, risk-worker and browser release artifacts (the
+migration also registers `blotter_new_ftr` and `blotter_iso_ftr` in
+`assistant.prompt_pages`).
+
+- **Affected interfaces:** adds 15 `openetrm_security_owner` append-only tables
+  with `FORCE ROW LEVEL SECURITY` (`private_storage`), 14 runtime-only
+  `SECURITY DEFINER` RPCs (revoked from `PUBLIC` and `openetrm_risk_worker`), 3
+  risk-worker-admitted read RPCs (`iso_ftr_position_scope`,
+  `read_iso_ftr_positions`, `read_iso_ftr_node_evidence`), 3 owner-only internal
+  helpers, `/api/iso/ftr/*` HTTP routes, and Blotter / New trade / Award intake
+  / Account funding presentation views.
+- **Gateway body limits:** re-render `deploy/nginx.conf.template` via
+  `tools/gateway_configuration.py`, validate with `nginx -t`, install and reload
+  nginx so `/api/iso/ftr/awards/import`, `/api/iso/ftr/awards/book` and
+  `/api/iso/ftr/funding-factors/record` (plus their `/examples/exchange/`
+  counterparts) accept up to 4 MiB alongside Slice 1's 4 MiB ISO import routes
+  (`/api/iso/lmp/import`, `/api/iso/auctions/clearing-prices/import`,
+  `/api/iso/nodes/save`). An earlier rendered gateway refuses bodies over 32 KiB
+  with nginx's own 413.
+- **Upgrade rehearsal and recovery:** `python3 tools/check_iso_ftr.py --pg-bin
+  <PG_BIN>` verifies a populated `0526 -> 0527` upgrade, all 15 RLS-enforced
+  tables, the 14/3/3 RPC privilege split and untouched D542 trade-ledger
+  invariants on a disposable PostgreSQL cluster; `tools/run_preview.py
+  --iso-ftr-check --browser-check` exercises live API, generic `RiskEngine`
+  async worker parity, funding from certified DA LMPs, D375 historical cutoffs
+  and Chrome UI flows. Returning to a pre-0527 release requires restoring the
+  backup taken before the upgrade.
+
+### ISO FTR / CRR options, ARRs, bid staging and ISO credit (D567, migration 0533)
+
+Migration [0533_iso_ftr_options_arrs_bids_credit.sql](../db/migrations/0533_iso_ftr_options_arrs_bids_credit.sql)
+adds Slice 3 persistence and applies directly after `0532_crude_parcel_freight_corrections.sql`
+with no intermediate stop and zero conversion or rewrite of existing trades,
+positions, market data, closes or retained results. Prerequisites: schema
+through `0532`, a verified pre-upgrade backup, and matching API, risk-worker and
+browser release artifacts.
+
+- **Affected interfaces:** adds 12 `openetrm_security_owner` append-only tables
+  with `FORCE ROW LEVEL SECURITY` (`private_storage`), 8 runtime-only
+  `SECURITY DEFINER` RPCs (revoked from `PUBLIC` and `openetrm_risk_worker`), 6
+  risk-worker-admitted read RPCs (`iso_ftr_option_position_scope`,
+  `read_iso_ftr_option_positions`, `read_iso_ftr_option_evidence`,
+  `iso_arr_position_scope`, `read_iso_arr_positions`,
+  `read_iso_arr_clearing_evidence`), `/api/iso/ftr/{options,arrs,bids,credit}/*`
+  routes, `IsoPjmFtrCredit` / `IsoErcotCrrCredit` in `Risk → Margin`, and
+  Blotter / New trade / Bid portfolios / ARRs & conversions / FTR options &
+  ERCOT §7.9.1.2 presentation views.
+- **Gateway body limits:** re-render `deploy/nginx.conf.template` via
+  `tools/gateway_configuration.py`, validate with `nginx -t`, install and reload
+  nginx so `/api/iso/ftr/bids/save` and
+  `/api/iso/ftr/options/determinants/record` accept up to 4 MiB alongside the
+  Slice 1–2 ISO intake routes. An earlier rendered gateway refuses payloads over
+  32 KiB with HTTP 413.
+- **Upgrade rehearsal and recovery:** `python3 tools/check_iso_ftr_slice3.py
+  --pg-bin <PG_BIN>` verifies a populated `0532 -> 0533` upgrade, all 12
+  RLS-enforced tables, the 8/6 RPC privilege split and untouched D542
+  trade-ledger invariants on a disposable PostgreSQL cluster;
+  `tools/run_preview.py --iso-ftr-slice3-check --browser-check` exercises live
+  API, Bachelier positive Gamma & durable worker parity, ERCOT §7.9.1.2 RN
+  derating, atomic ARR self-schedule conversion & D375 replay, merit-order bid
+  reconciliation, `Risk → Margin` ISO credit estimates and Chrome UI flows.
+  Returning to a pre-0533 release requires restoring the backup taken before the
+  upgrade.
+
+- **Issue report policy saves without a destination and five-argument report
+  requests (migration 0534, D568).** `POST /api/settings/issue-reports` now
+  requires `destination` (`null` when `mode` is `disabled`; `local_database` or
+  `public_repository` when `mode` is `review_required` or `automatic`) and
+  replaces the four-argument `assistant.save_issue_report_policy` signature
+  with its five-argument signature. `assistant.request_issue_report` replaces
+  its five-argument signature with its seven-argument signature carrying
+  server-verified assistant review provenance. Migration `0534` converts
+  existing `review_required` rows in `assistant.issue_report_policy_versions`
+  to `destination = 'public_repository'` without adding a revision, preserves
+  pre-0534 `assistant.issue_report_policy_commands` receipts unmodified as
+  received evidence (retrying a pre-0534 policy save request ID now refuses
+  without a destination or conflicts with the original receipt if given one;
+  read current policy via `GET /api/settings/issue-reports`), and records
+  `destination = 'public_repository'` and `submitted_by = 'human'` on existing
+  `assistant.issue_reports` rows while keeping every report's identity, text,
+  state, attempts and links unchanged. An API from a release carrying migration
+  `0414` but not `0534` calls the dropped signatures, so issue-report policy
+  saves and new submissions fail while such an API serves on the upgraded
+  schema, and a browser page served before this release sends no `destination`
+  until reloaded. Prerequisite: none; restore the pre-upgrade backup to return
+  to an earlier release.
 
 ## Page assistant
 
@@ -411,13 +555,21 @@ HTML also includes `<meta name="robots" content="noindex, nofollow">`, and the
 API returns 404 for unknown unauthenticated paths rather than redirecting them
 to `/auth`. No application authentication or business operation moves into the
 public page.
-API routes keep the API's request body limits, 8 MiB for `/api/interval-series/revise`
-and 32 KiB otherwise, and the gateway answers a larger API body with 413 and the API's
-`request_too_large` code and message, so a page can tell that nothing was written.
-Every other route keeps the 32 KiB limit and nginx's own answer. The gateway buffers a
-revise body of up to 8 MiB before the application authenticates its request, so
-anonymous uploads of that size reach nginx's client body temporary files; allow for
-them there.
+API routes keep the API's request body limits: 12 MiB for `/api/desk/agreement`,
+8 MiB for `/api/interval-series/revise`, 4 MiB for `/api/gas/swing/record`,
+batch portfolio risk (`/api/portfolio/risk/(?:jobs/)?batch`), exchange intake
+imports (`/api/exchange-intake/import/*`), and ISO topology/LMP/FTR batch routes
+(`/api/iso/lmp/import`, `/api/iso/auctions/clearing-prices/import`,
+`/api/iso/nodes/save`, `/api/iso/ftr/awards/import`, `/api/iso/ftr/awards/book`,
+`/api/iso/ftr/funding-factors/record`, plus their `/examples/exchange/`
+counterparts), 256 KiB for `/api/crude/parcels/cost-scope/(?:preview|record)`,
+and 32 KiB otherwise. The gateway answers a larger API body with 413 and the
+API's structured `request_too_large` (or `swing_payload`) code and message, so a
+page can tell that nothing was written. Every other route keeps the 32 KiB limit
+and nginx's own answer. The gateway buffers larger bodies (up to 12 MiB on
+agreements, 8 MiB on interval revisions, 4 MiB on batch/ISO imports) before the
+application authenticates the request, so anonymous uploads of those sizes reach
+nginx's client body temporary files; allow for them there.
 
 Run the isolated gateway qualification explicitly with an installed stock nginx
 that supports TLS and HTTP/2, plus OpenSSL:
@@ -776,6 +928,63 @@ fingerprint together, and reopen writes. If an installation must revert before
 accepting post-upgrade writes, restore the pre-upgrade backup rather than
 editing schema rows in place.
 
+### Durable FX risk jobs, regional exchange multipliers and FX hedges schema release (0529–0531, D563–D565)
+
+Migrations `0529_fx_risk_jobs_and_custom_curve_nodes.sql`,
+`0530_regional_exchange_intake_multipliers.sql` and
+`0531_fx_instruments_and_cross_currency_sides.sql` upgrade directly from
+migration `0528` with no intermediate stop and no stored business-data rewrite
+or rebooking. All three migrations pin predecessor function/constraint SHA-256
+identities before patching and refuse atomically on schema drift:
+- Migration `0529` (D563) admits `fx_convert` custom curve nodes with SQL
+  publication and unit guards, adds private immutable `risk.job_fx_tables`
+  (forced RLS, `openetrm_security_owner`), adds deferred trigger
+  `risk.retain_fx_tables()`, adds lease-fenced `risk.read_job_fx_tables()` for
+  `openetrm_risk_worker`, and updates `risk.guard_run()` for multipart FX
+  consistency. Pre-`0529` `risk.jobs` rows remain valid and replay unchanged.
+- Migration `0530` (D564) adds `quote_multiplier ref_data.exact_number NOT NULL
+  DEFAULT 1 CHECK (quote_multiplier > 0)` to staged exchange settlement and STP
+  execution revision tables, preserves D238 `fact_hash` compatibility for
+  existing `quote_multiplier = 1` rows, refuses bare `"therm"`, and enforces
+  exact multiplier parity during native promotion. The accompanying Nginx
+  template (`deploy/nginx.conf.template`) sets `client_max_body_size 4m` on
+  `/api/interval-series/import/regional-power`.
+- Migration `0531` (D565) adds immutable `trading.fx_instruments` (D516
+  canonical cross-book deduplication), private D542 ledger table
+  `trading_ledger.fx_trade_revisions` + `security_invoker=true` official view
+  `trading.fx_trade_revisions`, `trading.fx_booking_requests`, seven narrow
+  `SECURITY DEFINER` FX trade RPCs, and extends `risk.job_fx_tables` with
+  `'instrument_fx_v1'` and `risk.retain_axes()` for FX-only sensitivity runs.
+
+Rehearse against an isolated restored backup (or verify via
+`tools/check_fx_and_regional_upgrade.py` and `tools/check_trade_ledger.py`),
+stop the updater, drain and stop API and workers, retain a verified final
+backup, apply `0529`–`0531`, promote the matching API/worker/UI release image
+and Nginx configuration together, and reopen writes. To revert before accepting
+post-upgrade writes, restore the pre-upgrade backup rather than editing schema
+rows in place.
+
+### Crude parcel late freight corrections schema release (0532, D566)
+
+Migration `0532_crude_parcel_freight_corrections.sql` upgrades directly from
+migration `0531` (with `0522` already applied) with no intermediate stop and no
+stored business-data conversion. It guards all ten replaced `0522` helper and
+security functions by exact signature, body digest, volatility, defaults,
+argument names and locale-independent `COLLATE "C"` ACLs before extending
+`accounting.crude_freight_revisions` with nullable revision metadata (`cause`,
+`reason`, `document_date`) and linear chain constraints, adding immutable
+FORCE-RLS tables `accounting.crude_freight_adjustments` and
+`accounting.crude_freight_adjustment_allocations` (zero `openetrm_runtime`
+table grants), and adding the `crude_cost_fact_catalog` index. Existing F3
+revision-1 freight rows, determinations, retained statements, native rows,
+receipts and dispatch ordinals remain untouched with no invented revision-1
+metadata and no automatic role grants. Rehearse against an isolated restored
+backup (or verify via `tools/check_crude_parcel_costs.py --upgrade`), stop the
+updater, drain and stop API/workers, retain a verified final backup, apply
+`0532`, promote the matching API release image and schema fingerprint together,
+and reopen writes. If an installation must revert before accepting post-upgrade
+writes, restore the pre-upgrade backup rather than editing schema rows in place.
+
 Before promotion, a disposable candidate uses the same private configuration and
 database with a separate explicit loopback proxy admission. Anonymous sign-in and
 protected-API checks perform no booking or account claim. A failed candidate leaves
@@ -860,7 +1069,7 @@ installation or private configuration is modified by these sources.
    work through the existing worker-generation contract. D302 introduced
    `turns_v12` admission; subsequent reviewed migrations advance the required
    runtime to [the current workspace contract](assistant-workspace.md),
-   `turns_v23`. A retried request in its current form replays its first
+   `turns_v24` (migration 0528, D562). A retried request in its current form replays its first
    outcome; one kept in a form a later release removed is refused.
 4. Render a private gateway file using the same target `host.json` and a private
    JSON file containing the seven operator placeholders:

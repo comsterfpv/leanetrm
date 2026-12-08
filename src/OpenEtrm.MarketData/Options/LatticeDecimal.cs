@@ -51,6 +51,9 @@ public readonly partial record struct LatticeDecimal : IComparable<LatticeDecima
 
     public static LatticeDecimal From(ExactDecimal value) => new(value.ScaledValue * (Scale / ExactDecimal.WorkingScale));
 
+    internal static LatticeDecimal FromRatio(SignedRatio value) =>
+        value.IsZero ? default : new(Round(value.Numerator * Scale, value.Denominator));
+
     public ExactDecimal ToExact() =>
         ExactDecimal.FromScaled(Round(scaled, Scale / ExactDecimal.WorkingScale));
 

@@ -7,6 +7,7 @@ using OpenEtrm.MarketData;
 using OpenEtrm.MarketData.CustomCurves;
 using OpenEtrm.MarketData.Calculation;
 using OpenEtrm.MarketData.Curves;
+using OpenEtrm.MarketData.Fx;
 using OpenEtrm.MarketData.Publications;
 using OpenEtrm.MarketData.Risk;
 using OpenEtrm.Shared.Temporal;
@@ -287,13 +288,17 @@ public static partial class CustomCurves
         _=>throw new MarketDataException("custom_curve_source",$"Curve {curve} observes futures-option settlements, which are not a custom-curve source."),
     };
     private sealed record RecipeMaterialization(RecipeInputs Values,ImmutableArray<ConnectedRecipeSample> Samples,ConnectedRecipeReferencePins References,
-        RecipeOutputDemand? Demand);
+        RecipeOutputDemand? Demand)
+    {
+        public ImmutableArray<FxWorkspaceStore.RetainedFxTablePin> FxTablePins{get;init;}=[];
+    }
     static async Task<RecipeMaterialization> Inputs(NpgsqlConnection connection,PreviewDatabase database,RecipeDefinition definition,
         PreviewData data,InputFrame frame,ImmutableDictionary<string,CurveSourceReference> sourceReferences,
         ImmutableDictionary<string,CalendarReference> calendarReferences,ImmutableDictionary<string,CurveScheduleReference> scheduleReferences,
         ScheduleContext? context,CancellationToken ct,ImmutableHashSet<RecipeDelivery>? deliveries=null,RecipeTopology? topology=null,bool topologyOnly=false,bool retainedObservations=false,
         Action<InputFrame,ImmutableArray<CurveRequest>,bool,IReadOnlyDictionary<CurveRequest,ContractPriceTermsBinding>>? collectObservations=null,InputFrame? sourceFrame=null,
-        Dictionary<CalendarReference,ReferenceCalendar>? calendarReads=null,PreviewHistory? history=null,ImmutableArray<CustomCurveVersion> publishedVersions=default)
+        Dictionary<CalendarReference,ReferenceCalendar>? calendarReads=null,PreviewHistory? history=null,ImmutableArray<CustomCurveVersion> publishedVersions=default,
+        ImmutableArray<FxWorkspaceStore.WorkerPinnedFxTable>? workerFxTables=null)
     {
         if(sourceReferences.Values.Any(source=>source.CatalogId!=data.DefinitionRevision.CatalogId||source.RevisionId!=data.DefinitionRevision.RevisionId))
             throw Invalid("Every native source must use the selected exact market revision.");
@@ -448,13 +453,20 @@ public static partial class CustomCurves
             }
         }
         var fxConversions=ImmutableDictionary.CreateBuilder<string,RecipeFxConversionBinding>();
+        var fxPins=ImmutableArray.CreateBuilder<FxWorkspaceStore.RetainedFxTablePin>();
         var fxNodes=definition.Nodes.Where(n=>n.Kind==RecipeEngine.FxConvert).ToArray();
         if(fxNodes.Length>0&&collectObservations is null)
         {
-            var rawTables=context?.ContextId is {} fxCtxId
-                ?await FxWorkspaceStore.ReadRawTables(connection,database.Manifest.CatalogId,fxCtxId,ct)
-                :ImmutableArray<JsonElement>.Empty;
-            var parsedTables=rawTables.Select(t=>FxWorkspaceStore.ParseObservedTable(database.Manifest.CatalogId,t)).ToArray();
+            (FxObservedTable Table,Guid TableRevisionId)[] parsedTables;
+            if(workerFxTables is {} pinnedTables)
+                parsedTables=pinnedTables.Select(p=>(p.Table,p.TableRevisionId)).ToArray();
+            else
+            {
+                var rawTables=context?.ContextId is {} fxCtxId
+                    ?await FxWorkspaceStore.ReadRawTables(connection,database.Manifest.CatalogId,fxCtxId,ct)
+                    :ImmutableArray<JsonElement>.Empty;
+                parsedTables=rawTables.Select(t=>(FxWorkspaceStore.ParseObservedTable(database.Manifest.CatalogId,t),t.Id("id"))).ToArray();
+            }
             var converter=await UnitOperations.ReadConverter(connection,data.ReferenceRevision,ct);
             var sourceMap=sources.ToImmutable();
             PriceUnit ResolveUnit(RecipeDefinition def,IReadOnlyDictionary<string,PriceUnit> srcUnits,string nodeId,int depth)
@@ -497,31 +509,42 @@ public static partial class CustomCurves
                 }
                 var sourceSpec=fxNode.Parameters.GetValueOrDefault("fxSource","");
                 OpenEtrm.MarketData.Fx.FxObservedTable? table=null;
+                Guid? tableRevisionId=null;
                 var legs=ImmutableArray<OpenEtrm.MarketData.Fx.FxTableLeg>.Empty;
+                if(srcUnit.Currency==targetUnit.Currency&&!string.IsNullOrWhiteSpace(sourceSpec))
+                    throw Invalid("Same-currency unit conversion node must not specify an fxSource FX table.");
                 if(srcUnit.Currency!=targetUnit.Currency)
                 {
                     if(string.IsNullOrWhiteSpace(sourceSpec))
                         throw Invalid("Cross-currency FX conversion node requires an explicit fxSource table code or code@revision.");
                     var parts=sourceSpec.Split('@',2);
+                    (FxObservedTable Table,Guid TableRevisionId) selectedTable=default;
                     if(parts.Length==2&&int.TryParse(parts[1],NumberStyles.None,CultureInfo.InvariantCulture,out var rev))
-                        table=parsedTables.SingleOrDefault(t=>t.Code==parts[0]&&t.Revision==rev);
+                        selectedTable=parsedTables.SingleOrDefault(t=>t.Table.Code==parts[0]&&t.Table.Revision==rev);
                     else
                     {
-                        var matches=parsedTables.Where(t=>t.Code==sourceSpec).ToArray();
-                        table=matches.Length==1?matches[0]:null;
+                        var matches=parsedTables.Where(t=>t.Table.Code==sourceSpec).ToArray();
+                        selectedTable=matches.Length==1?matches[0]:default;
                     }
-                    if(table is null)
+                    if(selectedTable.Table is null)
                         throw Invalid($"FX source '{sourceSpec}' could not be uniquely resolved; specify an exact visible FX table as code@revision.");
+                    table=selectedTable.Table;
+                    tableRevisionId=selectedTable.TableRevisionId;
                     var suggested=table.SuggestPaths(srcUnit.Currency,targetUnit.Currency);
                     if(suggested.Length!=1)
                         throw Invalid($"FX table '{table.Code}@{table.Revision}' does not provide a unique path from '{srcUnit.Currency.Code}' to '{targetUnit.Currency.Code}'.");
                     legs=suggested[0].Legs;
+                    fxPins.Add(new(FxWorkspaceStore.CustomCurveFxPinPurpose,table.TableId,tableRevisionId.Value,table.Revision,table.Code,
+                        table.ReferenceRevision.CatalogId,table.ReferenceRevision.RevisionId));
                 }
                 fxConversions[fxNode.Id]=new(targetUnit,table,legs,qtyScale,fxNode.Parameters["fxDateBasis"]);
             }
         }
         return new(new(day,frame.At,sources.ToImmutable(),dates.ToImmutable()){Windows=observed.Windows,FxConversions=fxConversions.ToImmutable()},connected.ToImmutable(),new(calendarPins.ToImmutable(),schedulePins.ToImmutable()),
-            deliveries is null?null:new(deliveries,frames.ToImmutableDictionary(f=>f.Key,f=>f.Value.At)));
+            deliveries is null?null:new(deliveries,frames.ToImmutableDictionary(f=>f.Key,f=>f.Value.At)))
+        {
+            FxTablePins=[..fxPins.ToImmutable().Distinct().OrderBy(p=>p.Purpose,StringComparer.Ordinal).ThenBy(p=>p.Code,StringComparer.Ordinal).ThenBy(p=>p.Revision).ThenBy(p=>p.TableId)]
+        };
     }
     static RecipeSource NativeSource(PreviewData data,CurveSourceReference reference)
     {

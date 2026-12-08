@@ -38,6 +38,26 @@ public sealed record Binary64GroupedRiskRun(
 
 public static partial class RiskEngine
 {
+    // Compile-only structural & instrument validation for deterministic_binary64_v1 admission.
+    // Verifies every portfolio setup, scope, and instrument supports deterministic_binary64_v1
+    // without running EvaluateAllUnits/ReduceBooks or touching prepared.Scenario's GraphSession.
+    public static void ValidateBinary64(
+        PreparedConnectedPortfolioRisk prepared,
+        CancellationToken cancellation = default)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        if (prepared is null)
+            throw Error("instrument_context", "Supply the exact prepared connected portfolio.");
+        var portfolios = prepared.Portfolios;
+        var contracts = prepared.Contracts;
+        var baseMarket = prepared.Market;
+        for (var g = 0; g < portfolios.Length; g++)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            _ = Binary64PortfolioPlan.Compile(portfolios[g], contracts[g], baseMarket);
+        }
+    }
+
     // Explicit opt-in deterministic_binary64_v1 portfolio risk repricing over the shared
     // ConnectedScenario graph. Delegates per-instrument compilation and validation to owning
     // instruments/sides (linear swaps/FTR obligations, European closed-form Black-76 options,

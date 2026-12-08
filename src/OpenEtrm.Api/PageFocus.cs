@@ -39,5 +39,6 @@ internal sealed record PageFocus(ImmutableArray<Guid> TradeIds,PivotCellFocus? P
         if(!ids.IsEmpty&&cell is not null)throw ToolInput.Invalid();
         return new(ids,cell);
     }
-    internal static PageFocus? From(JsonElement report)=>report.TryGetProperty("focus",out var focus)?Parse(focus):null;
+    internal static PageFocus? From(JsonElement report,string? panelId=null)=>
+        PageReports.Panel(report,panelId) is {} panel&&panel.Raw.TryGetProperty("focus",out var focus)?Parse(focus):null;
 }

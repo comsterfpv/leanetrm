@@ -31,7 +31,8 @@ def run_checks(url,query,manifest,fake,booking):
             fake.respond(reply)
         fake.respond(stream(recording(identifier,text='Synthetic reviewed LNG result.')))
         turn=owner.call('assistant/turns/ask',dict(operationId=str(uuid4()),conversationId=None,agentId=agent['id'],version=1,
-            question='Inspect the selected cargo certificate and prepare it for review.',pageReport=dict(page='physical_operations',businessDate=day,selection={}),
+            question='Inspect the selected cargo certificate and prepare it for review.',
+            pageReport={"panels": [{"panelId": "main", "kind": "physical_operations", "businessDate": day, "selection": {}}], "focusedPanelId": "main"},
             knowledge=knowledge or dict(mode='current',contextId=None,frameId=None)))['turn']
         deadline=time.monotonic()+40
         while turn['state'] not in ('completed','failed','cancelled','interrupted'):
@@ -49,7 +50,7 @@ def run_checks(url,query,manifest,fake,booking):
         certificate=rows[0]['context'];certificates.append(certificate)
         return 'read_page_operation',op('certificate.preview',{**request,'context':{**current,'knowledgeMode':'retained','retained':certificate}})
     def propose(rows):return 'propose_page_action',op('certificate',{**request,'previewHash':rows[0]['data']['previewHash']})
-    turn,results=ask([('discover_page_operations',dict(page='physical_operations',operation='lng.cash.certificate.preview_v1')),preview,propose])
+    turn,results=ask([('discover_page_operations',{"page": "physical_operations", "panelId": None, "operation": "lng.cash.certificate.preview_v1"}),preview,propose])
     assert results[1]['data']['calculation']['data']['grossEnergy']=='49000',results
     assert owner.call('lng/cash/read',dict(context=current,tradeId=trade))['state']['certificates']==[]
     approval=dict(turnId=turn['id'],step=3);accepted=owner.call('assistant/actions/authorize',approval)
@@ -65,6 +66,6 @@ def run_checks(url,query,manifest,fake,booking):
         value=owner.call('lng/cash/certificate/preview',correction)
         owner.call('lng/cash/certificate',{**correction,'previewHash':value['previewHash']})
         return 'read_page_operation',op('certificate.preview',{**correction,'operationId':str(uuid4()),'context':{**current,'knowledgeMode':'retained','retained':retained}})
-    _,stale=ask([('discover_page_operations',dict(page='physical_operations',operation='lng.cash.certificate.preview_v1')),after_cutoff])
+    _,stale=ask([('discover_page_operations',{"page": "physical_operations", "panelId": None, "operation": "lng.cash.certificate.preview_v1"}),after_cutoff])
     assert stale[1].get('code')=='lng_cash_context',stale
     print('PASS LNG assistant: typed discovery, exact date/cutoff, approved identity/retry, historical refusal and post-cutoff certificate fence',flush=True)

@@ -46,7 +46,7 @@ public sealed partial record IssueTrackerSettings([property:JsonRequired]string 
     }
 }
 
-public sealed record IssueReportClaim(Guid Id,int Attempt,Guid Marker,string Repository,string Kind,string Title,string Body,DateTimeOffset RequestedAt);
+public sealed record IssueReportClaim(Guid Id,int Attempt,Guid Marker,string Repository,string Kind,string Title,string Body,DateTimeOffset RequestedAt,bool? CheckEarlier=null);
 
 // What one dispatch established. Failed means the tracker did not create an issue; uncertain means it may have.
 public sealed record IssueReportOutcome(string State,long? Number,string? Url,string? Code)
@@ -87,9 +87,10 @@ sealed class GitHubIssues(HttpMessageHandler handler,IssueTrackerSettings settin
 
     public async Task<IssueReportOutcome> Create(IssueReportClaim claim,CancellationToken ct)
     {
-        // An attempt after the first follows one that may have created the issue. Until a complete listing shows
-        // no marked issue, nothing it learns can prove the report failed.
-        var first=claim.Attempt==1;
+        // An attempt that follows an uncertain one may already have created the issue. Until a complete listing shows
+        // no marked issue, nothing it learns can prove the report failed. A retry after a provably failed local publish
+        // carries CheckEarlier=false and starts a fresh external attempt.
+        var first=!(claim.CheckEarlier??claim.Attempt>1);
         IssueReportOutcome Unsent(string code)=>first?IssueReportOutcome.Failed(code):IssueReportOutcome.Uncertain("outcome_unknown");
         if(claim.Repository!=settings.Repository)return Unsent("tracker_repository_changed");
         using var deadline=Deadline(ct);

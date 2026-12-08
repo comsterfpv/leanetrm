@@ -78,6 +78,7 @@ public sealed record CapturedTradeExecution
     public ExactDecimal ExecutionPrice { get; }
     public string CurrencyCode { get; }
     public string PriceUnitCode { get; }
+    public ExactDecimal QuoteMultiplier { get; }
     public ExecutionPositionEffect? PositionEffect { get; }
     public string AccountCode { get; }
     public string ClearingFirmCode { get; }
@@ -86,17 +87,29 @@ public sealed record CapturedTradeExecution
     public ExecutionStatus Status { get; }
     public string DocumentSha256 { get; }
 
+    private static readonly ExactDecimal UnitMultiplier = ExactDecimal.Parse("1");
+
     public string DeterministicDeduplicationKey => ConnectorValidation.Sha256Hex(
         $"openetrm_exec_key_v1\0{ProviderCode}\0{ExchangeCode}\0{ExecutionId}\0{RevisionNumber}");
 
-    public string EconomicPayloadSha256 => ConnectorValidation.Sha256Hex(string.Join('\0',
-        "openetrm_exec_payload_v1",
-        ProviderCode, ExchangeCode, ClearingHouseCode, ExecutionId, RevisionNumber.ToString(System.Globalization.CultureInfo.InvariantCulture),
-        SupersedesExecutionId ?? "", TradeDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
-        ConnectorValidation.FormatUtc(ExecutedAtUtc), InstrumentKind.ToString(), ProductCode, ContractCode, MaturityPeriod,
-        OptionRight?.ToString() ?? "", StrikePrice?.ToString() ?? "", Side.ToString(), QuantityLots.ToString(),
-        ExecutionPrice.ToString(), CurrencyCode, PriceUnitCode, PositionEffect?.ToString() ?? "",
-        AccountCode, ClearingFirmCode, ExecutingBrokerCode ?? "", CounterpartyCode ?? "", Status.ToString()));
+    public string EconomicPayloadSha256
+    {
+        get
+        {
+            var basePayload = string.Join('\0',
+                "openetrm_exec_payload_v1",
+                ProviderCode, ExchangeCode, ClearingHouseCode, ExecutionId, RevisionNumber.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                SupersedesExecutionId ?? "", TradeDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                ConnectorValidation.FormatUtc(ExecutedAtUtc), InstrumentKind.ToString(), ProductCode, ContractCode, MaturityPeriod,
+                OptionRight?.ToString() ?? "", StrikePrice?.ToString() ?? "", Side.ToString(), QuantityLots.ToString(),
+                ExecutionPrice.ToString(), CurrencyCode, PriceUnitCode, PositionEffect?.ToString() ?? "",
+                AccountCode, ClearingFirmCode, ExecutingBrokerCode ?? "", CounterpartyCode ?? "", Status.ToString());
+            return ConnectorValidation.Sha256Hex(
+                QuoteMultiplier.CompareTo(UnitMultiplier) == 0
+                    ? basePayload
+                    : $"{basePayload}\0quoteMultiplier={QuoteMultiplier}");
+        }
+    }
 
     public CapturedTradeExecution(
         string providerCode,
@@ -118,6 +131,7 @@ public sealed record CapturedTradeExecution
         ExactDecimal executionPrice,
         string currencyCode,
         string priceUnitCode,
+        ExactDecimal quoteMultiplier,
         ExecutionPositionEffect? positionEffect,
         string accountCode,
         string clearingFirmCode,
@@ -138,12 +152,15 @@ public sealed record CapturedTradeExecution
             !Enum.IsDefined(side) || quantityLots.CompareTo(default) <= 0 ||
             !ConnectorValidation.IsIsoCurrency(currencyCode) ||
             !ConnectorValidation.IsCode(priceUnitCode) ||
+            quoteMultiplier.CompareTo(default) <= 0 ||
             (positionEffect is not null && !Enum.IsDefined(positionEffect.Value)) ||
             !ConnectorValidation.IsCode(accountCode) || !ConnectorValidation.IsCode(clearingFirmCode) ||
             (executingBrokerCode is not null && !ConnectorValidation.IsCode(executingBrokerCode)) ||
             (counterpartyCode is not null && !ConnectorValidation.IsCode(counterpartyCode)) ||
             !Enum.IsDefined(status) || !ConnectorValidation.IsSha256(documentSha256))
-            throw Error("Supply explicit venue, clearing, timing, pricing, unit, account and digest fields.");
+            throw Error("Supply explicit venue, clearing, timing, pricing, unit, positive quote multiplier, account and digest fields.");
+        if (string.Equals(priceUnitCode.Trim(), "therm", StringComparison.OrdinalIgnoreCase))
+            throw Error("Ambiguous bare 'therm' unit is refused; specify exact therm_ec, therm_us or therm_it.");
 
         if (optionRight is not null && !Enum.IsDefined(optionRight.Value))
             throw Error("Select a supported option right.");
@@ -171,6 +188,7 @@ public sealed record CapturedTradeExecution
         ExecutionPrice = executionPrice;
         CurrencyCode = currencyCode;
         PriceUnitCode = priceUnitCode;
+        QuoteMultiplier = quoteMultiplier;
         PositionEffect = positionEffect;
         AccountCode = accountCode;
         ClearingFirmCode = clearingFirmCode;
