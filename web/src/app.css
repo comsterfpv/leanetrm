@@ -3222,7 +3222,7 @@ header>div:first-child{flex:1 1 160px}
 .vol-arbitrage{grid-column:1/-1}
 .vol-arbitrage-summary,.vol-arbitrage-clean{margin:8px 0 0;font-size:13px;color:var(--text-2)}
 .vol-arbitrage-table{margin-top:12px}
-.vol-model-select{font-size:12px;border-radius:999px;padding:4px 10px;border:1px solid var(--border);background:var(--surface-2);color:var(--text)}
+.vol-model-select{font-size:12px;border-radius:999px;padding:4px 10px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);min-width:0;max-width:100%}
 
 .vol-axis-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0}
 .vol-axis-controls input{flex:1;min-width:240px;font-family:var(--mono)}
