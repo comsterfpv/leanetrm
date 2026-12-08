@@ -3334,7 +3334,7 @@ header>div:first-child{flex:1 1 160px}
 .storage-adoption{display:flex;flex-direction:column;gap:12px;min-width:0}
 .storage-extrinsic-panel{display:flex;flex-direction:column;gap:12px;padding:12px;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius-sm);min-width:0;max-width:100%;box-sizing:border-box}
 .storage-extrinsic-active{display:flex;flex-direction:column;gap:6px;padding:8px 10px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm)}
-.storage-extrinsic-refusal{color:var(--danger,#f06b6b)}
+.storage-extrinsic-refusal{color:var(--danger)}
 .storage-extrinsic-form{display:flex;flex-direction:column;gap:10px;min-width:0}
 .storage-extrinsic-params{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
 .storage-extrinsic-matrix{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;padding:8px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm)}
