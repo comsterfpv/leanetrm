@@ -285,8 +285,8 @@ def run_checks(query, manifest):
     check(
         "the Options page is a page whose guidance can be configured",
         query(
-            "SELECT EXISTS (SELECT 1 FROM assistant.prompt_panel_scopes WHERE panel_kind='options')"
-            " AND NOT EXISTS (SELECT 1 FROM assistant.prompt_panel_scopes WHERE panel_kind='option');"
+            "SELECT assistant.is_prompt_scope('options')"
+            " AND NOT assistant.is_prompt_scope('option');"
         )
         == "t",
     )
