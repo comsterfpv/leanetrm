@@ -18,7 +18,7 @@
 > `Instrument`/`Side` compositions (`IsoTransmissionRightInstrument`,
 > `IsoNodeCongestionSide`, `IsoPathCongestionSide`, `IsoFtrAcquisitionSide`) and generic
 > `RiskEngine` repricing are implemented in Slice 2
-> ([iso-ftr-obligations.md](iso-ftr-obligations.md), D559, pending PR #542).
+> ([iso-ftr-obligations.md](iso-ftr-obligations.md), D561, pending PR #542).
 > Persisted low-rank MC job receipts, FTR option `Side`s (Slice 3),
 > API/worker wiring to load persisted slabs into `FtrSoaEngine`, distributed sharding,
 > and arm64 cross-architecture CI remain planned.
@@ -72,7 +72,7 @@ arithmetic.
 > `RetainedSchedule` swap support in `FinancialSwaps.CompileBinary64`) is **merged on
 > `master` via PR #538**; deployment qualification remains separate. Exact-rational
 > persisted FTR obligation `Side` definitions are implemented in Slice 2
-> ([iso-ftr-obligations.md](iso-ftr-obligations.md), D559, pending PR #542). FTR option
+> ([iso-ftr-obligations.md](iso-ftr-obligations.md), D561, pending PR #542). FTR option
 > `Side` definitions (Slice 3), binomial-tree `binary64` solvers, and arm64
 > cross-architecture CI verification remain planned.
 

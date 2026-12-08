@@ -1,4 +1,4 @@
-"""PostgreSQL 19 migration upgrade and live HTTP/Risk/Worker verification for Slice 2 ISO FTR obligations (D559)."""
+"""PostgreSQL 19 migration upgrade and live HTTP/Risk/Worker verification for Slice 2 ISO FTR obligations (D561)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from typing import Any
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
-MIGRATION = "0524_iso_ftr_obligations.sql"
+MIGRATION = "0527_iso_ftr_obligations.sql"
 
 OPERATIONAL_TABLES = (
     ("settlement_data", "iso_accounts"),
@@ -1817,7 +1817,7 @@ def run_checks(
 
 
 def run_upgrade_check() -> None:
-    """Verify live PostgreSQL 19 migration upgrade from 0523 -> 0524 on a populated database."""
+    """Verify live PostgreSQL 19 migration upgrade from 0526 -> 0527 on a populated database."""
     import check_trade_ledger
     from check_reference_editing import main as run_with_cluster
     from preview_fixture import fixture as baseline
@@ -1837,7 +1837,7 @@ def run_upgrade_check() -> None:
         retained["manifest"] = manifest
 
     def after(query: Callable[[str], str], _manifest: dict[str, Any]) -> None:
-        assert "manifest" in retained, "Migration 0524 before-hook did not execute"
+        assert "manifest" in retained, "Migration 0527 before-hook did not execute"
 
         # 1. Assistant prompt pages registered without granting tools/writes
         assert query("SELECT assistant.is_prompt_page('blotter_new_ftr');") == "t"
@@ -1915,11 +1915,11 @@ def run_upgrade_check() -> None:
                 f"{schema_name}.{func_name}: {row}"
             )
 
-        # 6. Verify D542 official trade-ledger boundary remains 100% intact after 0524
+        # 6. Verify D542 official trade-ledger boundary remains 100% intact after 0527
         check_trade_ledger.structure_checks(query)
 
         print(
-            "PASS ISO FTR upgrade 0523 -> 0524: 15 RLS/append-only tables, 14 runtime + 3 risk-worker + 3 owner-only "
+            "PASS ISO FTR upgrade 0526 -> 0527: 15 RLS/append-only tables, 14 runtime + 3 risk-worker + 3 owner-only "
             "functions, assistant prompt pages, and D542 official trade-ledger boundary verified",
             flush=True,
         )

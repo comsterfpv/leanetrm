@@ -13430,10 +13430,10 @@ clone with original-row and sequence preservation. All 34 disposable PostgreSQL
 preview check also passed. A fresh complete rehearsal and exact-release
 qualification remain required before activation.
 
-### Slice 2 ISO FTR / CRR / TCR / TCC obligations (D559) — 2026-12-07
+### Slice 2 ISO FTR / CRR / TCR / TCC obligations (D561) — 2026-12-07
 
 Verified on pending PR #542 (branch `iso-slice-2-ftr-obligations`, rebased onto
-`origin/master` `2239195`, migration `0524_iso_ftr_obligations.sql`, pending
+`origin/master` `2239195`, migration `0527_iso_ftr_obligations.sql`, pending
 review, merge and deployment). All local checks ran on isolated disposable stock
 PostgreSQL 19.0, .NET SDK 10.0.402, Node 24.22.0 and headless Chrome 158 using
 synthetic data only.
@@ -13467,13 +13467,13 @@ synthetic data only.
     `secondary_bilateral_v1` refusal, 1 MB cap, closed DTO rejection of removed
     funding override fields, `PageReports.NotSupported` (`blotter_new_ftr`,
     `blotter_iso_ftr`), and integrated Desk Perspectives permission parity.
-- **Database upgrade, ceiling audit & security (`0523 -> 0524`):**
+- **Database upgrade, ceiling audit & security (`0526 -> 0527`):**
   - `python3 tools/check_workspace_trade_ceiling.py --pg-bin /usr/lib/postgresql/19/bin`
     passed after aliasing `trading.trades t WHERE t.catalog_id=catalog` in
     `security.iso_ftr_book_obligation` (retaining the 100,000 workspace trade
     ceiling without altering `0486`'s 7-function inventory).
   - `python3 tools/check_iso_ftr.py --pg-bin /usr/lib/postgresql/19/bin` passed
-    populated upgrade `0523 -> 0524` verifying assistant prompt page registration,
+    populated upgrade `0526 -> 0527` verifying assistant prompt page registration,
     all 15 `openetrm_security_owner` `FORCE ROW LEVEL SECURITY` (`private_storage`)
     append-only tables, 14 runtime-only `SECURITY DEFINER` RPCs (explicitly denied
     to `PUBLIC` and `openetrm_risk_worker`), 3 risk-worker-admitted read RPCs,

@@ -14452,15 +14452,15 @@ sub-5-second synthetic worker execution rather than a general production latency
 SLA. See [the context contract](context.md#bounded-trading-and-reference-visibility-and-lifecycle-authorization-d560)
 and [verification](verification.md#bounded-trading-visibility-and-lifecycle-authorization-d560).
 
-## D559 — ISO FTR / CRR / TCR / TCC obligations (Slice 2)
+## D561 — ISO FTR / CRR / TCR / TCC obligations (Slice 2)
 
 Implemented on pending PR #542 (branch `iso-slice-2-ftr-obligations`, migration
-`0524_iso_ftr_obligations.sql`, pending review, merge and deployment). Implements
+`0527_iso_ftr_obligations.sql`, pending review, merge and deployment). Implements
 Slice 2 of the seven-slice
 [FTR and ISO products design](superpowers/specs/2026-12-05-ftr-and-iso-products-design.md)
 on top of merged Slice 1 ([ISO market topology and LMPs](iso-topology-and-lmp.md),
 D548, PR #531). See [ISO FTR / CRR / TCR / TCC obligations](iso-ftr-obligations.md)
-and the [pilot operations upgrade record](hosted-pilot.md#iso-ftr--crr--tcr--tcc-obligations-d559-migration-0524-pending-pr-542).
+and the [pilot operations upgrade record](hosted-pilot.md#iso-ftr--crr--tcr--tcc-obligations-d561-migration-0527-pending-pr-542).
 
 Decision.
 - **Mandatory `Instrument`/`Side` composition (D417) and unit/Side reuse (D516).**
@@ -14506,7 +14506,7 @@ Decision.
   CSV/JSON auction award intake enforces a 1 MB raw UTF-8 cap, closed 14-column
   schema, SHA-256 verification, atomic reviewed booking under a parent D238
   receipt (`book_staged_awards`), and 4 MiB gateway/API body limits.
-- **Security, D238, D375, and D542.** Migration `0524_iso_ftr_obligations.sql`
+- **Security, D238, D375, and D542.** Migration `0527_iso_ftr_obligations.sql`
   adds 15 immutable `openetrm_security_owner` tables with `ENABLE`+`FORCE ROW
   LEVEL SECURITY` (`private_storage`), 14 runtime-only `SECURITY DEFINER` RPCs
   (explicitly denied to `PUBLIC` and `openetrm_risk_worker`), 3 risk-worker-admitted
@@ -14521,8 +14521,8 @@ Decision.
   `viewer` receives `403`. `trading_ledger.trades` (`D542`) remains untouched.
   `blotter_new_ftr` and `blotter_iso_ftr` are registered in `assistant.prompt_pages`
   and `PageReports.NotSupported` without AI tools or write grants.
-- **Upgrade path (D541).** Migration `0524_iso_ftr_obligations.sql` upgrades
-  directly from `0523` with no conversion of existing trades, positions, cash or
+- **Upgrade path (D541).** Migration `0527_iso_ftr_obligations.sql` upgrades
+  directly from `0526` with no conversion of existing trades, positions, cash or
   valuations; verified on a populated disposable PostgreSQL 19 cluster via
   `tools/check_iso_ftr.py` including D542 official trade-ledger boundary checks.
 

@@ -1,6 +1,6 @@
 -- Slice 2: ISO FTR / CRR / TCR / TCC Obligations, participant accounts, bulk auction
 -- award staging/booking, native participant-hour congestion funding, separate period
--- excess allocations, and acquisition invoice payment state (D559).
+-- excess allocations, and acquisition invoice payment state (D561).
 -- Current consumers: IsoFtrStore, IsoFtrPositions, IsoFtrPortfolio, IsoFtrBlotter,
 -- IsoFtrRoutes, web/src/ftr-obligation-view.ts, web/src/iso-markets-view.ts, and
 -- tools/check_iso_ftr.py.

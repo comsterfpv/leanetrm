@@ -31,7 +31,7 @@ shared header between runs. Each interactive risk calculation still freezes one
 resolved frame for its complete base/up/down work; retained jobs never advance.
 Instrument PVs and side schedules use the same bound context and normal pricing
 operations. Numerical curve memoization does not cache permissions or reuse
-instrument PVs across frames. On pending PR #542 ([D559](iso-ftr-obligations.md)),
+instrument PVs across frames. On pending PR #542 ([D561](iso-ftr-obligations.md)),
 ISO FTR/CRR/TCR/TCC obligations (`IsoTransmissionRightInstrument`) enter both
 interactive portfolio risk and durable async risk workers through this exact
 generic scenario boundary—with zero ISO-specific shock code, D516 cross-book

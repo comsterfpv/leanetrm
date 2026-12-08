@@ -28,9 +28,9 @@ payment ledger and requires exact agreement with the held payment allocations.
 The balance and accounting reads share `security.require_gas_cashout_binding`,
 which checks the exact binding, current financial authority and worker lease.
 
-## ISO FTR / CRR / TCR / TCC boundary (D559, pending PR #542)
+## ISO FTR / CRR / TCR / TCC boundary (D561, pending PR #542)
 
-Migration [0524_iso_ftr_obligations.sql](../db/migrations/0524_iso_ftr_obligations.sql)
+Migration [0527_iso_ftr_obligations.sql](../db/migrations/0527_iso_ftr_obligations.sql)
 adds 15 append-only operational tables across `trading` and `settlement_data`,
 all owned by `openetrm_security_owner` with `ENABLE` + `FORCE ROW LEVEL SECURITY`
 (`owner_access` and deny-direct-read `private_storage` policies) and

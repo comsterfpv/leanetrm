@@ -307,7 +307,7 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
         suite="database",
     )
     check(
-        "ISO FTR/CRR/TCR/TCC obligations migration upgrade (0524)",
+        "ISO FTR/CRR/TCR/TCC obligations migration upgrade (0527)",
         [sys.executable, "tools/check_iso_ftr.py", "--pg-bin", str(pg_bin)],
         suite="database",
     )
