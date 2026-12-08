@@ -233,9 +233,9 @@ worker admission in separate increments:
   reporting-currency translation across Blotter, Trading P&L and Portfolio Risk.
   An all-in FX mark retains no inferred upstream rate or spot exposure.
 - **Local branch `fx-phase4-worker-regional-hedges` (pending review/merge;
-  [D559](decisions.md#d559--durable-fx-risk-job-table-pinning-and-persisted-fx_convert-custom-curve-nodes),
-  [D561](decisions.md#d561--cross-currency-sidedinstrument-legs-and-bookable-fx-forward-and-fx-swap-hedges),
-  migrations `0524` and `0526`):** durable `risk.job_fx_tables` worker pinning
+  [D563](decisions.md#d563--durable-fx-risk-job-table-pinning-and-persisted-fx_convert-custom-curve-nodes),
+  [D565](decisions.md#d565--cross-currency-sidedinstrument-legs-and-bookable-fx-forward-and-fx-swap-hedges),
+  migrations `0529` and `0531`):** durable `risk.job_fx_tables` worker pinning
   (`reporting_fx_v1`, `custom_curve_fx_v1`, `instrument_fx_v1`) with lease-fenced
   `risk.read_job_fx_tables()`, persisted `fx_convert` custom curve nodes, bookable
   `FxForwardInstrument` and `FxSwapInstrument` hedges with independent Base and

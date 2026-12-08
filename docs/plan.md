@@ -478,22 +478,22 @@ captured IANA DST gas-day clocks (`0521`, supporting AECO, NAESB, UK NBP and
 TTF gas-day boundaries), and standardizes multi-currency UI labels, margin
 chart partitions and Calgary/European P&L clocks. On local branch
 `fx-phase4-worker-regional-hedges` (pending review; not merged or deployed),
-[D559](decisions.md#d559--durable-fx-risk-job-table-pinning-and-persisted-fx_convert-custom-curve-nodes)
+[D563](decisions.md#d563--durable-fx-risk-job-table-pinning-and-persisted-fx_convert-custom-curve-nodes)
 adds durable `risk.jobs` / `risk-worker` FX table pinning (`risk.job_fx_tables`)
-and persisted `fx_convert` custom curve nodes (`0524`);
-[D560](decisions.md#d560--regional-exchange-intake-quote-multipliers-exact-therms-and-dst-power-interval-import)
+and persisted `fx_convert` custom curve nodes (`0529`);
+[D564](decisions.md#d564--regional-exchange-intake-quote-multipliers-exact-therms-and-dst-power-interval-import)
 adds positive `quote_multiplier` across exchange settlement/STP intake, exact
 `therm_ec`/`therm_us` (refusing bare `"therm"`), regional CSV/JSON settlement
 parsers/proxies (AECO/NBP/TTF/EEX) and `POST /api/interval-series/import/regional-power`
-for EPEX SPOT 60m/15m 23h/24h/25h DST power intervals (`0525`); and
-[D561](decisions.md#d561--cross-currency-sidedinstrument-legs-and-bookable-fx-forward-and-fx-swap-hedges)
+for EPEX SPOT 60m/15m 23h/24h/25h DST power intervals (`0530`); and
+[D565](decisions.md#d565--cross-currency-sidedinstrument-legs-and-bookable-fx-forward-and-fx-swap-hedges)
 adds cross-currency `SidedInstrument` legs (`CurrencyCashSide`), bookable
 `FxForwardInstrument` (2 Sides) and `FxSwapInstrument` (4 Sides) hedges with
 D417/D516 cross-book unit reuse, `MultiCurrencyDefaultDiscounting` (independent
 Base/Quote Rate Rho), D542 `trading_ledger.fx_trade_revisions` + official view,
 Blotter explicit `fxValuation`, FX-only sensitivity runs, durable
 `instrument_fx_v1` worker pinning and presentation-only FX deal ticket /
-inspection / native FX risk UI (`0526`). Remaining open: cross-currency
+inspection / native FX risk UI (`0531`). Remaining open: cross-currency
 correlation marks and `CorrelationShift`, Black-76 quanto/compo and
 cross-currency HRCO payoffs (Phase 4A), FX maturity settlement lifecycle
 (`fx_delivery_due`), and live licensed Canadian/European market-data feed

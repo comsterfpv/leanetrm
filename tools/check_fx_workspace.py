@@ -758,7 +758,7 @@ def run_checks(
         f"Unexpected FX gamma convexity: {gamma} for native PV {native_pv}"
     )
 
-    # Queue futures-only FX reporting risk job (D559) + verify D238 replay, 409 conflict, RLS & immutability.
+    # Queue futures-only FX reporting risk job (D563) + verify D238 replay, 409 conflict, RLS & immutability.
     job1_req_id = str(uuid4())
     queued1 = risk_client.call(
         "portfolio/risk/jobs",
@@ -812,7 +812,7 @@ def run_checks(
         "Expected DELETE on risk.job_fx_tables to be refused by immutability trigger"
     )
 
-    # Persist & publish a DB-backed fx_convert custom curve (0524) converting eur_gas_forward (EUR/MMBtu) -> USD/MMBtu via desk_fx_live@2.
+    # Persist & publish a DB-backed fx_convert custom curve (0529) converting eur_gas_forward (EUR/MMBtu) -> USD/MMBtu via desk_fx_live@2.
     fx_curve_def = {
         "code": "eur_gas_in_usd",
         "name": "Synthetic EUR gas converted to USD",
@@ -1075,12 +1075,12 @@ def run_checks(
     )
 
     print(
-        f"PASS Portfolio Risk & durable risk-worker FX (D559): interactive + worker bit-for-bit parity on Rev 2 (despite post-queue Rev 3), "
+        f"PASS Portfolio Risk & durable risk-worker FX (D563): interactive + worker bit-for-bit parity on Rev 2 (despite post-queue Rev 3), "
         f"DB-persisted fx_convert custom curve dual-pin (base=40 EUR, up=300/7, down=1150/31), RLS/immutability, and EUR/USD delta={delta}, gamma={gamma}",
         flush=True,
     )
 
-    # 8. Phase 4B (D561): Bookable FX Forward & FX Swap hedges, D516 cross-book unit reuse, Blotter with/without fxValuation,
+    # 8. Phase 4B (D565): Bookable FX Forward & FX Swap hedges, D516 cross-book unit reuse, Blotter with/without fxValuation,
     #    and interactive + durable worker FX-only sensitivity runs pinned to instrument_fx_v1.
     book_b = "d1000000-0000-0000-0000-000000000002"
     fx_trade_ctx = {**base_ctx, "convention": "fx_trade_v1"}
@@ -1412,7 +1412,7 @@ def run_checks(
         interactive_fx["reportingCurrencyRisk"],
     )
     print(
-        "PASS FX Forward & FX Swap end-to-end HTTP + durable worker (D561): D516 cross-book reuse, D238 replay, "
+        "PASS FX Forward & FX Swap end-to-end HTTP + durable worker (D565): D516 cross-book reuse, D238 replay, "
         "Blotter explicit fxValuation vs fx_table_not_selected, FX-only sensitivity run (fwd Delta=+1000000/-400000, swap Delta=-500000), "
         "and durable instrument_fx_v1 + reporting_fx_v1 worker bit-for-bit parity despite post-queue Rev 4",
         flush=True,

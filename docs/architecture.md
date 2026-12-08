@@ -78,7 +78,7 @@ capacity/ancillary services (Slice 6) and DA/RT physical schedules/IBTs
 (Slice 7) remain future work; see
 [ISO FTR / CRR / TCR / TCC obligations](iso-ftr-obligations.md).
 
-## FX tables, reporting translation, regional intake and FX hedges (D552–D553, D559–D561)
+## FX tables, reporting translation, regional intake and FX hedges (D552–D553, D563–D565)
 
 The [FX design](fx-reporting-design.md) extends the currency boundary with typed
 spot/forward inputs and a shared reporting valuation projection, preserving
@@ -100,18 +100,18 @@ backend-owned currency labels and regional reporting clocks.
 
 Implemented on local branch `fx-phase4-worker-regional-hedges` (pending review;
 not merged or deployed):
-- **D559 (`0524_fx_risk_jobs_and_custom_curve_nodes.sql`):** persists
+- **D563 (`0529_fx_risk_jobs_and_custom_curve_nodes.sql`):** persists
   `fx_convert` custom curve nodes with SQL publication/unit guards and adds
   durable `risk.job_fx_tables` pinning (`reporting_fx_v1`, `custom_curve_fx_v1`)
   and lease-fenced `risk.read_job_fx_tables()` for bit-for-bit `risk-worker`
   replay.
-- **D560 (`0525_regional_exchange_intake_multipliers.sql`):** admits positive
+- **D564 (`0530_regional_exchange_intake_multipliers.sql`):** admits positive
   `quote_multiplier` across exchange settlement and STP intake, refuses bare
   `"therm"` in favour of exact `therm_ec`/`therm_us`, and adds clean-room
   regional CSV/JSON settlement parsers/proxies (AECO, UK NBP, TTF, EEX) plus
   `POST /api/interval-series/import/regional-power` for EPEX SPOT 60m/15m
   23h/24h/25h captured-IANA DST power intervals.
-- **D561 (`0526_fx_instruments_and_cross_currency_sides.sql`):** extends
+- **D565 (`0531_fx_instruments_and_cross_currency_sides.sql`):** extends
   `SidedInstrument` for cross-currency `CurrencyCashSide` composition, adds
   bookable scalable `FxForwardInstrument` (2 Sides) and `FxSwapInstrument`
   (4 Sides) hedges with D417/D516 canonical cross-book unit reuse,

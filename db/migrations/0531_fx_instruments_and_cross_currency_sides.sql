@@ -1,4 +1,4 @@
--- D561: Bookable FX Forward (2 CurrencyCashSides) and FX Swap (4 CurrencyCashSides) hedge instruments,
+-- D565: Bookable FX Forward (2 CurrencyCashSides) and FX Swap (4 CurrencyCashSides) hedge instruments,
 -- D542 official trade ledger table + view (trading_ledger.fx_trade_revisions / trading.fx_trade_revisions),
 -- D516 atomic canonical economic deduplication, D238 idempotent booking receipts, and durable risk-job
 -- FX valuation pinning (instrument_fx_v1) + FX-only sensitivity runs.

@@ -900,10 +900,10 @@ gates.
 Verified on 7 December 2026 on branch `fx-phase4-worker-regional-hedges`
 (merged with `master` `efc2bd9`, pending review and merge; not deployed;
 decisions
-[D559](decisions.md#d559--durable-fx-risk-job-table-pinning-and-persisted-fx_convert-custom-curve-nodes),
-[D560](decisions.md#d560--regional-exchange-intake-quote-multipliers-exact-therms-and-dst-power-interval-import),
+[D563](decisions.md#d563--durable-fx-risk-job-table-pinning-and-persisted-fx_convert-custom-curve-nodes),
+[D564](decisions.md#d564--regional-exchange-intake-quote-multipliers-exact-therms-and-dst-power-interval-import),
 and
-[D561](decisions.md#d561--cross-currency-sidedinstrument-legs-and-bookable-fx-forward-and-fx-swap-hedges)),
+[D565](decisions.md#d565--cross-currency-sidedinstrument-legs-and-bookable-fx-forward-and-fx-swap-hedges)),
 in a Linux x86-64 virtual machine with .NET SDK `10.0.402`, Node.js `v22.23.5`,
 Python `3.12.16`, PostgreSQL `19.0`, and headless Google Chrome. All database,
 live HTTP API, worker and browser checks ran against isolated disposable
@@ -915,10 +915,10 @@ from the independent adversarial review.
 | Builds (`dotnet build` for `src/OpenEtrm.Api`, `src/OpenEtrm.Worker`, `tests/OpenEtrm.Rates.Checks`, `tests/OpenEtrm.Api.Checks`; `npm --prefix web run build`) | Passed, 0 warnings, 0 errors |
 | Managed domain & rates suites (`OpenEtrm.Rates.Checks` including `FxInstrumentsRatesChecks`; `OpenEtrm.MarketData.Checks` default suite + `--fx-reporting`, `--regional`, `--side-composition`, `--unit-reuse`) | Passed: `OpenEtrm.Rates.Checks` (`103` + all `5` FX Forward/Swap two-curve, observed-forward, uneven swap, cross-book reuse & Base/Quote Rate Rho checks); `OpenEtrm.MarketData.Checks` full default suite (`865` managed core checks including `InstrumentScheduleChecks` with `FxForwardInstrument` and `FxSwapInstrument` fixtures) + `--fx-reporting`, `--regional`, `--side-composition`, `--unit-reuse` |
 | Managed API suites (`OpenEtrm.Api.Checks` default suite + `--assistant-prompts`, `--currency-contracts`, `--fx-reporting-selection`, `--instrument-side-presentation`, `--economic-risk-contract`, `--exchange-connectors`) | All suites passed (including `AgentToolChecks` covering `blotter_new_fx` / `blotter_fx_trade` and `ExchangeConnectorAdapterChecks` covering AECO/NBP/TTF/EEX parsers, EPEX SPOT 60m/15m 23h/24h/25h DST intervals and `M3` trailing CSV quote refusal) |
-| Live PostgreSQL 19 populated D541 upgrade check (`python3 tools/check_fx_and_regional_upgrade.py --pg-bin /usr/lib/postgresql/19/bin`) | Passed (exit 0): `0520 -> 0521 -> 0523 -> 0524 -> 0525 -> 0526` populated upgrades with zero drift; pre-`0524` job preservation & `read_job_fx_tables` lease/authority/D375 checks; `0525` `quote_multiplier` backfill, D238 compatibility, bare `"therm"` refusal and `0.01` NBP promotion; `0526` D542 ledger+view isolation, D516 cross-book shared `instrumentId` with distinct `bindingId`s, `H1` backdated canonical booking reuse, uneven `3/2` FX swap, D238 replay/conflict, viewer refusal and `instrument_fx_v1` constraint; disposable cluster removed |
+| Live PostgreSQL 19 populated D541 upgrade check (`python3 tools/check_fx_and_regional_upgrade.py --pg-bin /usr/lib/postgresql/19/bin`) | Passed (exit 0): `0520 -> 0521 -> 0528 -> 0529 -> 0530 -> 0531` populated upgrades with zero drift; pre-`0529` job preservation & `read_job_fx_tables` lease/authority/D375 checks; `0530` `quote_multiplier` backfill, D238 compatibility, bare `"therm"` refusal and `0.01` NBP promotion; `0531` D542 ledger+view isolation, D516 cross-book shared `instrumentId` with distinct `bindingId`s, `H1` backdated canonical booking reuse, uneven `3/2` FX swap, D238 replay/conflict, viewer refusal and `instrument_fx_v1` constraint; disposable cluster removed |
 | Live PostgreSQL 19 D542 trade-ledger boundary check (`python3 tools/check_trade_ledger.py --pg-bin /usr/lib/postgresql/19/bin`) | Passed (exit 0): all 16 moved trade tables and all `trading_ledger`-referencing functions (including `trading_ledger.fx_trade_revisions` / `security_invoker=true` view `trading.fx_trade_revisions`, independently verified in `check_fx_and_regional_upgrade.py`) preserve official-only isolation and zero `trading_ledger` references in `src/` or `web/src/`; disposable cluster removed |
-| Live HTTP API + PostgreSQL 19 + durable `risk-worker` FX check (`python3 tools/run_preview.py --pg-bin /usr/lib/postgresql/19/bin --dotnet /home/antigravity/.dotnet/dotnet --no-build --fx-workspace-check`) | Passed (exit 0): full `0001..0526` upgrade-guard matrix + all 8 live HTTP/worker groups including D559 durable `risk-worker` Rev 2 bit-for-bit parity despite post-queue Rev 3 + DB-persisted `fx_convert` custom curve dual-pin (`base=40 EUR`, `up=300/7`, `down=1150/31`); D561 FX Forward & Swap HTTP booking, `M4` conflicting `farBaseRatio` refusal (`422 fx_trade_input`), D516 cross-book reuse across Book A/B, D238 replay/status recovery, Blotter explicit `fxValuation` vs `fx_table_not_selected`, `H2` unknown `fxBumps` currency refusal (`422 fx_bump`) and all-excluded refusal (`422 risk_position`), FX-only sensitivity run (`bumps=[]`, Forward Deltas `+1,000,000` / `-400,000`, Swap Delta `-500,000`), and durable `instrument_fx_v1` + `reporting_fx_v1` `risk-worker` bit-for-bit parity despite post-queue Rev 4; disposable cluster removed |
-| Live HTTP API + PostgreSQL 19 exchange intake check (`python3 tools/run_preview.py --pg-bin /usr/lib/postgresql/19/bin --dotnet /home/antigravity/.dotnet/dotnet --no-build --exchange-intake-check`) | Passed (exit 0): all 18 sections + all D543 amendment checks, including D560 AECO/UK NBP (`0.01 GBP/therm_ec`)/TTF/EEX synthetic & CSV intake, bare-therm and `GBp+1` refusals, and 60m/15m 23h/24h/25h DST regional power interval import; disposable cluster removed |
+| Live HTTP API + PostgreSQL 19 + durable `risk-worker` FX check (`python3 tools/run_preview.py --pg-bin /usr/lib/postgresql/19/bin --dotnet /home/antigravity/.dotnet/dotnet --no-build --fx-workspace-check`) | Passed (exit 0): full `0001..0531` upgrade-guard matrix + all 8 live HTTP/worker groups including D563 durable `risk-worker` Rev 2 bit-for-bit parity despite post-queue Rev 3 + DB-persisted `fx_convert` custom curve dual-pin (`base=40 EUR`, `up=300/7`, `down=1150/31`); D565 FX Forward & Swap HTTP booking, `M4` conflicting `farBaseRatio` refusal (`422 fx_trade_input`), D516 cross-book reuse across Book A/B, D238 replay/status recovery, Blotter explicit `fxValuation` vs `fx_table_not_selected`, `H2` unknown `fxBumps` currency refusal (`422 fx_bump`) and all-excluded refusal (`422 risk_position`), FX-only sensitivity run (`bumps=[]`, Forward Deltas `+1,000,000` / `-400,000`, Swap Delta `-500,000`), and durable `instrument_fx_v1` + `reporting_fx_v1` `risk-worker` bit-for-bit parity despite post-queue Rev 4; disposable cluster removed |
+| Live HTTP API + PostgreSQL 19 exchange intake check (`python3 tools/run_preview.py --pg-bin /usr/lib/postgresql/19/bin --dotnet /home/antigravity/.dotnet/dotnet --no-build --exchange-intake-check`) | Passed (exit 0): all 18 sections + all D543 amendment checks, including D564 AECO/UK NBP (`0.01 GBP/therm_ec`)/TTF/EEX synthetic & CSV intake, bare-therm and `GBp+1` refusals, and 60m/15m 23h/24h/25h DST regional power interval import; disposable cluster removed |
 | Frontend unit suite, browser-harness tests & targeted real headless Google Chrome browser checks (`npm --prefix web test`; `CHROME_BIN=/usr/bin/google-chrome node --test --test-concurrency=1 ...`) | Passed post-merge: `1,941/1,941` full frontend unit tests (`0` failed); `29/29` post-merge headless Chrome tests across `fx-trade-browser`, `fx-workspace-browser`, `risk-results-view-browser`, `exchange-intake-browser` and `perspectives-browser` (`0` failed, `0` skipped), on top of the pre-merge `73/73` extended headless Chrome sweep and `112/112` `assistant-pages` / `tests/browser/*.test.mjs` checks |
 | Repository Python checks, standalone/deployment checks & pinned ruff/ty (`test_decision_numbers`, `test_migration_identity`, `test_public_routes`, `test_ci_impact`, `test_check_all`, `test_feature_evidence`, `test_roadmap`, `test_feature_video`; `check_standalone.py`; `check_deployment.py`; `uv run --locked ruff`/`ty`) | Passed post-merge: `178/178` Python unit tests (`OK`); `check_standalone.py` (`13` managed projects); `check_deployment.py` (including 4 MiB Nginx limit for `/api/interval-series/import/regional-power`); and `0` `ruff check`, `ruff format --check` and `ty check` findings on all modified Phase 4 Python definitions |
 
@@ -926,24 +926,24 @@ An independent adversarial review (`H1`–`H3`, `M1`–`M6`, `L1`–`L3`; zero
 Critical findings) audited the full Phase 4 diff (`37aff22`, `11c3607`,
 `4153aa7`), and all 12 findings were resolved and re-verified (`03b20a2`):
 
-- `H1` (`0526_fx_instruments_and_cross_currency_sides.sql`): deduplicated
+- `H1` (`0531_fx_instruments_and_cross_currency_sides.sql`): deduplicated
   immutable `trading.fx_instruments` independently of booking snapshot
   `effective_at` using `0001-01-01 00:00:00+00` (matching `0443`/`0447`) so
   backdated identical-economics FX bookings reuse the canonical `instrument_id`
   without `instruments_pkey` conflicts.
-- `H2` (`PortfolioRiskPreview.cs`, `0526`): validated `reportingFx.currency`
+- `H2` (`PortfolioRiskPreview.cs`, `0531`): validated `reportingFx.currency`
   and `fxBumps` currency codes explicitly against `ref_data.currencies` (`422`)
   and included root `data` / `OpeningScope` in currency lookups so unknown bump
   currencies or empty/excluded scopes never throw `500`.
-- `H3` (`0524`, `0526`): enforced `market_data.fx_tables` visible-revision
+- `H3` (`0529`, `0531`): enforced `market_data.fx_tables` visible-revision
   uniqueness at `cut` for unversioned custom-curve `fxSource` pins inside
-  `risk.retain_fx_tables()` and updated `0526`'s predecessor SHA-256 pin.
+  `risk.retain_fx_tables()` and updated `0531`'s predecessor SHA-256 pin.
 - `M1`–`M6`, `L1`–`L3`: narrowed `PortfolioValuation.HasFxRepricingSensitivity`
   to cross-currency `ConnectedFxConvert` nodes with non-empty legs and refused
-  non-empty `fxSource` on same-currency `fx_convert` nodes in SQL (`0524`) and
+  non-empty `fxSource` on same-currency `fx_convert` nodes in SQL (`0529`) and
   `CustomCurves.cs`; hardened `risk.retain_axes` non-array `fxBumps` handling,
   UUID guards on `reportingFx` paths and duplicate-path checks on `fxValuation`
-  (`0526`); rejected trailing non-delimiter characters after closing CSV quotes
+  (`0531`); rejected trailing non-delimiter characters after closing CSV quotes
   in `RegionalMarketIntakeParsers.ParseCsvMatrix`; refused conflicting explicit
   `FarBaseRatioNum`/`FarBaseRatioDen` on FX swaps in `FxTradeStore`; exposed
   `MultiCurrencyDefaultDiscounting.Inputs` and merged discounted FX leg
@@ -952,7 +952,7 @@ Critical findings) audited the full Phase 4 diff (`37aff22`, `11c3607`,
   `fxTableName` and leg `currencyLabel`, formatted `renderNativeFxRisk` dates
   and bump conventions with shared helpers, and added `fxRisk` to multipart
   export consistency checks in `web/src/risk-view.ts`; caught `check_violation`
-  on `0525` `quote_multiplier` assignments; enforced `blotter_reporting_fx_pivot`
+  on `0530` `quote_multiplier` assignments; enforced `blotter_reporting_fx_pivot`
   before `EmptyDirectory` in `TradeReads.WorkspaceRun`; and switched
   `FxPortfolioRisk.Evaluate` to `ConnectedScenario.HasFxShifts`.
 

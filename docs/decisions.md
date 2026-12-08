@@ -14618,7 +14618,7 @@ an explicit upgrade transition.
   stay as recorded without conversion. Returning to an earlier release requires
   restoring the pre-upgrade backup.
 
-## D559 — Durable FX risk-job table pinning and persisted `fx_convert` custom curve nodes
+## D563 — Durable FX risk-job table pinning and persisted `fx_convert` custom curve nodes
 
 Implemented on local branch `fx-phase4-worker-regional-hedges` (pending review;
 not merged or deployed). Extends merged [D552](#d552--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace)
@@ -14626,7 +14626,7 @@ so reporting-currency FX overlays, FX sensitivity bumps and `fx_convert` custom
 curves execute durably in `risk.jobs` / `risk-worker` with bit-for-bit parity
 against interactive previews.
 
-- **Schema & worker pin contract (`0524_fx_risk_jobs_and_custom_curve_nodes.sql`).**
+- **Schema & worker pin contract (`0529_fx_risk_jobs_and_custom_curve_nodes.sql`).**
   - Adds `fx_convert` to `market_data.custom_curve_nodes.kind`, installs trigger
     `fx_convert_publication` (`market_data.guard_fx_convert_publication()`)
     enforcing exact parameter keys (`targetCurrency`, `targetQuantity`,
@@ -14636,7 +14636,7 @@ against interactive previews.
     cross-currency nodes as well as non-empty `fxSource` on same-currency nodes.
   - Adds private immutable table `risk.job_fx_tables` (`openetrm_security_owner`,
     forced RLS, immutability triggers, `purpose IN ('reporting_fx_v1',
-    'custom_curve_fx_v1')`, extended to `'instrument_fx_v1'` in D561).
+    'custom_curve_fx_v1')`, extended to `'instrument_fx_v1'` in D565).
   - Installs deferred constraint trigger `retained_fx_tables`
     (`risk.retain_fx_tables()`) validating `reportingFx`, `fxBumps`, explicit
     `fxTablePins` visibility under D375 commit-certified `cut`, uniqueness of
@@ -14656,8 +14656,8 @@ against interactive previews.
   drift a queued or replayed run. `web/src/risk-results.ts`, `risk-scenarios.ts`
   and `risk-view.ts` retain and verify `reportingCurrencyRisk` across multipart
   jobs and exports.
-- **Upgrade path (D541).** Migration `0524` upgrades directly from `0523` with
-  no stored business-data conversion; pre-`0524` `risk.jobs` rows remain valid
+- **Upgrade path (D541).** Migration `0529` upgrades directly from `0528` with
+  no stored business-data conversion; pre-`0529` `risk.jobs` rows remain valid
   and replay identically. Verified on a populated disposable PostgreSQL 19
   database via `tools/check_fx_and_regional_upgrade.py` and live worker checks
   in `tools/check_fx_workspace.py`.
@@ -14666,14 +14666,14 @@ Rejected. Reading live latest FX tables inside `risk-worker` without an exact
 job-level pin; allowing silent FX table inference for cross-currency
 `fx_convert` custom curves; weakening multipart run consistency checks.
 
-## D560 — Regional exchange intake quote multipliers, exact therms and DST power interval import
+## D564 — Regional exchange intake quote multipliers, exact therms and DST power interval import
 
 Implemented on local branch `fx-phase4-worker-regional-hedges` (pending review;
 not merged or deployed). Extends merged [D553](#d553--positive-quote-multipliers-across-regional-commodity-modules-captured-iana-dst-gas-day-clocks-and-multi-currency-display-hygiene)
 and [D527](#d527--persisted-exchange-settlement-and-clearing-statement-intake-reviewed-native-observation-promotion-and-shared-table-workspace)
 for Canadian (AECO) and European (UK NBP, TTF, EEX, EPEX SPOT) market intake.
 
-- **Positive `quote_multiplier` & exact therm units (`0525_regional_exchange_intake_multipliers.sql`).**
+- **Positive `quote_multiplier` & exact therm units (`0530_regional_exchange_intake_multipliers.sql`).**
   - Adds `quote_multiplier ref_data.exact_number NOT NULL DEFAULT 1 CHECK (quote_multiplier > 0)`
     to `market_data.exchange_settlement_revisions` and
     `market_data.exchange_execution_revisions`, backfilling existing rows to `1`
@@ -14702,8 +14702,8 @@ for Canadian (AECO) and European (UK NBP, TTF, EEX, EPEX SPOT) market intake.
     `Europe/Paris`, `Europe/Amsterdam`, `Europe/London`), strict UTC uniqueness
     and gap-free contiguity, and computing exact Baseload and Peakload
     summaries in the managed backend.
-- **Upgrade path (D541).** Migration `0525` upgrades directly from `0524` with
-  additive `quote_multiplier` columns defaulted to `1`; pre-`0525` staged
+- **Upgrade path (D541).** Migration `0530` upgrades directly from `0529` with
+  additive `quote_multiplier` columns defaulted to `1`; pre-`0530` staged
   settlements, executions and D238 replay receipts remain untouched and
   compatible. Verified on a populated PostgreSQL 19 cluster via
   `tools/check_fx_and_regional_upgrade.py` and `tools/run_preview.py
@@ -14718,7 +14718,7 @@ Remaining limitations. Live licensed exchange/vendor API credentials, scheduled
 connector polling jobs and production holiday calendars remain separate
 installation/future work.
 
-## D561 — Cross-currency `SidedInstrument` legs and bookable FX Forward and FX Swap hedges
+## D565 — Cross-currency `SidedInstrument` legs and bookable FX Forward and FX Swap hedges
 
 Implemented on local branch `fx-phase4-worker-regional-hedges` (pending review;
 not merged or deployed). Introduces bookable cross-currency FX hedge instruments
@@ -14751,7 +14751,7 @@ execution.
     scenarios, share unit calculations across books, invalidate caches on
     relevant FX shifts and never silently infer an FX table, conversion path or
     discount curve.
-- **Database schema, D542 ledger boundary and durable worker pinning (`0526_fx_instruments_and_cross_currency_sides.sql`).**
+- **Database schema, D542 ledger boundary and durable worker pinning (`0531_fx_instruments_and_cross_currency_sides.sql`).**
   - Adds immutable catalog table `trading.fx_instruments` (canonical
     `economic_hash` + `economic_terms` deduplication across books and booking
     instants using `0001-01-01+00` matching `0443`/`0447`), private D542 ledger
@@ -14780,7 +14780,7 @@ execution.
     (`blotter_new_fx`, `blotter_fx_trade` leaking no unsent browser state), and
     presentation-only UI (`web/src/fx-trade-view.ts`, `renderNativeFxRisk` in
     `web/src/risk-report.ts`, `risk-results-view.ts`, `new-trade.ts`).
-- **Upgrade path (D541).** Migration `0526` upgrades directly from `0525` with
+- **Upgrade path (D541).** Migration `0531` upgrades directly from `0530` with
   pinned predecessor SHA-256 guards and no stored business-data conversion.
   Verified on a populated disposable PostgreSQL 19 cluster via
   `tools/check_fx_and_regional_upgrade.py`, `tools/check_trade_ledger.py`

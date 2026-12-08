@@ -75,7 +75,7 @@ qualify model task completion or a deployed installation:
 
 | View | Current page information and remaining boundary |
 | --- | --- |
-| Blotter, supported saved trades and futures/swap entry | Selection, bounded data summaries, issued targets and the richest typed presentation controls; unsupported product inspectors and entries (including FX Forward / FX Swap entry `blotter_new_fx` and booked FX hedge inspection `blotter_fx_trade`, D561 on local branch `fx-phase4-worker-regional-hedges`) retain separate identity-only reports without exposing unsaved draft values. |
+| Blotter, supported saved trades and futures/swap entry | Selection, bounded data summaries, issued targets and the richest typed presentation controls; unsupported product inspectors and entries (including FX Forward / FX Swap entry `blotter_new_fx` and booked FX hedge inspection `blotter_fx_trade`, D565 on local branch `fx-phase4-worker-regional-hedges`) retain separate identity-only reports without exposing unsaved draft values. |
 | Trade deliveries | Desk and exact selection; selected gas-day automatic reading retrieves operations. Quantity heads and facility allocations are separate native reads and are not composed into this page result. Other tabs/families can return operation metadata without their displayed data. |
 | Facility allocations | Native quantity directory or explicitly selected ledger under the operating date and cutoff. |
 | Other Facilities views, including Nominations and Receipts & dispatches | Separate identity-only reports. Outlook, trades, definitions, physical activity, capacity, route plans and both delivery workbenches still need qualified page readers and control adapters. |

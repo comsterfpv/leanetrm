@@ -22,8 +22,8 @@ For a visual front-to-back overview across **Built Today**, **In Flight**,
 
 | Desk responsibility | Current coverage | Remaining front-to-back work |
 | --- | --- | --- |
-| Trade capture and commercial control | Supported commodity products, FX Forward and FX Swap hedges (D561, local branch `fx-phase4-worker-regional-hedges`), agreements, confirmations, credit clearance, amendments and retained terms | Broader product coverage, FX maturity cash-settlement lifecycle, general novation/termination and legal netting eligibility |
-| Pricing and market risk | Curves, currency-specific discounting, user-supplied FX tables, connected `fx_convert` conversion, reporting-currency translation and FX Delta/Gamma (D552, merged), durable worker FX table pinning (D559, local branch), cross-currency FX hedge pricing and Base/Quote Rate Rho (D561, local branch), scenario repricing, Greeks, volatility analytics, covariance, VaR/ES and retained jobs | Cross-currency commodity settlement, quanto/compo/cross-currency HRCO payoffs (Phase 4A), complete P&L explain, broader lifecycle continuation and stochastic operating flexibility |
+| Trade capture and commercial control | Supported commodity products, FX Forward and FX Swap hedges (D565, local branch `fx-phase4-worker-regional-hedges`), agreements, confirmations, credit clearance, amendments and retained terms | Broader product coverage, FX maturity cash-settlement lifecycle, general novation/termination and legal netting eligibility |
+| Pricing and market risk | Curves, currency-specific discounting, user-supplied FX tables, connected `fx_convert` conversion, reporting-currency translation and FX Delta/Gamma (D552, merged), durable worker FX table pinning (D563, local branch), cross-currency FX hedge pricing and Base/Quote Rate Rho (D565, local branch), scenario repricing, Greeks, volatility analytics, covariance, VaR/ES and retained jobs | Cross-currency commodity settlement, quanto/compo/cross-currency HRCO payoffs (Phase 4A), complete P&L explain, broader lifecycle continuation and stochastic operating flexibility |
 | Physical scheduling and quantity accounting | Gas nominations/allocations, facilities, crude receipt lots/dispatch, LNG certificates and REC ownership within their contracts | External operator interfaces, parcel/voyage/terminal accounting, NGL processing and richer movement reconciliation |
 | Settlement operations | Gas final billing; crude purchase/sales cash; certified LNG cash; native futures VM and swap cash; cross-trade swap payment netting | Numbered counterparty invoices and cash application ([designed](superpowers/specs/2026-12-02-counterparty-statements-design.md); the gas [statement read and its screens](settlement-statements.md) are merged under D515 and [issued gas invoices and net statements](settlement-documents.md) are merged under D523), one cross-product view of determined obligations and recorded cash ([designed, not built](plan.md#settlements-view-d507)), full physical statement/shadow reconciliation, PPA accepted cash, ISO charge-code processing and wider cross-trade netting |
 | Credit, margin and collateral | Booking credit checks and native futures variation-margin lifecycle | Portfolio IM methodologies, bilateral calls, collateral eligibility/custody, broker/clearing statements and cross-margin programs |
@@ -95,7 +95,7 @@ determinants, formulas, versions and source rights differ by market and method.
   import (`OperatorRetainedFile`) and live `InternalBooks` clearing-statement
   reconciliation (`0484_exchange_contract_mappings_read.sql`) are implemented
   in this revision (D532). Local branch `fx-phase4-worker-regional-hedges`
-  (D560, migration `0525`, pending review/merge) adds positive `quote_multiplier`
+  (D564, migration `0530`, pending review/merge) adds positive `quote_multiplier`
   staging/promotion/STP parity, exact `therm_ec` and `therm_us` (refusing bare
   `"therm"`), regional settlement CSV/JSON parsers and synthetic loopback proxies
   for AECO/NBP/TTF/EEX, and `POST /api/interval-series/import/regional-power`
@@ -138,7 +138,7 @@ direct/triangulated conversion, connected `fx_convert` curves, symmetric FX
 Delta/Gamma, Blotter/P&L/Risk reporting-currency translation, **Markets → FX
 markets**, positive sub-unit quote multipliers (such as NBP pence/`therm_ec`)
 and captured IANA DST gas-day clocks are implemented. Local branch
-`fx-phase4-worker-regional-hedges` (D559–D561, pending review/merge) adds
+`fx-phase4-worker-regional-hedges` (D563–D565, pending review/merge) adds
 durable `risk-worker` FX table pinning, persisted `fx_convert` custom curve
 nodes, regional settlement/DST power intake and bookable FX Forward / FX Swap
 hedges with cross-currency `SidedInstrument` legs. Cross-currency commodity

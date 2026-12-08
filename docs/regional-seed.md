@@ -8,7 +8,7 @@ settlement remain unsupported, and this December 2020 preset does not seed an
 AECO product or live Canadian/European feeds; see merged
 [D552–D553](decisions.md#d552--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace),
 local Phase 4
-[D559–D561](decisions.md#d559--durable-fx-risk-job-table-pinning-and-persisted-fx_convert-custom-curve-nodes),
+[D563–D565](decisions.md#d563--durable-fx-risk-job-table-pinning-and-persisted-fx_convert-custom-curve-nodes),
 and the [currency capability boundary](currency-and-price-units.md#implemented-multi-currency-scope-and-fx-boundary)
 for user-supplied FX tables, unit/multiplier conversion, regional CSV/JSON and
 EPEX SPOT DST power intake, captured IANA DST gas-day clocks and bookable FX

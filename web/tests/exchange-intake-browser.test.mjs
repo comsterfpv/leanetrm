@@ -612,7 +612,7 @@ test('multi-currency clearing statement margin reconciliation renders one chart 
  assert.deepEqual(await evaluate('pageErrors'),[]);
 }));
 
-test('D560 exchange intake renders explicit priceUnitLabel and quoteMultiplier and submits regional CSV settlements with format=csv',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage(page,async evaluate=>{
+test('D564 exchange intake renders explicit priceUnitLabel and quoteMultiplier and submits regional CSV settlements with format=csv',{skip:!browserAvailable,timeout:browserTestTimeout},()=>withBrowserPage(page,async evaluate=>{
  const regionalWs=workspaceFixture({
   settlements:[
    {

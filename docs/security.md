@@ -280,7 +280,7 @@ The migration creates three isolated PostgreSQL roles:
   It is never granted to runtime or authenticator roles.
 
 The trade tables are stored in the `trading_ledger` schema (D542; sixteen tables
-moved in `0490` plus `trading_ledger.fx_trade_revisions` added in `0526` on local
+moved in `0490` plus `trading_ledger.fx_trade_revisions` added in `0531` on local
 branch `fx-phase4-worker-regional-hedges`). The runtime
 and risk worker roles are not granted that schema and read trades only through
 the views of official rows under the `trading` names, where the ledger tables'
@@ -336,7 +336,7 @@ mode:
   every Administration › AI, grant and account request does.
 - `request_too_large` (413): a body over the route's limit, 32 KiB by default,
   4 MiB for exchange retained-file imports, portfolio risk batches and
-  `/api/interval-series/import/regional-power` (D560), or 8 MiB for
+  `/api/interval-series/import/regional-power` (D564), or 8 MiB for
   `/api/interval-series/revise`.
 
 Behind the hosted gateway, `deploy/nginx.conf.template` keeps the same body limits and
@@ -614,10 +614,10 @@ table ownership or RLS bypass. Worker and initiating-actor authority are both
 checked. Expiring leases, claim tokens and the security epoch fence publication.
 Input reads finish before managed calculation, and the final transaction rechecks
 authority, lease and cancellation before publishing one complete result. Under
-[D559](decisions.md#d559--durable-fx-risk-job-table-pinning-and-persisted-fx_convert-custom-curve-nodes)
+[D563](decisions.md#d563--durable-fx-risk-job-table-pinning-and-persisted-fx_convert-custom-curve-nodes)
 and
-[D561](decisions.md#d561--cross-currency-sidedinstrument-legs-and-bookable-fx-forward-and-fx-swap-hedges)
-(migrations `0524` and `0526` on local branch `fx-phase4-worker-regional-hedges`),
+[D565](decisions.md#d565--cross-currency-sidedinstrument-legs-and-bookable-fx-forward-and-fx-swap-hedges)
+(migrations `0529` and `0531` on local branch `fx-phase4-worker-regional-hedges`),
 pinned job FX tables (`reporting_fx_v1`, `custom_curve_fx_v1`, `instrument_fx_v1`)
 live in private immutable `risk.job_fx_tables` (`openetrm_security_owner`, forced
 RLS, zero direct runtime or worker table grants) and workers read them solely

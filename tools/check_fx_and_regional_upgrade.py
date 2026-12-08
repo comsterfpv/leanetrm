@@ -246,11 +246,11 @@ def qualification() -> None:
             baseline_defaults=baseline_defaults,
         )
 
-    def before_with_0523(query: Callable[[str], str], migration: Path) -> None:
+    def before_with_0528(query: Callable[[str], str], migration: Path) -> None:
         if migration.name == "0520_fx_tables_and_discount_defaults.sql":
             before(query, migration)
             return
-        if migration.name == "0525_regional_exchange_intake_multipliers.sql":
+        if migration.name == "0530_regional_exchange_intake_multipliers.sql":
             manifest_524: dict[str, Any] = retained["manifest"]
             catalog_524: str = manifest_524["catalogId"]
             req_s = str(uuid4())
@@ -362,15 +362,15 @@ def qualification() -> None:
                 f"SELECT encode(fact_hash,'hex') FROM market_data.exchange_execution_revisions WHERE id='{e_id}';"
             ).strip()
             retained.update(
-                pre_0524_settle_id=s_id,
-                pre_0524_settle_hash=s_hash,
-                pre_0524_settle_price=pre_settle_price,
-                pre_0524_exec_id=e_id,
-                pre_0524_exec_hash=e_hash,
-                pre_0524_exec=pre_exec,
+                pre_0529_settle_id=s_id,
+                pre_0529_settle_hash=s_hash,
+                pre_0529_settle_price=pre_settle_price,
+                pre_0529_exec_id=e_id,
+                pre_0529_exec_hash=e_hash,
+                pre_0529_exec=pre_exec,
             )
             return
-        if migration.name != "0524_fx_risk_jobs_and_custom_curve_nodes.sql":
+        if migration.name != "0529_fx_risk_jobs_and_custom_curve_nodes.sql":
             return
         manifest: dict[str, Any] = retained["manifest"]
         catalog: str = manifest["catalogId"]
@@ -381,7 +381,7 @@ def qualification() -> None:
         at = frame_seed["at"]
         from check_risk_jobs_db import provision_worker
 
-        provision_worker(query, manifest, "fx_0523_worker")
+        provision_worker(query, manifest, "fx_0528_worker")
         books = json.loads(
             query(
                 f"SELECT coalesce(jsonb_agg(id),'[]'::jsonb)::text FROM trading.books WHERE catalog_id='{catalog}';"
@@ -976,32 +976,32 @@ def qualification() -> None:
             flush=True,
         )
 
-        # 7. 0523 D541 populated upgrade + risk.job_fx_tables / guard_run / read_job_fx_tables / fx_convert SQL security.
+        # 7. 0528 D541 populated upgrade + risk.job_fx_tables / guard_run / read_job_fx_tables / fx_convert SQL security.
         legacy_job = retained["legacy_job"]
         post_legacy_job = query(
             f"SELECT row_to_json(j)::text FROM risk.jobs j WHERE j.catalog_id='{catalog}' AND j.id='{legacy_job['jobId']}';"
         )
         assert post_legacy_job == retained["baseline_legacy_job"], (
-            "Pre-0523 non-FX risk job drifted after 0523 upgrade"
+            "Pre-0523 non-FX risk job drifted after 0528 upgrade"
         )
         legacy_claim = json.loads(
             query(
-                "SET SESSION AUTHORIZATION fx_0523_worker;"
+                "SET SESSION AUTHORIZATION fx_0528_worker;"
                 "SELECT risk.claim(30,'synthetic_legacy_0522_engine_v1')::text;"
             )
         )
         assert legacy_claim["jobId"] == legacy_job["jobId"], legacy_claim
         empty_fx = json.loads(
             query(
-                "BEGIN;SET LOCAL SESSION AUTHORIZATION fx_0523_worker;"
+                "BEGIN;SET LOCAL SESSION AUTHORIZATION fx_0528_worker;"
                 f"SELECT risk.bind('{legacy_job['jobId']}','{legacy_claim['leaseToken']}');"
                 f"SELECT risk.read_job_fx_tables('{legacy_job['jobId']}','{legacy_claim['leaseToken']}')::text;"
                 "ROLLBACK;"
             ).splitlines()[-1]
         )
-        assert empty_fx == [], f"Expected [] FX pins for pre-0523 job, got {empty_fx}"
+        assert empty_fx == [], f"Expected [] FX pins for pre-0528 job, got {empty_fx}"
         query(
-            "SET SESSION AUTHORIZATION fx_0523_worker;"
+            "SET SESSION AUTHORIZATION fx_0528_worker;"
             f"SELECT risk.finish('{legacy_job['jobId']}','{legacy_claim['leaseToken']}','{{\"measure\":\"portfolio\"}}',NULL);"
         )
 
@@ -1067,7 +1067,7 @@ def qualification() -> None:
         ) -> dict[str, Any]:
             req_payload: dict[str, Any] = {
                 **deepcopy(retained["legacy_request"]),
-                "engineVersion": "synthetic_fx_0523_engine_v1",
+                "engineVersion": "synthetic_fx_0528_engine_v1",
                 **req_extra,
             }
             req_payload["context"] = {**req_payload["context"], "contextId": fx_ctx}
@@ -1115,28 +1115,28 @@ def qualification() -> None:
         # causes read_job_fx_tables to refuse with risk_job_authority_changed!
         fx_claim = json.loads(
             query(
-                "SET SESSION AUTHORIZATION fx_0523_worker;"
-                "SELECT risk.claim(30,'synthetic_fx_0523_engine_v1')::text;"
+                "SET SESSION AUTHORIZATION fx_0528_worker;"
+                "SELECT risk.claim(30,'synthetic_fx_0528_engine_v1')::text;"
             )
         )
         assert fx_claim["jobId"] == part1["jobId"], fx_claim
         _expect_error(
             lambda: query(
-                "SET SESSION AUTHORIZATION fx_0523_worker;"
+                "SET SESSION AUTHORIZATION fx_0528_worker;"
                 f"SELECT risk.read_job_fx_tables('{part1['jobId']}','{uuid4()}');"
             ),
             "risk_job_fence",
         )
         _expect_error(
             lambda: query(
-                "SET SESSION AUTHORIZATION fx_0523_worker;"
+                "SET SESSION AUTHORIZATION fx_0528_worker;"
                 f"SELECT risk.read_job_fx_tables('{part1['jobId']}','{fx_claim['leaseToken']}');"
             ),
             "fx_bundle_missing",
         )
         pinned_rows = json.loads(
             query(
-                "BEGIN;SET LOCAL SESSION AUTHORIZATION fx_0523_worker;"
+                "BEGIN;SET LOCAL SESSION AUTHORIZATION fx_0528_worker;"
                 f"SELECT risk.bind('{part1['jobId']}','{fx_claim['leaseToken']}');"
                 f"SELECT risk.read_job_fx_tables('{part1['jobId']}','{fx_claim['leaseToken']}')::text;"
                 "ROLLBACK;"
@@ -1155,14 +1155,14 @@ def qualification() -> None:
                 "BEGIN;"
                 "UPDATE security.role_grants SET granted_to=clock_timestamp()-interval '1 second' "
                 f"WHERE principal_id=(SELECT actor_id FROM risk.jobs WHERE id='{part1['jobId']}');"
-                "SET LOCAL SESSION AUTHORIZATION fx_0523_worker;"
+                "SET LOCAL SESSION AUTHORIZATION fx_0528_worker;"
                 f"SELECT risk.read_job_fx_tables('{part1['jobId']}','{fx_claim['leaseToken']}');"
                 "ROLLBACK;"
             ),
             "risk_job_authority_changed",
         )
         query(
-            "SET SESSION AUTHORIZATION fx_0523_worker;"
+            "SET SESSION AUTHORIZATION fx_0528_worker;"
             f"SELECT risk.finish('{part1['jobId']}','{fx_claim['leaseToken']}','{{\"measure\":\"portfolio\"}}',NULL);"
         )
 
@@ -1227,30 +1227,30 @@ def qualification() -> None:
             )
 
         print(
-            "PASS 0524 D541 populated upgrade & SQL security (D559): pre-0524 job preserved and replayed, multi-part FX mismatch refused, "
+            "PASS 0529 D541 populated upgrade & SQL security (D563): pre-0529 job preserved and replayed, multi-part FX mismatch refused, "
             "read_job_fx_tables lease/authority enforced, and fx_convert SQL publication & unit guards enforced",
             flush=True,
         )
 
-        # 8. 0525 D541 populated upgrade & SQL quote_multiplier / bare-therm admission checks (D560).
-        s_id_524 = retained["pre_0524_settle_id"]
-        e_id_524 = retained["pre_0524_exec_id"]
+        # 8. 0530 D541 populated upgrade & SQL quote_multiplier / bare-therm admission checks (D564).
+        s_id_524 = retained["pre_0529_settle_id"]
+        e_id_524 = retained["pre_0529_exec_id"]
         assert (
             query(
                 f"SELECT trim_scale(quote_multiplier)::text||'|'||encode(fact_hash,'hex') "
                 f"FROM market_data.exchange_settlement_revisions WHERE id='{s_id_524}';"
             ).strip()
-            == f"1|{retained['pre_0524_settle_hash']}"
+            == f"1|{retained['pre_0529_settle_hash']}"
         )
         assert (
             query(
                 f"SELECT trim_scale(quote_multiplier)::text||'|'||encode(fact_hash,'hex') "
                 f"FROM market_data.exchange_execution_revisions WHERE id='{e_id_524}';"
             ).strip()
-            == f"1|{retained['pre_0524_exec_hash']}"
+            == f"1|{retained['pre_0529_exec_hash']}"
         )
 
-        # Readers expose quoteMultiplier on pre-0524 rows.
+        # Readers expose quoteMultiplier on pre-0529 rows.
         intake_read = json.loads(
             _runtime(
                 query,
@@ -1322,22 +1322,22 @@ def qualification() -> None:
                 )
             )
 
-        # D238 compatibility: re-importing pre-0524 rows with quoteMultiplier="1" is a no-op; "0.01" raises conflict!
+        # D238 compatibility: re-importing pre-0529 rows with quoteMultiplier="1" is a no-op; "0.01" raises conflict!
         s_noop = _stage_settle(
-            {**retained["pre_0524_settle_price"], "quoteMultiplier": "1"}
+            {**retained["pre_0529_settle_price"], "quoteMultiplier": "1"}
         )
         assert s_noop["insertedCount"] == 0 and s_noop["duplicateCount"] == 1, s_noop
         _expect_error(
             lambda: _stage_settle(
-                {**retained["pre_0524_settle_price"], "quoteMultiplier": "0.01"}
+                {**retained["pre_0529_settle_price"], "quoteMultiplier": "0.01"}
             ),
             "exchange_settlement_conflict",
         )
-        e_noop = _stage_exec({**retained["pre_0524_exec"], "quoteMultiplier": "1"})
+        e_noop = _stage_exec({**retained["pre_0529_exec"], "quoteMultiplier": "1"})
         assert e_noop["insertedCount"] == 0 and e_noop["duplicateCount"] == 1, e_noop
         _expect_error(
             lambda: _stage_exec(
-                {**retained["pre_0524_exec"], "quoteMultiplier": "0.01"}
+                {**retained["pre_0529_exec"], "quoteMultiplier": "0.01"}
             ),
             "exchange_execution_conflict",
         )
@@ -1345,14 +1345,14 @@ def qualification() -> None:
         # Bare "therm", missing quoteMultiplier, and non-positive quoteMultiplier refused in SQL!
         for bad_row in (
             {
-                **retained["pre_0524_settle_price"],
+                **retained["pre_0529_settle_price"],
                 "contractCode": "BAD_THERM",
                 "quoteUnitCode": "therm",
                 "quoteMultiplier": "0.01",
             },
-            {**retained["pre_0524_settle_price"], "contractCode": "BAD_NOMULT"},
+            {**retained["pre_0529_settle_price"], "contractCode": "BAD_NOMULT"},
             {
-                **retained["pre_0524_settle_price"],
+                **retained["pre_0529_settle_price"],
                 "contractCode": "BAD_ZERO",
                 "quoteMultiplier": "0",
             },
@@ -1363,7 +1363,7 @@ def qualification() -> None:
         nbp_series_id = "90000000-0000-0000-0000-000000000999"
         nbp_s_001 = _stage_settle(
             {
-                **retained["pre_0524_settle_price"],
+                **retained["pre_0529_settle_price"],
                 "providerCode": "ICE_EU",
                 "exchangeCode": "IFEU",
                 "productCode": "SYN_NBP",
@@ -1376,7 +1376,7 @@ def qualification() -> None:
         )
         nbp_s_1 = _stage_settle(
             {
-                **retained["pre_0524_settle_price"],
+                **retained["pre_0529_settle_price"],
                 "providerCode": "ICE_EU",
                 "exchangeCode": "IFEU",
                 "productCode": "SYN_NBP",
@@ -1437,12 +1437,12 @@ def qualification() -> None:
             "exchange_promote_unit",
         )
         print(
-            "PASS 0525 D541 populated upgrade & SQL quote_multiplier admission (D560): pre-0525 rows backfilled to 1 with D238 compatibility, "
+            "PASS 0530 D541 populated upgrade & SQL quote_multiplier admission (D564): pre-0530 rows backfilled to 1 with D238 compatibility, "
             "bare therm/non-positive multiplier refused, 0.01 NBP promoted cleanly and multiplier mismatch refused",
             flush=True,
         )
 
-        # 0526 (D561): FX instruments, D542 ledger/view isolation, D516 cross-book canonical reuse, D238 replay & conflict, instrument_fx_v1 pinning.
+        # 0531 (D565): FX instruments, D542 ledger/view isolation, D516 cross-book canonical reuse, D238 replay & conflict, instrument_fx_v1 pinning.
         ledger_meta = query(
             "SELECT c.relrowsecurity::text || '|' || c.relforcerowsecurity::text || '|' || v.relkind::text "
             "FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
@@ -1638,7 +1638,7 @@ def qualification() -> None:
         )
         assert "instrument_fx_v1" in purpose_def, purpose_def
         print(
-            "PASS 0526 D541 populated upgrade & FX instruments SQL (D561): D542 ledger+view isolation, "
+            "PASS 0531 D541 populated upgrade & FX instruments SQL (D565): D542 ledger+view isolation, "
             "D516 cross-book shared instrumentId with distinct bindingIds, uneven 3/2 FX swap, D238 replay/conflict, "
             "unauthorized viewer refusal, and instrument_fx_v1 constraint",
             flush=True,
@@ -1646,7 +1646,7 @@ def qualification() -> None:
 
     main(
         checks=after,
-        before_migration=before_with_0523,
+        before_migration=before_with_0528,
         fixture_factory=lambda _root: ("", "", "", {}),
     )
 

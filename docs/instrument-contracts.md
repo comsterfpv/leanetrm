@@ -284,11 +284,11 @@ persisted forward discriminator, standalone forward ticket, physical forward
 settlement workflow or automatic reclassification of existing financial swaps.
 Saved instruments keep their economic identity versions.
 
-## Cross-currency sided instruments and FX hedges (D561)
+## Cross-currency sided instruments and FX hedges (D565)
 
 Implemented on local branch `fx-phase4-worker-regional-hedges` (pending review,
 merge and deployment; migration
-[0526_fx_instruments_and_cross_currency_sides.sql](../db/migrations/0526_fx_instruments_and_cross_currency_sides.sql)).
+[0531_fx_instruments_and_cross_currency_sides.sql](../db/migrations/0531_fx_instruments_and_cross_currency_sides.sql)).
 
 `SidedInstrument` preserves its single-currency invariant by default
 (`AllowsCrossCurrencySides = false`), so every commodity instrument continues to
@@ -333,7 +333,7 @@ Every product family declares and enforces one of four explicit reuse classes:
 | Reuse class | Capability | Storage & lookup contract | Products |
 | --- | --- | --- | --- |
 | **Shared unit instrument (deterministic ID)** | `SupportsQuantityScaling = true` | Deterministic SHA-256-prefix UUID (`ContractIdentity` / SQL `security.*_id`) verified against the full exact reference key | `FuturesContract`, `FuturesOptionInstrument`, `CashPayment` (unpaid/pending) |
-| **Shared unit instrument (canonical key / digest)** | `SupportsQuantityScaling = true` | Atomic SQL lookup by economic candidate key or `sha256` digest + exact canonical equality under booking lock; separate per-trade `binding_id` | Financial swaps (single-period, scheduled, factor), PPAs, heat-rate call options (D516), REC forwards (D516), ISO FTR/CRR/TCR/TCC obligations (`IsoTransmissionRightInstrument`, with cross-path `IsoNodeCongestionSide` reuse; D561, pending PR #542), `FxForwardInstrument` and `FxSwapInstrument` (D561, local branch) |
+| **Shared unit instrument (canonical key / digest)** | `SupportsQuantityScaling = true` | Atomic SQL lookup by economic candidate key or `sha256` digest + exact canonical equality under booking lock; separate per-trade `binding_id` | Financial swaps (single-period, scheduled, factor), PPAs, heat-rate call options (D516), REC forwards (D516), ISO FTR/CRR/TCR/TCC obligations (`IsoTransmissionRightInstrument`, with cross-path `IsoNodeCongestionSide` reuse; D561, pending PR #542), `FxForwardInstrument` and `FxSwapInstrument` (D565, local branch) |
 | **Shared economic Sides + trade-owned physical binding** | `SupportsQuantityScaling = true` (per binding) | Immutable economic `trading.sides` deduplicated by `economic_digest`; each booked physical trade binding owns its `instrument_id` and physical delivery/nomination schedule | Physical gas compositions, physical crude, physical LNG |
 | **Whole-position / fixed-unit contract** | `SupportsFixedUnitBinding` or `SupportsWholePosition` (`SupportsQuantityScaling = false`) | Exact single-holding identity; duplicate ownership or quantity scaling is explicitly refused | Operating rights (thermal/battery/solar), commercial gas storage, direct transport financial rights |
 

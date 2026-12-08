@@ -869,28 +869,28 @@ fingerprint together, and reopen writes. If an installation must revert before
 accepting post-upgrade writes, restore the pre-upgrade backup rather than
 editing schema rows in place.
 
-### Durable FX risk jobs, regional exchange multipliers and FX hedges schema release (0524–0526, D559–D561)
+### Durable FX risk jobs, regional exchange multipliers and FX hedges schema release (0529–0531, D563–D565)
 
-Migrations `0524_fx_risk_jobs_and_custom_curve_nodes.sql`,
-`0525_regional_exchange_intake_multipliers.sql` and
-`0526_fx_instruments_and_cross_currency_sides.sql` upgrade directly from
-migration `0523` with no intermediate stop and no stored business-data rewrite
+Migrations `0529_fx_risk_jobs_and_custom_curve_nodes.sql`,
+`0530_regional_exchange_intake_multipliers.sql` and
+`0531_fx_instruments_and_cross_currency_sides.sql` upgrade directly from
+migration `0528` with no intermediate stop and no stored business-data rewrite
 or rebooking. All three migrations pin predecessor function/constraint SHA-256
 identities before patching and refuse atomically on schema drift:
-- Migration `0524` (D559) admits `fx_convert` custom curve nodes with SQL
+- Migration `0529` (D563) admits `fx_convert` custom curve nodes with SQL
   publication and unit guards, adds private immutable `risk.job_fx_tables`
   (forced RLS, `openetrm_security_owner`), adds deferred trigger
   `risk.retain_fx_tables()`, adds lease-fenced `risk.read_job_fx_tables()` for
   `openetrm_risk_worker`, and updates `risk.guard_run()` for multipart FX
-  consistency. Pre-`0524` `risk.jobs` rows remain valid and replay unchanged.
-- Migration `0525` (D560) adds `quote_multiplier ref_data.exact_number NOT NULL
+  consistency. Pre-`0529` `risk.jobs` rows remain valid and replay unchanged.
+- Migration `0530` (D564) adds `quote_multiplier ref_data.exact_number NOT NULL
   DEFAULT 1 CHECK (quote_multiplier > 0)` to staged exchange settlement and STP
   execution revision tables, preserves D238 `fact_hash` compatibility for
   existing `quote_multiplier = 1` rows, refuses bare `"therm"`, and enforces
   exact multiplier parity during native promotion. The accompanying Nginx
   template (`deploy/nginx.conf.template`) sets `client_max_body_size 4m` on
   `/api/interval-series/import/regional-power`.
-- Migration `0526` (D561) adds immutable `trading.fx_instruments` (D516
+- Migration `0531` (D565) adds immutable `trading.fx_instruments` (D516
   canonical cross-book deduplication), private D542 ledger table
   `trading_ledger.fx_trade_revisions` + `security_invoker=true` official view
   `trading.fx_trade_revisions`, `trading.fx_booking_requests`, seven narrow
@@ -900,7 +900,7 @@ identities before patching and refuse atomically on schema drift:
 Rehearse against an isolated restored backup (or verify via
 `tools/check_fx_and_regional_upgrade.py` and `tools/check_trade_ledger.py`),
 stop the updater, drain and stop API and workers, retain a verified final
-backup, apply `0524`–`0526`, promote the matching API/worker/UI release image
+backup, apply `0529`–`0531`, promote the matching API/worker/UI release image
 and Nginx configuration together, and reopen writes. To revert before accepting
 post-upgrade writes, restore the pre-upgrade backup rather than editing schema
 rows in place.
