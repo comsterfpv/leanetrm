@@ -2,11 +2,12 @@
 
 ## Scope and status
 
-This branch implements short recordings of real frontend business workflows,
-pending merge. The first scenario creates a synthetic legal entity, saves a later
-name revision, and refreshes its retained history. It shares the same actions
-and assertions as the party acceptance suite. This is developer/reviewer
-evidence; no application screen or business operation is added.
+This repository implements short recordings of real frontend business workflows
+(D558, merged on `master`). The first scenario (`party-revision`) creates a
+synthetic legal entity, saves a later name revision, and refreshes its retained
+history. It shares the same actions and assertions as the party acceptance suite.
+This is developer/reviewer evidence; no application screen or business operation
+is added.
 
 For each new or materially changed GUI workflow, link a 30–90 second recording
 under the PR description's **Feature evidence** heading, or start a line there
@@ -32,6 +33,12 @@ creates a dock split, resizes its divider and reloads the saved arrangement. The
 recording shows the standard fixture's empty trade scope explicitly; the native
 dashboard check also covers seeded trade-row inspection and narrow layouts. Both
 select the fixture's example market date before opening dashboard widgets.
+
+The workspace issue reporting flow (`issue-reports`, D568) reuses
+`tests/browser/issue-reports-flow.mjs` and `tests/browser/record-issue-reports.mjs`.
+It configures the workspace issue-reporting policy, submits a local issue report
+through the Report an issue dialog and inspects the retained report in the
+administrator table.
 
 ## Record a flow
 
@@ -104,7 +111,7 @@ workflow changed or the diff cannot be read. No map says which flows show a
 given GUI file, so a GUI change records them all; each flow is one more job
 beside CI, so consolidate related actions in existing flows. Changes to the
 application behind the GUI are checked by CI and are not re-recorded. Manual
-dispatch, available once the workflow is on the default branch, records every
+dispatch records every
 flow, and a dispatched run on the pull request's branch counts as its recording.
 Each flow records in its own job, which uploads only a completed bundle, plus
 the same video as one unzipped file, `FLOW-SHA-ATTEMPT.mp4`, so reviewers need

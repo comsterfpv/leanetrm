@@ -33,10 +33,9 @@ the core contract (Operations, Blotter rows, Positions, Valuation loading,
 Retained schedules, Lifecycle, Delivery, Settlement sources, Setup, Assistant
 and Example data) rather than adding switches to shared files.
 
-Stage 0 (implemented on branch `feat/core-product-modules-stage0`; Stages 1–6
-remain pending) enforces non-regression bounds through
-`docs/module-ownership.json`, `tools/check_module_boundaries.py` and
-`tests/test_module_boundaries.py`:
+Stage 0 (merged on `master` in PR #554; Stages 1–6 remain pending) enforces
+non-regression bounds through `docs/module-ownership.json`,
+`tools/check_module_boundaries.py` and `tests/test_module_boundaries.py`:
 
 - Do not add new references from `OpenEtrm.Shared` to application layers or
   modules, from shared backend/web files to a module's types, partial-core

@@ -5,11 +5,11 @@ ordinary retained Side valuation, a price hedge report and manually evidenced
 certificate inventory. The implementation has separate native admission and
 managed calculation contracts. A saved facility alone creates no trade.
 
-The local D551 hedge integration selects configured curve settings, with an
+The merged D551 hedge integration selects configured curve settings, with an
 explicit factor override and reset action. The report shows effective native
 bumps and retains their settings provenance. Gross operating, hedge and net
 values continue to use the same shared scenario PV calculations. See
-[curve risk settings](curve-risk-settings.md) for its local qualification status.
+[curve risk settings](curve-risk-settings.md) for its qualification status.
 
 ## Explicit Side assembly (D417)
 

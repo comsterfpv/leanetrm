@@ -26,8 +26,8 @@ boundaries. Neither is an inventory balance.
 Constraint residuals retain their declared profile meaning: gas reports signed
 conservation/excess differences, while crude reports contractual quantity remaining.
 
-`CrudeParcelDeliveryBehavior` (`crude_parcel_movement_v1`, D533, implemented
-locally in this revision) calls `CrudeParcelLedger.Assess`
+`CrudeParcelDeliveryBehavior` (`crude_parcel_movement_v1`, D533, merged on
+`master` in PR #490) calls `CrudeParcelLedger.Assess`
 over independent physical crude and liquids parcels. It keeps lifting windows as
 `DeliveryIntervalGeometry`, load/discharge custody measurement tickets as
 discrete `DeliveryTransferGeometry` events, and `in_tank_gauge` tickets as
@@ -44,7 +44,7 @@ retained once and linked to targets through exact relationships.
 Facilities exposes Gas delivery workbench and Crude delivery workbench, listed as
 **Scheduling → Gas → Nominations & transport → Nominations** and **Scheduling →
 Crude → Receipts & dispatches** (D461), plus **Scheduling → Crude → Receipts &
-dispatches → Parcels & movements** (`crude-parcels`, D533 on local branch),
+dispatches → Parcels & movements** (`crude-parcels`, D533),
 using the shared described-operation shell, operation fields, inspection tables,
 activity timeline, constraint presentation and retained-request recovery. Native
 adapters provide every amount, policy, permitted action and reference choice.

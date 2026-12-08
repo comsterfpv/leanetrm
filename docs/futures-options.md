@@ -625,8 +625,8 @@ The sensitivities are the option model's own; Risk reports keep theirs.
   European OTM parity and continuous `g(k)` / Roger Lee wing checks, and
   same-underlying calendar monotonicity) (Increment 6,
   [D559](decisions.md#d559--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6))
-  are implemented on branch `vol-surface-svi-arbitrage` (pending review, merge
-  and deployment). Interpolated values for unsettled/OTC series (Increment 7)
+  are merged on `master` (PR #554; deployment qualification remains separate).
+  Interpolated values for unsettled/OTC series (Increment 7)
   and extrinsic gas storage / thermal tolling `Side` pricers (Increment 8 Slices
   8B–8C) remain planned increments in
   [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects)
@@ -639,8 +639,8 @@ The sensitivities are the option model's own; Risk reports keep theirs.
   smooth-model sticky-moneyness transport (D522, merged on `master`), per-slice
   and model-parameter shifts (D528, merged on `master`), curve-vol monthly
   buckets and ATM (`k = 0`) coordinates (D537, merged on `master`), Raw SVI
-  5-parameter shifts and `refuse` arbitrage enforcement (D559, on branch
-  `vol-surface-svi-arbitrage`), and
+  5-parameter shifts and `refuse` arbitrage enforcement (D559, merged on
+  `master`), and
   weighted-node shocks with explicit annualized-volatility units. See
   [valuation layers](valuation-context-layers.md).
 - **Tick-sized risk bumps.** Parametric VaR and the PCA hybrid bump futures by
@@ -670,10 +670,14 @@ The sensitivities are the option model's own; Risk reports keep theirs.
   holders may file contrary instructions is not supported. No check values a
   European series whose expiry lies outside the rate curve's pillars; that exclusion
   is the code American series use.
-- **Settlement ingestion.** Option and futures daily settlements are synthetic
-  example rows; no ingestion exists.
-- **Agent booking authority.** Agent booking or lifecycle writes need their own
-  design and review.
+- **Settlement ingestion.** Exchange settlement file intake and reviewed
+  promotion are implemented in **Markets → Exchange intake** (D527/D532/D564),
+  while the seeded example's option and futures daily settlements remain
+  synthetic rows and live licensed feed polling remains separate work.
+- **Agent booking authority.** Under D550, the assistant can read **Options**
+  and prepare an option booking proposal for explicit human approval (subject to
+  D549 page settings); autonomous agent booking or lifecycle writes remain
+  excluded.
 - **Recording expiry.** Nothing records an expiry without configuration: a person
   saves the trade's action policy and option profile
   ([lifecycle actions](lifecycle-actions.md)). Under a `manual` policy a person
@@ -691,9 +695,9 @@ The sensitivities are the option model's own; Risk reports keep theirs.
   same-day late notice is accepted.
 - **Close operations.** Pilot close and close-book policies do not yet state an
   option valuation policy, so they refuse books holding options (`option_policy`).
-- **Host identity.** Arithmetic uses no platform math. A check pins the SHA-256
-  digest of a futures and option risk result; it passes on macOS, and its Linux run
-  in continuous integration has not yet been observed for this change.
+- **Host identity.** Arithmetic uses no platform math; the managed check suite
+  pins the SHA-256 digest of a futures and option risk result and runs on both
+  macOS and Linux CI.
 - **Realized P&L.** Exercised value moves into the linked future's execution P&L; no
   separate realized lifecycle P&L or paid-premium lifecycle record exists.
 
@@ -703,8 +707,8 @@ The sensitivities are the option model's own; Risk reports keep theirs.
 See [curve risk settings](curve-risk-settings.md) for the versioned configured
 price contract, model-step sizing, existing curve-edit authority, retained worker
 receipts and compatibility rules. Publication and deployment are separate steps.
-The [delivery status](plan.md#curve-owned-shock-defaults-d502) distinguishes this
-local increment from merged capabilities and remaining consumer work.
+The [delivery status](plan.md#curve-owned-shock-defaults-d502) distinguishes
+merged capabilities from remaining consumer work.
 
 New interactive fit and strategy selections use `option_sensitivities_configured_v1`
 with curve settings and explicit numerical tolerances. Fits first prepare native

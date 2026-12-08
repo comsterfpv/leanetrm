@@ -1,11 +1,11 @@
 # Local verification and continuous integration
 
-## Versioned releases, frozen migrations and in-place upgrade reconciliation (`feat/versioned-releases-upgrade-path`, PR #555 branch)
+## Versioned releases, frozen migrations and in-place upgrade reconciliation (D572, PR #555)
 
 Verified on 8 December 2026 on PR branch `feat/versioned-releases-upgrade-path`
-(merged with `origin/master` `5afc6b2acb3f`, 534 migrations; pending review,
-decision-number assignment for placeholder `DXXX`, merge, and tagging `v0.1.0`;
-not deployed or qualified for production), in a Linux x86-64 virtual machine
+(merged onto `master` via PR #555; `origin/master` trial base `5afc6b2acb3f`,
+534 migrations; decision assigned `D572`; tagging `v0.1.0` remains pending and
+is not deployed or qualified for production), in a Linux x86-64 virtual machine
 with 2 vCPUs, stock PostgreSQL `19.0` (`/usr/lib/postgresql/19/bin` installed
 via `tools/ci_dependencies.py`), pinned .NET SDK `10.0.402` (matching untouched
 `global.json`), Python `3.12`, and `uv`-locked `ruff 0.17.6` and `ty 1.0.0`.
@@ -27,12 +27,12 @@ hardening in `check_frozen_migrations.py`, detached candidate worktree, and
 | Upgrade reconciliation unit tests (`python3 -m unittest tests/test_upgrade_reconcile.py`) | **14/14** passed: exact `Fraction` equality, zero tolerance on exact-rational valuations/positions/P&L/risk, documented `1e-18` rate discount and `1e-12` display rounding tolerances, `(prev, cand]` release-window scoping preventing stale/future waivers, policy-switch refusal without self-granted tolerance, non-key metadata mutation refusal, empty-category coverage failure, `ZeroDivisionError` safety, strict `intended-changes.json` schema (`D<number>`, per-category non-structural scopes), pre-`0.1.0` `deploy-*` fallback and SemVer ref selection, nightly/RC-only workflow triggers (never PRs) |
 | Repository lint, type, workflow YAML, decision, migration, module-boundary, and standalone checks | `uv run --locked ruff check`, `ruff format --check`, and `ty check --output-format concise` passed with **0 diagnostics** across all 5 new Python files; Ruby `YAML.load_file` passed on both workflows; `tools/check_frozen_migrations.py --allow-shallow` verified **534** contiguous migrations (`deploy-eb769d92` 464 migrations unchanged); `test_decision_numbers.py`, `test_migration_identity.py`, `test_ci_impact.py`, `test_module_boundaries.py`, and `tools/check_standalone.py` passed |
 
-Remaining limits noted explicitly: the seeded trial book is small (35 trades across futures, monthly/daily swaps, heat-rate swaps, and GBP/EUR/CAD discounted swaps) and does not yet cover listed options, PPAs, physical gas/crude/LNG, FX trades, ISO FTRs, or large-book scale; `README.md` is intentionally unchanged until `v0.1.0` is actually tagged; adding `Frozen released migrations` to the `master` branch ruleset and assigning the `DXXX` decision number happen on/after merge.
+Remaining limits noted explicitly: the seeded trial book is small (35 trades across futures, monthly/daily swaps, heat-rate swaps, and GBP/EUR/CAD discounted swaps) and does not yet cover listed options, PPAs, physical gas/crude/LNG, FX trades, ISO FTRs, or large-book scale; `README.md` is intentionally unchanged until `v0.1.0` is actually tagged; adding `Frozen released migrations` to the `master` branch ruleset and tagging `v0.1.0` remain pending.
 
 ## Concurrent verification lanes (D571, PR #474 branch)
 
 Verified on 3 December 2026 on local branch `test-cleanup`, for decision
-[D571](decisions.md#d571--concurrent-verification-lanes-inside-a-job-pr-474-branch).
+[D571](decisions.md#d571--concurrent-verification-lanes-inside-a-job).
 The groups ran in a Linux x86-64 container limited to 4 processors, with .NET
 SDK 10.0.402, Node 24.22.0, stock PostgreSQL 19.0 and headless Google Chrome
 158, from a disposable repository holding a copy of the working tree. Every
@@ -259,7 +259,7 @@ Verified on 7 December 2026 on PR branch `perf/p48ab-receipts-cache-api`
 (merged with `origin/master` `efc2bd9` after PR #531, PR #532, PR #534, PR #535,
 PR #536, and PR #539; pending review and merge; not deployed or qualified for
 production; architecture proposal
-[P48](decisions.md#proposed-architecture-p-records) /
+[P48](decisions.md#proposed-implementation-choices) /
 [ftr-scale-architecture-design.md](ftr-scale-architecture-design.md)), in a
 Linux x86-64 virtual machine with 2 vCPUs, stock PostgreSQL `19.0`
 (`--with-lz4`, `en_US.UTF-8` locale on storage/receipt upgrade clusters),
@@ -292,7 +292,7 @@ Verified on 7 December 2026 on PR branch `perf/p48c-side-csr-lowrank-mc`
 (branched from `master` `01733d2` after PR #531 merged, then merged with
 `origin/master` `efc2bd9` after PR #535/#536/#539; pending review and merge;
 not deployed or qualified for production; architecture proposal
-[P48](decisions.md#proposed-architecture-p-records) /
+[P48](decisions.md#proposed-implementation-choices) /
 [ftr-scale-architecture-design.md](ftr-scale-architecture-design.md)), in a Linux
 x86-64 virtual machine with 2 logical CPUs (`Intel Xeon @ 2.30 GHz`, AVX2+FMA) and
 `.NET 10.0.15` (host SDK `10.0.115` used via an external scratch `global.json`;
@@ -446,7 +446,7 @@ Verified on 6 December 2026 on PR branch `perf/p48d-soa-ftr-kernel` (over
 `master` `01733d2` after PR #531 merged Phase 0, P48C Slice 1A, Slice 1A-ext,
 P48B Slice 1B and managed P48A; pending review and merge; not deployed or
 qualified for production; architecture proposal
-[P48](decisions.md#proposed-architecture-p-records) /
+[P48](decisions.md#proposed-implementation-choices) /
 [ftr-scale-architecture-design.md](ftr-scale-architecture-design.md)), in a
 Linux x86-64 virtual machine with 2 logical CPUs (Ubuntu 24.04.5 LTS) and `.NET
 10.0.15` (host SDK `10.0.115` used via an external scratch `global.json`;
@@ -989,7 +989,7 @@ remain planned work.
 
 Verified on 6 December 2026 on PR branch `perf/curves-graph-opt` (branched from
 `origin/master` `805268d`, pending review and merge; not deployed or qualified;
-architecture proposal [P48](decisions.md#proposed-architecture-p-records) /
+architecture proposal [P48](decisions.md#proposed-implementation-choices) /
 [ftr-scale-architecture-design.md](ftr-scale-architecture-design.md)), in a
 Linux x86-64 virtual machine with 2 vCPUs and .NET 10.0.15 (host SDK `10.0.115`
 used via an external scratch `global.json`; repository `global.json` remains
@@ -1190,7 +1190,7 @@ on hosted runners.
 
 Verified on 6 December 2026 on PR branch `perf/p48b-curve-grid-slabs` (pending
 review and merge; not deployed or qualified for production; architecture
-proposal [P48](decisions.md#proposed-architecture-p-records) /
+proposal [P48](decisions.md#proposed-implementation-choices) /
 [ftr-scale-architecture-design.md](ftr-scale-architecture-design.md)), in a
 Linux x86-64 virtual machine with 2 vCPUs, stock PostgreSQL `19.0` (`--with-lz4`),
 Python `3.12`, and .NET 10 (host SDK `10.0.115` used via an external scratch
@@ -1332,7 +1332,7 @@ workspace-shared templates) remain proposed and unimplemented.
 
 Verified on 5 December 2026 on PR branch `perf/phase0-quick-wins` (merged with
 `origin/master` `83d7fe0`, pending review and merge; not deployed; architecture
-proposal [P48](decisions.md#proposed-architecture-p-records) /
+proposal [P48](decisions.md#proposed-implementation-choices) /
 [ftr-scale-architecture-design.md](ftr-scale-architecture-design.md)), in a
 Linux x86-64 virtual machine with 2 vCPUs and .NET 10.0.15 (host SDK `10.0.115`
 used via an external scratch `global.json`; repository `global.json` remains
@@ -4349,7 +4349,7 @@ The new behavior checks failed before their fixes: cross-page selection,
 subview/desk identity, Date rules dispatch, unsupported-page disclosure,
 question-state provenance, delayed/failed delivery refresh, late widget removal
 and Back restoration. Browser/API/prompt catalogs agree on every reported page.
-The [coverage audit](assistant-workspace.md#page-identity-and-observation-d468)
+The [coverage audit](assistant-workspace.md#page-identity-and-observation-d468-d562)
 distinguishes missing readers and controls from the reporting defects corrected
 here. No live financial refresh policy, model guidance or deployment was changed.
 
@@ -13951,7 +13951,7 @@ headless Chrome 158 using synthetic data only.
     ISO credit methodologies (`pjm_ftr_credit_v1`, `ercot_crr_credit_v1`,
     optional `PostedCollateral`, `InternalEstimate`, deterministic SHA-256).
   - `OpenEtrm.MarketData.Checks --iso-ftr`, `--unit-reuse` (all D516 unit/Side
-    reuse gates including `IsoOptionSide` and `IsoArrSide`), `--instrument-schedule`
+    reuse gates including `IsoPathCongestionOptionSide` and `IsoArrSide`), `--instrument-schedule`
     (32 instrument families), and `--margin-adapters` all passed.
   - `OpenEtrm.Api.Checks --iso-ftr` and `--iso-topology` passed closed Slice 2
     and Slice 3 DTO contracts, ISO credit methodology registration, and page

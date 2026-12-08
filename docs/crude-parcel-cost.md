@@ -7,8 +7,8 @@ participation. F3 merged in PR #531 (D554, migration `0522`; deployment
 qualification remains separate): source adoption,
 native invoice-void participation, equal-total acquisition evidence repair and
 retained operational cost statements. F4 late freight revisions and adjustment
-bridges (D566, migration `0532`) are implemented on branch `crude-parcel-cost-f4`,
-pending integration; F5–F11 remain planned.
+bridges (D566, migration `0532`) merged in PR #554 (deployment qualification
+remains separate); F5–F11 remain planned.
 No live-book activation, installed financial
 recognition policy, journals or production accounting qualification is claimed.
 The [implementation plan](crude-parcel-plan.md) retains the selected synthetic
@@ -168,8 +168,8 @@ repair does not establish accounting reconciliation or book completeness.
 
 ## F4 late freight revisions and adjustment bridges (D566)
 
-Migration `0532_crude_parcel_freight_corrections.sql` (implemented on branch
-`crude-parcel-cost-f4`, pending integration) adds reviewed replacement freight
+Migration `0532_crude_parcel_freight_corrections.sql` (merged on `master` in
+PR #554; deployment qualification remains separate) adds reviewed replacement freight
 revisions and immutable adjustment bridges over existing F3 freight claims.
 Existing F3 revision-1 rows remain unchanged without invented cause, reason or
 document-date values (D541); `accounting.crude_freight_revisions` gains nullable

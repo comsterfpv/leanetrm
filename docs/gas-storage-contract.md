@@ -256,7 +256,10 @@ No automated check draws the charts.
 5. Measured flows, inventory actuals and settlement cash, so a started term is
    valued. Until then a contract stops being valued when its first gas day
    begins.
-6. A risk run over a booked contract; rolling re-optimization and any option
-   value above intrinsic, each with its own decision.
+6. A dedicated HTTP risk-run integration check over a booked gas storage
+   contract (booked contracts are already wired into `RiskTradeScope`,
+   `PortfolioValuation` and `PortfolioRiskPreview`); rolling re-optimization and
+   stochastic extrinsic option value above intrinsic (Vol Increment 8 Slice 8B),
+   each with its own decision.
 7. Interpolated or percentage ratchets, cash fuel, simultaneous nominations,
    overrun charges, written (sold) capacity and amendment.

@@ -3,8 +3,8 @@
 Status: F0 selections and review corrections merged through PR #514; F1–F2 merged
 in PR #518 (D544, migration 0492); F3 merged in PR #531 (D554, migration 0522;
 deployment qualification remains separate).
-F4 late freight revisions and adjustment bridges (D566, migration 0532) are
-implemented on branch `crude-parcel-cost-f4`, pending integration; F5–F11 remain planned.
+F4 late freight revisions and adjustment bridges (D566, migration `0532`) merged
+in PR #554 (deployment qualification remains separate); F5–F11 remain planned.
 PR #511 merged the F0 design from PR #499; both #499 and the earlier #493 are
 closed as superseded. PR #514 resolved the five #499 review gaps.
 PR #492 integrated the design from #493; D533 physical identity, measurement and
@@ -158,10 +158,10 @@ benchmarks are implementation gates, not missing financial policy choices. A
 finance budget cannot reject an otherwise valid native dispatch/void: its bounded
 source participation still commits and financial completeness stays pending.
 
-F0 is complete as a design selection. F1–F2 merged in PR #518 and F3 merged in
-PR #531; branch `crude-parcel-cost-f4` implements F4 late freight revisions and
-adjustment bridges, pending integration. Full financial qualification continues
-through F11.
+F0 is complete as a design selection. F1–F2 merged in PR #518, F3 merged in
+PR #531, and F4 late freight revisions and adjustment bridges merged in PR #554
+(D566, migration `0532`; deployment qualification remains separate). Full
+financial qualification continues through F5–F11.
 Runtime qualification, production-book applicability/onboarding and activation
 remain mandatory and are not implied by this approval or a merged design PR.
 
@@ -273,7 +273,7 @@ all component totals reconcile exactly and estimate/actual status is visible.
 
 ### F4 — Apply and explain late freight
 
-Implemented on branch `crude-parcel-cost-f4`, pending integration (D566,
+Merged on `master` in PR #554; deployment qualification remains separate (D566,
 migration `0532_crude_parcel_freight_corrections.sql`). The
 [late-freight contract](crude-parcel-cost.md#f4-late-freight-revisions-and-adjustment-bridges-d566)
 documents `revise_freight`, relational adjustment bridges, statement history,
