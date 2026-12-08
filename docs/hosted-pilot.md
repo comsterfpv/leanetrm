@@ -290,6 +290,28 @@ the backup taken before the upgrade.
   [coordinated cutover](#optional-retained-risk-workers) drains admitted work.
   A job still queued after it stays queued until it is cancelled; queue it
   again from this release.
+- **Issue report policy saves without a destination and five-argument report
+  requests (migration 0524, D559).** `POST /api/settings/issue-reports` now
+  requires `destination` (`null` when `mode` is `disabled`; `local_database` or
+  `public_repository` when `mode` is `review_required` or `automatic`) and
+  replaces the four-argument `assistant.save_issue_report_policy` signature
+  with its five-argument signature. `assistant.request_issue_report` replaces
+  its five-argument signature with its seven-argument signature carrying
+  server-verified assistant review provenance. Migration `0524` converts
+  existing `review_required` rows in `assistant.issue_report_policy_versions`
+  to `destination = 'public_repository'` without adding a revision, preserves
+  pre-0524 `assistant.issue_report_policy_commands` receipts unmodified as
+  received evidence (retrying a pre-0524 policy save request ID now refuses
+  without a destination or conflicts with the original receipt if given one;
+  read current policy via `GET /api/settings/issue-reports`), and records
+  `destination = 'public_repository'` and `submitted_by = 'human'` on existing
+  `assistant.issue_reports` rows while keeping every report's identity, text,
+  state, attempts and links unchanged. An API from a release carrying migration
+  `0414` but not `0524` calls the dropped signatures, so issue-report policy
+  saves and new submissions fail while such an API serves on the upgraded
+  schema, and a browser page served before this release sends no `destination`
+  until reloaded. Prerequisite: none; restore the pre-upgrade backup to return
+  to an earlier release.
 
 ## Page assistant
 

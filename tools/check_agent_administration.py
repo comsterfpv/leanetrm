@@ -151,9 +151,9 @@ def run_checks(query, psql, manifest, environment, admin, viewer, again):
           roles_holding('UseAgents') == 'access_administrator,market_data_editor,risk_analyst,trader'
           and query("SELECT bool_and(EXISTS(SELECT 1 FROM security.role_permissions d WHERE d.role_id=p.role_id AND d.permission='CreateDelegations')) "
                     "FROM security.role_permissions p WHERE p.permission='UseAgents';") == 't')
-    check('the agent reader keeps read/workspace capabilities and no role holds the former direct draft-save permission', roles_holding('DraftCustomCurves') == '' and
+    check('the agent reader keeps read/workspace/opt-in issue-report capabilities and no role holds the former direct draft-save permission', roles_holding('DraftCustomCurves') == '' and
           query(f"SELECT r.code||' '||r.name||' '||string_agg(p.permission,',' ORDER BY p.permission) FROM security.roles r JOIN security.role_permissions p "
-                f"ON p.role_id=r.id WHERE r.id='{READER}' GROUP BY r.code,r.name;") == 'agent_reader Agent reader ReadJobs,ReadMarketData,ReadTradeParties,ReadTrades,UseAssistantWorkspace')
+                f"ON p.role_id=r.id WHERE r.id='{READER}' GROUP BY r.code,r.name;") == 'agent_reader Agent reader ReadJobs,ReadMarketData,ReadTradeParties,ReadTrades,SubmitIssueReports,UseAssistantWorkspace')
     # The guard holds even for the owner: a human never holds the agent reader role, and an agent holds no other.
     human, agent = contexts.administrator, uuid4()
     member = (f"INSERT INTO security.principals VALUES('{agent}','agent',true);"
@@ -737,6 +737,7 @@ def run_checks(query, psql, manifest, environment, admin, viewer, again):
               'read_trades': ['ReadMarketData', 'ReadTrades'], 'futures_option_catalog': ['ReadMarketData', 'ReadTrades'], 'read_custom_curves': ['ReadMarketData'], 'prepare_custom_curve': ['ReadMarketData'],
               'read_jobs': ['ReadJobs'], 'save_custom_curve_draft': ['ReadMarketData', 'WriteMarketDefinitions'],
               'read_page_digest': ['UseAssistantWorkspace'], 'present_walkthrough': ['UseAssistantWorkspace'],
+              'submit_issue_report': ['SubmitIssueReports'],
               'read_workspace_page': ['UseAssistantWorkspace'], 'discover_page_operations': ['UseAssistantWorkspace'],
               'read_page_operation': ['UseAssistantWorkspace'], 'propose_page_action': ['UseAssistantWorkspace']})
     check("the directory names every supported vendor and the runtime set's bounds on instructions and grants",

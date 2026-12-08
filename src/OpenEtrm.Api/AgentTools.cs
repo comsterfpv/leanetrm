@@ -20,7 +20,7 @@ public sealed record AgentTool(string Name,JsonElement InputSchema,ImmutableArra
 // What a read needs of the turn's pin before it runs (§7.2): its pinned context, with or without the As of frame,
 // current-only definitions, with or without the frame, or current operational records such as jobs, which have no
 // market context and which a historical view does not read (docs/devops-assistant.md §3).
-enum ToolNeeds {View,Frame,CurrentOnly,CurrentOnlyFrame,Operational,InteractionHistory}
+enum ToolNeeds {View,Frame,CurrentOnly,CurrentOnlyFrame,Operational,InteractionHistory,IssueReport}
 
 // A versioned read operation (architecture §10): its tool, what it needs of the pin, the accesses its read runs under, and
 // which of its read's refusals mean that a page's selection is unavailable.
@@ -138,6 +138,14 @@ public sealed class TurnWrites
             step.Target is {} target?NavigationTargets.Json(target,pin).ToJsonString():DBNull.Value,
             step.Walkthrough is {} plan?plan.ToJsonString():DBNull.Value],ct);
 
+    internal Task<JsonElement> RequestIssueReport(NpgsqlConnection connection,int step,Guid request,string kind,string title,string body,string? repository,CancellationToken ct)=>
+        ModelProviders.Read(connection,"SELECT assistant.request_agent_issue_report($1,$2,$3,$4,$5,$6,$7,$8)::text",
+            [turn,token,step,request,kind,title,body,IssueReports.Value(repository)],ct);
+
+    internal Task<JsonElement> CompleteIssueReport(NpgsqlConnection connection,Guid report,int attempt,IssueReportOutcome outcome,CancellationToken ct)=>
+        ModelProviders.Read(connection,"SELECT assistant.complete_agent_issue_report($1,$2,$3,$4,$5,$6,$7,$8)::text",
+            [turn,token,report,attempt,outcome.State,IssueReports.Value(outcome.Number),IssueReports.Value(outcome.Url),IssueReports.Value(outcome.Code)],ct);
+
     public override string ToString()=>nameof(TurnWrites);
 }
 
@@ -198,6 +206,7 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
             """,MarketData),
         ..CurveTools,
         JobTool,
+        IssueReportTool,
         Tool("search_chat_history",
             $$$"""{"type":"object","properties":{"query":{"type":"string","minLength":1,"maxLength":160},"before":{"type":["string","null"],"pattern":"{{{Uuid}}}"}},"required":["query","before"],"additionalProperties":false}""",[]),
         ..WorkspaceTools,
@@ -256,6 +265,7 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
         new("custom_curves.save_draft_v1","save_custom_curve_draft",ToolNeeds.CurrentOnlyFrame,MarketAccess,[]),
         new("jobs.list_v1","read_jobs",ToolNeeds.Operational,JobAccess,[]),
         new("jobs.history_v1","read_jobs",ToolNeeds.Operational,JobAccess,["job_not_found"]),
+        new("issue_reports.submit_v1","submit_issue_report",ToolNeeds.IssueReport,IssueReportAccess,[]),
         new("assistant.history_search_v1","search_chat_history",ToolNeeds.InteractionHistory,_=>[],[])
     }.Concat(WorkspaceOperations).ToImmutableDictionary(o=>o.Id);
     internal static ToolOperation Operation(string id)=>Operations[id];
@@ -289,6 +299,7 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
                 members.Exactly("code","name","engine","formula","curveId");
                 return new(Operations["custom_curves.save_draft_v1"],new SaveCurveArguments(PreparedCurve(members,input),members.Has("curveId")?members.Id("curveId"):null));
             case "read_jobs":return ParseJobs(members);
+            case "submit_issue_report":return ParseIssueReport(members,input);
             case "search_chat_history":
                 members.Exactly("query","before");
                 var query=members.Text("query",1,160);
@@ -427,6 +438,12 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
             "the retained preparation no longer matches.",
         ["delegation_denied"]="The assistant saves a curve draft only while the user may author market data and the grant allows saving drafts. Nothing was saved.",
         ["page_setting_denied"]="This installation's assistant settings do not let the assistant use this page or operation here. Nothing was read or prepared.",
+        ["issue_reporting_disabled"]="Issue reporting is not enabled for this workspace. Nothing was submitted.",
+        ["issue_reporting_review_required"]="Automatic issue reporting is not enabled for this workspace. Prepare a proposal with propose_page_action for a person to review and authorize instead.",
+        ["issue_tracker_unconfigured"]="This installation has no issue tracker connection configured for public repository reporting. Nothing was submitted.",
+        ["issue_report_limit"]="The daily limit for issue reports has been reached for this person. Nothing was submitted.",
+        ["issue_report_input"]="Supply a kind (bug, request or question), a single-line title of at most 120 characters and a description of at most 4,000 characters.",
+        ["issue_report_outcome_unknown"]="The tracker outcome could not be confirmed. Do not submit this report again.",
         ["agent_runtime_unavailable"]="The assistant's turn is no longer running here. Nothing was saved."
     }.ToImmutableDictionary();
     internal const string GenericText="The read refused this request; its code states why.";
@@ -494,7 +511,7 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
         try
         {
             (call,dispatched)=Requested(turn,request);
-            if(turn.Pin.Operational&&call.Operation.Needs is not (ToolNeeds.Operational or ToolNeeds.InteractionHistory)&&call.Arguments is not WorkspaceArguments and not NavigateArguments and not DigestArguments and not WalkthroughArguments)
+            if(turn.Pin.Operational&&call.Operation.Needs is not (ToolNeeds.Operational or ToolNeeds.InteractionHistory or ToolNeeds.IssueReport)&&call.Arguments is not WorkspaceArguments and not NavigateArguments and not DigestArguments and not WalkthroughArguments)
                 throw new ToolRefusal("context_required");
             if(call.Arguments is SaveCurveArguments draft&&DraftRefusal(turn,draft) is {} refusal)throw new ToolRefusal(refusal);
             if(turn.Pin.BusinessDate is not null&&call.Arguments is NavigateArguments or WalkthroughArguments)throw new ToolRefusal("page_selection_unavailable");
@@ -519,6 +536,7 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
         // No model tool can save business data. Existing agent versions naming the old draft writer receive an
         // explicit refusal and must prepare an ordinary command for a separate human approval.
         if(call.Arguments is SaveCurveArguments)return Before("approval_required",input);
+        if(call.Arguments is IssueReportArguments report)return await RunIssueReport(turn,targets,tool,input!.Value,call,report,writes,ct);
         if(call.Arguments is WorkspaceArguments workspace)return await RunWorkspace(turn,targets,tool,input!.Value,call,workspace,ct);
         if(call.Arguments is DigestArguments digest)return await RunDigest(turn,targets,request,digest,ct);
         if(call.Arguments is HistoryArguments history)return await RunHistory(turn,tool,input!.Value,history,ct);

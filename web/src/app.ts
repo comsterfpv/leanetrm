@@ -168,8 +168,6 @@ let referenceTable='';
 let shownReference='',referenceReturn:{table:string;search:string;offset:number}|undefined;
 const canAdvanceReference=()=>!!referencePage&&referencePage.hasMore&&referencePage.offset+referencePage.pageSize<=referencePage.maximumOffset;
 let hostedPilot=false;
-// Whether this installation has an issue tracker connection; without one, Report an issue is not offered.
-let issueTrackerConnected=false;
 const deadlines=requestDeadlines();
 type ProfileChoices={requestDeadlines:unknown;asyncReadProtocol?:string;issueTracker?:boolean;mode:string;profiles:{id:string;name:string}[];customProfiles:{id:string;name:string}[]};
 let asyncReadsEnabled=false,asyncIdentityLost=false,curveRead:AbortController|undefined;
@@ -1349,7 +1347,7 @@ function setHostMode(mode:string){
 const bootstrapPath='bootstrap?includeFrames=false';
 const startupBootstrapPath=bootstrapPath+'&includeAccess=true';
 function renderProfileIdentity(){const name=[...select('profile').options].find(option=>option.value===currentProfile)?.textContent??'Current user';text('profile-label',name);text('profile-avatar',name.slice(0,1));text('profile-title',name);text('profile-access','Current permissions: '+(permissions.length?permissions.map(p=>friendly(p.replace(/([a-z])([A-Z])/g,'$1 $2'))).join(', '):'No workspace access'));$('profile-open').setAttribute('aria-label','Profile · '+name);}
-async function profileChoices(initial?:ProfileChoices){const boot=initial??await api<ProfileChoices>(bootstrapPath);deadlines.read(boot.requestDeadlines);setHostMode(boot.mode);issueTrackerConnected=boot.issueTracker===true;$('preview-access').hidden=hostedPilot;$('sign-out').hidden=!hostedPilot;choose('profile',[...boot.profiles,...boot.customProfiles.filter(p=>!boot.profiles.some(base=>base.id===p.id))].map(p=>({value:p.id,name:p.name})),currentProfile);renderProfileIdentity();}
+async function profileChoices(initial?:ProfileChoices){const boot=initial??await api<ProfileChoices>(bootstrapPath);deadlines.read(boot.requestDeadlines);setHostMode(boot.mode);$('preview-access').hidden=hostedPilot;$('sign-out').hidden=!hostedPilot;choose('profile',[...boot.profiles,...boot.customProfiles.filter(p=>!boot.profiles.some(base=>base.id===p.id))].map(p=>({value:p.id,name:p.name})),currentProfile);renderProfileIdentity();}
 $('sign-out').onclick=()=>void (async()=>{if(!await mayLeaveForDialog('You were not signed out'))return;await act(async()=>{futures.ended('signed_out');try{await api('logout',{});}catch(error){await blotterBack();throw error;}location.assign('/auth');});})();
 // A sign-out or account change that failed after it ended the popped-out Blotter shows the Blotter here again, read afresh, rather than an empty page.
 async function blotterBack(){if(page==='futures'&&select('snapshot').value){futures.reset('read');await futures.load();}}
@@ -1558,7 +1556,8 @@ const accessPolicy=setupOperatingPolicy($('access-policy-page'),'access',{api,ac
 const assistantPolicy=setupOperatingPolicy($('assistant-policy-page'),'assistant',{api,act,zone:()=>prefs.timeZone,identity:()=>administrationScope+':'+currentProfile,can:()=>can('ManageAgents'),busy:()=>busy});
 const issueReportPolicy=setupIssueReportPolicy($('issue-report-policy-page'),{api,act,zone:()=>prefs.timeZone,identity:()=>administrationScope+':'+currentProfile,can:()=>can('ManageIssueReporting'),busy:()=>busy});
 // Report an issue is reachable from every page, so it is a dialog and not a page of its own.
-const issueReports=setupIssueReports($('issue-report-dialog') as HTMLDialogElement,$('issue-report-open') as HTMLButtonElement,{api,identity:()=>administrationScope+':'+currentProfile,can:()=>issueTrackerConnected&&can('SubmitIssueReports')});
+// Local database reporting works without an installation tracker connection.
+const issueReports=setupIssueReports($('issue-report-dialog') as HTMLDialogElement,$('issue-report-open') as HTMLButtonElement,{api,zone:()=>prefs.timeZone,identity:()=>administrationScope+':'+currentProfile,can:()=>can('SubmitIssueReports')});
 const aiSettings=setupAiSettings({api,act,busy:()=>busy,zone:()=>prefs.timeZone,identity:()=>administrationScope+':'+currentProfile,tabs:()=>aiTabs(permissions)});
 // Curve definitions preview at the header's selected close.
 const curveDefinitions=setupCurveDefinitionEditor(api,act,()=>{if(contextDirty)throw Error('Apply the changed market context first.');return select('snapshot').value;},

@@ -194,7 +194,7 @@ const string malformed="The request is incomplete or malformed.";
         =>(409,p.MessageText,"These settings or this request changed. Reload the current version, or retry the original request."),
     PostgresException p when p.SqlState=="P0001"&&p.MessageText is "operating_policy_input" or "user_preferences_input"
         =>(422,p.MessageText,"Supply the complete supported settings within the stated bounds."),
-    PostgresException p when p.SqlState=="P0001"&&p.MessageText.StartsWith("issue_report",StringComparison.Ordinal)
+    PostgresException p when p.SqlState=="P0001"&&(p.MessageText=="issue_tracker_unconfigured"||p.MessageText.StartsWith("issue_report",StringComparison.Ordinal))
         =>(IssueReports.Status(p.MessageText),p.MessageText,IssueReports.Text(p.MessageText)),
     MarketDataException m when m.Code is "issue_tracker_unconfigured"||m.Code.StartsWith("issue_report",StringComparison.Ordinal)=>(IssueReports.Status(m.Code),m.Code,m.Message),
     PostgresException p when p.SqlState=="P0001"&&p.MessageText=="operating_policy_missing"
@@ -2081,10 +2081,18 @@ api.MapGet("/settings/issue-reports",async Task<IResult>(HttpContext c)=>await L
     async(connection,ct)=>Results.Ok(await IssueReports.Policy(connection,issueTracker,ct)),c.RequestAborted)));
 api.MapPost("/settings/issue-reports",(HttpContext c,SaveIssueReportPolicyRequest body)=>Locked(c,session=>database.WithIdentity(Profile(session),IssueReports.Manage,
     async(connection,ct)=>Results.Ok(await IssueReports.SavePolicy(connection,body,ct)),c.RequestAborted)));
+api.MapGet("/settings/issue-reports/reports",async Task<IResult>(HttpContext c,int? limit,int? offset)=>await Locked(c,session=>database.WithIdentity(Profile(session),IssueReports.Manage,
+    async(connection,ct)=>Results.Ok(await IssueReports.WorkspaceReports(connection,issueTracker,limit??50,offset??0,ct)),c.RequestAborted)));
+api.MapPost("/settings/issue-reports/publish",(HttpContext c,PublishIssueReportRequest body)=>Locked(c,async session=>
+    Results.Ok(await IssueReports.Publish(database,Profile(session),issueTracker,body,c.RequestAborted))));
+api.MapPost("/settings/issue-reports/reconcile",(HttpContext c,IssueReportReference body)=>Locked(c,async session=>
+    Results.Ok(await IssueReports.ReconcileWorkspace(database,Profile(session),issueTracker,body,c.RequestAborted))));
+api.MapPost("/settings/issue-reports/resolve",(HttpContext c,ResolveIssueReportRequest body)=>Locked(c,async session=>
+    Results.Ok(await IssueReports.ResolveWorkspace(database,Profile(session),issueTracker,body,c.RequestAborted))));
 api.MapGet("/issue-reports",async Task<IResult>(HttpContext c)=>await Locked(c,session=>database.WithIdentity(Profile(session),IssueReports.Submit,
     async(connection,ct)=>Results.Ok(await IssueReports.Mine(connection,issueTracker,ct)),c.RequestAborted)));
 api.MapPost("/issue-reports",(HttpContext c,SubmitIssueReportRequest body)=>Locked(c,async session=>
-    Results.Ok(await IssueReports.Request(database,Profile(session),issueTracker,body,c.RequestAborted))));
+    Results.Ok(await IssueReports.Request(database,Profile(session),issueTracker,body,c.Features.Get<AssistantInvocation>(),c.RequestAborted))));
 api.MapPost("/issue-reports/reconcile",(HttpContext c,IssueReportReference body)=>Locked(c,async session=>
     Results.Ok(await IssueReports.Reconcile(database,Profile(session),issueTracker,body,c.RequestAborted))));
 api.MapPost("/issue-reports/resolve",(HttpContext c,ResolveIssueReportRequest body)=>Locked(c,async session=>
@@ -3783,7 +3791,7 @@ api.MapPost("/assistant/grants/revoke",(HttpContext c,RevokeRequest body)=>Grant
 // Turns (§7.2, §7.4, §8). An ask retains the selection its page shows: current knowledge only while no historical context
 // is selected, a retained context only when it is the selected one, and a frame only of the session's current market
 // context. Requested financial reads capture the frame's date; facility questions name an independent operating date.
-var agentTurns=new AgentTurns(database,turnScope,agentWorker,turnWorker,new AgentTools(database,marketReads,scheduleReads,partyReads,tradeReads,app.Logger){Workspace=assistantWorkspace});
+var agentTurns=new AgentTurns(database,turnScope,agentWorker,turnWorker,new AgentTools(database,marketReads,scheduleReads,partyReads,tradeReads,app.Logger){Workspace=assistantWorkspace,IssueTracker=issueTracker,Worker=agentWorker});
 async Task<(string Mode,Guid? Retained,InputFrame? Frame)> KnowledgeAsync(PreviewSession session,AskKnowledge? knowledge,JsonElement report,CancellationToken ct)
 {
     var page=report.GetProperty("page").GetString()!;
@@ -3815,7 +3823,7 @@ api.MapPost("/assistant/turns/ask",(HttpContext c,AskRequest body)=>Locked(c,asy
 api.MapPost("/assistant/actions/review",(HttpContext c,CurveProposalRequest body)=>Locked(c,session=>
     database.WithIdentity(Profile(session),AssistantOperations.Permission,async(connection,ct)=>
         Results.Ok(await Perspectives.DescribeReview(connection,
-            IssueReports.Destination(assistantWorkspace.Review(await assistantWorkspace.Recorded(connection,body.TurnId,body.Step,ct),body.TurnId,body.Step),issueTracker),ct)),c.RequestAborted)));
+            await IssueReports.Destination(connection,assistantWorkspace.Review(await assistantWorkspace.Recorded(connection,body.TurnId,body.Step,ct),body.TurnId,body.Step),issueTracker,ct),ct)),c.RequestAborted)));
 // Only a separate authenticated, CSRF-protected human request reaches this endpoint. The body identifies a retained
 // proposal, never accepts a replacement operation/payload, and the original business handler reauthorizes the save.
 api.MapPost("/assistant/actions/authorize",(HttpContext c,CurveProposalRequest body)=>Locked(c,async session=>

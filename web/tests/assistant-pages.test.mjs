@@ -240,6 +240,12 @@ test('consent names the agent, provider, model, reads and the date its grant wou
   assert.equal(grantExpiry(new Date('2026-12-20T12:00:00Z'),14,'Asia/Tokyo'),'2027-01-03');
 });
 
+test('the submit_issue_report tool has plain step and refusal labels',()=>{
+  assert.equal(stepLine({ordinal:1,tool:'submit_issue_report',code:null}),'Submit issue report');
+  assert.equal(stepLine({ordinal:2,tool:'submit_issue_report',code:'issue_reporting_review_required'}),'Submit issue report · this workspace requires human review before submitting issue reports');
+  assert.equal(stepLine({ordinal:3,tool:'submit_issue_report',code:'issue_reporting_disabled'}),'Submit issue report · issue reporting is not enabled for this workspace');
+});
+
 test('the picker names each usable version with its provider, model and a Draft label, and preselects only a listed choice',()=>{
   const vendors=[{code:'anthropic',name:'Anthropic'}],model={id:context,version:1,vendor:'anthropic',identifier:'model-one',displayName:'Model one'};
   const published={id:book,name:'Page guide',version:2,draft:false,model,permissions:[],grantDays:28,grant:null},draft={...published,version:3,draft:true};

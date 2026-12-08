@@ -14234,3 +14234,94 @@ scope, relevant checks, signed commits and ordinary pushes. Merging, deployment,
 force-pushes, weakening checks and changing branch protections are excluded.
 Cloud follow-up reduces local waiting without changing the required CI gate.
 See [the operational contract](feature-evidence.md).
+
+## D559 — Assistant bug reporting, local workspace storage and administrator publication
+
+Status: implemented locally on branch (2026-12-07) at the product owner's request;
+not yet merged or deployed. Extends [D467](#d467--people-send-issue-reports-to-the-installations-tracker)
+via migration `0524_assistant_issue_reports.sql`. [Issue reports](issue-reports.md)
+is the contract.
+
+### Why
+
+D467 let people review and send reports to one configured public GitHub
+repository and let the assistant draft a report for human authorization, leaving
+`automatic` submission and local workspace storage for a dedicated decision.
+Practitioners want an administrator-controlled setting that lets opt-in
+assistants submit bug reports directly—either kept inside the workspace's own
+PostgreSQL database (including installations with no external tracker
+configured) or posted to the public repository—with administrator review and
+optional publication of local reports later.
+
+### The decision
+
+- **Explicit policy mode and destination.** An administrator holding
+  `ManageIssueReporting` saves an immutable policy revision stating `mode`:
+  `disabled` (with `destination` and `dailyLimit` both null), `review_required`,
+  or `automatic`. Both active modes require an explicit `destination`
+  (`local_database` or `public_repository`) and an explicit `dailyLimit` from
+  1 to 50 per person in any 24 hours. Absent policy means off; no mode or
+  destination is assumed.
+- **Local workspace storage without an external tracker.** Under
+  `local_database`, reports are retained in the workspace's existing PostgreSQL
+  table (`assistant.issue_reports`, state `stored_locally`, `repository` null)
+  without calling any external tracker and without requiring
+  `OPENETRM_ISSUE_TRACKER_CONFIG`.
+- **Two-layer opt-in for automatic assistant submission.** Direct submission by
+  an assistant uses the dedicated closed tool `submit_issue_report`
+  (`issue_reports.submit_v1`, accepting only `kind`, `title` and `body`, never
+  a repository or destination). Executing it requires all four gates to hold:
+  1. workspace policy is `automatic`;
+  2. the agent version explicitly enables `submit_issue_report`;
+  3. the user holds an explicit live grant covering that exact agent version
+     and `SubmitIssueReports` (enforced by `assistant.covering_grant`, so
+     adding `submit_issue_report` to a newer agent version never silently
+     widens an earlier grant);
+  4. D549 page settings do not deny `submit_issue_report` on the current page.
+  Migration `0524` grants `SubmitIssueReports` to `agent_reader` solely to
+  enable this delegated tool; `ManageIssueReporting` remains administrator-only,
+  and all human/admin issue-report operations still refuse delegated agent
+  contexts. Automatic submissions count toward the user's shared 24-hour
+  `dailyLimit`, record an `issue_report_access` source check for replay and
+  revocation, and under `public_repository` enter the same single-admission,
+  marker-reconciled, uncertain-safe GitHub pipeline fenced by the turn worker.
+- **Text-only content and local-only provenance.** The D467 bounded text-only
+  content contract (`kind`: `bug`/`request`/`question`, single-line `title` ≤
+  120 chars, `body` ≤ 4,000 chars, no attachments, logs or trades) is unchanged.
+  Assistant provenance (`submitted_by`: `human`/`assistant_reviewed`/
+  `assistant_automatic`, `agent_id`, `agent_version`, `turn_id`, `turn_step`,
+  `source_page`) is verified server-side and retained in PostgreSQL only; it is
+  never transmitted to the public GitHub repository.
+- **Workspace administrator view and reviewed publication.** Users continue to
+  see their own reports in **Report an issue** and `issue-reports_v1`.
+  Administrators holding `ManageIssueReporting` see a workspace-wide, paged,
+  filterable **Workspace issue reports** table on **Users & access → Issue
+  reporting** with backend totals, row details showing verbatim description and
+  local provenance, collapsible **Audit & technical details**, and explicit
+  reviewed **Publish to public repository** (requiring confirmation that the
+  text may be posted publicly), plus admin reconcile, resend and abandon for
+  unconfirmed dispatches. First-dispatch time (`first_dispatched_at`) anchors
+  marker lookup windows for locally stored reports published later.
+- **D541 transition.** Migration `0524` converts existing `review_required`
+  policy versions to `destination = 'public_repository'` without adding a new
+  revision, leaves pre-0524 `issue_report_policy_commands` receipts unmodified
+  as received evidence, records `destination = 'public_repository'` and
+  `submitted_by = 'human'` on existing `issue_reports` rows, and replaces the
+  4-argument `save_issue_report_policy` and 5-argument `request_issue_report`
+  entry points. See [removed compatibility entry points](hosted-pilot.md#removed-compatibility-entry-points).
+
+### Rejected
+
+- Silently defaulting `destination` to `local_database` or `public_repository`
+  when enabling reporting or saving a policy revision.
+- Allowing an assistant to submit directly through `propose_page_action` or
+  `read_page_operation`, or letting a model specify a target repository or
+  destination per call.
+- Widening existing user grants automatically when `submit_issue_report` is
+  added to a new agent version.
+- Sending assistant/turn/user provenance, logs or trade attachments to the
+  public GitHub repository.
+- Scrubbing UUIDs from the verbatim report description inside the administrator
+  publication review view, which would hide sensitive identifiers from the
+  person confirming public publication.
+

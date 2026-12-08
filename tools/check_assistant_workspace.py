@@ -663,6 +663,6 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
     from check_assistant_history import run_checks as history_checks
     history_checks(ask, check, owner, trader, agent, query, stamp)
     from check_issue_report_assistant import run_checks as issue_report_checks
-    issue_report_checks(ask, check, admin, owner, trader, tracker)
+    issue_report_checks(ask, check, admin, owner, trader, tracker, fixture, model, query)
     check('no model request reaches configured proxy traps', trap.connections == 0)
     print(f'PASS {passed} assistant workspace integration checks', flush=True)

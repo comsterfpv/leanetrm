@@ -157,6 +157,13 @@ setup hold `RecordGasOwnedHoldings`, and Gas service setup holds
 role. Migration 0414 adds the two [issue report](issue-reports.md) capabilities (D467):
 the six human role templates of migration 0003 hold `SubmitIssueReports`, Access
 administrator holds `ManageIssueReporting`, and no agent role holds either.
+Migration 0524 grants `SubmitIssueReports` to `agent_reader` (D559) solely so
+an agent version that explicitly enables `submit_issue_report` can hold a
+user's explicit delegated grant for automatic bug reporting under workspace
+automatic policy; `ManageIssueReporting` remains administrator-only, existing
+user grants are never silently widened (`assistant.covering_grant`), and all
+human/administrator issue-report operations still refuse delegated agent
+contexts.
 Migration 0451 adds the opt-in Netting agreement setup and Net settlement
 operations roles (D501). Each has market/trade reads and `AmendTrade`, plus its
 separate netting capability. D444/D460's human trade-reader prerequisites also

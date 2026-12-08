@@ -948,7 +948,7 @@ def check_job_reads(check, query, fake, trader, admin, agent, grant, ask, settle
           granted['permissions'] == ['ReadJobs'], granted)
     check('the agent reader role holds ReadJobs and none of the permissions that change jobs or infrastructure',
           query("SELECT string_agg(permission,',' ORDER BY permission) FROM security.role_permissions WHERE role_id="
-                "(SELECT id FROM security.roles WHERE code='agent_reader');") == 'ReadJobs,ReadMarketData,ReadTradeParties,ReadTrades,UseAssistantWorkspace')
+                "(SELECT id FROM security.roles WHERE code='agent_reader');") == 'ReadJobs,ReadMarketData,ReadTradeParties,ReadTrades,SubmitIssueReports,UseAssistantWorkspace')
 
     fake.respond(stream(tool_use(model_name, [('toolu_jobs_1', 'read_current_page', {}), ('toolu_jobs_2', 'read_jobs', history(mine['id'])),
                                               ('toolu_jobs_3', 'read_jobs', history(theirs['id'])),

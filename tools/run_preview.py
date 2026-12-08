@@ -2153,6 +2153,11 @@ def main():
             elif args.issue_report_check:
                 from check_issue_report_http import run_checks as check_issue_reports
                 check_issue_reports(url,query,issue_tracker,temporary/'app.log')
+                if args.browser_check:
+                    target=temporary/'browser-target.json'
+                    target.write_text(json.dumps({'suite':'business_browser_v1','url':url,'runId':run_id}))
+                    browser_process=subprocess.Popen(['node',str(ROOT/'tests/browser/run.mjs'),str(target),str(args.browser.resolve()),'--issue-reports'],cwd=ROOT,env=env,start_new_session=True)
+                    if browser_process.wait(timeout=180):raise RuntimeError('Owned issue-reports browser checks failed')
             elif args.jobs_check:
                 from check_jobs_http import observe_nodes, run_checks as check_jobs
                 check_jobs(url,query)

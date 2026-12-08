@@ -118,6 +118,10 @@ const pageNames:Record<string,string>={lifecycle:'Lifecycle',physical_operations
   facility_outlook:'Gas day position',facility_trades:'Trades and volumes',curve_definitions:'Curve definitions',vol_surface_definitions:'Surface definitions',iso_markets:'ISO markets & nodes',iso_auctions:'ISO LMPs & auctions'};
 // The label catalog is checked against server admission by the owned browser fixture.
 export const reportedPages:readonly string[]=Object.freeze(Object.keys(pageNames));
+export function pageLabel(page:string):string{
+  if(Object.hasOwn(pageNames,page))return pageNames[page];
+  return page.split('_').filter(Boolean).map(w=>w[0].toUpperCase()+w.slice(1)).join(' ');
+}
 const dimensions:Record<string,string>={portfolio:'portfolio',book:'book',market:'market',contract:'contract',instrumentType:'instrument type',commodity:'commodity'};
 const counted=(n:number,noun:string)=>`${n} ${noun}${n===1?'':'s'}`;
 const unreadTrade=(report:PageReport)=>report.page==='blotter'&&report.selection.view==='trade'&&(report.selection.instrumentType==='physical_gas_park_loan'||report.selection.instrumentType==='physical_gas_park_custody'||report.selection.instrumentType==='physical_gas_transport');
@@ -233,7 +237,7 @@ export class NavigationHistory{
 
 const toolNames:Record<string,string>={present_walkthrough:'Present walkthrough',read_page_digest:'Read page digest',read_current_page:'Read the page',read_market_data:'Read market data',read_trades:'Read trades',futures_option_catalog:'Read the futures option catalog',
   read_trade_parties:'Read trade parties',read_schedules:'Read schedules',read_reference_data:'Read reference data',read_custom_curves:'Read curve ingredients',prepare_custom_curve:'Prepare proposed curve',save_custom_curve_draft:'Prepare curve draft',read_jobs:'Read your jobs',navigate:'Navigate',
-  search_chat_history:'Search your earlier chats',read_workspace_page:'Read workspace page',discover_page_operations:'Inspect available operations',read_page_operation:'Read or preview page data',propose_page_action:'Prepare change for authorization'};
+  search_chat_history:'Search your earlier chats',read_workspace_page:'Read workspace page',discover_page_operations:'Inspect available operations',read_page_operation:'Read or preview page data',propose_page_action:'Prepare change for authorization',submit_issue_report:'Submit issue report'};
 const reasons:Record<string,string>={walkthrough_plan_invalid:'the plan names an unavailable step, page or target',walkthrough_fill_requires_explicit_terms:'state the exact unsaved ticket terms in a new ask',tool_arguments_invalid:'the request was not one this tool accepts',result_too_large:'the result was larger than one read returns',
   page_not_supported:'the assistant does not read the page you asked from',tool_not_enabled:'this agent does not read the page you asked from',
   page_selection_unavailable:'what the page showed is not available in the pinned context',snapshot_missing:'it needs an As of date, and none was chosen',
@@ -243,7 +247,13 @@ const reasons:Record<string,string>={walkthrough_plan_invalid:'the plan names an
   job_not_found:'that job is not one of yours',jobs_current_only:'a historical view does not read current jobs',tool_failed:'the read failed',
   limit_tool_read:'the read took longer than this agent’s time per read',historical_read_only:'a historical view is read-only',
   custom_curve_open_unsaved:'the curve is open with unsaved edits',custom_curve_agent_scope:'the assistant saves only new curves and its own drafts',
-  custom_curve_conflict:'the curve, its code or its inputs changed',delegation_denied:'your authoring or the agent’s grant does not allow it'};
+  custom_curve_conflict:'the curve, its code or its inputs changed',delegation_denied:'your authoring or the agent’s grant does not allow it',
+  issue_reporting_disabled:'issue reporting is not enabled for this workspace',
+  issue_reporting_review_required:'this workspace requires human review before submitting issue reports',
+  issue_tracker_unconfigured:'this installation has no issue tracker connection',
+  issue_report_limit:'the daily issue report limit has been reached',
+  issue_report_input:'the issue report fields were not valid',
+  issue_report_outcome_unknown:'the tracker outcome could not be confirmed'};
 // A step: the tool's name and, for a refusal or failure, why in plain words; a withheld earlier turn has a line of its own.
 export function stepLine(step:Step){
   if('withheld' in step)return 'An earlier answer was left out: what it read can no longer be read for you';

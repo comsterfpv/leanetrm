@@ -19,6 +19,8 @@ internal sealed class AssistantInvocation(PreviewSession session,Func<Npgsql.Npg
     public HashSet<string> Permissions {get;}=[];
     public HashSet<ReadAccess> Access {get;}=[];
     public Guid? ResultIdentity {get;init;}
+    public Guid? ProposalTurnId {get;init;}
+    public int? ProposalStep {get;init;}
     public bool CapturedWorkingRead {get;init;}
     public TimeSpan? ReadLimit {get;init;}
     public Func<Npgsql.NpgsqlConnection,CancellationToken,Task<JsonElement>>? Outcome {get;init;}
@@ -478,6 +480,8 @@ internal sealed class AssistantWorkspace(PreviewDatabase database,string scope,s
         })
         {
             ResultIdentity=AgentTools.NameUuid(turn,"approved-result:"+step.ToString(CultureInfo.InvariantCulture)),
+            ProposalTurnId=turn,
+            ProposalStep=step,
             Outcome=AssistantOperations.NeedsApprovalReceipt(operation)?(connection,t)=>ModelProviders.Read(connection,
                 "SELECT assistant.action_outcome($1,$2,$3)::text",[scope,turn,step],t):null,
             RecordOutcome=AssistantOperations.NeedsApprovalReceipt(operation)?async(connection,value,t)=>{_=await ModelProviders.Read(connection,

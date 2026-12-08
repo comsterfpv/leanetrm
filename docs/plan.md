@@ -643,11 +643,16 @@ workstream (status updated 2026-11-30); its proposed contracts are not runtime q
 
 D467 adds [issue reports](issue-reports.md): a signed-in person sends a reviewed
 report to the installation's one configured tracker and receives the issue's
-number and link. Policy revisions, retained requests, single dispatch admission
-and unconfirmed outcomes are implemented with local checks against a synthetic
-tracker. The assistant drafts a report for the person's authorization, and the
-browser has the policy form and a Report an issue dialog. `automatic` submission
-and hosted wiring remain work; `automatic` needs its own decision.
+number and link. D559 (implemented locally on branch, pending merge; migration
+`0524`) extends this with explicit destination selection (`local_database` for
+workspace-local PostgreSQL storage without an external tracker, or
+`public_repository`), an `automatic` policy mode, the opt-in
+`submit_issue_report` agent tool (requiring explicit agent-version enablement,
+explicit user grant covering `SubmitIssueReports`, D549 page settings and
+workspace automatic mode), local-only assistant provenance, a workspace-wide
+administrator table with reviewed local-to-public publication, and a shared
+browser acceptance and feature-video flow. Hosted installation wiring for the
+external tracker connection remains separate work.
 
 D465 implements [monthly gas bills](gas-monthly-bills.md) for one trade: a bill
 over a complete delivery month's daily determinations and linked adjustment

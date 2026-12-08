@@ -574,6 +574,15 @@ destination. Browser observations never replace native authorization or the
 question's pinned financial context. Live action receipts and release-bound help
 remain proposed work.
 
+D559 (implemented locally on branch; not yet merged or deployed) extends
+[issue reports](issue-reports.md) with explicit destination selection
+(`local_database` or `public_repository`), an `automatic` workspace policy
+mode, an opt-in `submit_issue_report` agent tool gated by agent version,
+explicit user grant (`SubmitIssueReports`), D549 page settings and workspace
+policy, local-only assistant provenance that never leaves PostgreSQL for GitHub,
+and a workspace-wide administrator table with reviewed publication of local
+reports to the configured public repository (migration `0524`).
+
 D467 adds [issue reports](issue-reports.md), the first operation whose effect is
 in an external tracker. The request is retained before anything is sent,
 dispatch is admitted once under current authority, and an outcome the tracker

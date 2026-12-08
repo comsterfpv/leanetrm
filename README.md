@@ -735,9 +735,14 @@ statement reconciliation and financial-accounting work for each.
   cover OpenAI, Anthropic, Google, xAI and Meta under their admitted model contracts.
   No real token prices ship. See [provider adapters](docs/provider-adapters.md)
   and [assistant configuration](docs/assistant-workspace.md#configuration).
-- **Issue reporting:** signed-in users review and submit reports to the installation's
-  configured tracker, with retained request status and issue links. The assistant
-  can draft a report for human authorization; automatic submission remains open.
+- **Issue reporting:** signed-in users submit reports under an explicit
+  administrator policy choosing `local_database` (workspace PostgreSQL storage,
+  working without an external tracker) or `public_repository` (the
+  installation's one configured GitHub repository), in `review_required` or
+  `automatic` mode. Assistants can draft reports for human authorization, and
+  opt-in agent versions with explicit user consent can submit directly under
+  automatic policy with local-only provenance; workspace administrators review
+  all reports and can publish local reports to the public repository.
   See [issue reports](docs/issue-reports.md).
 - **Jobs and infrastructure:** create and amend bounded scheduled jobs, inspect
   runs and retained outcomes, pause/resume/cancel/run again, manage collection
