@@ -138,13 +138,14 @@ All workloads hold **50,000 bindings** across 4 books.
   (`1,048.25 MiB`), 1-month basis `470.81 ms` (`226.99 MiB`), 24-month basis
   `10,824.64 ms` (`6,062.57 MiB`), futures `747.91 ms` (`239.33 MiB`).
 
-## Phase 0 and P48C Slice 1A managed optimizations (`perf/phase0-quick-wins`, PR branch)
+## Phase 0 and P48C Slice 1A managed optimizations (merged via PR #531; historical 2026-12-05 measurement)
 
-Observation on 2026-12-05 on PR branch `perf/phase0-quick-wins` (pending review
-and merge; not deployed): .NET 10.0.15 (host SDK `10.0.115` vs. pinned `10.0.402`),
-Ubuntu 24.04.5 LTS, X64, 2 logical processors, Release, sequential single-threaded
-uncontended runs. Protocol, workload counts, `optimizedWork` counters and
-independent oracle validations are identical to the `2026-12-02` reference above.
+Observation on 2026-12-05 on PR branch `perf/phase0-quick-wins` (subsequently
+merged on `master` via PR #531; not deployed): .NET 10.0.15 (host SDK `10.0.115`
+vs. pinned `10.0.402`), Ubuntu 24.04.5 LTS, X64, 2 logical processors, Release,
+sequential single-threaded uncontended runs. Protocol, workload counts,
+`optimizedWork` counters and independent oracle validations are identical to the
+`2026-12-02` reference above.
 P48C Slice 1A adds sparse affected-node capture in `GraphSession`, 2-level
 inverted CSR `curveNode -> scopes -> bookHoldings` dispatch (`PortfolioRiskIndex`,
 `PVSparseBooks`, sparse-indexed `Holdings` `PV`), incremental `RequireChildInputs`
@@ -192,6 +193,79 @@ only affected scopes rather than scanning the portfolio. Base PV (`301.1 ms` /
 dominate the remaining time; this local harness is not a checked-in CI benchmark
 or a 20,000-curve production qualification.
 
+## P48C Side-level CSR, qualified cancellation skipping and Low-Rank Factor Monte Carlo (`perf/p48c-side-csr-lowrank-mc`, PR branch)
+
+Observation on 2026-12-07 on PR branch `perf/p48c-side-csr-lowrank-mc` (pending
+review and merge; not deployed or qualified for production): `.NET 10.0.15` (host
+SDK `10.0.115` via external scratch `global.json`; repository `global.json` stays
+pinned at `10.0.402`), Ubuntu 24.04.5 LTS, X64 (`Intel Xeon @ 2.30 GHz`, AVX2+FMA),
+2 logical processors, Release, uncontended runs after Tier-1 warm-up. Reproduce via:
+
+```sh
+dotnet run --project tests/OpenEtrm.MarketData.Checks -c Release -- --p48c-bench
+```
+
+| Workload | Grid / contracts / scenarios | Threads / SIMD kernel | Median (min–max, 3 samples) | Phase breakdown (last sample) | Allocations / RSS | Evaluated work & parity |
+| --- | --- | --- | ---: | --- | ---: | --- |
+| Low-Rank MC — Linear FTR obligations (`low_rank_factor_mc_binary64_v1`) | 480,000 curve pts (20k nodes × 24m), $K=32$, 48,000 spreads across 4 books, 10,000 paths | 2T / `avx2_fma_2x4_v1` | **98.71 ms** (92.58–119.21 ms) | pre `70.87 ms`, sim `14.47 ms`, red `7.23 ms` | 8.16 MiB / 189.5 MiB RSS | 86,875 active pts; `activeOptIdioNodes=0`; complete-pivoted $B \times B$ Cholesky idio; `VaR95=12761.15`, `ES95=16005.75` |
+| Low-Rank MC — Mixed 50k FTR spreads (hub/zone options, `activeOptIdioNodes=0`) | 480,000 curve pts, $K=32$, 48,000 obligations + 1,500 Bachelier + 500 Kirk across 4 books, 10,000 paths | 2T / `avx2_fma_2x4_v1` | **642.01 ms** (619.84–689.87 ms) | pre `41.25 ms`, sim `564.05 ms`, red `14.51 ms` | 9.03 MiB / 189.5 MiB RSS | 20,000,000 live nonlinear option-path evals; `activeOptIdioNodes=0`; `1T == 2T` bit-identical (`VaR95=17730.30`, `ES95=22711.10`) |
+| Low-Rank MC — Mixed 50k FTR spreads (hub/zone options, single-threaded reference) | Same 480,000 curve pts, $K=32$, 50,000 spreads, `activeOptIdioNodes=0`, 10,000 paths | 1T / `avx2_fma_2x4_v1` | **1,178.50 ms** (1,168.66–1,236.38 ms) | pre `44.33 ms`, sim `1,127.97 ms`, red `6.18 ms` | 9.03 MiB / 189.5 MiB RSS | 1.84× 2T speedup; bit-for-bit identical to 2T |
+| Low-Rank MC — Mixed 50k FTR spreads (nodal-idiosyncratic options, `activeOptIdioNodes=1,000`) | 480,000 curve pts, $K=32$, 48,000 obligations + 1,500 Bachelier (375 nodal-idio) + 500 Kirk (125 nodal-idio) across 4 books, 10,000 paths | 2T / `avx2_fma_2x4_v1` | **1,283.20 ms** (1,277.99–1,479.06 ms) | pre `33.07 ms`, sim `1,236.84 ms`, red `8.06 ms` | 9.67 MiB / 189.5 MiB RSS | 20,000,000 live option-path evals + 10,000,000 shared counter-RNG nodal idio draws (`activeOptIdioNodes=1,000`); `1T == 2T` bit-identical (`VaR95=17299.88`, `ES95=22302.97`) |
+| Side-level CSR + Qualified Intra-Hub Cancellation Skipping (`exact_rational_portfolio_repricing_v1`) | 100 nodes × 6m, 600 shared `FloatingSide`s, 600 intra-hub FTR spreads across 4 books, 6 per-month hub bumps (13 scenarios) | 1T (exact rational) | **378.66 ms** vs. 1,199.51 ms off (**3.17×** faster) | Exact rational `Books` mode | — | `unitCalls`: 1,800 → **600** (`1,200` skipped cancellations, `1,100` `IndexedSideHits`); bit-for-bit exact rational parity |
+
+Setup of the synthetic 480k × $K=32$ factor model and 50,000 spread descriptors took
+`294.63 ms` outside timed `LowRankFactorMonteCarlo.Run` execution. All option evaluations
+use pure IEEE-754 bit-identical `DeterministicBinary64.BachelierOptionPrice8` /
+`KirkSpreadCallPrice8` and `DeterministicCounterRng` (`philox4x32_10_polar_ieee754_v1`)
+with zero platform `libm` calls and thread-local worker scratch reuse.
+
+## P48D `.NET 10` SoA curve DAG & FTR compute kernel (merged on `master` via PR #536)
+
+Observation on 2026-12-06 on PR branch `perf/p48d-soa-ftr-kernel` (merged on
+`master` via PR #536; deployment qualification remains separate; see
+[ftr-scale-architecture-design.md](ftr-scale-architecture-design.md)): `.NET
+10.0.15` (host SDK `10.0.115` vs. pinned `10.0.402`), Ubuntu 24.04.5 LTS, X64, 2
+logical processors, Release, uncontended run. Reproduce with:
+
+```sh
+dotnet run --project tests/OpenEtrm.MarketData.Checks -c Release -- --p48d-bench
+```
+
+- **Curve grid:** **20,000 nodal curves** (`100` DirectQuote Hubs → `400`
+  AddSpread Zones → `19,500` AddSpread PNodes) × **24 monthly tenors** =
+  **480,000 curve points** packed in `ftr_topology_v1` (`578,616 B`) and
+  `ftr_slab_i64e6_v1` (`3,900,064 B`).
+- **Portfolio:** **50,000 unique FTR spread legs** (**40,000 linear
+  obligations** + **10,000 Bachelier normal spread calls**) across **10 books**,
+  40% intra-hub / 60% cross-hub, mixed `+1` / `-1` sign convention, under
+  explicit `deterministic_binary64_v1` (`canonical_pairwise_tree_v1`,
+  `ieee754_pure_chebyshev_laplace_v1`, bump size `0.05`).
+- **Warm-up and sampling:** Full warm-up of Base PV, 64-factor Black-Box Ladder
+  and Full 480k-factor Accelerated Ladder precedes timed samples (`Base PV`:
+  median of 5; `Full 480k-factor Accelerated Ladder` and `1,000-factor Black-Box
+  Ladder`: median of 3). Oracle verification runs outside timing.
+
+| Stage / Kernel Operation | Factors / Scenarios | 1T Median | 2T Median | Evaluated Work & Output Counters |
+| --- | --- | ---: | ---: | --- |
+| Topology `ftr_topology_v1` (`578,616 B`) | 20,000 nodes × 24m | 37.96 ms encode / 25.92 ms decode+SHA-256 | — | Kahn topo sort + SHA-256 verification |
+| Slab `ftr_slab_i64e6_v1` (`3,900,064 B`) | 480,000 points | 24.99 ms encode / 16.17 ms decode+SHA-256 | — | 64 B header + 60 KiB mask + `i64e6` values |
+| Compile & forward DAG eval (`CurveDagSoa` + `MarketSlabView` + `PortfolioSoa`) | 480,000 pts, 50,000 legs | 27.23 ms + 47.63 ms + 158.08 ms | — | Forward DAG eval + canonical `(BookId, LegId)` CSR |
+| **Base PV** (`FtrSoaEngine.EvaluateBase`) | 1 base scenario | **9.96 ms** | **6.93 ms** | `UnitEvals = 50,000`, `SideEvals = 90,000` (target `< 50 ms`) |
+| **Full 480k-factor Accelerated Ladder** (`CalculateFullLinearAcceleratedLadder`) | **480,000 factors** (linear $J^T w$ adjoint + exact black-box option CSR) | **180.31 ms** | **151.29 ms** | `NNZ = 146,701`, `CurveEvals = 1,037,653`, `UnitEvals = 149,756`, `SkippedCancellations = 5,061` (target `< 500 ms`) |
+| **1,000-factor Generic Black-Box Ladder** (`100` Hubs + `200` Zones + `700` PNodes) | 1,000 factors / 2,001 scenarios | — | **8.83 ms** (`skip=true`) vs **11.86 ms** (`skip=false`) | `UnitEvals = 59,054` (`SkippedCancellations = 954`) vs `60,962`; bit-for-bit identical |
+
+- **Independent verification outside timing:** `VerifyAcceleratorAgainstBlackBox`
+  on 10 sampled Hub/Zone/PNode factors × 10 books (**100 `(factor, book)`
+  pairs**) passed with `maxBaseDiff = 0.00E+000` (bit-identical),
+  `maxRelDelta = 1.20E-010`, and `maxRelGamma = 2.57E-008`. The 1,000-factor
+  `skip=true` and `skip=false` black-box ladders matched bit-for-bit across all
+  entries.
+- **Memory (across the entire 20k×24m benchmark process):** `heapDelta = 56.34
+  MiB`, `totalAllocAcrossAllRuns = 291.49 MiB` (cumulative across all 10 Base PV
+  runs, 6 full 480k-factor accelerated ladder runs and 6 1,000-factor black-box
+  runs), `processWorkingSet = 190.80 MiB`.
+
 These managed benchmarks do not measure database throughput, authorization,
 retained-context resolution, serialization, rate/volatility shock grids,
-futures variation margin, settlement PV or production capacity.
+futures variation margin, settlement PV, low-rank Monte Carlo or production
+capacity.

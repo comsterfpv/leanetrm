@@ -1,0 +1,125 @@
+name: Feature video
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/feature-video.yml'
+      - 'tools/feature_video_flows.py'
+      - 'tools/record_feature_video.py'
+      - 'tools/check_reference_editing.py'
+      - 'tools/owned_lifecycle_browser.py'
+      - 'tools/preview_fixture.py'
+      - 'tests/test_feature_video.py'
+      - 'tests/browser/feature-video*'
+      - 'tests/browser/owned-browser.mjs'
+      - 'tests/browser/record-*.mjs'
+      - 'tests/browser/*-flow.mjs'
+      # Feature evidence requires a recording for these.
+      - 'web/src/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: feature-video-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  select:
+    name: Select flows to record
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      flows: ${{ steps.select.outputs.flows }}
+    steps:
+      - name: Check out complete comparison history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check flow selection and recording failure paths
+        run: python3 -m unittest discover -s tests -p test_feature_video.py
+      - name: Select the flows this change adds or edits
+        id: select
+        run: python3 tools/feature_video_flows.py
+
+  record:
+    name: Record ${{ matrix.flow }}
+    needs: select
+    if: needs.select.outputs.flows != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        flow: ${{ fromJSON(needs.select.outputs.flows) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      FLOW: ${{ matrix.flow }}
+    steps:
+      - name: Check out the tested revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up the pinned SDK
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: |
+            global.json
+            src/**/packages.lock.json
+            tests/**/packages.lock.json
+      - name: Set up the pinned Node runtime
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Restore PostgreSQL dependency packages
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/postgresql-dependencies
+          key: ${{ runner.os }}-${{ runner.arch }}-postgresql-v1-${{ hashFiles('tools/ci/postgresql.lock.json') }}
+      - name: Verify and install PostgreSQL 19
+        env:
+          POSTGRESQL_BUNDLE_URL: ${{ vars.POSTGRESQL_BUNDLE_URL }}
+        shell: bash
+        run: |
+          bundle_args=()
+          if [ -n "$POSTGRESQL_BUNDLE_URL" ]; then
+            bundle_args=(--bundle-url "$POSTGRESQL_BUNDLE_URL")
+          fi
+          python3 tools/ci_dependencies.py --cache "$RUNNER_TEMP/postgresql-dependencies" "${bundle_args[@]}"
+      - name: Install the video encoder
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y ffmpeg
+      - name: Check browser capture failure paths
+        run: node --test tests/browser/feature-video.test.mjs
+      - name: Record the synthetic business flow
+        run: |
+          python3 tools/record_feature_video.py --flow "$FLOW" \
+            --pg-bin /usr/lib/postgresql/19/bin \
+            --dotnet "$(command -v dotnet)" \
+            --browser "$(command -v google-chrome)" \
+            --ffmpeg "$(command -v ffmpeg)" --ffprobe "$(command -v ffprobe)" \
+            --output ".local/feature-videos/$FLOW"
+      - name: Retain completed evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.flow }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: .local/feature-videos/${{ matrix.flow }}/
+          if-no-files-found: error
+          retention-days: 30
+      # The bundle above is a zip. Reviewers also get the video as a single
+      # unzipped file, named after its flow, tested revision and attempt.
+      - name: Name the video after its flow and revision
+        run: cp ".local/feature-videos/$FLOW/feature.mp4" "$RUNNER_TEMP/$FLOW-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT.mp4"
+      - name: Retain the video unzipped
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/${{ matrix.flow }}-${{ github.sha }}-${{ github.run_attempt }}.mp4
+          archive: false
+          if-no-files-found: error
+          retention-days: 30

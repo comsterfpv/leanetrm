@@ -77,6 +77,10 @@ CHECK_PROJECTS = (
         "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
         ("--p48b-slab-store",),
     ),
+    (
+        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+        ("--p48ab-api",),
+    ),
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--iso-topology',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--iso-topology',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--perspectives',)),
@@ -116,6 +120,7 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
         check('regional seed build',[str(dotnet),'build','tools/OpenEtrm.Seed/OpenEtrm.Seed.csproj','--no-restore'],suite=regional_group)
     check('owned process cleanup', [sys.executable, 'tools/check_owned_process.py'])
     check('owned browser readiness', ['node', '--test', 'tests/browser/owned-browser.test.mjs', 'tests/browser/recalculations.test.mjs', 'tests/browser/gas-ticket.test.mjs', 'tests/browser/booking-release.test.mjs'])
+    check('feature video capture', ['node', '--test', 'tests/browser/feature-video.test.mjs'])
     check('hosted diagnostic request guards', ['node', '--test', 'tests/browser/hosted-benchmark.test.mjs', 'tests/browser/hosted-fence.test.mjs'])
     # Each integration checkout builds its own assets; shared behavior checks
     # execute only in their named groups.
@@ -218,6 +223,19 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
         [
             sys.executable,
             "tools/check_curve_grid_slabs.py",
+            "--pg-bin",
+            str(pg_bin),
+            "--dotnet",
+            str(dotnet),
+            "--no-build",
+        ],
+        suite="database",
+    )
+    check(
+        "binary64 risk receipts, sealed curve-model cache and curve-grid slab routes (0523)",
+        [
+            sys.executable,
+            "tools/check_binary64_receipts_and_slabs.py",
             "--pg-bin",
             str(pg_bin),
             "--dotnet",

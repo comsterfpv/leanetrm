@@ -1119,6 +1119,7 @@ class CheckAllTests(unittest.TestCase):
                     "--curve-vol-term-structures",
                     "--programmatic-api",
                     "--p48b-slab-store",
+                    "--p48ab-api",
                     "--iso-topology",
                     "--perspectives",
                     "--close-risk",
@@ -1909,6 +1910,57 @@ class CheckAllTests(unittest.TestCase):
                     [
                         sys.executable,
                         "tools/check_curve_grid_slabs.py",
+                        "--pg-bin",
+                        "/pg",
+                        "--dotnet",
+                        "/sdk",
+                        "--no-build",
+                    ]
+                ]
+                if group in ("all", "database")
+                else [],
+                group,
+            )
+
+    def test_p48ab_binary64_and_slabs_checks_run_in_gate(self) -> None:
+        for group in ("all", *ALL_GROUPS):
+            commands: list[list[str]] = []
+            run_checks(
+                Path("/pg"),
+                Path("/sdk"),
+                Path("/browser"),
+                group=group,
+                run=lambda command, **options: commands.append(command),
+            )
+            managed = [command for command in commands if "--p48ab-api" in command]
+            self.assertEqual(
+                managed,
+                [
+                    [
+                        "/sdk",
+                        "run",
+                        "--no-restore",
+                        "--project",
+                        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+                        "--",
+                        "--p48ab-api",
+                    ]
+                ]
+                if group in ("all", "managed")
+                else [],
+                group,
+            )
+            native = [
+                command
+                for command in commands
+                if "tools/check_binary64_receipts_and_slabs.py" in command
+            ]
+            self.assertEqual(
+                native,
+                [
+                    [
+                        sys.executable,
+                        "tools/check_binary64_receipts_and_slabs.py",
                         "--pg-bin",
                         "/pg",
                         "--dotnet",

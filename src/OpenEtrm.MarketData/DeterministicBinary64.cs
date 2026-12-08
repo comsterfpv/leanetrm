@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using OpenEtrm.MarketData.Options;
 using OpenEtrm.Shared.Numerics;
 
@@ -337,6 +339,78 @@ public static class DeterministicBinary64
             ExceptionDispatchInfo.Capture(first).Throw();
     }
 
+    // Deterministic parallel loop with per-worker thread-local scratch initialized once per worker thread,
+    // avoiding per-iteration heap/pool allocations while preserving lowest-index exception determinism.
+    internal static void RunParallelDeterministic<TLocal>(
+        int count,
+        int maxDegreeOfParallelism,
+        CancellationToken cancellation,
+        Func<TLocal> localInit,
+        Action<int, TLocal> body,
+        Action<TLocal>? localFinally = null)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        if (count <= 0) return;
+        if (maxDegreeOfParallelism == 1 || count == 1)
+        {
+            var local = localInit();
+            try
+            {
+                for (var i = 0; i < count; i++)
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    body(i, local);
+                }
+            }
+            finally
+            {
+                localFinally?.Invoke(local);
+            }
+            return;
+        }
+
+        var failures = new Exception?[count];
+        var firstFailedIndex = int.MaxValue;
+        try
+        {
+            Parallel.For(
+                0,
+                count,
+                new ParallelOptions { MaxDegreeOfParallelism = maxDegreeOfParallelism, CancellationToken = cancellation },
+                localInit,
+                (i, _, local) =>
+                {
+                    if (i >= Volatile.Read(ref firstFailedIndex)) return local;
+                    try
+                    {
+                        body(i, local);
+                    }
+                    catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        failures[i] = ex;
+                        int observed;
+                        while (i < (observed = Volatile.Read(ref firstFailedIndex)))
+                            Interlocked.CompareExchange(ref firstFailedIndex, i, observed);
+                    }
+                    return local;
+                },
+                local => localFinally?.Invoke(local));
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            throw;
+        }
+
+        cancellation.ThrowIfCancellationRequested();
+        var minIndex = Volatile.Read(ref firstFailedIndex);
+        if (minIndex < count && failures[minIndex] is { } first)
+            ExceptionDispatchInfo.Capture(first).Throw();
+    }
+
     // Fixed canonical binary tree reduction (canonical_pairwise_tree_v1).
     // Splits [0, n) at the largest power of 2 strictly less than n, evaluated iteratively
     // with an O(log n) binary counter stack (zero heap allocation, zero recursion).
@@ -557,6 +631,38 @@ public static class DeterministicBinary64
         return neg ? tail : 1.0 - tail;
     }
 
+    // Pure IEEE-754 bit-identical combined Phi(x) and phi(x) for |x| <= 8.0, avoiding
+    // duplicate SplitExpNegHalfSquare evaluation on 1 < |x| <= 8 while executing identical
+    // IEEE-754 rounding operations in the exact same order as NormalCdf(x) and NormalPdf(x).
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void NormalCdfAndPdfCentral(double x, out double cdf, out double pdf)
+    {
+        if (x == 0.0)
+        {
+            cdf = 0.5;
+            pdf = InvSqrt2Pi;
+            return;
+        }
+        var neg = x < 0.0;
+        var ax = neg ? -x : x;
+        pdf = InvSqrt2Pi * SplitExpNegHalfSquare(ax);
+        if (ax <= 1.0)
+        {
+            var halfDiff = ax * EvalChebyshev(2.0 * (ax * ax) - 1.0, CentralCheb0To1);
+            cdf = neg ? 0.5 - halfDiff : 0.5 + halfDiff;
+            return;
+        }
+        double mills;
+        if (ax <= 2.0)
+            mills = EvalChebyshev(2.0 * ax - 3.0, MillsCheb1To2) / ax;
+        else if (ax <= 4.0)
+            mills = EvalChebyshev(ax - 3.0, MillsCheb2To4) / ax;
+        else
+            mills = EvalChebyshev(0.5 * ax - 3.0, MillsCheb4To8) / ax;
+        var tail = pdf * mills;
+        cdf = neg ? tail : 1.0 - tail;
+    }
+
     // Bachelier normal European call/put option price on a signed forward/spread S (supports
     // negative, zero, and positive FTR spreads) with exact zero-dispersion intrinsic limit
     // and cancellation-free deep-OTM tail evaluation.
@@ -578,9 +684,32 @@ public static class DeterministicBinary64
         if (normalVolatility < 0.0 || years < 0.0 || discount <= 0.0)
             throw new MarketDataException("option_inputs", "Bachelier pricing requires nonnegative normal volatility and time to expiry, and a positive discount factor.");
 
+        var stdDev = RequireFinite(normalVolatility * Math.Sqrt(years), "Bachelier stdDev");
+        return BachelierOptionPricePrecomputed(right, forward, strike, stdDev, discount);
+    }
+
+    // Internal bit-identical Bachelier kernel with full explicit parameter validation matching
+    // public BachelierOptionPrice (right, finite inputs, stdDev >= 0, discount > 0) when
+    // stdDev = normalVolatility * Math.Sqrt(years) is precomputed across Monte Carlo paths.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static double BachelierOptionPricePrecomputed(
+        OptionRight right,
+        double forward,
+        double strike,
+        double stdDev,
+        double discount)
+    {
+        if (!Enum.IsDefined(right))
+            throw new MarketDataException("option_inputs", "Supply an explicit Call or Put option right.");
+        RequireFinite(forward, "forward");
+        RequireFinite(strike, "strike");
+        RequireFinite(stdDev, "Bachelier stdDev");
+        RequireFinite(discount, "discount");
+        if (stdDev < 0.0 || discount <= 0.0)
+            throw new MarketDataException("option_inputs", "Bachelier pricing requires nonnegative normal volatility and time to expiry, and a positive discount factor.");
+
         var signedMoneyness = RequireFinite(right == OptionRight.Call ? forward - strike : strike - forward, "Bachelier signedMoneyness");
         var floor = RequireFinite(discount * Math.Max(signedMoneyness, 0.0), "Bachelier intrinsic floor");
-        var stdDev = RequireFinite(normalVolatility * Math.Sqrt(years), "Bachelier stdDev");
         if (stdDev == 0.0) return floor;
 
         var d = signedMoneyness / stdDev;
@@ -605,7 +734,8 @@ public static class DeterministicBinary64
         }
         else
         {
-            undiscounted = signedMoneyness * NormalCdf(d) + stdDev * NormalPdf(d);
+            NormalCdfAndPdfCentral(d, out var cdf, out var pdf);
+            undiscounted = signedMoneyness * cdf + stdDev * pdf;
         }
 
         var price = Math.Max(discount * undiscounted, floor);
@@ -755,4 +885,811 @@ public static class DeterministicBinary64
         var p2 = BitConverter.Int64BitsToDouble((long)(exp - 512 + 1023) << 52);
         return (value * p1) * p2;
     }
+
+    // -------------------------------------------------------------------------
+    // Pure IEEE-754 4-lane AVX2 SIMD kernels for Bachelier and Kirk spread
+    // options (zero libm calls, no implicit FMA contraction, 100% bit-for-bit
+    // identical to scalar BachelierOptionPrice and KirkSpreadCallPrice).
+    // -------------------------------------------------------------------------
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool AllFinite4(Vector256<double> v) =>
+        Avx.MoveMask(Vector256.Equals(v - v, Vector256<double>.Zero)) == 0xF;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<double> EvalChebyshev4(Vector256<double> t, double[] coeffs)
+    {
+        var twoT = Vector256.Create(2.0) * t;
+        var b1 = Vector256<double>.Zero;
+        var b2 = Vector256<double>.Zero;
+        ref var cRef = ref System.Runtime.InteropServices.MemoryMarshal.GetArrayDataReference(coeffs);
+        for (var k = coeffs.Length - 1; k >= 1; k--)
+        {
+            var b0 = twoT * b1 - b2 + Vector256.Create(Unsafe.Add(ref cRef, k));
+            b2 = b1;
+            b1 = b0;
+        }
+        return t * b1 - b2 + Vector256.Create(cRef);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void EvalChebyshev8(
+        Vector256<double> t0,
+        Vector256<double> t1,
+        double[] coeffs,
+        out Vector256<double> r0,
+        out Vector256<double> r1)
+    {
+        var two = Vector256.Create(2.0);
+        var twoT0 = two * t0;
+        var twoT1 = two * t1;
+        var b1_0 = Vector256<double>.Zero;
+        var b2_0 = Vector256<double>.Zero;
+        var b1_1 = Vector256<double>.Zero;
+        var b2_1 = Vector256<double>.Zero;
+        ref var cRef = ref System.Runtime.InteropServices.MemoryMarshal.GetArrayDataReference(coeffs);
+        for (var k = coeffs.Length - 1; k >= 1; k--)
+        {
+            var ck = Vector256.Create(Unsafe.Add(ref cRef, k));
+            var b0_0 = twoT0 * b1_0 - b2_0 + ck;
+            var b0_1 = twoT1 * b1_1 - b2_1 + ck;
+            b2_0 = b1_0;
+            b1_0 = b0_0;
+            b2_1 = b1_1;
+            b1_1 = b0_1;
+        }
+        var c0 = Vector256.Create(cRef);
+        r0 = t0 * b1_0 - b2_0 + c0;
+        r1 = t1 * b1_1 - b2_1 + c0;
+    }
+
+    // Dual-chain interleaved Exp4Bounded: executes 2 independent degree-13 Horner chains in lockstep
+    // to saturate dual AVX2 FP execution ports while preserving exact bit-for-bit scalar Exp(x) rounding.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Exp4BoundedPair(
+        Vector256<double> x0,
+        Vector256<double> x1,
+        out Vector256<double> e0,
+        out Vector256<double> e1)
+    {
+        var invLn2 = Vector256.Create(InvLn2);
+        var half = Vector256.Create(0.5);
+        var ln2Hi = Vector256.Create(Ln2Hi);
+        var ln2Lo = Vector256.Create(Ln2Lo);
+        var kf0 = Vector256.Floor(x0 * invLn2 + half);
+        var kf1 = Vector256.Floor(x1 * invLn2 + half);
+        var r0 = (x0 - kf0 * ln2Hi) - kf0 * ln2Lo;
+        var r1 = (x1 - kf1 * ln2Hi) - kf1 * ln2Lo;
+
+        var p0 = Vector256.Create(1.0 / 6227020800.0);
+        var p1 = p0;
+        var c = Vector256.Create(1.0 / 479001600.0); p0 = c + r0 * p0; p1 = c + r1 * p1;
+        c = Vector256.Create(1.0 / 39916800.0); p0 = c + r0 * p0; p1 = c + r1 * p1;
+        c = Vector256.Create(1.0 / 3628800.0); p0 = c + r0 * p0; p1 = c + r1 * p1;
+        c = Vector256.Create(1.0 / 362880.0); p0 = c + r0 * p0; p1 = c + r1 * p1;
+        c = Vector256.Create(1.0 / 40320.0); p0 = c + r0 * p0; p1 = c + r1 * p1;
+        c = Vector256.Create(1.0 / 5040.0); p0 = c + r0 * p0; p1 = c + r1 * p1;
+        c = Vector256.Create(1.0 / 720.0); p0 = c + r0 * p0; p1 = c + r1 * p1;
+        c = Vector256.Create(1.0 / 120.0); p0 = c + r0 * p0; p1 = c + r1 * p1;
+        c = Vector256.Create(1.0 / 24.0); p0 = c + r0 * p0; p1 = c + r1 * p1;
+        c = Vector256.Create(1.0 / 6.0); p0 = c + r0 * p0; p1 = c + r1 * p1;
+        p0 = half + r0 * p0; p1 = half + r1 * p1;
+        var one = Vector256.Create(1.0);
+        p0 = one + r0 * p0; p1 = one + r1 * p1;
+        p0 = one + r0 * p0; p1 = one + r1 * p1;
+
+        var bias = Vector256.Create(1023L);
+        var expBits0 = Avx2.ShiftLeftLogical(Avx2.ConvertToVector256Int64(Avx.ConvertToVector128Int32WithTruncation(kf0)) + bias, 52);
+        var expBits1 = Avx2.ShiftLeftLogical(Avx2.ConvertToVector256Int64(Avx.ConvertToVector128Int32WithTruncation(kf1)) + bias, 52);
+        e0 = p0 * expBits0.AsDouble();
+        e1 = p1 * expBits1.AsDouble();
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<double> SplitExpNegHalfSquare4(Vector256<double> ax)
+    {
+        var y = Vector256.Floor(ax * Vector256.Create(16.0)) * Vector256.Create(0.0625);
+        var half = Vector256.Create(-0.5);
+        Exp4BoundedPair(half * y * y, half * (ax - y) * (ax + y), out var e0, out var e1);
+        return e0 * e1;
+    }
+
+    // Bit-identical to scalar Log(x) for all 4 positive normal finite binary64 lanes (x >= 2.2250738585072014e-308).
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<double> Log4Normal(Vector256<double> x)
+    {
+        var bits = x.AsInt64();
+        var rawExp = Avx2.ShiftRightLogical(bits, 52) & Vector256.Create(0x7FFL);
+        var kf = (rawExp | Vector256.Create(0x4330_0000_0000_0000L)).AsDouble() - Vector256.Create(4503599627371519.0);
+        var m = ((bits & Vector256.Create(0x000F_FFFF_FFFF_FFFFL)) | Vector256.Create(0x3FF0_0000_0000_0000L)).AsDouble();
+        var gt = Vector256.GreaterThan(m, Vector256.Create(Sqrt2));
+        m = Vector256.ConditionalSelect(gt, m * Vector256.Create(0.5), m);
+        kf = Vector256.ConditionalSelect(gt, kf + Vector256.Create(1.0), kf);
+
+        var f = m - Vector256.Create(1.0);
+        var s = f / (Vector256.Create(2.0) + f);
+        var z = s * s;
+        var poly = z * (Vector256.Create(1.0 / 3.0) + z * (Vector256.Create(1.0 / 5.0) + z * (Vector256.Create(1.0 / 7.0)
+            + z * (Vector256.Create(1.0 / 9.0) + z * (Vector256.Create(1.0 / 11.0) + z * (Vector256.Create(1.0 / 13.0)
+            + z * (Vector256.Create(1.0 / 15.0) + z * (Vector256.Create(1.0 / 17.0) + z * Vector256.Create(1.0 / 19.0)))))))));
+        var lnM = f - s * (f - Vector256.Create(2.0) * poly);
+        return (kf * Vector256.Create(Ln2Lo) + lnM) + kf * Vector256.Create(Ln2Hi);
+    }
+
+    // Dual-chain interleaved Log4Normal over 8 positive normal lanes (bit-identical to scalar Log).
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Log8Normal(
+        Vector256<double> x0,
+        Vector256<double> x1,
+        out Vector256<double> y0,
+        out Vector256<double> y1)
+    {
+        var maskExp = Vector256.Create(0x7FFL);
+        var magicOr = Vector256.Create(0x4330_0000_0000_0000L);
+        var magicSub = Vector256.Create(4503599627371519.0);
+        var mantMask = Vector256.Create(0x000F_FFFF_FFFF_FFFFL);
+        var oneBits = Vector256.Create(0x3FF0_0000_0000_0000L);
+        var sqrt2 = Vector256.Create(Sqrt2);
+        var half = Vector256.Create(0.5);
+        var one = Vector256.Create(1.0);
+        var two = Vector256.Create(2.0);
+
+        var bits0 = x0.AsInt64();
+        var bits1 = x1.AsInt64();
+        var kf0 = ((Avx2.ShiftRightLogical(bits0, 52) & maskExp) | magicOr).AsDouble() - magicSub;
+        var kf1 = ((Avx2.ShiftRightLogical(bits1, 52) & maskExp) | magicOr).AsDouble() - magicSub;
+        var m0 = ((bits0 & mantMask) | oneBits).AsDouble();
+        var m1 = ((bits1 & mantMask) | oneBits).AsDouble();
+        var gt0 = Vector256.GreaterThan(m0, sqrt2);
+        var gt1 = Vector256.GreaterThan(m1, sqrt2);
+        m0 = Vector256.ConditionalSelect(gt0, m0 * half, m0);
+        m1 = Vector256.ConditionalSelect(gt1, m1 * half, m1);
+        kf0 = Vector256.ConditionalSelect(gt0, kf0 + one, kf0);
+        kf1 = Vector256.ConditionalSelect(gt1, kf1 + one, kf1);
+
+        var f0 = m0 - one;
+        var f1 = m1 - one;
+        var s0 = f0 / (two + f0);
+        var s1 = f1 / (two + f1);
+        var z0 = s0 * s0;
+        var z1 = s1 * s1;
+
+        var p0 = Vector256.Create(1.0 / 19.0);
+        var p1 = p0;
+        var c = Vector256.Create(1.0 / 17.0); p0 = c + z0 * p0; p1 = c + z1 * p1;
+        c = Vector256.Create(1.0 / 15.0); p0 = c + z0 * p0; p1 = c + z1 * p1;
+        c = Vector256.Create(1.0 / 13.0); p0 = c + z0 * p0; p1 = c + z1 * p1;
+        c = Vector256.Create(1.0 / 11.0); p0 = c + z0 * p0; p1 = c + z1 * p1;
+        c = Vector256.Create(1.0 / 9.0); p0 = c + z0 * p0; p1 = c + z1 * p1;
+        c = Vector256.Create(1.0 / 7.0); p0 = c + z0 * p0; p1 = c + z1 * p1;
+        c = Vector256.Create(1.0 / 5.0); p0 = c + z0 * p0; p1 = c + z1 * p1;
+        c = Vector256.Create(1.0 / 3.0); p0 = z0 * (c + z0 * p0); p1 = z1 * (c + z1 * p1);
+
+        var lnM0 = f0 - s0 * (f0 - two * p0);
+        var lnM1 = f1 - s1 * (f1 - two * p1);
+        var ln2Lo = Vector256.Create(Ln2Lo);
+        var ln2Hi = Vector256.Create(Ln2Hi);
+        y0 = (kf0 * ln2Lo + lnM0) + kf0 * ln2Hi;
+        y1 = (kf1 * ln2Lo + lnM1) + kf1 * ln2Hi;
+    }
+
+    // Bit-identical to scalar NormalCdf(x) and NormalPdf(x) when all 4 lanes satisfy |x| <= 8.0.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void NormalCdfAndPdfCentral4(Vector256<double> x, out Vector256<double> cdf, out Vector256<double> pdf)
+    {
+        var neg = Vector256.LessThan(x, Vector256<double>.Zero);
+        var ax = Vector256.Abs(x);
+        pdf = Vector256.Create(InvSqrt2Pi) * SplitExpNegHalfSquare4(ax);
+
+        var le1 = Vector256.LessThanOrEqual(ax, Vector256.Create(1.0));
+        var m01 = Avx.MoveMask(le1);
+
+        var cdf01 = Vector256<double>.Zero;
+        if (m01 != 0)
+        {
+            var halfDiff = ax * EvalChebyshev4(Vector256.Create(2.0) * (ax * ax) - Vector256.Create(1.0), CentralCheb0To1);
+            var half = Vector256.Create(0.5);
+            cdf01 = Vector256.ConditionalSelect(neg, half - halfDiff, half + halfDiff);
+            if (m01 == 0xF)
+            {
+                cdf = cdf01;
+                return;
+            }
+        }
+
+        var le2 = Vector256.LessThanOrEqual(ax, Vector256.Create(2.0));
+        var le4 = Vector256.LessThanOrEqual(ax, Vector256.Create(4.0));
+        var in12 = Vector256.AndNot(le2, le1);
+        var in24 = Vector256.AndNot(le4, le2);
+        var in48 = Vector256.AndNot(Vector256<double>.AllBitsSet, le4);
+
+        var mills = Vector256<double>.Zero;
+        if (Avx.MoveMask(in12) != 0)
+            mills = Vector256.ConditionalSelect(in12, EvalChebyshev4(Vector256.Create(2.0) * ax - Vector256.Create(3.0), MillsCheb1To2) / ax, mills);
+        if (Avx.MoveMask(in24) != 0)
+            mills = Vector256.ConditionalSelect(in24, EvalChebyshev4(ax - Vector256.Create(3.0), MillsCheb2To4) / ax, mills);
+        if (Avx.MoveMask(in48) != 0)
+            mills = Vector256.ConditionalSelect(in48, EvalChebyshev4(Vector256.Create(0.5) * ax - Vector256.Create(3.0), MillsCheb4To8) / ax, mills);
+
+        var tail = pdf * mills;
+        var cdfTail = Vector256.ConditionalSelect(neg, tail, Vector256.Create(1.0) - tail);
+        cdf = m01 != 0 ? Vector256.ConditionalSelect(le1, cdf01, cdfTail) : cdfTail;
+    }
+
+    // Dual-chain interleaved NormalCdf + NormalPdf across 8 lanes (all |x| <= 8.0), bit-identical to scalar.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void NormalCdfAndPdfCentral8(
+        Vector256<double> x0,
+        Vector256<double> x1,
+        out Vector256<double> cdf0,
+        out Vector256<double> cdf1,
+        out Vector256<double> pdf0,
+        out Vector256<double> pdf1)
+    {
+        var zero = Vector256<double>.Zero;
+        var neg0 = Vector256.LessThan(x0, zero);
+        var neg1 = Vector256.LessThan(x1, zero);
+        var ax0 = Vector256.Abs(x0);
+        var ax1 = Vector256.Abs(x1);
+        var invS2P = Vector256.Create(InvSqrt2Pi);
+        pdf0 = invS2P * SplitExpNegHalfSquare4(ax0);
+        pdf1 = invS2P * SplitExpNegHalfSquare4(ax1);
+
+        var one = Vector256.Create(1.0);
+        var two = Vector256.Create(2.0);
+        var half = Vector256.Create(0.5);
+        var le1_0 = Vector256.LessThanOrEqual(ax0, one);
+        var le1_1 = Vector256.LessThanOrEqual(ax1, one);
+        var m01_0 = Avx.MoveMask(le1_0);
+        var m01_1 = Avx.MoveMask(le1_1);
+
+        var cdf01_0 = zero;
+        var cdf01_1 = zero;
+        if ((m01_0 | m01_1) != 0)
+        {
+            if (m01_0 != 0 && m01_1 != 0)
+            {
+                EvalChebyshev8(two * (ax0 * ax0) - one, two * (ax1 * ax1) - one, CentralCheb0To1, out var ch0, out var ch1);
+                var hd0 = ax0 * ch0;
+                var hd1 = ax1 * ch1;
+                cdf01_0 = Vector256.ConditionalSelect(neg0, half - hd0, half + hd0);
+                cdf01_1 = Vector256.ConditionalSelect(neg1, half - hd1, half + hd1);
+                if (m01_0 == 0xF && m01_1 == 0xF)
+                {
+                    cdf0 = cdf01_0;
+                    cdf1 = cdf01_1;
+                    return;
+                }
+            }
+            else if (m01_0 != 0)
+            {
+                var hd0 = ax0 * EvalChebyshev4(two * (ax0 * ax0) - one, CentralCheb0To1);
+                cdf01_0 = Vector256.ConditionalSelect(neg0, half - hd0, half + hd0);
+            }
+            else
+            {
+                var hd1 = ax1 * EvalChebyshev4(two * (ax1 * ax1) - one, CentralCheb0To1);
+                cdf01_1 = Vector256.ConditionalSelect(neg1, half - hd1, half + hd1);
+            }
+        }
+
+        var three = Vector256.Create(3.0);
+        var four = Vector256.Create(4.0);
+        var le2_0 = Vector256.LessThanOrEqual(ax0, two);
+        var le2_1 = Vector256.LessThanOrEqual(ax1, two);
+        var le4_0 = Vector256.LessThanOrEqual(ax0, four);
+        var le4_1 = Vector256.LessThanOrEqual(ax1, four);
+        var in12_0 = Vector256.AndNot(le2_0, le1_0);
+        var in12_1 = Vector256.AndNot(le2_1, le1_1);
+        var in24_0 = Vector256.AndNot(le4_0, le2_0);
+        var in24_1 = Vector256.AndNot(le4_1, le2_1);
+        var in48_0 = Vector256.AndNot(Vector256<double>.AllBitsSet, le4_0);
+        var in48_1 = Vector256.AndNot(Vector256<double>.AllBitsSet, le4_1);
+
+        var mills0 = zero;
+        var mills1 = zero;
+        var m12_0 = Avx.MoveMask(in12_0);
+        var m12_1 = Avx.MoveMask(in12_1);
+        if ((m12_0 | m12_1) != 0)
+        {
+            if (m12_0 != 0 && m12_1 != 0)
+            {
+                EvalChebyshev8(two * ax0 - three, two * ax1 - three, MillsCheb1To2, out var c0, out var c1);
+                mills0 = Vector256.ConditionalSelect(in12_0, c0 / ax0, mills0);
+                mills1 = Vector256.ConditionalSelect(in12_1, c1 / ax1, mills1);
+            }
+            else if (m12_0 != 0)
+                mills0 = Vector256.ConditionalSelect(in12_0, EvalChebyshev4(two * ax0 - three, MillsCheb1To2) / ax0, mills0);
+            else
+                mills1 = Vector256.ConditionalSelect(in12_1, EvalChebyshev4(two * ax1 - three, MillsCheb1To2) / ax1, mills1);
+        }
+
+        var m24_0 = Avx.MoveMask(in24_0);
+        var m24_1 = Avx.MoveMask(in24_1);
+        if ((m24_0 | m24_1) != 0)
+        {
+            if (m24_0 != 0 && m24_1 != 0)
+            {
+                EvalChebyshev8(ax0 - three, ax1 - three, MillsCheb2To4, out var c0, out var c1);
+                mills0 = Vector256.ConditionalSelect(in24_0, c0 / ax0, mills0);
+                mills1 = Vector256.ConditionalSelect(in24_1, c1 / ax1, mills1);
+            }
+            else if (m24_0 != 0)
+                mills0 = Vector256.ConditionalSelect(in24_0, EvalChebyshev4(ax0 - three, MillsCheb2To4) / ax0, mills0);
+            else
+                mills1 = Vector256.ConditionalSelect(in24_1, EvalChebyshev4(ax1 - three, MillsCheb2To4) / ax1, mills1);
+        }
+
+        var m48_0 = Avx.MoveMask(in48_0);
+        var m48_1 = Avx.MoveMask(in48_1);
+        if ((m48_0 | m48_1) != 0)
+        {
+            if (m48_0 != 0 && m48_1 != 0)
+            {
+                EvalChebyshev8(half * ax0 - three, half * ax1 - three, MillsCheb4To8, out var c0, out var c1);
+                mills0 = Vector256.ConditionalSelect(in48_0, c0 / ax0, mills0);
+                mills1 = Vector256.ConditionalSelect(in48_1, c1 / ax1, mills1);
+            }
+            else if (m48_0 != 0)
+                mills0 = Vector256.ConditionalSelect(in48_0, EvalChebyshev4(half * ax0 - three, MillsCheb4To8) / ax0, mills0);
+            else
+                mills1 = Vector256.ConditionalSelect(in48_1, EvalChebyshev4(half * ax1 - three, MillsCheb4To8) / ax1, mills1);
+        }
+
+        var tail0 = pdf0 * mills0;
+        var tail1 = pdf1 * mills1;
+        var cdfTail0 = Vector256.ConditionalSelect(neg0, tail0, one - tail0);
+        var cdfTail1 = Vector256.ConditionalSelect(neg1, tail1, one - tail1);
+        cdf0 = m01_0 != 0 ? Vector256.ConditionalSelect(le1_0, cdf01_0, cdfTail0) : cdfTail0;
+        cdf1 = m01_1 != 0 ? Vector256.ConditionalSelect(le1_1, cdf01_1, cdfTail1) : cdfTail1;
+    }
+
+    // Bit-identical to scalar NormalCdf(x) when all 4 lanes satisfy |x| <= 8.0.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<double> NormalCdfCentral4(Vector256<double> x)
+    {
+        var neg = Vector256.LessThan(x, Vector256<double>.Zero);
+        var ax = Vector256.Abs(x);
+        var le1 = Vector256.LessThanOrEqual(ax, Vector256.Create(1.0));
+        var m01 = Avx.MoveMask(le1);
+
+        var cdf01 = Vector256<double>.Zero;
+        if (m01 != 0)
+        {
+            var halfDiff = ax * EvalChebyshev4(Vector256.Create(2.0) * (ax * ax) - Vector256.Create(1.0), CentralCheb0To1);
+            var half = Vector256.Create(0.5);
+            cdf01 = Vector256.ConditionalSelect(neg, half - halfDiff, half + halfDiff);
+            if (m01 == 0xF) return cdf01;
+        }
+
+        var pdf = Vector256.Create(InvSqrt2Pi) * SplitExpNegHalfSquare4(ax);
+        var le2 = Vector256.LessThanOrEqual(ax, Vector256.Create(2.0));
+        var le4 = Vector256.LessThanOrEqual(ax, Vector256.Create(4.0));
+        var in12 = Vector256.AndNot(le2, le1);
+        var in24 = Vector256.AndNot(le4, le2);
+        var in48 = Vector256.AndNot(Vector256<double>.AllBitsSet, le4);
+
+        var mills = Vector256<double>.Zero;
+        if (Avx.MoveMask(in12) != 0)
+            mills = Vector256.ConditionalSelect(in12, EvalChebyshev4(Vector256.Create(2.0) * ax - Vector256.Create(3.0), MillsCheb1To2) / ax, mills);
+        if (Avx.MoveMask(in24) != 0)
+            mills = Vector256.ConditionalSelect(in24, EvalChebyshev4(ax - Vector256.Create(3.0), MillsCheb2To4) / ax, mills);
+        if (Avx.MoveMask(in48) != 0)
+            mills = Vector256.ConditionalSelect(in48, EvalChebyshev4(Vector256.Create(0.5) * ax - Vector256.Create(3.0), MillsCheb4To8) / ax, mills);
+
+        var tail = pdf * mills;
+        var cdfTail = Vector256.ConditionalSelect(neg, tail, Vector256.Create(1.0) - tail);
+        return m01 != 0 ? Vector256.ConditionalSelect(le1, cdf01, cdfTail) : cdfTail;
+    }
+
+    // Dual-chain interleaved NormalCdf across 8 lanes (all |x| <= 8.0), bit-identical to scalar.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void NormalCdfCentral8(
+        Vector256<double> x0,
+        Vector256<double> x1,
+        out Vector256<double> cdf0,
+        out Vector256<double> cdf1)
+    {
+        var zero = Vector256<double>.Zero;
+        var one = Vector256.Create(1.0);
+        var two = Vector256.Create(2.0);
+        var half = Vector256.Create(0.5);
+        var neg0 = Vector256.LessThan(x0, zero);
+        var neg1 = Vector256.LessThan(x1, zero);
+        var ax0 = Vector256.Abs(x0);
+        var ax1 = Vector256.Abs(x1);
+        var le1_0 = Vector256.LessThanOrEqual(ax0, one);
+        var le1_1 = Vector256.LessThanOrEqual(ax1, one);
+        var m01_0 = Avx.MoveMask(le1_0);
+        var m01_1 = Avx.MoveMask(le1_1);
+
+        var cdf01_0 = zero;
+        var cdf01_1 = zero;
+        if ((m01_0 | m01_1) != 0)
+        {
+            if (m01_0 != 0 && m01_1 != 0)
+            {
+                EvalChebyshev8(two * (ax0 * ax0) - one, two * (ax1 * ax1) - one, CentralCheb0To1, out var ch0, out var ch1);
+                var hd0 = ax0 * ch0;
+                var hd1 = ax1 * ch1;
+                cdf01_0 = Vector256.ConditionalSelect(neg0, half - hd0, half + hd0);
+                cdf01_1 = Vector256.ConditionalSelect(neg1, half - hd1, half + hd1);
+                if (m01_0 == 0xF && m01_1 == 0xF)
+                {
+                    cdf0 = cdf01_0;
+                    cdf1 = cdf01_1;
+                    return;
+                }
+            }
+            else if (m01_0 != 0)
+            {
+                var hd0 = ax0 * EvalChebyshev4(two * (ax0 * ax0) - one, CentralCheb0To1);
+                cdf01_0 = Vector256.ConditionalSelect(neg0, half - hd0, half + hd0);
+            }
+            else
+            {
+                var hd1 = ax1 * EvalChebyshev4(two * (ax1 * ax1) - one, CentralCheb0To1);
+                cdf01_1 = Vector256.ConditionalSelect(neg1, half - hd1, half + hd1);
+            }
+        }
+
+        var invS2P = Vector256.Create(InvSqrt2Pi);
+        var pdf0 = m01_0 == 0xF ? zero : invS2P * SplitExpNegHalfSquare4(ax0);
+        var pdf1 = m01_1 == 0xF ? zero : invS2P * SplitExpNegHalfSquare4(ax1);
+
+        var three = Vector256.Create(3.0);
+        var four = Vector256.Create(4.0);
+        var le2_0 = Vector256.LessThanOrEqual(ax0, two);
+        var le2_1 = Vector256.LessThanOrEqual(ax1, two);
+        var le4_0 = Vector256.LessThanOrEqual(ax0, four);
+        var le4_1 = Vector256.LessThanOrEqual(ax1, four);
+        var in12_0 = Vector256.AndNot(le2_0, le1_0);
+        var in12_1 = Vector256.AndNot(le2_1, le1_1);
+        var in24_0 = Vector256.AndNot(le4_0, le2_0);
+        var in24_1 = Vector256.AndNot(le4_1, le2_1);
+        var in48_0 = Vector256.AndNot(Vector256<double>.AllBitsSet, le4_0);
+        var in48_1 = Vector256.AndNot(Vector256<double>.AllBitsSet, le4_1);
+
+        var mills0 = zero;
+        var mills1 = zero;
+        var m12_0 = Avx.MoveMask(in12_0);
+        var m12_1 = Avx.MoveMask(in12_1);
+        if ((m12_0 | m12_1) != 0)
+        {
+            if (m12_0 != 0 && m12_1 != 0)
+            {
+                EvalChebyshev8(two * ax0 - three, two * ax1 - three, MillsCheb1To2, out var c0, out var c1);
+                mills0 = Vector256.ConditionalSelect(in12_0, c0 / ax0, mills0);
+                mills1 = Vector256.ConditionalSelect(in12_1, c1 / ax1, mills1);
+            }
+            else if (m12_0 != 0)
+                mills0 = Vector256.ConditionalSelect(in12_0, EvalChebyshev4(two * ax0 - three, MillsCheb1To2) / ax0, mills0);
+            else
+                mills1 = Vector256.ConditionalSelect(in12_1, EvalChebyshev4(two * ax1 - three, MillsCheb1To2) / ax1, mills1);
+        }
+
+        var m24_0 = Avx.MoveMask(in24_0);
+        var m24_1 = Avx.MoveMask(in24_1);
+        if ((m24_0 | m24_1) != 0)
+        {
+            if (m24_0 != 0 && m24_1 != 0)
+            {
+                EvalChebyshev8(ax0 - three, ax1 - three, MillsCheb2To4, out var c0, out var c1);
+                mills0 = Vector256.ConditionalSelect(in24_0, c0 / ax0, mills0);
+                mills1 = Vector256.ConditionalSelect(in24_1, c1 / ax1, mills1);
+            }
+            else if (m24_0 != 0)
+                mills0 = Vector256.ConditionalSelect(in24_0, EvalChebyshev4(ax0 - three, MillsCheb2To4) / ax0, mills0);
+            else
+                mills1 = Vector256.ConditionalSelect(in24_1, EvalChebyshev4(ax1 - three, MillsCheb2To4) / ax1, mills1);
+        }
+
+        var m48_0 = Avx.MoveMask(in48_0);
+        var m48_1 = Avx.MoveMask(in48_1);
+        if ((m48_0 | m48_1) != 0)
+        {
+            if (m48_0 != 0 && m48_1 != 0)
+            {
+                EvalChebyshev8(half * ax0 - three, half * ax1 - three, MillsCheb4To8, out var c0, out var c1);
+                mills0 = Vector256.ConditionalSelect(in48_0, c0 / ax0, mills0);
+                mills1 = Vector256.ConditionalSelect(in48_1, c1 / ax1, mills1);
+            }
+            else if (m48_0 != 0)
+                mills0 = Vector256.ConditionalSelect(in48_0, EvalChebyshev4(half * ax0 - three, MillsCheb4To8) / ax0, mills0);
+            else
+                mills1 = Vector256.ConditionalSelect(in48_1, EvalChebyshev4(half * ax1 - three, MillsCheb4To8) / ax1, mills1);
+        }
+
+        var tail0 = pdf0 * mills0;
+        var tail1 = pdf1 * mills1;
+        var cdfTail0 = Vector256.ConditionalSelect(neg0, tail0, one - tail0);
+        var cdfTail1 = Vector256.ConditionalSelect(neg1, tail1, one - tail1);
+        cdf0 = m01_0 != 0 ? Vector256.ConditionalSelect(le1_0, cdf01_0, cdfTail0) : cdfTail0;
+        cdf1 = m01_1 != 0 ? Vector256.ConditionalSelect(le1_1, cdf01_1, cdfTail1) : cdfTail1;
+    }
+
+    // Internal 8-lane (2xVector256) ILP-interleaved SIMD Bachelier kernel, bit-for-bit identical to scalar.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static void BachelierOptionPrice8(
+        OptionRight right,
+        Vector256<double> fwdLo,
+        Vector256<double> fwdHi,
+        double strike,
+        double stdDev,
+        double discount,
+        out Vector256<double> priceLo,
+        out Vector256<double> priceHi)
+    {
+        if (!Avx2.IsSupported || !Enum.IsDefined(right) || stdDev <= 0.0 || discount <= 0.0 ||
+            !double.IsFinite(strike) || !double.IsFinite(stdDev) || !double.IsFinite(discount))
+        {
+            priceLo = BachelierOptionPrice4Scalar(right, fwdLo, strike, stdDev, discount);
+            priceHi = BachelierOptionPrice4Scalar(right, fwdHi, strike, stdDev, discount);
+            return;
+        }
+
+        var zero = Vector256<double>.Zero;
+        var kVec = Vector256.Create(strike);
+        var mLo = right == OptionRight.Call ? fwdLo - kVec : kVec - fwdLo;
+        var mHi = right == OptionRight.Call ? fwdHi - kVec : kVec - fwdHi;
+        var dVec = Vector256.Create(discount);
+        var floorLo = dVec * Vector256.Max(mLo, zero);
+        var floorHi = dVec * Vector256.Max(mHi, zero);
+        var stdVec = Vector256.Create(stdDev);
+        var dLo = mLo / stdVec;
+        var dHi = mHi / stdVec;
+        var eight = Vector256.Create(8.0);
+
+        if (Avx.MoveMask(Vector256.LessThanOrEqual(Vector256.Abs(dLo), eight)) == 0xF &&
+            Avx.MoveMask(Vector256.LessThanOrEqual(Vector256.Abs(dHi), eight)) == 0xF &&
+            AllFinite4(fwdLo) && AllFinite4(fwdHi) && AllFinite4(floorLo) && AllFinite4(floorHi))
+        {
+            NormalCdfAndPdfCentral8(dLo, dHi, out var cdfLo, out var cdfHi, out var pdfLo, out var pdfHi);
+            var pLo = Vector256.Max(dVec * (mLo * cdfLo + stdVec * pdfLo), floorLo);
+            var pHi = Vector256.Max(dVec * (mHi * cdfHi + stdVec * pdfHi), floorHi);
+            if (AllFinite4(pLo) && AllFinite4(pHi))
+            {
+                priceLo = pLo;
+                priceHi = pHi;
+                return;
+            }
+        }
+
+        priceLo = BachelierOptionPrice4(right, fwdLo, strike, stdDev, discount);
+        priceHi = BachelierOptionPrice4(right, fwdHi, strike, stdDev, discount);
+    }
+
+    // Internal 4-lane SIMD Bachelier option price kernel, bit-for-bit identical to scalar
+    // BachelierOptionPricePrecomputed across all inputs (including deep tails, intrinsic limit and refusals).
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static Vector256<double> BachelierOptionPrice4(
+        OptionRight right,
+        Vector256<double> forwards,
+        double strike,
+        double stdDev,
+        double discount)
+    {
+        if (!Avx2.IsSupported || !Enum.IsDefined(right) || stdDev <= 0.0 || discount <= 0.0 ||
+            !double.IsFinite(strike) || !double.IsFinite(stdDev) || !double.IsFinite(discount))
+            return BachelierOptionPrice4Scalar(right, forwards, strike, stdDev, discount);
+
+        var kVec = Vector256.Create(strike);
+        var signedMoneyness = right == OptionRight.Call ? forwards - kVec : kVec - forwards;
+        var dVec = Vector256.Create(discount);
+        var floor = dVec * Vector256.Max(signedMoneyness, Vector256<double>.Zero);
+        var stdVec = Vector256.Create(stdDev);
+        var d = signedMoneyness / stdVec;
+
+        // Fast SIMD path whenever all 4 lanes are strictly finite and in the central [-8, +8] region.
+        if (Avx.MoveMask(Vector256.LessThanOrEqual(Vector256.Abs(d), Vector256.Create(8.0))) == 0xF &&
+            AllFinite4(forwards) && AllFinite4(floor))
+        {
+            NormalCdfAndPdfCentral4(d, out var cdf, out var pdf);
+            var undiscounted = signedMoneyness * cdf + stdVec * pdf;
+            var price = Vector256.Max(dVec * undiscounted, floor);
+            if (AllFinite4(price)) return price;
+        }
+
+        return BachelierOptionPrice4Scalar(right, forwards, strike, stdDev, discount);
+    }
+
+    private static Vector256<double> BachelierOptionPrice4Scalar(
+        OptionRight right,
+        Vector256<double> forwards,
+        double strike,
+        double stdDev,
+        double discount) =>
+        Vector256.Create(
+            BachelierOptionPricePrecomputed(right, forwards.GetElement(0), strike, stdDev, discount),
+            BachelierOptionPricePrecomputed(right, forwards.GetElement(1), strike, stdDev, discount),
+            BachelierOptionPricePrecomputed(right, forwards.GetElement(2), strike, stdDev, discount),
+            BachelierOptionPricePrecomputed(right, forwards.GetElement(3), strike, stdDev, discount));
+
+    // Internal 8-lane (2xVector256) ILP-interleaved SIMD Kirk spread call kernel, bit-for-bit identical to scalar.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static void KirkSpreadCallPrice8(
+        Vector256<double> longLo,
+        Vector256<double> longHi,
+        Vector256<double> shortLo,
+        Vector256<double> shortHi,
+        double strike,
+        double longVolatility,
+        double shortVolatility,
+        double correlation,
+        double years,
+        double discount,
+        out Vector256<double> priceLo,
+        out Vector256<double> priceHi)
+    {
+        if (!Avx2.IsSupported || longVolatility < 0.0 || shortVolatility < 0.0 ||
+            correlation < -1.0 || correlation > 1.0 || years <= 0.0 || discount <= 0.0 ||
+            !double.IsFinite(strike) || !double.IsFinite(longVolatility) || !double.IsFinite(shortVolatility) ||
+            !double.IsFinite(correlation) || !double.IsFinite(years) || !double.IsFinite(discount))
+        {
+            priceLo = KirkSpreadCallPrice4Scalar(longLo, shortLo, strike, longVolatility, shortVolatility, correlation, years, discount);
+            priceHi = KirkSpreadCallPrice4Scalar(longHi, shortHi, strike, longVolatility, shortVolatility, correlation, years, discount);
+            return;
+        }
+
+        var zero = Vector256<double>.Zero;
+        var kVec = Vector256.Create(strike);
+        var floorLo = shortLo + kVec;
+        var floorHi = shortHi + kVec;
+        var minNormal = Vector256.Create(2.2250738585072014e-308);
+
+        if (Avx.MoveMask(Vector256.GreaterThan(longLo, zero)) == 0xF &&
+            Avx.MoveMask(Vector256.GreaterThan(longHi, zero)) == 0xF &&
+            Avx.MoveMask(Vector256.GreaterThan(shortLo, zero)) == 0xF &&
+            Avx.MoveMask(Vector256.GreaterThan(shortHi, zero)) == 0xF &&
+            Avx.MoveMask(Vector256.GreaterThan(floorLo, zero)) == 0xF &&
+            Avx.MoveMask(Vector256.GreaterThan(floorHi, zero)) == 0xF &&
+            AllFinite4(longLo) && AllFinite4(longHi) && AllFinite4(shortLo) && AllFinite4(shortHi) &&
+            AllFinite4(floorLo) && AllFinite4(floorHi))
+        {
+            var dVec = Vector256.Create(discount);
+            var intrLo = dVec * Vector256.Max(longLo - floorLo, zero);
+            var intrHi = dVec * Vector256.Max(longHi - floorHi, zero);
+            var svVec = Vector256.Create(shortVolatility);
+            var lvVec = Vector256.Create(longVolatility);
+            var corrVec = Vector256.Create(correlation);
+            var oneMinusR2 = Vector256.Create(1.0 - correlation * correlation);
+            var yVec = Vector256.Create(years);
+
+            var ssLo = svVec * shortLo / floorLo;
+            var ssHi = svVec * shortHi / floorHi;
+            var offLo = lvVec - corrVec * ssLo;
+            var offHi = lvVec - corrVec * ssHi;
+            var varLo = offLo * offLo + ssLo * ssLo * oneMinusR2;
+            var varHi = offHi * offHi + ssHi * ssHi * oneMinusR2;
+            var devLo = Vector256.Sqrt(Vector256.Max(zero, varLo) * yVec);
+            var devHi = Vector256.Sqrt(Vector256.Max(zero, varHi) * yVec);
+            var ratLo = longLo / floorLo;
+            var ratHi = longHi / floorHi;
+
+            if (AllFinite4(intrLo) && AllFinite4(intrHi) && AllFinite4(ssLo) && AllFinite4(ssHi) &&
+                AllFinite4(devLo) && AllFinite4(devHi) &&
+                Avx.MoveMask(Vector256.GreaterThan(devLo, zero)) == 0xF &&
+                Avx.MoveMask(Vector256.GreaterThan(devHi, zero)) == 0xF &&
+                Avx.MoveMask(Vector256.GreaterThanOrEqual(ratLo, minNormal)) == 0xF &&
+                Avx.MoveMask(Vector256.GreaterThanOrEqual(ratHi, minNormal)) == 0xF &&
+                AllFinite4(ratLo) && AllFinite4(ratHi))
+            {
+                Log8Normal(ratLo, ratHi, out var monLo, out var monHi);
+                var half = Vector256.Create(0.5);
+                var c385 = Vector256.Create(38.5);
+                var satLo = (c385 + half * devLo) * devLo;
+                var satHi = (c385 + half * devHi) * devHi;
+                if (AllFinite4(satLo) && AllFinite4(satHi) &&
+                    Avx.MoveMask(Vector256.LessThan(Vector256.Abs(monLo), satLo)) == 0xF &&
+                    Avx.MoveMask(Vector256.LessThan(Vector256.Abs(monHi), satHi)) == 0xF)
+                {
+                    var d1Lo = monLo / devLo + half * devLo;
+                    var d1Hi = monHi / devHi + half * devHi;
+                    var d2Lo = d1Lo - devLo;
+                    var d2Hi = d1Hi - devHi;
+                    var eight = Vector256.Create(8.0);
+                    if (Avx.MoveMask(Vector256.LessThanOrEqual(Vector256.Abs(d1Lo), eight)) == 0xF &&
+                        Avx.MoveMask(Vector256.LessThanOrEqual(Vector256.Abs(d1Hi), eight)) == 0xF &&
+                        Avx.MoveMask(Vector256.LessThanOrEqual(Vector256.Abs(d2Lo), eight)) == 0xF &&
+                        Avx.MoveMask(Vector256.LessThanOrEqual(Vector256.Abs(d2Hi), eight)) == 0xF)
+                    {
+                        NormalCdfCentral8(d1Lo, d1Hi, out var c1Lo, out var c1Hi);
+                        NormalCdfCentral8(d2Lo, d2Hi, out var c2Lo, out var c2Hi);
+                        var pLo = Vector256.Max(dVec * (longLo * c1Lo - floorLo * c2Lo), intrLo);
+                        var pHi = Vector256.Max(dVec * (longHi * c1Hi - floorHi * c2Hi), intrHi);
+                        if (AllFinite4(pLo) && AllFinite4(pHi))
+                        {
+                            priceLo = pLo;
+                            priceHi = pHi;
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+
+        priceLo = KirkSpreadCallPrice4(longLo, shortLo, strike, longVolatility, shortVolatility, correlation, years, discount);
+        priceHi = KirkSpreadCallPrice4(longHi, shortHi, strike, longVolatility, shortVolatility, correlation, years, discount);
+    }
+
+    // Internal 4-lane SIMD Kirk spread call price kernel, bit-for-bit identical to scalar
+    // KirkSpreadCallPrice across all inputs (including domain refusals and tail regimes).
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static Vector256<double> KirkSpreadCallPrice4(
+        Vector256<double> longPrices,
+        Vector256<double> shortPrices,
+        double strike,
+        double longVolatility,
+        double shortVolatility,
+        double correlation,
+        double years,
+        double discount)
+    {
+        if (!Avx2.IsSupported || longVolatility < 0.0 || shortVolatility < 0.0 ||
+            correlation < -1.0 || correlation > 1.0 || years <= 0.0 || discount <= 0.0 ||
+            !double.IsFinite(strike) || !double.IsFinite(longVolatility) || !double.IsFinite(shortVolatility) ||
+            !double.IsFinite(correlation) || !double.IsFinite(years) || !double.IsFinite(discount))
+            return KirkSpreadCallPrice4Scalar(longPrices, shortPrices, strike, longVolatility, shortVolatility, correlation, years, discount);
+
+        var zero = Vector256<double>.Zero;
+        var kVec = Vector256.Create(strike);
+        var floor = shortPrices + kVec;
+        var minNormal = Vector256.Create(2.2250738585072014e-308);
+
+        if (Avx.MoveMask(Vector256.GreaterThan(longPrices, zero)) != 0xF ||
+            Avx.MoveMask(Vector256.GreaterThan(shortPrices, zero)) != 0xF ||
+            Avx.MoveMask(Vector256.GreaterThan(floor, zero)) != 0xF ||
+            !AllFinite4(longPrices) || !AllFinite4(shortPrices) || !AllFinite4(floor))
+            return KirkSpreadCallPrice4Scalar(longPrices, shortPrices, strike, longVolatility, shortVolatility, correlation, years, discount);
+
+        var dVec = Vector256.Create(discount);
+        var intrinsicFloor = dVec * Vector256.Max(longPrices - floor, zero);
+        var svVec = Vector256.Create(shortVolatility);
+        var lvVec = Vector256.Create(longVolatility);
+        var corrVec = Vector256.Create(correlation);
+        var shortShare = svVec * shortPrices / floor;
+        var offset = lvVec - corrVec * shortShare;
+        var variance = offset * offset + shortShare * shortShare * Vector256.Create(1.0 - correlation * correlation);
+        var deviation = Vector256.Sqrt(Vector256.Max(zero, variance) * Vector256.Create(years));
+        var ratio = longPrices / floor;
+
+        if (!AllFinite4(intrinsicFloor) || !AllFinite4(shortShare) || !AllFinite4(deviation) ||
+            Avx.MoveMask(Vector256.GreaterThan(deviation, zero)) != 0xF ||
+            Avx.MoveMask(Vector256.GreaterThanOrEqual(ratio, minNormal)) != 0xF ||
+            !AllFinite4(ratio))
+            return KirkSpreadCallPrice4Scalar(longPrices, shortPrices, strike, longVolatility, shortVolatility, correlation, years, discount);
+
+        var moneyness = Log4Normal(ratio);
+        var satBound = (Vector256.Create(38.5) + Vector256.Create(0.5) * deviation) * deviation;
+        if (!AllFinite4(satBound) || Avx.MoveMask(Vector256.LessThan(Vector256.Abs(moneyness), satBound)) != 0xF)
+            return KirkSpreadCallPrice4Scalar(longPrices, shortPrices, strike, longVolatility, shortVolatility, correlation, years, discount);
+
+        var d1 = moneyness / deviation + Vector256.Create(0.5) * deviation;
+        var d2 = d1 - deviation;
+        var eight = Vector256.Create(8.0);
+        if (Avx.MoveMask(Vector256.LessThanOrEqual(Vector256.Abs(d1), eight)) == 0xF &&
+            Avx.MoveMask(Vector256.LessThanOrEqual(Vector256.Abs(d2), eight)) == 0xF)
+        {
+            var undiscounted = longPrices * NormalCdfCentral4(d1) - floor * NormalCdfCentral4(d2);
+            var price = Vector256.Max(dVec * undiscounted, intrinsicFloor);
+            if (AllFinite4(price)) return price;
+        }
+
+        return KirkSpreadCallPrice4Scalar(longPrices, shortPrices, strike, longVolatility, shortVolatility, correlation, years, discount);
+    }
+
+    private static Vector256<double> KirkSpreadCallPrice4Scalar(
+        Vector256<double> longPrices,
+        Vector256<double> shortPrices,
+        double strike,
+        double longVolatility,
+        double shortVolatility,
+        double correlation,
+        double years,
+        double discount) =>
+        Vector256.Create(
+            KirkSpreadCallPrice(longPrices.GetElement(0), shortPrices.GetElement(0), strike, longVolatility, shortVolatility, correlation, years, discount),
+            KirkSpreadCallPrice(longPrices.GetElement(1), shortPrices.GetElement(1), strike, longVolatility, shortVolatility, correlation, years, discount),
+            KirkSpreadCallPrice(longPrices.GetElement(2), shortPrices.GetElement(2), strike, longVolatility, shortVolatility, correlation, years, discount),
+            KirkSpreadCallPrice(longPrices.GetElement(3), shortPrices.GetElement(3), strike, longVolatility, shortVolatility, correlation, years, discount));
 }

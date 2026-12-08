@@ -11,6 +11,17 @@ public sealed record EncodedCurveGridSlab(
     ImmutableArray<byte> PayloadSha256,
     int QuotedCount);
 
+public sealed record CurveGridSlabSummary(
+    int NodeCount,
+    int TenorCount,
+    int QuotedCount,
+    ImmutableArray<byte> GridHash,
+    ImmutableArray<byte> PayloadSha256)
+{
+    public int PointCount => NodeCount * TenorCount;
+    public int MissingCount => PointCount - QuotedCount;
+}
+
 public sealed class CurveGridSlab
 {
     private readonly byte[] validityMask;
@@ -290,7 +301,43 @@ public static class CurveGridSlabCodec
         ReadOnlySpan<byte> expectedPayloadSha256) =>
         DecodeCore(payload, checkDimensions: true, expectedNodeCount, expectedTenorCount, checkGridHash: false, default, checkPayloadSha256: true, expectedPayloadSha256);
 
-    private static CurveGridSlab DecodeCore(
+    public static CurveGridSlabSummary InspectSummary(
+        ReadOnlySpan<byte> payload,
+        int expectedNodeCount,
+        int expectedTenorCount,
+        ReadOnlySpan<byte> expectedGridHash,
+        ReadOnlySpan<byte> expectedPayloadSha256)
+    {
+        var header = ValidateAndParseHeader(
+            payload,
+            checkDimensions: true,
+            expectedNodeCount,
+            expectedTenorCount,
+            checkGridHash: true,
+            expectedGridHash,
+            checkPayloadSha256: true,
+            expectedPayloadSha256);
+
+        var maskSpan = payload.Slice(HeaderLength, header.MaskLength);
+        var valueBytes = payload.Slice(HeaderLength + header.MaskLength);
+        var quotedCount = ValidateMaskAndAbsentValueBytes(header.PointCount, maskSpan, valueBytes);
+        var gridHashCopy = payload.Slice(24, 32).ToArray();
+        return new CurveGridSlabSummary(
+            header.NodeCount,
+            header.TenorCount,
+            quotedCount,
+            ImmutableCollectionsMarshal.AsImmutableArray(gridHashCopy),
+            ImmutableCollectionsMarshal.AsImmutableArray(header.ActualSha256));
+    }
+
+    private readonly record struct ParsedHeader(
+        int NodeCount,
+        int TenorCount,
+        int PointCount,
+        int MaskLength,
+        byte[] ActualSha256);
+
+    private static ParsedHeader ValidateAndParseHeader(
         ReadOnlySpan<byte> payload,
         bool checkDimensions,
         int expectedNodeCount,
@@ -367,29 +414,90 @@ public static class CurveGridSlabCodec
             throw new MarketDataException("curve_grid_slab_length",
                 $"Curve grid slab length {payload.Length} does not match expected {expectedLength} bytes.");
 
-        var mask = payload.Slice(HeaderLength, maskLength).ToArray();
-        var values = new long[pointCount];
-        var valueSource = payload.Slice(HeaderLength + maskLength);
+        return new ParsedHeader(nodeCount, tenorCount, pointCount, maskLength, actualSha);
+    }
+
+    private static CurveGridSlab DecodeCore(
+        ReadOnlySpan<byte> payload,
+        bool checkDimensions,
+        int expectedNodeCount,
+        int expectedTenorCount,
+        bool checkGridHash,
+        ReadOnlySpan<byte> expectedGridHash,
+        bool checkPayloadSha256,
+        ReadOnlySpan<byte> expectedPayloadSha256)
+    {
+        var header = ValidateAndParseHeader(
+            payload, checkDimensions, expectedNodeCount, expectedTenorCount,
+            checkGridHash, expectedGridHash, checkPayloadSha256, expectedPayloadSha256);
+
+        var mask = payload.Slice(HeaderLength, header.MaskLength).ToArray();
+        var values = new long[header.PointCount];
+        var valueSource = payload.Slice(HeaderLength + header.MaskLength);
         if (BitConverter.IsLittleEndian)
         {
             MemoryMarshal.Cast<byte, long>(valueSource).CopyTo(values);
         }
         else
         {
-            for (int i = 0; i < pointCount; i++)
+            for (int i = 0; i < header.PointCount; i++)
                 values[i] = BinaryPrimitives.ReadInt64LittleEndian(valueSource.Slice(i * sizeof(long), sizeof(long)));
         }
 
-        int quotedCount = ValidateMaskAndAbsentSlots(pointCount, mask, values);
-        var gridHashCopy = headerGridHash.ToArray();
+        int quotedCount = ValidateMaskAndAbsentSlots(header.PointCount, mask, values);
+        var gridHashCopy = payload.Slice(24, 32).ToArray();
         return new CurveGridSlab(
-            nodeCount,
-            tenorCount,
+            header.NodeCount,
+            header.TenorCount,
             quotedCount,
             ImmutableCollectionsMarshal.AsImmutableArray(gridHashCopy),
-            ImmutableCollectionsMarshal.AsImmutableArray(actualSha),
+            ImmutableCollectionsMarshal.AsImmutableArray(header.ActualSha256),
             mask,
             values);
+    }
+
+    private static int ValidateMaskAndAbsentValueBytes(int pointCount, ReadOnlySpan<byte> mask, ReadOnlySpan<byte> valueBytes)
+    {
+        int fullBytes = pointCount >> 3;
+        int remBits = pointCount & 7;
+        int quotedCount = 0;
+
+        for (int b = 0; b < fullBytes; b++)
+        {
+            byte m = mask[b];
+            if (m == 0xFF)
+            {
+                quotedCount += 8;
+                continue;
+            }
+            quotedCount += BitOperations.PopCount(m);
+            int baseIdx = b << 3;
+            for (int bit = 0; bit < 8; bit++)
+            {
+                if ((m & (1 << bit)) == 0 && BinaryPrimitives.ReadInt64LittleEndian(valueBytes.Slice((baseIdx + bit) * sizeof(long), sizeof(long))) != 0L)
+                    throw new MarketDataException("curve_grid_slab_mask",
+                        $"Explicitly absent curve grid point index {baseIdx + bit} must store canonical zero.");
+            }
+        }
+
+        if (remBits != 0)
+        {
+            byte last = mask[fullBytes];
+            byte validBitsMask = (byte)((1 << remBits) - 1);
+            if ((last & ~validBitsMask) != 0)
+                throw new MarketDataException("curve_grid_slab_mask",
+                    "Validity bitmask trailing unused bits must be zero.");
+            quotedCount += BitOperations.PopCount(last);
+            int baseIdx = fullBytes << 3;
+            for (int bit = 0; bit < remBits; bit++)
+            {
+                if ((last & (1 << bit)) == 0 && BinaryPrimitives.ReadInt64LittleEndian(valueBytes.Slice((baseIdx + bit) * sizeof(long), sizeof(long))) != 0L)
+                    throw new MarketDataException("curve_grid_slab_mask",
+                        $"Explicitly absent curve grid point index {baseIdx + bit} must store canonical zero.");
+            }
+        }
+
+        return quotedCount;
     }
 
     private static int ValidateBounds(int nodeCount, int tenorCount)

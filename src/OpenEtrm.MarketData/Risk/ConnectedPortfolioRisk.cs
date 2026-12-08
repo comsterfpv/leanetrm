@@ -69,8 +69,14 @@ public sealed record ConnectedRiskWork(int PositionCount,int UniqueValuations,in
     public long RowEvaluations{get;init;}
     public long ScheduleGraphEvaluatedNodes{get;init;}
     public long ScheduleGraphReusedReads{get;init;}
+    public int SkippedCancellations{get;init;}
+    public int IndexedSideHits{get;init;}
 }
-public sealed record ConnectedScenarioWork(GraphWork Graph,int UnitPricerCalls,int ReusedUnitValues);
+public sealed record ConnectedScenarioWork(GraphWork Graph,int UnitPricerCalls,int ReusedUnitValues)
+{
+    public int SkippedCancellations{get;init;}
+    public int IndexedSideHits{get;init;}
+}
 // Completed factors retain replay evidence, not executable sessions or their
 // per-scenario caches. The prepared parent owns the shared calculation graph.
 public sealed record ConnectedScenarioReceipt(string Id,string? ParentId,int Depth,string ManifestId,
@@ -294,7 +300,8 @@ public static partial class RiskEngine
         =>CalculateExactCore(prepared,bumps,volatilityBumps,numericalPolicy,cancellation,detail,maxDegreeOfParallelism:null);
 
     internal static ConnectedGroupedRiskRun CalculateExactCore(PreparedConnectedPortfolioRisk prepared,ImmutableArray<ConnectedRiskBump> bumps,
-        ImmutableArray<ConnectedVolatilityBump> volatilityBumps,string numericalPolicy,CancellationToken cancellation,RiskDetail detail,int? maxDegreeOfParallelism)
+        ImmutableArray<ConnectedVolatilityBump> volatilityBumps,string numericalPolicy,CancellationToken cancellation,RiskDetail detail,
+        int? maxDegreeOfParallelism,bool enableCancellationSkipping=true)
     {
         cancellation.ThrowIfCancellationRequested();
         if(!Enum.IsDefined(detail))throw Error("risk_detail","Choose holding details or book totals explicitly.");
@@ -334,7 +341,7 @@ public static partial class RiskEngine
         }
         if(!bumps.IsEmpty||!volatilityBumps.IsEmpty)RequireStaticDerivatives(prepared.UnitContracts);
         var portfolios=prepared.Portfolios;var contracts=prepared.Contracts;
-        var calculation=new PortfolioRiskCalculation(prepared.Market,portfolios,contracts,detail,cancellation);
+        var calculation=new PortfolioRiskCalculation(prepared.Market,portfolios,contracts,detail,cancellation,enableCancellationSkipping);
         var bases=calculation.Bases;
         var factors=portfolios.Select(_=>ImmutableArray.CreateBuilder<ConnectedBookRiskFactor>(bumps.Length)).ToArray();
         var volFactors=portfolios.Select(_=>ImmutableArray.CreateBuilder<ConnectedBookVolatilityRiskFactor>(volatilityBumps.Length)).ToArray();
@@ -369,8 +376,8 @@ public static partial class RiskEngine
                 {
                     cancellation.ThrowIfCancellationRequested();var measured=measurements[group];
                     factors[group].Add(new(bump,measured.Totals,upReceipt,downReceipt,
-                        new(upGraph,measured.UpPricerCalls,contracts[group].Length-measured.UpPricerCalls),
-                        new(downGraph,measured.DownPricerCalls,contracts[group].Length-measured.DownPricerCalls)){Positions=measured.Positions});
+                        new(upGraph,measured.UpPricerCalls,contracts[group].Length-measured.UpPricerCalls){SkippedCancellations=measured.UpSkippedCancellations,IndexedSideHits=measured.UpIndexedSideHits},
+                        new(downGraph,measured.DownPricerCalls,contracts[group].Length-measured.DownPricerCalls){SkippedCancellations=measured.DownSkippedCancellations,IndexedSideHits=measured.DownIndexedSideHits}){Positions=measured.Positions});
                 }
             }
             foreach(var bump in volatilityBumps)
@@ -394,8 +401,8 @@ public static partial class RiskEngine
                 {
                     cancellation.ThrowIfCancellationRequested();var measured=measurements[group];
                     volFactors[group].Add(new(bump,measured.Totals,upReceipt,downReceipt,
-                        new(upGraph,measured.UpPricerCalls,contracts[group].Length-measured.UpPricerCalls),
-                        new(downGraph,measured.DownPricerCalls,contracts[group].Length-measured.DownPricerCalls)){Positions=measured.Positions});
+                        new(upGraph,measured.UpPricerCalls,contracts[group].Length-measured.UpPricerCalls){SkippedCancellations=measured.UpSkippedCancellations,IndexedSideHits=measured.UpIndexedSideHits},
+                        new(downGraph,measured.DownPricerCalls,contracts[group].Length-measured.DownPricerCalls){SkippedCancellations=measured.DownSkippedCancellations,IndexedSideHits=measured.DownIndexedSideHits}){Positions=measured.Positions});
                 }
             }
         }
@@ -465,8 +472,8 @@ public static partial class RiskEngine
                 {
                     var measured=slot.Measured[group];
                     factors[group].Add(new(bump,measured.Totals,slot.UpReceipt,slot.DownReceipt,
-                        new(slot.UpGraph,measured.UpPricerCalls,contracts[group].Length-measured.UpPricerCalls),
-                        new(slot.DownGraph,measured.DownPricerCalls,contracts[group].Length-measured.DownPricerCalls)){Positions=measured.Positions});
+                        new(slot.UpGraph,measured.UpPricerCalls,contracts[group].Length-measured.UpPricerCalls){SkippedCancellations=measured.UpSkippedCancellations,IndexedSideHits=measured.UpIndexedSideHits},
+                        new(slot.DownGraph,measured.DownPricerCalls,contracts[group].Length-measured.DownPricerCalls){SkippedCancellations=measured.DownSkippedCancellations,IndexedSideHits=measured.DownIndexedSideHits}){Positions=measured.Positions});
                 }
             }
             for(var i=0;i<volatilityBumps.Length;i++)
@@ -479,8 +486,8 @@ public static partial class RiskEngine
                 {
                     var measured=slot.Measured[group];
                     volFactors[group].Add(new(bump,measured.Totals,slot.UpReceipt,slot.DownReceipt,
-                        new(slot.UpGraph,measured.UpPricerCalls,contracts[group].Length-measured.UpPricerCalls),
-                        new(slot.DownGraph,measured.DownPricerCalls,contracts[group].Length-measured.DownPricerCalls)){Positions=measured.Positions});
+                        new(slot.UpGraph,measured.UpPricerCalls,contracts[group].Length-measured.UpPricerCalls){SkippedCancellations=measured.UpSkippedCancellations,IndexedSideHits=measured.UpIndexedSideHits},
+                        new(slot.DownGraph,measured.DownPricerCalls,contracts[group].Length-measured.DownPricerCalls){SkippedCancellations=measured.DownSkippedCancellations,IndexedSideHits=measured.DownIndexedSideHits}){Positions=measured.Positions});
                 }
             }
         }
@@ -509,7 +516,9 @@ public static partial class RiskEngine
                 .Distinct(ReferenceEqualityComparer.Instance).Cast<IntervalValuationInputs>().Sum(i=>i.VolumeComputations),
             UniqueSideCalculations=intervals.Sum(w=>w.Sides),ResolvedCurveMonths=intervals.Sum(w=>w.Resolved),
             ReusedCurveMonths=intervals.Sum(w=>w.Reused),CalibratedBlocks=intervals.Sum(w=>w.Calibrated),ReusedBlocks=intervals.Sum(w=>w.ReusedBlocks),
-            RowEvaluations=intervals.Sum(w=>w.Rows),ScheduleGraphEvaluatedNodes=intervals.Sum(w=>w.GraphNodes),ScheduleGraphReusedReads=intervals.Sum(w=>w.GraphReused)
+            RowEvaluations=intervals.Sum(w=>w.Rows),ScheduleGraphEvaluatedNodes=intervals.Sum(w=>w.GraphNodes),ScheduleGraphReusedReads=intervals.Sum(w=>w.GraphReused),
+            SkippedCancellations=indices.Sum(n=>calculation.SkippedCancellations[n]),
+            IndexedSideHits=indices.Sum(n=>calculation.IndexedSideHits[n])
         };
     }
     private static ConnectedScenarioReceipt Receipt(ConnectedScenario scenario)=>

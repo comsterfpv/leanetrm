@@ -18,9 +18,13 @@ if(args is ["--vol-surface-svi-arbitrage"]){VolSurfaceSviArbitrageChecks.Run();r
 if(args is ["--interval-parallel"]){IntervalParallelChecks.Run();return;}
 if(args is ["--phase0-performance"]){Phase0PerformanceChecks.Run();return;}
 if(args is ["--p48c-csr-dispatch"]){InvertedCsrRiskDispatchChecks.Run();return;}
+if(args is ["--p48c-checks"]){P48cLowRankAndSideCsrChecks.Run();return;}
+if(args is ["--p48c-bench"]){P48cLowRankAndSideCsrChecks.RunBenchmark();return;}
 if(args is ["--curves-graph-opt"]){CurvesAndGraphOptimizationChecks.Run();return;}
 if(args is ["--p48a-numerics"]){ExactDecimalInt128Checks.Run();DeterministicBinary64Checks.Run();return;}
 if(args is ["--p48b-slab-codec"]){CurveGridSlabCodecChecks.Run();return;}
+if(args is ["--p48d-soa"]){FtrSoaKernelChecks.Run();return;}
+if(args is ["--p48d-bench"]){FtrSoaKernelChecks.RunBenchmark();return;}
 
 if(args is ["--crude-indexed-cash"]){CrudeIndexedCashChecks.Run();return;}
 if(args is ["--crude-assessment-side"]){CrudeAssessmentSideChecks.Run();return;}
@@ -789,10 +793,12 @@ passed += TemporalBindingChecks.Run();
 passed += BasisRiskChecks.Run();
 passed += Phase0PerformanceChecks.Run();
 passed += InvertedCsrRiskDispatchChecks.Run();
+passed += P48cLowRankAndSideCsrChecks.Run();
 passed += CurvesAndGraphOptimizationChecks.Run();
 passed += ExactDecimalInt128Checks.Run();
 passed += DeterministicBinary64Checks.Run();
 passed += CurveGridSlabCodecChecks.Run();
+passed += FtrSoaKernelChecks.Run();
 RegionalFoundationsChecks.Run();passed++;
 Console.WriteLine($"{passed} managed core checks passed.");
 

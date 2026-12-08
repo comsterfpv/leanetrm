@@ -1,5 +1,29 @@
 # Delivery plan and acceptance criteria
 
+Feature evidence pilot (implemented on this branch, pending merge): a reusable
+viewport recorder shares the party revision acceptance flow and packages a
+captioned 30–90 second video, saved-result image and source manifest. A separate
+CI workflow retains completed artifacts without adding a required merge gate.
+Frontend business PRs include a video or explain applicability; backend-only
+changes use ordinary test evidence. Initial macOS and Linux recordings passed;
+the Linux bundle's clean tested merge revision and media hashes were verified
+(see the dated verification record). A subsequent bounded Cloud follow-up on
+draft PR #535 verified the expected branch head, repository write access,
+Actions/review access and an ordinary push dry run in an isolated checkout.
+Independent review found no actionable defects; four additional publication
+failure regressions passed. Current-head CI status is recorded on the PR, not
+inferred from earlier runs. Human acceptance of the recording format remains.
+The initial failed Cloud launch remains historical evidence. Each new or changed
+GUI workflow can now add its own flow (`--flow`); the Feature video workflow
+records the flows a pull request's diff touches, and every flow when `web/src/`
+or the recorder changes, and keeps an unzipped MP4 of each. The Feature evidence
+check requires, when `web/src/` changes, a stated reason or a link to a
+successful recording run of the pull request's branch, which it confirms with
+GitHub (implemented on this branch, pending merge). Recording
+existing workflows that no change touches remains planned; do not build
+duplicate commodity screens or a second demo suite.
+See [feature evidence and remote follow-up](feature-evidence.md).
+
 This revision integrates the scope of consolidation PR #531 and Desk Perspectives
 PR #532, with contiguous migrations through `0523_presentation_perspectives.sql`.
 Deployment qualification remains separate. Personal
@@ -347,21 +371,54 @@ explicit. Planned delivery areas include:
   (P48B), inverted CSR risk dispatch with qualified FTR obligation/option
   accelerators and low-rank factor Monte Carlo (P48C), and a runtime-agnostic SoA
   compute-kernel ABI (P48D) using optimized `.NET 10` first (keeping a lean Rust
-  kernel as a Phase 2 option). In this revision, Phase 0 hot-path fixes and Slice 1A of
-  P48C (2-level inverted CSR `curveNode -> scopes -> bookHoldings` dispatch,
-  sparse `CurveModel.Materialize` and incremental child `RequireInputs`) are
-  implemented. Curves & Graph follow-on optimizations,
-  managed P48A (`Int128` exact fast paths and explicit opt-in
-  `deterministic_binary64_v1`), and Slice 1B of P48B (migration `0504` packed
-  LZ4 `curve_grid_slabs`, populated monthly RANGE+BRIN upgrades on
-  `power_data.prices` and `market_data.interval_series_values`, statement-level
+  kernel as a Phase 2 option). Phase 0 hot-path fixes, Slice 1A of P48C (2-level
+  inverted CSR `curveNode -> scopes -> bookHoldings` dispatch, sparse
+  `CurveModel.Materialize` and incremental child `RequireInputs`), Curves & Graph
+  follow-on optimizations (`StreamingSha256Json`, compact inline sparse
+  `GraphSession` overlays, parallel exact bump dispatch), managed P48A (`Int128`
+  exact fast paths and explicit opt-in `deterministic_binary64_v1`), and Slice 1B
+  of P48B (migration `0504` packed LZ4 `curve_grid_slabs`, populated monthly
+  RANGE+BRIN upgrades on `power_data.prices` and
+  `market_data.interval_series_values`, statement-level
   `guard_definition`/`guard_observation` triggers, `CurveGridSlabCodec`
   `ftr_slab_i64e6_v1`, typed binary `CurveGridSlabStore` and
-  `PreviewDatabase.ReadObservationRows`) are also implemented in this revision;
-  deployment qualification remains separate. Persisted P48A
-  job-receipt storage/API wiring, remaining P48C items (Side-level CSR, FTR
-  sides, accelerators, low-rank MC), P48D kernel extraction, arm64 cross-arch CI,
-  and uncontended post-merge benchmarks remain proposed/pending.
+  `PreviewDatabase.ReadObservationRows`) are **merged on `master` via PR #531**,
+  and the `.NET 10` P48D SoA curve DAG & FTR compute kernel (`CurveTopologyCodec`
+  `ftr_topology_v1`, `CurveDagSoa`, `MarketSlabView`, `PortfolioSoa`,
+  `FtrSoaEngine` with black-box sparse CSR ladder, qualified intra-hub
+  zero-net-shift cancellation skipping, and qualified Sparse Linear Incidence
+  $J^T w$ adjoint accelerator with `VerifyAcceleratorAgainstBlackBox`) is
+  **merged on `master` via PR #536** (deployment qualification remains separate).
+  On pending PR branch `perf/p48ab-receipts-cache-api` (PR #538, not merged,
+  deployed, or qualified), end-to-end P48A/P48B API & PostgreSQL wiring is
+  implemented: migration `0524_binary64_risk_receipts_and_policy.sql` (persisted
+  `numerical_policy` and `binary64_receipt` on `risk.jobs` with D541
+  populated-upgrade preservation), explicit opt-in `deterministic_binary64_v1`
+  across `/api/portfolio/risk*` and `RiskWorker` (including booked dated
+  `RetainedSchedule` swaps), bounded LRU `SealedCurveModelCache` wired into
+  `PreviewDatabase.Read` and `RiskWorker`, and bounded paged HTTP
+  `CurveGridSlabRoutes` with matching `deploy/nginx.conf.template` body limits.
+  Remaining P48A/P48B/P48C/P48D items (first-class persisted FTR
+  `Instrument`/`Side` booking/UI compositions, binomial-tree `binary64`,
+  `ConnectedPortfolioRisk` Side-level CSR, low-rank factor Monte Carlo,
+  `COPY BINARY`, API/worker wiring to load persisted slabs into `FtrSoaEngine`,
+  reverse-mode AAD, distributed sharding, paged 20k+ curve UI tables, and arm64
+  cross-arch CI) remain planned/pending. On PR branch
+  `perf/p48c-side-csr-lowrank-mc` (PR #537, pending review and
+  merge; not deployed or qualified), P48C Side-level CSR
+  (`curveNode -> Side -> unitScope -> bookNetHoldings`), qualified intra-hub
+  cancellation skipping (`NodeEpoch` pre-filter, cached `BaseSideContexts` discounts
+  and base price ratios, exact quote-bounds preservation), `DeterministicCounterRng`
+  (`philox4x32_10_polar_ieee754_v1`), and opt-in `LowRankFactorMonteCarlo`
+  (`low_rank_factor_mc_binary64_v1`, $K \in [1, 100]$, $F \le 4\text{M}$, complete-pivoted
+  $B \times B$ multi-book PSD idiosyncratic Cholesky, 8-path SIMD FMA + bit-identical
+  AVX2 `BachelierOptionPrice8`/`KirkSpreadCallPrice8`, worker-local scratch reuse,
+  scale-safe `StdDev`, and SoA canonical reduction) are implemented. Persisted
+  P48A/P48C job-receipt storage/API wiring, first-class persisted FTR
+  `Instrument`/`Side` booking/UI compositions, API/worker wiring to load
+  persisted slabs into `FtrSoaEngine`, reverse-mode AAD, distributed sharding,
+  paged 20k+ curve UI tables, arm64 cross-arch CI, and production qualification
+  remain planned/pending.
 
 The remaining proposed delivery boundaries do not imply implemented modules
 or committed completion dates. First contracts, markets, methods and accounting
@@ -4289,4 +4346,3 @@ executable PJM and ERCOT acceptance suites:
 | 5 | ISO settlement statements, charge-code reconciliation, resettlements and disputes ([iso-settlement-charges.md](iso-settlement-charges.md)) | Not started |
 | 6 | ISO capacity (RPM, ICAP, FCM, PRA, RA; ERCOT energy-only refusal) and ancillary services | Not started |
 | 7 | DA/RT physical energy schedules, internal bilateral transactions (IBTs) and real-time imbalance | Not started |
-

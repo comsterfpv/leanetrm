@@ -1,0 +1,335 @@
+"""Record a synthetic UI acceptance flow in an isolated API/database/browser."""
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from collections.abc import Callable
+from itertools import pairwise
+from pathlib import Path
+from typing import TypedDict
+
+from feature_video_flows import flow_script
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class Frame(TypedDict):
+    """One actual viewport capture at elapsed seconds."""
+
+    file: str
+    at: float
+
+
+class Caption(TypedDict):
+    """Plain instructions at elapsed seconds."""
+
+    text: str
+    at: float
+
+
+class Timeline(TypedDict):
+    """A completed recording, before encoding."""
+
+    duration: float
+    frames: list[Frame]
+    captions: list[Caption]
+
+
+def timestamp(seconds: float) -> str:
+    """Return a WebVTT timestamp rounded to milliseconds."""
+    milliseconds = round(seconds * 1000)
+    minutes, remainder = divmod(milliseconds, 60000)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours:02}:{minutes:02}:{remainder // 1000:02}.{remainder % 1000:03}"
+
+
+def timeline_inputs(timeline: Timeline) -> tuple[str, str]:
+    """Validate a short recording and preserve its elapsed time in encoder inputs."""
+    duration = timeline["duration"]
+    if not math.isfinite(duration) or not 30 <= duration <= 90:
+        raise ValueError("Feature videos must last 30–90 seconds")
+    frames, captions = timeline["frames"], timeline["captions"]
+    for entries in (frames, captions):
+        times = [entry["at"] for entry in entries]
+        if (
+            not times
+            or times[0] != 0
+            or any(not math.isfinite(at) or not 0 <= at < duration for at in times)
+            or any(a >= b for a, b in pairwise(times))
+        ):
+            raise ValueError("Recording timestamps must increase within its duration")
+    concat = "ffconcat version 1.0\n"
+    for index, frame in enumerate(frames):
+        if frame["file"] != f"frame-{index:04}.jpg":
+            raise ValueError("Invalid capture filename")
+        until = frames[index + 1]["at"] if index + 1 < len(frames) else duration
+        concat += f"file '{frame['file']}'\nduration {until - frame['at']:.6f}\n"
+    concat += f"file '{frames[-1]['file']}'\n"
+    vtt = "WEBVTT\n\n"
+    for index, caption in enumerate(captions):
+        text = caption["text"]
+        if not text.strip() or re.search(r"[\r\n<>]", text):
+            raise ValueError("Captions must be plain single-line text")
+        until = captions[index + 1]["at"] if index + 1 < len(captions) else duration
+        vtt += f"{timestamp(caption['at'])} --> {timestamp(until)}\n{text}\n\n"
+    return concat, vtt
+
+
+def git_output(*arguments: str) -> bytes:
+    """Read source identity without changing the checkout."""
+    return subprocess.check_output(["git", *arguments], cwd=ROOT, timeout=30)
+
+
+def source_identity() -> dict[str, str | bool]:
+    """Identify both committed and uncommitted source; omit ignored artifacts."""
+    digest = hashlib.sha256()
+    paths = sorted(
+        set(
+            git_output(
+                "ls-files", "-z", "--cached", "--others", "--exclude-standard"
+            ).split(b"\0")
+        )
+        - {b""}
+    )
+    for raw in paths:
+        path = ROOT / os.fsdecode(raw)
+        content = path.read_bytes() if path.is_file() else b"<deleted>"
+        digest.update(raw + b"\0" + hashlib.sha256(content).digest())
+    return {
+        "commit": git_output("rev-parse", "HEAD").decode().strip(),
+        "dirty": bool(git_output("status", "--porcelain", "--untracked-files=all")),
+        "sourceSha256": digest.hexdigest(),
+    }
+
+
+def encode(frames: Path, output: Path, ffmpeg: Path, ffprobe: Path) -> float:
+    """Encode real elapsed captures and captions, then verify the resulting media."""
+    timeline: Timeline = json.loads((frames / "timeline.json").read_text())
+    concat, vtt = timeline_inputs(timeline)
+    (frames / "frames.ffconcat").write_text(concat)
+    (output / "captions.vtt").write_text(vtt)
+    subprocess.run(
+        [
+            str(ffmpeg),
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-n",
+            "-f",
+            "concat",
+            "-safe",
+            "1",
+            "-i",
+            str(frames / "frames.ffconcat"),
+            "-i",
+            str(output / "captions.vtt"),
+            "-map",
+            "0:v:0",
+            "-map",
+            "1:s:0",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "fast",
+            "-crf",
+            "20",
+            "-pix_fmt",
+            "yuv420p",
+            "-r",
+            "30",
+            "-c:s",
+            "mov_text",
+            "-disposition:s:0",
+            "default",
+            "-metadata:s:s:0",
+            "language=eng",
+            "-t",
+            str(timeline["duration"]),
+            "-movflags",
+            "+faststart",
+            str(output / "feature.mp4"),
+        ],
+        check=True,
+        timeout=120,
+    )
+    media = json.loads(
+        subprocess.check_output(
+            [
+                str(ffprobe),
+                "-v",
+                "error",
+                "-show_streams",
+                "-show_format",
+                "-of",
+                "json",
+                str(output / "feature.mp4"),
+            ],
+            timeout=15,
+        )
+    )
+    duration = float(media["format"]["duration"])
+    video = next(
+        stream for stream in media["streams"] if stream["codec_type"] == "video"
+    )
+    if (
+        abs(duration - timeline["duration"]) > 0.15
+        or not 30 <= duration <= 90
+        or (video["width"], video["height"], video["codec_name"])
+        != (1440, 1000, "h264")
+        or not any(stream["codec_name"] == "mov_text" for stream in media["streams"])
+    ):
+        raise ValueError(
+            "Encoded media does not match the recorded viewport and timeline"
+        )
+    shutil.copyfile(
+        frames / timeline["frames"][-1]["file"], output / "saved-result.jpg"
+    )
+    (output / "transcript.txt").write_text(
+        "\n".join(caption["text"] for caption in timeline["captions"]) + "\n"
+    )
+    return duration
+
+
+def capture(args: argparse.Namespace, output: Path) -> None:
+    """Build current assets and run the shared flow against newly owned resources."""
+    from check_reference_editing import main as native_main
+    from owned_lifecycle_browser import build_assets, run
+    from preview_fixture import catalogue_fixture, trading_fixture
+
+    os.environ["DOTNET"] = str(args.dotnet)
+    subprocess.run(
+        ["npm", "ci", "--prefix", "web", "--ignore-scripts"],
+        cwd=ROOT,
+        check=True,
+        timeout=120,
+    )
+    build_assets(args.dotnet)
+    children: list[subprocess.Popen[bytes]] = []
+
+    def checks(query: Callable[[str], str], manifest: dict[str, object]) -> None:
+        """Prepare synthetic parties and exercise the UI with ordinary authority."""
+        frames = (
+            Path(query("SHOW unix_socket_directories;")).resolve() / "feature-frames"
+        )
+        frames.mkdir()
+        query(trading_fixture(manifest["catalogId"]))
+        query(catalogue_fixture(manifest, "https://preview.invalid"))
+        run(
+            query,
+            manifest,
+            args.dotnet,
+            args.browser,
+            children,
+            {"frames": str(frames)},
+            flow_script(args.flow),
+            worker_enabled=False,
+            timeout=180,
+        )
+        duration = encode(frames, output, args.ffmpeg, args.ffprobe)
+        (output / "duration.json").write_text(json.dumps(duration))
+
+    native_main(
+        checks=checks,
+        arguments=["--pg-bin", str(args.pg_bin)],
+        cleanup_ready=lambda: not children,
+    )
+
+
+def require_node() -> str:
+    """Refuse an unpinned Node runtime before installing or building assets."""
+    expected = "v" + (ROOT / ".node-version").read_text().strip()
+    actual = subprocess.check_output(
+        ["node", "--version"], cwd=ROOT, text=True, timeout=15
+    ).strip()
+    if actual != expected:
+        raise ValueError(f"Use Node {expected} from .node-version; found {actual}")
+    return actual
+
+
+def main() -> None:
+    """Publish a completed evidence directory only after all checks succeed."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--flow", required=True, help="Flow recorded by tests/browser/record-FLOW.mjs"
+    )
+    for name in ("pg-bin", "dotnet", "browser", "ffmpeg", "ffprobe", "output"):
+        parser.add_argument("--" + name, type=Path, required=True)
+    args = parser.parse_args()
+    try:
+        flow_script(args.flow)
+    except ValueError as error:
+        parser.error(str(error))
+    node_version = require_node()
+    for name in ("dotnet", "browser", "ffmpeg", "ffprobe"):
+        path = getattr(args, name).resolve()
+        if not path.is_file() or not os.access(path, os.X_OK):
+            parser.error("An executable is required: " + str(path))
+        setattr(args, name, path)
+    args.pg_bin = args.pg_bin.resolve()
+    output = args.output.resolve()
+    if output.exists():
+        parser.error(
+            "Use a new output directory; existing evidence is never overwritten"
+        )
+    if output.is_relative_to(ROOT) and not output.is_relative_to(ROOT / ".local"):
+        parser.error("In-repository recordings belong under ignored .local/")
+    source = source_identity()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(
+        prefix=".feature-video-", dir=output.parent
+    ) as temporary:
+        staging = Path(temporary) / "bundle"
+        staging.mkdir()
+        capture(args, staging)
+        if source_identity() != source:
+            raise RuntimeError("Source changed during recording; record again")
+        duration = json.loads((staging / "duration.json").read_text())
+        (staging / "duration.json").unlink()
+        artifacts = {
+            path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in sorted(staging.iterdir())
+        }
+        versions = {
+            name: subprocess.check_output([str(getattr(args, name)), flag], timeout=15)
+            .decode()
+            .splitlines()[0]
+            for name, flag in (
+                ("dotnet", "--version"),
+                ("browser", "--version"),
+                ("ffmpeg", "-version"),
+                ("ffprobe", "-version"),
+            )
+        }
+        versions["node"] = node_version
+        versions["postgresql"] = (
+            subprocess.check_output(
+                [str(args.pg_bin / "postgres"), "--version"], timeout=15
+            )
+            .decode()
+            .strip()
+        )
+        manifest = {
+            "schema": "feature_video_v1",
+            "scenario": args.flow,
+            "source": source,
+            "synthetic": True,
+            "result": "passed",
+            "durationSeconds": duration,
+            "viewport": {"width": 1440, "height": 1000},
+            "tools": versions,
+            "artifacts": artifacts,
+        }
+        (staging / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+        staging.rename(output)
+    print("PASS feature video: " + str(output), flush=True)
+
+
+if __name__ == "__main__":
+    main()

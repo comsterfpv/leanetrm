@@ -1,5 +1,13 @@
 # Architecture and domain contracts
 
+The [feature evidence pilot](feature-evidence.md), implemented on this branch
+pending merge, records shared frontend acceptance flows against newly owned
+synthetic API/database/browser resources. It adds no product UI or alternative
+business operation. Videos carry source identity and supplement correctness
+checks; a pull request that changes `web/src/` links one or states why none
+applies. Remote PR follow-up has an explicit single-writer handoff and requires
+verified Cloud repository/CI access; no autonomous merge or deployment is added.
+
 D524 and D525 (merged on master in PR #469) add worker-specific lifecycle
 polling and an authorized [end-of-day status view](end-of-day.md). Calendar-aware
 close status and visible enrolled processing remain separate from financial sign-off.
