@@ -15,7 +15,7 @@ export function assistantPageCases(){
     ['ppa',{page:'ppa',trade:null,book:null}],
     ['custom_curves',{page:'custom-curves',curve:null,unsaved:false}],
     ['blotter',blotter],
-    ...[['operating_right','blotter_operating_right'],['rec_forward','blotter_rec_forward'],['iso_ftr_obligation','blotter_iso_ftr',['fx_forward','blotter_fx_trade']]]
+    ...[['operating_right','blotter_operating_right'],['rec_forward','blotter_rec_forward'],['iso_ftr_obligation','blotter_iso_ftr'],['fx_forward','blotter_fx_trade']]
       .map(([instrumentType,page])=>[page,{...blotter,trade:{tradeId:'71000000-0000-4000-8000-000000000009',instrumentType,revision:1,reference:'TR-000009'}}]),
     ['blotter_risk',{...blotter,risk:true}],
     ['blotter_risk_lens',{...blotter,lens:'risk'}],
