@@ -68,7 +68,9 @@ qualify model task completion or a deployed installation:
 | Curves & prices, date libraries/rules, reference data, parties, Curve builder and jobs | Existing dedicated readers; their bounded projections are not a complete rendered-page snapshot. Curve definitions is distinct and identity-only. |
 | Risk | Named subview and authorized job directory or selected retained report; in P&L explain, the saved report shown there (D536). This does not read every interactive risk view's visible contents: an unsaved P&L result is not reported. |
 | Lifecycle, setup, delivery prices, interval data/curves and administration | Native operation catalogs with the existing qualified selected/directory reads; catalog discovery alone does not imply full page coverage. |
-| Dashboard, operating facilities, REC inventory, physical booking pages, volatility/options | Identity-only reports where admitted. Contract pricing, Publications and curve-mark authoring currently leave the panel unavailable. |
+| Dashboard (D559, branch implementation) | Catalog/layout discovery and approved add-or-replace widget or full-layout commands. Layout evidence does not certify displayed financial values. Registered widget configurations only. |
+| Volatility surfaces and options (D550) | Native workspace operation catalogs and supported readers; operation discovery does not certify every displayed value. |
+| Operating facilities, REC inventory, physical booking pages | Identity-only reports where admitted. Contract pricing, Publications and curve-mark authoring currently leave the panel unavailable. |
 
 Non-Blotter presentation generally supports issued destinations, explanation,
 review, pause and page scrolling. Physical trade/day/stage selection is not yet

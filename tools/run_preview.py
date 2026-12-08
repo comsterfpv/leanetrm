@@ -155,6 +155,7 @@ def main():
     parser.add_argument('--port', type=int, default=0, help='Loopback HTTP port; 0 chooses an unused port')
     parser.add_argument('--no-build', action='store_true', help='Use already-built assets')
     parser.add_argument('--check', action='store_true', help='Run HTTP integration checks, then clean up')
+    parser.add_argument('--dashboard-check',action='store_true',help='Qualify dashboard layouts, widget commands and optional browser interactions in an owned fixture')
     parser.add_argument('--structured-power-check',action='store_true',help='Qualify saved operating facilities and supplied-plan power previews in an owned database')
     parser.add_argument('--inventory-access-check',action='store_true',help='Qualify which installed roles reach REC inventory and owned gas through the public routes')
     parser.add_argument('--power-actual-check',action='store_true',help='Qualify exact collected-price interval settlement sources')
@@ -1445,6 +1446,50 @@ def main():
                 from check_preview_scheduler import run_checks as check_scheduler
                 manifests={'baseline':manifest,'exchange':exchange_manifest}
                 check_scheduler(url,query,manifests,lambda example:seed_eod(url,run_id,temporary,query,manifests[example],example))
+            elif args.dashboard_check:
+                from check_dashboard_layout import run_checks as check_dashboard_layout
+                from preview_client import PreviewClient
+
+                browsers = [PreviewClient(url) for _ in range(2)]
+                for browser in browsers:
+                    browser.bootstrap()
+                check_dashboard_layout(url, query, browsers)
+                if args.browser_check:
+                    from seed_preview_positions import seed_positions
+
+                    seed_positions(url, run_id, temporary)
+                    target = temporary / "browser-target.json"
+                    target.write_text(
+                        json.dumps(
+                            {
+                                "suite": "business_browser_v1",
+                                "url": url,
+                                "runId": run_id,
+                            }
+                        )
+                    )
+                    browser_process = subprocess.Popen(
+                        [
+                            "node",
+                            str(ROOT / "tests/browser/dashboard-widgets.mjs"),
+                            str(target),
+                            str(args.browser.resolve()),
+                        ],
+                        cwd=ROOT,
+                        env=env,
+                        start_new_session=True,
+                    )
+                    if browser_process.wait(timeout=240):
+                        raise RuntimeError(
+                            "Owned dashboard widget browser checks failed"
+                        )
+                    if evidence := os.environ.get(
+                        "OPENETRM_DASHBOARD_BROWSER_EVIDENCE"
+                    ):
+                        destination = Path(evidence).resolve()
+                        destination.mkdir(parents=True, exist_ok=True)
+                        for name in ('dashboard-widgets','dashboard-docked','dashboard-mobile'):
+                            shutil.copy2(temporary/(name+'.png'),destination/(name+'.png'))
             elif args.structured_power_check:
                 from check_structured_power import run_checks as check_structured_power
                 structured=check_structured_power(url,query,manifest,operating_predecessors=operating_predecessors,run_worker=risk_worker_runner(manifest,'structured_power_worker',timeout=120))

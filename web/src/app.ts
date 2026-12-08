@@ -1732,7 +1732,8 @@ function dashboardMarket():DashboardMarket{
  const close=frame();
  return {navigation:directory(),snapshotId:close.id,zone:prefs.timeZone,historical:!!historicalContext(),close:{at:close.at,label:close.name||null,badge:currentCloseBadge()}};
 }
-const dashboard=setupDashboard({api,act,busy:()=>busy,historical:()=>contextDirty||!!historicalContext(),market:dashboardMarket});
+const dashboard=setupDashboard({api,act,busy:()=>busy,historical:()=>contextDirty||!!historicalContext(),market:dashboardMarket,
+ available:target=>pageAvailable(target,permissions),open:target=>navigate(target)(),curve:(code,contract)=>void act(()=>openCurve(code,contract))});
 const riskJobs=setupRiskWorkspace({api,act,instant,failed:showFailure,failureCleared:clearFailure,busy:()=>busy,zone:()=>prefs.timeZone,identity:()=>exampleId+':'+administrationScope+':'+currentProfile,canRun:()=>can('RunScenario'),canRecordShockDefaults:()=>can('WriteMarketDefinitions')&&!historicalContext(),
   // What P&L explain compares: the header's close convention, named once, and its dates. They are read with the header, not with
   // the market catalog, which Risk does not load.

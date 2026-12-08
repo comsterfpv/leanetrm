@@ -44,6 +44,7 @@ internal static class AssistantOperations
                 }
         }
         Add("curves","ReadMarketData",false,"!workspace/navigation !workspace/catalog !curve-names evaluate history market/dates market/curve-shapes market/input-curve-shapes !analytics/overlays !curve-definitions/catalog curve-definitions/preview !close-sessions/catalog");
+        Add("dashboard","ReadMarketData",true,"!dashboard/catalog !dashboard/layout","dashboard/widgets/put dashboard/layout");
         Add("curves","ImportObservations",true,"","corrections");
         Add("curves","ReadMarketData",true,"","market/closes/register");
         Add("custom_curves","ReadMarketData",false,"!custom-curves !custom-curves/activation custom-curves/preview custom-curves/compile custom-curves/format custom-curves/compose custom-curves/effective-preview");

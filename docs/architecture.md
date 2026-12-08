@@ -1,5 +1,13 @@
 # Architecture and domain contracts
 
+D559 expands the [dashboard renderer](market-dashboard.md) with registered market,
+trade, delivery, power and status widgets, pointer placement and shared docking.
+Account-owned layout commands remain current-only presentation state. The
+assistant discovers the catalog and proposes one validated widget through the
+same authorized operation and approval flow. Native reads retain their context
+and permissions; no generated code, arbitrary query or website collection runs
+inside a widget. This increment is implemented on this PR branch, pending merge and deployment.
+
 The [feature evidence pilot](feature-evidence.md), implemented on this branch
 pending merge, records shared frontend acceptance flows against newly owned
 synthetic API/database/browser resources. It adds no product UI or alternative

@@ -1,5 +1,16 @@
 # Delivery plan and acceptance criteria
 
+## Dashboard widget workspace (D559, implemented on this branch)
+
+The [dashboard](market-dashboard.md) now includes paged market-data and trade
+tables, native delivery inspection for an explicit Gas/Crude/LNG desk, selected
+power-workspace links and selected system/status sections. Pointer movement,
+resizing, shared docking and persistent tab groups complement keyboard controls.
+The assistant can discover the widget catalog and propose an idempotent,
+version-checked add-or-replace operation through the existing approval flow.
+This work is on the PR branch, pending merge and deployment. External headline collection,
+arbitrary custom renderers and additional delivery policies remain unimplemented.
+
 Feature evidence pilot (implemented on this branch, pending merge): a reusable
 viewport recorder shares the party revision acceptance flow and packages a
 captioned 30–90 second video, saved-result image and source manifest. A separate
@@ -3076,8 +3087,9 @@ Extend only after the baseline contracts are demonstrated:
     agent tasks exist.
   - Lateness of an expected close against its business calendar.
   - Running a saved risk run definition from the Blotter.
-  - Dragging widgets on the Board; the page moves and sizes them one step at a
-    time.
+  - Custom widget renderers and arbitrary report queries beyond the registered
+    catalog. D559 implements Board dragging/resizing, docking and assistant
+    creation of catalog widgets on this branch.
   - Measuring publication-lock contention from definition runs before a hosted
     release (verification.md).
 - Live feed adapters and their entitlement/provenance controls.
@@ -3811,10 +3823,11 @@ Resume and Replay. Page navigation highlights visible destination content;
 conversation/identity teardown clears prior narration. Disposable browser
 regressions cover live updates, delayed verification, cross-turn controls,
 completion reopening and identity reset. Hosted rollout remains separate.
-Dashboard widget evidence and volatility reads remain outside the assistant until
-named authorized operation consumers are classified and qualified. These pages
-currently contribute page/context identity only; D327 adds native physical reads.
-Arbitrary page controls, generated UI and business-effect walkthrough steps remain excluded.
+D559 admits dashboard catalog/layout reads and approved widget/layout commands.
+Layout discovery does not certify displayed financial values; these need their
+native authorized readers. D550 separately admits volatility and option readers.
+D327 adds native physical reads. Arbitrary generated executable UI and
+business-effect walkthrough steps remain excluded.
 
 Full operation discovery resolves against one read-local route-metadata snapshot
 (D328), removing repeated grouped-route construction without extending the agent's

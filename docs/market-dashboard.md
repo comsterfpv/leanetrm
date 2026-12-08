@@ -1,6 +1,8 @@
 # Market dashboard
 
-Status: phase 1 implemented in the local mainline preview. The adversarial review
+Status: the expanded widget catalog, pointer controls, docking and assistant
+widget commands are implemented on this PR branch (D559), pending merge and deployment.
+Phase 1 was implemented in the local mainline preview. The adversarial review
 AGENTS.md requires was done once for the whole phase; its findings are fixed
 here, and a focused re-review of the changed temporal paths (the context the
 Positions widget reads in, and tied runs) found two more labelling defects, also fixed. The decisions are D265 (layout), D266 (risk run definitions) and D267
@@ -9,7 +11,79 @@ Positions widget reads in, and tied runs) found two more labelling defects, also
 phases 2 to 4 and the other follow-ups are under [Remaining work](#remaining-work)
 and in [plan.md](plan.md).
 
-## What phase 1 provides
+## Widget workspace (D559)
+
+The catalog offers eight widget types with consistent headers, compact controls,
+explicit empty states and independent errors. Existing saved level, history and
+risk widgets keep their configuration and placement.
+
+| Widget | Content and interaction |
+| --- | --- |
+| Market data | A paged, filterable authorized curve list. Select a row to read its contracts at the selected close; select a contract to open Curves & prices. Rates remain outside this curve-shapes consumer. |
+| Trades | Paged booked positions across all readable books, without valuation. Select a row for its book, market, quantity and revision. Open Blotter opens the workspace. Positions are booked bindings, not aggregated trade counts. |
+| Delivery schedule | An explicit Gas, Crude or LNG desk. Select a physical trade for backend-owned delivery rows and independent quantity tracks. Gas uses its native operational projection; crude/LNG use the shared delivery view. No quantity writes, conversions, netting or power-flow policy are added. |
+| Power tools | User-selected links to existing price, interval, TOU, PPA, operating-facility and REC workspaces. Current permissions govern availability. |
+| News & status | User-selected market-close, workspace-context and external-headline sections. System information comes from the selected header context. External headlines explicitly say no source is connected; no scraper or invented headline is supplied. |
+| Latest levels | The existing 1–12-curve front-price watchlist. |
+| Price chart | The existing exact-contract price history. |
+| Positions by month | The existing saved risk-definition ladder. |
+
+Tables filter their displayed page. Trade pagination pins the first response's
+certified knowledge and total; details use the same reference and transport proof.
+A changed page or mismatched delivery identity refuses. Loading another page
+clears details; disposal suppresses late replies. Widget timestamps follow profile-zone changes without rereading facts, including
+later delivery pages. Widgets store no financial values. Power links and status can explain an unavailable market context without
+requiring a price read.
+
+**Board:** drag a header to move on the twelve-column grid and its lower-right
+corner to resize. A snapped preview is shown; release saves once, while Escape
+or pointer cancellation discards the gesture. Arrange buttons remain available
+for keyboard use; arrow keys on a resize handle resize it. Narrow layouts stack
+cards and disable pointer placement. Moving or enlarging a card pushes obstructed
+cards downward while preserving their dimensions. Docked divides the available
+space without overlapping panes.
+
+**Docked:** drag a tab or grip to a pane edge to split, or its centre to group tabs.
+Click a tab to show it. Drag dividers or use their arrow keys to resize. The tab
+context menu also moves it between groups or to a new split. Collapse and maximize
+reuse the shared dock. Up to five split levels and ratios from 15% to 85% are saved.
+A narrow view groups all tabs temporarily, preserving the wide arrangement.
+Board boxes and Morning sections survive arrangement changes.
+
+Historical or unapplied contexts cannot save changes. Docked tabs can still be
+inspected without saving. Conflicts offer Reload; uncertain saves offer Retry save
+with the original request id.
+
+## Assistant-created widgets
+
+The dashboard renders a closed, versioned widget definition. The assistant can
+discover the `dashboard` page, read `dashboard.catalog_v1` and
+`dashboard.layout_v1`, then propose `dashboard.widgets.put_v1` through the existing
+page-action approval flow. Native `POST /api/dashboard/widgets/put` takes
+`requestId`, `expectedVersion` and one complete widget (`id`, `kind`, `config`,
+`board`, `morning`). It adds or replaces that id while preserving other widgets
+and dock groups. A new widget joins the first saved dock group.
+
+Both widget commands and full-layout saves use the account-scoped transaction
+lock, expected-version check and immutable request outcome. Repeating a put after
+later edits returns its first outcome without rewriting the layout.
+`GET /api/dashboard/catalog` describes configurations, bounds and placement.
+Native handlers use the existing authorized owner identity; assistant changes
+require current-context admission and the person's approval. An applied action
+refreshes the page when it holds no unsaved operation. Presentation reads acquire
+no financial defaults; widget bodies use the page's authorized context.
+Layout discovery is not evidence of currently displayed financial values.
+
+This increment creates instances of registered widget types on demand. It does
+not run model-authored HTML, JavaScript, SQL or arbitrary URLs, or implement
+arbitrary report queries, custom columns, new renderers or website collection.
+One widget fits the existing bounded assistant request format; full-layout
+proposals remain subject to that smaller tool-input bound.
+
+## Original phase 1 behavior
+
+This section records the original baseline; D559 above extends its arrangements,
+catalog and controls. The temporal and financial contracts remain in force.
 
 A **Dashboard** entry heads a new Overview navigation group for accounts with
 `ReadMarketData`. The page reads at the session's market date and context, like
@@ -30,7 +104,7 @@ the other market pages, and adds a Board / Morning switch.
   widget's Arrange control moves it a column or row (left, up, down, right) and
   sizes it a step (narrower, wider, shorter, taller), within the twelve columns
   and the stored bounds; these are keyboard-operable buttons, keep the focus
-  across the save, and there is no drag. In Morning a widget can be moved to
+  across the save; D559 adds pointer movement and resizing. In Morning a widget can be moved to
   another section; any widget can be removed.
 - **Reads.** Opening the page makes one curve-shapes read for the curves of
   every Latest levels and Price chart widget. A layout edit (arranging, moving,
@@ -95,6 +169,61 @@ choice of run and the ladder's figures come from the backend. Bars in the ladder
 are a visual scale of the backend's amounts.
 
 ## Verification
+
+### Widget workspace — 2026-12-07
+
+Verified locally with stock PostgreSQL 19.0 (LZ4 enabled), .NET SDK 10.0.402, Node 24.22.3
+and headless Chrome 158 on macOS, using owned disposable resources and synthetic
+data. This is local verification, not deployment or production qualification.
+
+- Managed build: no warnings or errors. `--dashboard-layout` validates registered
+  configurations, legacy layouts, board bounds and exact dock identities.
+  `--assistant-workspace` covers discovery, current-only presentation reads and
+  mandatory approval of commands without implicit financial context.
+- 13 HTTP checks cover owner isolation, strict validation, full-layout replay,
+  add/replace, stale versions, replay after later edits, cross-operation request
+  conflicts and preserving saved dock groups.
+- 11 native browser checks cover the new catalog, clickable curve/trade rows,
+  permission-aware power choices, honest empty news/delivery states, Escape
+  cancellation, pointer movement/resizing, docking, keyboard divider resizing,
+  reload persistence and narrow grouping. Desktop and narrow screenshots were
+  inspected. The owned preview database was removed after the checks.
+- 145 focused web checks pass on the current PR base. They cover pinned trade
+  paging and delivery identity, collision placement, dock persistence, assistant
+  page admission, uncertain-save retries, late responses after account reset,
+  read-only tab inspection and profile-zone changes across existing delivery
+  cells, later pages and subsequent selections. Shared workspace layout and
+  commercial-desk checks also pass.
+- The initial development checkout's broad run exercised 2,500 checks. The
+  dashboard adapter/menu regressions were corrected. Its two commercial-desk
+  fixture failures were already fixed on the PR's newer base and pass here.
+  The entire web suite has not been repeated on this PR base.
+- The modified Python check passes pinned ruff and ty. The changed blocks in
+  the large preview runner have no ruff or ty diagnostics; unrelated existing
+  diagnostics remain outside this change.
+
+Independent adversarial review covered authorization, native context retention,
+late responses and save recovery. Regression checks cover the corrected stale
+save after account reset and delivery time-zone refresh. This run did not repeat
+the legacy risk-worker browser suite or qualify external headline collection, additional delivery policies or
+concurrent production workloads.
+
+`tests/browser/dashboard-widgets-flow.mjs` supplies both the native browser
+checks and `record-dashboard-widgets.mjs`. The recording uses the common empty
+trade fixture; the native preview additionally seeds eight positions and checks
+row inspection. Both exercise the same catalog, movement, resizing and docking
+steps. The native suite also checks narrow-screen grouping. The PR links the
+Feature video run and its tested revision when the recording completes.
+
+After building the API and web assets, the isolated dashboard integration entry
+point is (the three paths name installed tool executables/directories):
+
+```sh
+python3.13 tools/run_preview.py --check --dashboard-check --browser-check --no-build \
+  --pg-bin "$PG_BIN" --dotnet "$DOTNET" --browser "$CHROME_BIN"
+```
+
+### Original phase 1 — 2026-10-30
 
 Run on 2026-10-30 against newly owned local previews with stock PostgreSQL
 16.14, .NET 10.0.402, Node 24.22.0 and headless Chrome 156 on macOS 26.6.2
@@ -196,6 +325,7 @@ data only; no concurrency or production claim.
   provider cadence in phase 2); closes show only Latest, Newer available or
   Historical.
 - Running a saved definition from the Blotter, which keeps its own risk report.
-- Dragging widgets on the Board; widgets may overlap after a move.
+- Arbitrary custom widget renderers, report queries and widget-specific assistant
+  financial evidence beyond native authorized readers.
 - Publication-lock contention from definition runs is unmeasured
   ([verification.md](verification.md)).

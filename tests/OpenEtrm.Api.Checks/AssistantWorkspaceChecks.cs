@@ -32,7 +32,7 @@ static class AssistantWorkspaceChecks
         foreach(var page in new[]{"physical_operations","dashboard","crude_setup","vol_surfaces","options","facility_quantities","facility_outlook","facility_trades","curve_definitions","vol_surface_definitions"})
         {
             PageReports.Require(JsonSerializer.SerializeToElement(new{page,selection=new{}}));
-            if((page is "dashboard" or "facility_outlook" or "facility_trades" or "curve_definitions")&&(PageReports.Dispatch(JsonSerializer.SerializeToElement(new{page,selection=new{}})) is not null||PageReports.Opens(page)))
+            if((page is "facility_outlook" or "facility_trades" or "curve_definitions")&&(PageReports.Dispatch(JsonSerializer.SerializeToElement(new{page,selection=new{}})) is not null||PageReports.Opens(page)))
                 throw new Exception("An identity-only page gained a reader or navigation target.");
             // D550: the surface and option pages are read; Surface definitions issues no target of its own.
             if(page is "vol_surfaces" or "options" or "vol_surface_definitions"&&(PageReports.Dispatch(JsonSerializer.SerializeToElement(new{page,selection=new{}})) is null||PageReports.Opens(page)!=(page!="vol_surface_definitions")))
@@ -47,7 +47,7 @@ static class AssistantWorkspaceChecks
         PhysicalSelection();
         OmittedIds();
         BusinessDatePins();
-        var pages=new[]{"physical_operations","risk_jobs","delivery_prices","interval_series","interval_curves","users_access","settings_ai",
+        var pages=new[]{"dashboard","physical_operations","risk_jobs","delivery_prices","interval_series","interval_curves","users_access","settings_ai",
             "blotter_risk","blotter_risk_lens","blotter_new_trade","blotter_new_future","blotter_new_swap","gas_setup","crude_setup","facility_quantities"};
         foreach(var page in pages)
         {
@@ -63,6 +63,13 @@ static class AssistantWorkspaceChecks
             if(command is null||!command.RequiresApproval)throw new Exception($"{operation} must require human approval.");
             try{AssistantOperations.RequireRead(operation);throw new Exception("A command entered the read path.");}
             catch(ToolRefusal e) when(e.Code=="approval_required"){}
+        }
+        foreach(var id in new[]{"dashboard.catalog_v1","dashboard.layout_v1"})
+            if(AssistantOperations.RequireRead(id) is not {Page:"dashboard",CurrentOnly:true,NeedsFinancialContext:false})throw new Exception("Dashboard presentation reads must not acquire financial inputs.");
+        foreach(var id in new[]{"dashboard.widgets.put_v1","dashboard.layout_command_v1"})
+        {
+            if(AssistantOperations.Find(id) is not {Page:"dashboard",RequiresApproval:true,CurrentOnly:true,NeedsFinancialContext:false})throw new Exception("Dashboard changes require current authority and approval without financial defaults.");
+            try{AssistantOperations.RequireRead(id);throw new Exception("A widget write entered the read path.");}catch(ToolRefusal e) when(e.Code=="approval_required"){}
         }
         // Every agent save names its operating role, and the assistant proposes no agent save.
         if(AssistantOperations.Catalog.Any(o=>o.Path.StartsWith("settings/ai/agents/save",StringComparison.Ordinal)))

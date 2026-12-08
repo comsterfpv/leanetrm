@@ -437,8 +437,9 @@
   <section id="blotter-away" class="card blotter-away" aria-labelledby="blotter-away-title" hidden><h2 id="blotter-away-title">Blotter is in its own window</h2><p class="muted">Its books, view and positions are in that window, which follows the market date and context chosen here. Bring back shows the Blotter here again, as that window shows it.</p><button id="blotter-bring-back" type="button">Bring back</button></section>
   <section id="dashboard-page" hidden>
     <div class="card dashboard-controls"><div class="card-heading"><p id="dashboard-scope"></p>
-      <div class="filter-tabs" role="group" aria-label="Arrangement"><button id="dashboard-board" type="button" aria-pressed="true">Board</button><button id="dashboard-morning" type="button" aria-pressed="false">Morning</button></div></div>
-      <p id="dashboard-conflict" role="alert" hidden>This dashboard changed in another session. <button id="dashboard-reload" type="button" class="secondary">Reload</button></p>
+      <div class="dashboard-toolbar-actions"><div class="filter-tabs" role="group" aria-label="Arrangement"><button id="dashboard-board" type="button" aria-pressed="true">Board</button><button id="dashboard-dock" type="button" aria-pressed="false">Docked</button><button id="dashboard-morning" type="button" aria-pressed="false">Morning</button></div><button id="dashboard-reload" type="button" class="secondary">Reload</button></div></div>
+      <p id="dashboard-conflict" role="alert" hidden>This dashboard changed in another session. Reload to read the saved layout.</p>
+      <p id="dashboard-recovery" role="status" hidden>The layout save is unconfirmed. <button id="dashboard-retry" type="button" class="secondary">Retry save</button></p>
       <div id="dashboard-add"></div></div>
     <div id="dashboard-widgets"></div>
   </section>
