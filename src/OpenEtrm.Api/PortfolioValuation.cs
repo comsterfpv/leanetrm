@@ -608,6 +608,14 @@ public sealed class PortfolioValuation(PreviewDatabase database)
             materialized.Add(new(market.Data,market.Frame,market.Snapshot,market.Portfolio,IsoArrPositions.Measure));
             evidence.AddRange(market.Evidence);
         }
+        var isoVirtuals=await IsoVirtualPortfolio.Prepare(connection,database,frame,
+            await IsoVirtualPositions.Read(connection,database.Manifest,bookIds,[],ct,trades:selection?.Ids),
+            MarketInputSelection.WithRoot(data,frame,supplemental),retainedGraphs is not null,ct);
+        foreach(var market in isoVirtuals)
+        {
+            materialized.Add(new(market.Data,market.Frame,market.Snapshot,market.Portfolio,IsoVirtualPositions.Measure));
+            evidence.AddRange(market.Evidence);
+        }
         var crude=await CrudePortfolio.Prepare(connection,database,frame,
             await CrudePositions.Read(connection,database.Manifest,bookIds,[],ct,trades:selection?.Ids),
             MarketInputSelection.WithRoot(data,frame,supplemental),retainedGraphs is not null,ct);

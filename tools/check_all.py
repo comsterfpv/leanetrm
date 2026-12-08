@@ -99,6 +99,10 @@ CHECK_PROJECTS = (
         "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
         ("--iso-ftr-slice3",),
     ),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--iso-virtuals",),
+    ),
     ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--iso-ftr",)),
 )
 
@@ -504,6 +508,11 @@ def run_checks(
         [sys.executable, "tools/check_iso_ftr_slice3.py", "--pg-bin", str(pg_bin)],
         suite="database",
     )
+    check(
+        "ISO virtuals, convergence bids and UTC migration upgrade (0538)",
+        [sys.executable, "tools/check_iso_virtuals.py", "--pg-bin", str(pg_bin)],
+        suite="database",
+    )
     check('owned reference metadata database',[sys.executable,'tools/check_reference_editing.py','--pg-bin',str(pg_bin)], suite='database')
     check('price index display authorization',[sys.executable,'tools/check_index_display.py','--pg-bin',str(pg_bin)], suite='database')
     check('populated price index display upgrade',[sys.executable,'tools/check_index_display_upgrade.py','--pg-bin',str(pg_bin)], suite='database')
@@ -836,6 +845,17 @@ def run_checks(
         [
             *preview,
             "--iso-ftr-slice3-check",
+            "--browser-check",
+            "--browser",
+            str(browser),
+        ],
+        suite="ppa",
+    )
+    preview_check(
+        "ISO virtuals & convergence bids (INC/DEC/UTC/ERCOT DAM PTP), DST slots, RiskEngine/Worker parity, award intake and browser",
+        [
+            *preview,
+            "--iso-virtuals-check",
             "--browser-check",
             "--browser",
             str(browser),

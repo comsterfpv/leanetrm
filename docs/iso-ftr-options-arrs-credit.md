@@ -101,9 +101,9 @@ TypeScript remains presentation-only with plain domain labels (`display-labels.t
 - **Markets → ISO LMPs & auctions**: adds **Bid portfolios** (pre-auction staging + live merit-order reconciliation), **ARRs & conversions** (LSE ARR allocation, conversion history, and atomic self-schedule conversion form), and **FTR options & ERCOT §7.9.1.2** (certified determinants table gated on `ReadTrades`, intake form gated on `ImportObservations` so `editor` can record determinants without trade leakage).
 - **Risk → Margin**: adds **ISO PJM FTR Credit (Clean-Room)** and **ISO ERCOT CRR Credit (Clean-Room)** to the methodology chooser with explicit tariff-parameter inputs, zero silent defaults, `INTERNAL ESTIMATE` banner, multi-currency summary cards, component/contract/excluded grids, and deterministic SHA-256 audit disclosures.
 
-## 6. Explicit remaining limitations (Slices 4–7)
+## 6. Explicit remaining limitations (Slices 5–7)
 
-- **Virtuals and convergence bids** (INCs, DECs, PJM UTC, ERCOT DAM PTP) remain **Slice 4**.
+- **Virtuals and convergence bids** (INCs, DECs, PJM UTC, ERCOT DAM PTP) are implemented locally in **Slice 4** on branch `iso-slice-4-virtuals-and-utc` ([iso-virtuals-and-utc.md](iso-virtuals-and-utc.md), D574, migration `0538_iso_virtuals_and_utc.sql`).
 - **ISO settlement statements, charge-code reconciliation, resettlements and disputes** remain **Slice 5**.
 - **Capacity markets** (PJM RPM, NYISO ICAP, ISO-NE FCM, MISO PRA, CAISO RA) and **ancillary services** remain **Slice 6**.
 - **DA/RT physical energy schedules, IBTs and transmission scheduling** remain **Slice 7**.

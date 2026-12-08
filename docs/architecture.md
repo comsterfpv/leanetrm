@@ -112,10 +112,28 @@ MW-conserving self-schedule conversion into zero-cost FTR obligations
 (`POST /api/iso/ftr/arrs/convert`), immutable pre-auction bid portfolios with
 live merit-order reconciliation (`IsoAuctionBidReconciler`), and clean-room
 `IsoPjmFtrCredit` (`pjm_ftr_credit_v1`) and `IsoErcotCrrCredit`
-(`ercot_crr_credit_v1`) `InternalEstimate` methodologies in `Risk → Margin`.
-Virtuals (Slice 4), charge-code settlements (Slice 5), capacity/ancillary
-services (Slice 6) and DA/RT physical schedules/IBTs (Slice 7) remain future
-work; see [ISO FTR / CRR options, ARRs, auction bid staging, and ISO credit assessment](iso-ftr-options-arrs-credit.md).
+(`ercot_crr_credit_v1`) `InternalEstimate` methodologies in `Risk → Margin`; see [ISO FTR / CRR options, ARRs, auction bid staging, and ISO credit assessment](iso-ftr-options-arrs-credit.md).
+
+D574, implemented locally on branch `iso-slice-4-virtuals-and-utc` (migration
+`0538_iso_virtuals_and_utc.sql`, `-- module: power`; pending review, merge and
+deployment), implements Slice 4: daily cleared operating-day virtual and
+convergence strips (`IsoVirtualInstrument` composing immutable
+`IsoVirtualDaAwardSide` + `IsoVirtualEnergySide` or `IsoVirtualPathSide` under
+D417/D516) covering single-node `INC` (`virtual_supply`) and `DEC`
+(`virtual_demand`) across all seven ISOs, two-node PJM Up-to-Congestion (`UTC`,
+with explicit congestion-only vs. congestion-plus-marginal-loss settlement
+toggle), and ERCOT DAM Point-to-Point (`PTP`) Obligations; exact 23h/24h/25h
+DST and fixed-EST MISO operating-day slot compilation; exact rational
+12×5m == 60m RT LMP equivalence (refusing conflicting or ambiguous sources),
+ERCOT 4×15m SPP and CAISO 4×15m FMM settlement; intraday RT forward and uniform
+`DART = DA - RT` spread-mark valuation with generic `RiskEngine` and durable
+async `--risk-worker` parity; bounded 1 MB / 10,000-row CSV/JSON daily award
+intake with atomic multi-strip booking; immutable DART settlement determination
+receipts; and presentation-only Blotter (`VIRTUAL` pill, `ISO virtual DART P&L`
+tile, 23h–25h detail matrix) and `Virtuals & UTC` / `Virtual award intake`
+tabs. Charge-code settlements (Slice 5), capacity/ancillary services (Slice 6)
+and DA/RT physical schedules/IBTs (Slice 7) remain future work; see
+[ISO virtuals and convergence bids](iso-virtuals-and-utc.md).
 
 ## FX tables, reporting translation, regional intake and FX hedges (D552–D553, D563–D565)
 

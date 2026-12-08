@@ -3,7 +3,8 @@
 export type ValuationReason='discount_coverage'|'discount_curve'|'option_settlement_missing'|'option_expired'|'option_underlying_missing'|'option_calibration_nonconvergent'|'option_settlement_below_intrinsic'|'option_settlement_above_bound'|'option_calibration_fallback_undeclared'|'source_expired'|'missing_observation'|'index_fixing_missing'|'delivery_mark_final_settlement'|'other_definition_versions'|'unpriced_delivery'|'needs_rebooking'|'gas_delivery_lifecycle'|'gas_market_context'|'gas_imbalance_transfer'|'swing_conflict'|'swing_determination'|'swing_model_scope'|'swing_numerical_scope'|'exercise_marks'|'exercise_determination'|'exercise_conflict'|'exercise_model_scope'|'holder_choice_inputs'|'physical_gas_risk_unavailable'|'gas_custody_acceptance_window'|'gas_custody_reconciliation'|'gas_park_loan_reconciliation'|'gas_balance_fee_advance_window'|'crude_delivery_lifecycle'|'crude_lifecycle'|'crude_market_context'|'lng_delivery_lifecycle'|'lng_market_context'|
  'financial_state_unavailable'|'financial_state_future'|'rights_mark_required'|'rights_mark_future'|'rights_mark_corrected'|'expiry_transition_required'|'gas_transport_financial_unpriced'|'heat_rate_call_marks'|'heat_rate_call_exercise'|'spread_option_inputs'|'gas_storage_market_context'|'gas_storage_plan'|'gas_storage_started'|'gas_storage_ratchet'|'gas_storage_inventory'|'gas_storage_terminal'|'gas_storage_direction'|'market_inputs_missing'|
  'vol_surface_binding_missing'|'vol_surface_missing'|'vol_surface_slice_missing'|'vol_surface_slice_ambiguous'|'vol_surface_atm_unfitted'|'vol_surface_atm_nonpositive'|'vol_surface_stale'|'vol_surface_arbitrage_refused'|
- 'fx_table_not_selected'|'fx_delivery_due'|'fx_table_coverage'|'fx_path'|'fx_bundle';
+ 'fx_table_not_selected'|'fx_delivery_due'|'fx_table_coverage'|'fx_path'|'fx_bundle'|
+ 'iso_virtual_actual_missing'|'iso_virtual_rt_source_conflict'|'iso_virtual_rt_source_ambiguous'|'iso_lmp_incomplete_hour'|'iso_lmp_data_invalid';
 const fxReasons:Readonly<Partial<Record<ValuationReason,string>>>={
  fx_table_not_selected:'No FX valuation table selected',
  fx_delivery_due:'Value date is earlier than the valuation date; explicit FX settlement lifecycle is required',
@@ -50,6 +51,14 @@ const reasons:Readonly<Record<string,Readonly<Partial<Record<ValuationReason,str
   ppa:{other_definition_versions:'Booked market inputs are unavailable at this close',unpriced_delivery:'No price for part of its delivery at this close',needs_rebooking:'Needs rebooking'},
   fx_forward:fxReasons,
   fx_swap:fxReasons,
+  iso_virtual:{
+   iso_virtual_actual_missing:'Settled real-time LMP actuals are missing for one or more elapsed operating hours',
+   iso_virtual_rt_source_conflict:'Hourly integrated and 5-minute real-time LMP actuals disagree on a settled hour',
+   iso_virtual_rt_source_ambiguous:'Multiple real-time LMP sources match the same node and interval cadence',
+   iso_lmp_incomplete_hour:'Subhourly real-time LMP or SPP actuals are incomplete for a settled hour',
+   iso_lmp_data_invalid:'Real-time LMP component or curve unit inputs failed contract validation',
+   market_inputs_missing:'Required intraday forward or DART spread curve marks are unavailable at this close',
+  },
 };
 
 export function valuationReason(code:ValuationReason,instrumentType:string):string{

@@ -21,7 +21,11 @@
 > ([iso-ftr-obligations.md](iso-ftr-obligations.md), D561, PR #554), and FTR
 > option (`IsoPathCongestionOptionSide` / Bachelier / ERCOT §7.9.1.2) and ARR (`IsoArrInstrument`,
 > `IsoArrSide`) compositions are **merged on `master`** in Slice 3
-> ([iso-ftr-options-arrs-credit.md](iso-ftr-options-arrs-credit.md), D567, PR #554).
+> ([iso-ftr-options-arrs-credit.md](iso-ftr-options-arrs-credit.md), D567, PR #554),
+> and daily operating-day ISO Virtuals & UTC (`IsoVirtualInstrument`,
+> `IsoVirtualDaAwardSide`, `IsoVirtualEnergySide`, `IsoVirtualPathSide`) are
+> implemented locally on branch `iso-slice-4-virtuals-and-utc` (Slice 4,
+> [iso-virtuals-and-utc.md](iso-virtuals-and-utc.md), D574).
 > Persisted low-rank MC job receipts,
 > API/worker wiring to load persisted slabs and booked FTR trades into `FtrSoaEngine`, distributed sharding,
 > and arm64 cross-architecture CI remain planned.
@@ -77,7 +81,11 @@ arithmetic.
 > persisted FTR obligation `Side` definitions are **merged on `master`** in Slice 2
 > ([iso-ftr-obligations.md](iso-ftr-obligations.md), D561, PR #554), and FTR
 > option/ARR `Side` definitions are **merged on `master`** in Slice 3
-> ([iso-ftr-options-arrs-credit.md](iso-ftr-options-arrs-credit.md), D567, PR #554).
+> ([iso-ftr-options-arrs-credit.md](iso-ftr-options-arrs-credit.md), D567, PR #554),
+> and ISO Virtual & UTC `Side` definitions (`IsoVirtualDaAwardSide`,
+> `IsoVirtualEnergySide`, `IsoVirtualPathSide`) are implemented locally on
+> branch `iso-slice-4-virtuals-and-utc` (Slice 4,
+> [iso-virtuals-and-utc.md](iso-virtuals-and-utc.md), D574).
 > Compiling persisted FTR trades into `RiskEngine.CalculateBinary64`, binomial-tree
 > `binary64` solvers, and arm64 cross-architecture CI verification remain planned.
 
