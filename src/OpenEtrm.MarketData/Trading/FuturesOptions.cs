@@ -400,6 +400,7 @@ public static class FuturesOptionPricing
         if (surface.InputsRevised || surface.ValuationAt != snapshot.ValuationAt || surface.ProductCode != series.Product.Code)
             throw FuturesOptionInstrument.Error("vol_surface_stale",
                 $"{label}: the bound volatility surface revision is stale for this close or valuation instant.");
+        VolSurfaceArbitrage.RequirePricingPolicy(surface);
 
         var requiredObs = futuresValue.Lineage.Select(o => o.Id)
             .Concat(settlementValue.Lineage.Select(o => o.Id))
@@ -460,7 +461,10 @@ public static class FuturesOptionPricing
             }
             var transport = new SurfaceSliceTransport(underlying, futures, series.Terms.Strike, surface.ModelId,
                 surfaceExpiry.Status, surfaceExpiry.Parameters, minK, maxK, surface.TransportWingRule)
-                { Slice = new SurfaceSliceKey(surfaceExpiry.ExpiryAt.ToUniversalTime(), surfaceExpiry.UnderlyingCode) };
+                {
+                    Slice = new SurfaceSliceKey(surfaceExpiry.ExpiryAt.ToUniversalTime(), surfaceExpiry.UnderlyingCode),
+                    YearFraction = surfaceExpiry.YearFraction
+                };
             calibration = new SurfaceAnchorVolatility(vol, surface.Source) { Transport = transport };
         }
         else if (outcome == "at_intrinsic")

@@ -1,5 +1,147 @@
 # Local verification and continuous integration
 
+## Bounded trading visibility and lifecycle authorization (D560)
+
+Local verification ran on PR branch
+`fix/bounded-trading-visibility-lifecycle-auth` (merged with `master`
+`f14545c0`, 524 migrations through
+`0526_bounded_trading_visibility_and_lifecycle_auth.sql`) on Ubuntu 24.04 with
+stock PostgreSQL 19.0 (`/usr/lib/postgresql/19/bin`) and .NET SDK `10.0.402`:
+
+- **TDD baseline reproduction:** Before applying migration `0526`,
+  `tools/check_trading_visibility_and_lifecycle_auth.py --skip-upgrade-guards`
+  failed on `visible_trading_publications` with `lifecycle_context_until=138`
+  for `131` publications (confirming `O(N_publications)` per-row authorization).
+- **New qualification suite (`tools/check_trading_visibility_and_lifecycle_auth.py`, `127/127` PASS):**
+  - Migration `0526` upgrade guard tamper probes across all **21** guarded
+    helpers and all **3** guarded views (`security.operation_read_inputs`,
+    `security.operation_knowledge` and `security.operation_trading`):
+    function body drift (including catalog helpers like `trading_catalogs`),
+    search-path independence, `PUBLIC` grant, revoked runtime grant, owner
+    drift, `SECURITY INVOKER` drift, `STRICT` drift, volatility drift,
+    parallelism drift, `LEAKPROOF` drift, missing helper (`DROP FUNCTION`),
+    plus view `PUBLIC` select grant, revoked runtime select grant, column-level
+    `GRANT SELECT (catalog_id) ... TO PUBLIC`, column `SET DEFAULT`,
+    `security_barrier`/`security_invoker` drift, owner drift, view body drift,
+    extra `pg_rewrite` rule, and `INSTEAD OF` trigger drift across all 3 views.
+  - Post-`0526` metadata and ACL verification across all 11 new/replaced
+    functions, including explicit `REVOKE ALL` denial for `public`,
+    `openetrm_runtime`, `openetrm_risk_worker`, `openetrm_scheduler` and
+    `openetrm_authenticator` on all 7 internal owner-only helpers
+    (`security.grants_until`, `automation.lifecycle_grants_until`,
+    `automation.lifecycle_authorized`, `automation.lifecycle_until`,
+    `automation.lifecycle_context_until`, `security.ppa_visible_at` and
+    `automation.close_sweep_candidates`).
+  - `O(1)` visibility and single-pass authorization checks over `>= 120` trading
+    publications: `visible_trading_publications` (`trading_catalogs == 1`,
+    `lifecycle_context_until <= 10`), bound and unbound
+    `visible_reference_revisions`, `visible_market_revisions` and
+    `visible_curve_grid_slabs` (`<= 1` catalog evaluation each), 10
+    `authority_until` calls invoking `lifecycle_permissions == 10` and set-based
+    `grants_until == 20` with zero per-permission loops, and 10
+    `security.ppa_visible_at` calls reading `security.operation_read_inputs`
+    once each (`market_access == 22` including `register_read_source`, down from
+    `32` pre-`0526`).
+  - Security, temporal and edge-case semantics: midpoint knowledge cutoff
+    exclusion, unbound context returning 0 rows, immediate `ReadTrades` and
+    `ReadMarketData` revocation (both on `visible_trading_publications` and
+    positive-to-false flips on `ppa_visible_at` and `close_sweep_candidates`),
+    `grants_until` fail-closed handling (`NULL`, empty, `NULL`-element, 2D
+    `text[]`, `+/-infinity`, missing permission, disabled principal/membership,
+    wrong workspace, out-of-window bounds, `max(granted_to)` ignoring revoked
+    longer grants then `min` across permissions), expired job
+    `lifecycle_authorized=true` vs clamped `lifecycle_until`, exact
+    `authorized_pre_pilot` parity when `checked_at` precedes expiry, delegated
+    agent / service / delegator clamping, `lifecycle_context_until` refusals on
+    unlisted permission, stale `security.epoch`, non-running run state,
+    cancelled job state and mismatched `pilot_runtime_logins`, and all 5 NULL
+    arguments + cross-catalog rejection on `ppa_visible_at`.
+  - Multi-trade `automation.close_sweep_candidates` & real D493
+    `automation.run_close_sweep_page()` verification: dispatching an 8/8 child
+    page (`more=true`) over 125 due occurrences with `close_sweep_candidates == 1`,
+    `ppa_visible_at == 0`, `trading_access == 1` and bounded
+    `lifecycle_context_until <= 350`, plus direct candidate verification over
+    175 due occurrences across 7 visible trades proving exact revision heads
+    (effective rev 2, future-effective rev 1, certified post-cutoff rev 1),
+    non-revival of rev 1 when rev 2 moved to another book, exclusion of
+    future-effective trades, keyset cursor ordering (`165` rows strictly after
+    pivot with no outer `WHERE` mask), fail-closed NULL/empty inputs, and
+    `175 -> 0` drops on `ReadTrades` and `ReadMarketData` revocation.
+  - Unfiltered `FuturesLifecycleActions.Discover` (`$3 IS NULL`) skipping a
+    later-booked trade with 0 due occurrences and executing exactly `1`
+    `read_futures_margin_state` call across 25 due occurrences, followed by a
+    real `OpenEtrm.Worker.dll --once` run under the unchanged 5-second SQL
+    `Command Timeout` determining all 25 occurrences with
+    `read_futures_margin_state <= 6` and total `trading_catalogs <= 40`.
+- **Managed builds & Python checks:**
+  - `OpenEtrm.Api.csproj` and `OpenEtrm.Worker.csproj` built with 0 warnings and
+    0 errors.
+  - `uv run --locked ruff check`, `uv run --locked ruff format --check` and
+    `uv run --locked ty check --output-format concise` passed with 0 findings on
+    `tools/check_trading_visibility_and_lifecycle_auth.py` and 0 findings on
+    modified lines in `tools/check_all.py` and `tests/test_check_all.py`.
+  - Full Python unit suite (`python3 -m unittest discover -s tests`): `355/355` OK
+    (including `77/77` in `tests/test_check_all.py`).
+- **Existing PostgreSQL 19.0 regression checks (all PASS):**
+  - `tools/check_permission_dispatch.py`
+  - `tools/check_close_sweeps.py` (all 5 multi-database scenarios including
+    `futures.margin`, `option.expiry` and `swap.determine` sweeps)
+  - `tools/check_lifecycle_scheduling.py`
+  - `tools/check_close_visibility_scale.py`
+  - `tools/check_lifecycle_future_worker.py` (including full historical migration
+    upgrade guards and economic/margin worker replay)
+  - `tools/check_futures_margin_adoption.py` (including full historical migration
+    upgrade guards and deferred commit-admission expiry checks)
+- **Independent adversarial security and temporal reviews:** Two independent
+  adversarial reviews covered `0526`, `FuturesLifecycleActions.cs` and
+  `check_trading_visibility_and_lifecycle_auth.py`. All findings from both
+  passes (restoring `authorized_pre_pilot(j)` parity on non-current `checked_at`
+  callers, replacing `NOT IN` with fail-closed `NOT EXISTS`, guarding all 21
+  depended/replaced functions including `security.market_access`, guarding all 3
+  operation-cut views with `attacl`/`atthasdef`/`relhastriggers`/`relpersistence`/
+  single-`_RETURN` `pg_rewrite` checks, guarding 2D `text[]` and `+/-infinity`
+  in `grants_until`, NULL-safe state/kind negations and
+  `grants_deadline <= clock_timestamp()` in `lifecycle_context_until`, explicit
+  multi-role `REVOKE ALL`, certifying post-cutoff rev 2 receipts, unmasked
+  keyset-cursor ordering assertions, and positive-baseline revocation probes)
+  were resolved and re-verified (`127/127` PASS; re-review reported 0 remaining
+  findings in `0526`).
+- **Remaining gates:** Updated full 20-group Linux CI on the PR, PR review/merge
+  and deployment qualification remain separate gates.
+
+## P48A/P48B end-to-end API, PostgreSQL migration `0524`, `SealedCurveModelCache` and `CurveGridSlabRoutes` (`perf/p48ab-receipts-cache-api`, PR branch)
+
+Verified on 7 December 2026 on PR branch `perf/p48ab-receipts-cache-api`
+(merged with `origin/master` `efc2bd9` after PR #531, PR #532, PR #534, PR #535,
+PR #536, and PR #539; pending review and merge; not deployed or qualified for
+production; architecture proposal
+[P48](decisions.md#proposed-architecture-p-records) /
+[ftr-scale-architecture-design.md](ftr-scale-architecture-design.md)), in a
+Linux x86-64 virtual machine with 2 vCPUs, stock PostgreSQL `19.0`
+(`--with-lz4`, `en_US.UTF-8` locale on storage/receipt upgrade clusters),
+Python `3.12`, and .NET 10 (host SDK `10.0.115` used via an external scratch
+`global.json`; repository `global.json` remains untouched at `10.0.402`). All
+checks below ran after merging `8f89bde`, renumbering to migration `0524`,
+applying locale-independent `COLLATE "C"` ACL ordering, and resolving every
+finding from independent adversarial code and security review against isolated
+disposable PostgreSQL 19 clusters with synthetic data.
+
+| Check | Result |
+| --- | --- |
+| Release builds (`OpenEtrm.Api`, `OpenEtrm.Api.Checks`, `OpenEtrm.MarketData.Checks` including transitive `OpenEtrm.Shared`, `OpenEtrm.Security`, `OpenEtrm.MarketData`, `OpenEtrm.Rates`, `OpenEtrm.Automation`) | Passed, 0 warnings, 0 errors |
+| `OpenEtrm.Api.Checks --p48ab-api` | **9/9** checks passed: `SealedCurveModelCache` positive-capacity & O(1) LRU eviction, strict refusal/bypass on draft/empty/non-sealed/invalid-key revisions, catalog/revision/generation and mandatory reference-catalog/reference-revision isolation, 8-thread concurrent `GetOrAdd` canonical identity & bounded capacity, `PreviewData` sealed `CurveModel` reuse and generation-bump invalidation, `Binary64ReceiptPayload` exact 6-key wire schema & `(0, 16]` threshold validation, `UnderStatedPricingPolicy` / `RiskPricingPolicies.StatedId` exclusion of `deterministic_binary64_v1` reports while preserving exact-rational & pre-0524 summaries, `PortfolioRiskPreview.PrepareParts` refusal of binary64 multipart batches, and `CurveGridSlabRoutes` `POST`-only 6 MiB / 12 MiB limits, pre-allocation Base64 bounds, SHA-256 digest, bounded point-slice (`null` vs `"0"`), partial/oversized-slice, explicit role, and plain-domain-language error checks |
+| `OpenEtrm.Api.Checks` regression suites (default suite, `--preview-data`, `--p48b-slab-store`) | Passed: default API checks (including 10/10 preview adapter checks), **46/46** `--preview-data` checks, and `--p48b-slab-store` typed binary wire parity & null guards |
+| `OpenEtrm.MarketData.Checks` (`--p48a-numerics`, `--p48b-slab-codec`) | Passed: `ExactDecimalInt128Checks` + `DeterministicBinary64Checks` (covering compile-only `RiskEngine.ValidateBinary64` with zero scenario graph evaluation on supported swaps and American-option refusal, exact `BigInteger` weight ratios, and both transient and `RetainedSideSchedules`-attached dated `FinancialSwapInstrument`s against `CalculateExact` with bit-identical multi-thread parity) and `CurveGridSlabCodecChecks` (`480k-pt` encode `18.25 ms`, decode+SHA-256 `18.46 ms`, zero-point-array `InspectSummary` `112 B` allocated with tamper refusal) |
+| Native PostgreSQL 19 (`en_US.UTF-8`) + live HTTP API + `RiskWorker` + live `SealedCurveModelCache` suite (`python3 tools/check_binary64_receipts_and_slabs.py --pg-bin /usr/lib/postgresql/19/bin --dotnet /usr/lib/dotnet/dotnet --no-build`) | **14/14** checks passed (exit 0): migration `0524` locale-independent (`COLLATE "C"`) D541 predecessor drift, caller `search_path`, and missing-helper refusals on all 5 guarded helpers (`risk.guard_inputs`, `risk.submit`, `risk.finish_inline_report`, `risk.summary_inline_report`, `risk.read`); clean populated `0523 -> 0524` upgrade preserving pre-existing completed & queued exact-rational `risk.jobs` rows with `numerical_policy='exact_rational_portfolio_repricing_v1'` and `NULL` `binary64_receipt`; table CHECK constraints, `risk.guard_inputs()` immutability/write-once enforcement, SQL `risk.submit`/`risk.finish` guards (`holdings`/`volatilityDynamics` refusal, `cancellationWarningDigitsThreshold > 16` rejection, and omission of `numericalPolicy` on non-portfolio `vol_surface_fit_v1` summaries); `/api/portfolio/risk/catalog` exact default + `deterministic_binary64_v1` opt-in advertisement; synchronous `POST /api/portfolio/risk` exact-oracle parity, valid 6-key `binary64Receipt` and cancellation diagnostics on booked `RetainedSchedule` swaps; HTTP 422 `unsupported_numerical_policy` refusals on null/unknown policies, `holdings`/omitted detail, queued binary64+FX requests, and `FuturesContract` holdings; queued `POST /api/portfolio/risk/jobs` D238 replay + HTTP 409 `risk_job_conflict` across differing policies; live `RiskWorker --once` executing both `deterministic_binary64_v1` and `exact_rational_portfolio_repricing_v1` jobs plus real 8 MiB+ staged `risk.report_chunks` binary64 job confirming `underStatedPricingPolicy=false` / `statedPricingPolicyId=null` on inline & chunked binary64 jobs and `true` / `"base"` on exact jobs; full `CurveGridSlabRoutes` HTTP API (RBAC 403, SHA-256 422, transposed payload 422 via PostgreSQL `publish_curve_grid_slab`, D238 replay/409, 404, preliminary-after-final refusal, required `businessDate` PK disambiguating identical `slabId` across dates, paged `/headers` & bounded node-slice `/{slabId}` with explicit `null` vs `"0"`, working-mode `?knownAt=` D375 cutoff & future-revision hiding, historical-view write refusal 422 `curve_grid_historical`); and live PG19 shared `SealedCurveModelCache` cross-instance reuse and draft-revision refusal |
+| Native PostgreSQL 19 regression suites (`tools/check_curve_grid_slabs.py --no-build`, `tools/check_reference_schema.py --market --security`, `tools/check_relation_grant_order.py`) | Passed (exit 0): **34/34** P48B storage/partitioning/live-store checks (`en_US.UTF-8`), **173/173** combined-schema checks, and deterministic `0519` relation-grant & cross-role complete schema fingerprint parity across all migrations through `0524` |
+| Python unit, standalone, lint & type checks (`python3 -m unittest tests/test_public_routes.py tests/test_check_all.py tests/test_migration_identity.py`, `python3 tools/check_standalone.py`, `uv run --locked ruff check` / `ruff format --check` / `ty check`) | **83/83** unit tests passed (including `deploy/nginx.conf.template` 6 MiB `/curve-grids` and 12 MiB `/curve-grid-slabs` gateway rendering checks); `check_standalone.py` passed (`13` managed projects); `tools/check_binary64_receipts_and_slabs.py` passed `ruff check`, `ruff format --check`, and `ty check` in full with 0 diagnostics; 0 diagnostics on touched ranges in `tests/test_public_routes.py`, `tools/check_all.py`, and `tests/test_check_all.py` |
+
+Remaining limits noted explicitly: full browser suites, `run_preview.py` full
+preview sweep, Docker PG18→19 copy upgrade (`check_postgresql_upgrade.py`),
+pinned SDK `10.0.402` CI, and cross-architecture arm64 hardware checks were not
+run in this worktree verification; first-class FTR `Side` definitions,
+binomial-tree `binary64` solvers, `COPY TO STDOUT (FORMAT BINARY)` streaming,
+and remaining P48C extensions remain planned.
 ## P48C Side-level CSR, qualified intra-hub cancellation skipping and Low-Rank Factor Monte Carlo (`perf/p48c-side-csr-lowrank-mc`, PR branch)
 
 Verified on 7 December 2026 on PR branch `perf/p48c-side-csr-lowrank-mc`
@@ -13395,3 +13537,87 @@ duplicate-actual, and UI capability-gating findings; all findings were resolved
 and re-verified above. Not yet completed on the updated head: full updated-head
 hosted Linux CI across all 22 checks, Docker release qualification, and hosted
 deployment. Slices 3–7 remain future work.
+
+### Raw SVI smile model and static-arbitrage policies (D559)
+
+Implemented on branch `vol-surface-svi-arbitrage` (migration
+`0525_vol_surface_svi_and_arbitrage.sql`; pending review, merge and deployment).
+All checks ran against isolated disposable stock PostgreSQL 19, .NET 10, Node
+and headless Chrome using synthetic market fixtures only.
+
+- **Managed builds (`0 Warning(s), 0 Error(s)`):** `src/OpenEtrm.Api`,
+  `src/OpenEtrm.Worker`, `tests/OpenEtrm.MarketData.Checks` and
+  `tests/OpenEtrm.Api.Checks` built cleanly (`--no-restore`).
+- **Managed domain checks (`OpenEtrm.MarketData.Checks`):**
+  - `--vol-surface-svi-arbitrage` (8/8 passed): deterministic Raw SVI
+    `LatticeDecimal` calibration against independent skewed, flat, near-linear
+    and extreme-skew (`ρ = −0.95`) oracles; strike-coverage, year-fraction and
+    parameter-domain guards; sticky-moneyness transport, 5-parameter shifts,
+    ATM (`k = 0`) resolution and fitted-range Quick-Delta projection with
+    multi-root ambiguity detection (`vol_axis_ambiguous_root`); explicit
+    `arbitragePolicy` enforcement on Raw SVI vs optional on quadratic; discrete
+    call/put monotonicity and non-uniform butterfly convexity plus European OTM
+    put-call-parity straddling monotonicity/butterfly (skipped on American CRR);
+    continuous Gatheral `g(k) ≥ 0` and Roger Lee wing bound (European only);
+    same-underlying calendar checks spanning intermediate gap expiries and
+    missing strikes while permitting seasonal drops across delivery months; and
+    `refuse`-policy clean-receipt verification (including rejecting forged
+    `status = 'clean'` with non-empty `violations`).
+  - Regression suites: `--vol-surface` (22/22 passed),
+    `--vol-surface-model-slice-vegas` (8/8 passed) and
+    `--curve-vol-term-structures` (7/7 passed).
+- **Managed API checks (`OpenEtrm.Api.Checks`):**
+  - `--vol-surface-svi-arbitrage` (3/3 passed): store policy/refusal mapping;
+    Raw SVI JSON encoding, `DecodeContent` validation (missing quadratic `c`,
+    missing SVI `rho`, inconsistent arbitrage receipt) and `ProjectContent`
+    round-trip for both clean `refuse` surfaces and `report` surfaces carrying
+    non-empty `SurfaceArbitrageViolation` entries with omitted nullable fields;
+    and 5-parameter SVI portfolio vegas without false collinearity.
+  - Regression suites: `--vol-surface-model-slice-vegas` (3/3 passed),
+    `--vol-surface-close-sweeps` (passed) and `--curve-vol-term-structures`
+    (7/7 passed).
+- **Native PostgreSQL 19 migration & SQL check
+  (`tools/check_vol_surface_svi_arbitrage.py --pg-bin /usr/lib/postgresql/19/bin`):**
+  19/19 passed — predecessor SHA-256 drift guard, clean 0525 upgrade over
+  pre-0525 definitions with `openetrm_security_owner` ownership across all 12
+  patched functions, zero synthetic backfill (`arbitragePolicy = null`) and
+  D238 save replay continuity/conflict, `vol_arbitrage_policy_required` and
+  `vol_surface_definition` refusals, `finish_vol_surface_fit` refusal of
+  violated/missing/forged receipts, exact SVI parameter and half-nominal-double
+  joint derivative bounds on `retain_vol_surfaces`, 5-parameter + parallel
+  absolute admission without false collinearity, and `vol_surface_arbitrage_refused`
+  across `read_bound_vol_surface`, `retain_vol_surfaces` and
+  `read_job_vol_surfaces` for violated, missing and forged clean-with-violations
+  receipts.
+- **Live HTTP + PostgreSQL 19 + risk worker qualification
+  (`tools/run_preview.py --no-build --vol-surface-svi-check`):** 9/9 passed —
+  definition policy refusals (`422 vol_arbitrage_policy_required` /
+  `vol_surface_definition`), untouched exchange fixture failing `refuse` fit
+  with `vol_surface_arbitrage_refused` (no revision written) and completing
+  `report` fit with `violations_reported`, recorded clean skewed SVI close
+  fitting cleanly under `refuse` with 5 SVI parameters + backend ATM vol +
+  Quick-Delta projection, `portfolio/risk/catalog` exposing all 5 SVI
+  `modelParameters` without false collinearity, interactive 5-parameter +
+  parallel vegas with `calibrationTreePrices == 0`, refusal of quadratic `c`
+  (`vol_model_param`) and out-of-range `rho` (`risk_bump`), and bit-for-bit
+  queued `--risk-worker once` replay parity.
+- **Workbench UI (`npm --prefix web run build` + unit & headless Chrome browser
+  tests):** 75/75 passed across `vol-surface-browser.test.mjs`,
+  `vol-surface-definitions.test.mjs`, `vol-term-structure.test.mjs`,
+  `vol-surface.test.mjs`, `vol-surface-sweep-browser.test.mjs`,
+  `risk-scenarios.test.mjs` and `risk-results.test.mjs`.
+- **Repository Python checks & static hygiene:** all repository tests in
+  `tests/test_*.py` (including `test_check_all.py` and
+  `test_migration_identity.py`) passed; `tools/check_deployment.py` passed;
+  pinned `uv run --locked ruff check`, `ruff format --check` and `ty check`
+  passed with zero diagnostics on all new Python files and changed scopes.
+
+Independent adversarial review identified 10 findings across numerical
+conditioning/overflow, European OTM parity monotonicity, gap-spanning calendar
+checks, forged clean-with-violations JSON receipts, joint-derivative SVI bounds,
+Quick-Delta multi-root ambiguity, `DecodeContent` validation and UI labels; all
+10 were fixed with dedicated regression checks before final verification.
+
+Not run: full `tools/check_all.py`, Docker release qualification, hosted Linux
+CI and production deployment. Increment 7, Increment 8 Slices 8B–8C and
+production activation remain future work.

@@ -22,7 +22,7 @@ internal static class VolSurfaceFit
     internal const string AtIntrinsic="at_intrinsic";
 
     internal static async Task<VolSurfaceInputs> Compute(NpgsqlConnection connection,PreviewDatabase database,PreviewData data,InputFrame frame,MarketSnapshot snapshot,
-        string productCode,IVolModel model,CancellationToken ct)
+        string productCode,IVolModel model,CancellationToken ct,string? arbitragePolicy=null)
     {
         var product=data.ReferenceRows("futures_option_products","code",productCode).ToArray();
         if(product.Length!=1)throw new MarketDataException("vol_surface_product",$"Option product '{productCode}' is not in this market.");
@@ -56,7 +56,7 @@ internal static class VolSurfaceFit
              DiscountToExpiry=expiry.Select(o=>calibrations.Bindings.TryGetValue(o.Id,out var binding)?(LatticeDecimal?)binding.DiscountToExpiry:null).FirstOrDefault(d=>d is not null)}).ToImmutableArray();
         var discounts=calibrations.Discounting.Values.SelectMany(d=>d.Inputs.Values).SelectMany(d=>d.Observations);
         ImmutableArray<Guid> observations=[..values.Values.SelectMany(v=>v.Lineage).Concat(discounts).Select(o=>o.Id).Distinct().Order()];
-        return new(observations,VolSurfaces.Build(model,expiries,series,product[0].Number("strike_interval")) with
+        return new(observations,VolSurfaces.Build(model,expiries,series,product[0].Number("strike_interval"),numerical.Id,arbitragePolicy) with
             {PlotInputs=new(StrikeUnit(data,product[0]),numerical.Id,SurfaceAxes.NumericalPolicy,NormalDistribution.ImplementationId)},calibrations,[..listed]);
     }
 

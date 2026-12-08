@@ -208,6 +208,26 @@ server {
         default_type "application/json; charset=utf-8";
         return 413 '{"code":"request_too_large","message":"The request body exceeds its 4096 KiB limit."}';
     }
+    location ~ ^/(?:examples/exchange/)?api/market-data/curve-grids$ {
+        client_max_body_size 6m;
+        error_page 413 = @curve_grid_too_large;
+        proxy_pass http://$openetrm_backend;
+    }
+    location @curve_grid_too_large {
+        types { }
+        default_type "application/json; charset=utf-8";
+        return 413 '{"code":"request_too_large","message":"The request body exceeds its 6144 KiB limit."}';
+    }
+    location ~ ^/(?:examples/exchange/)?api/market-data/curve-grid-slabs$ {
+        client_max_body_size 12m;
+        error_page 413 = @curve_grid_slab_too_large;
+        proxy_pass http://$openetrm_backend;
+    }
+    location @curve_grid_slab_too_large {
+        types { }
+        default_type "application/json; charset=utf-8";
+        return 413 '{"code":"request_too_large","message":"The request body exceeds its 12288 KiB limit."}';
+    }
     location @request_too_large {
         types { }
         default_type "application/json; charset=utf-8";

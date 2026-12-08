@@ -25,10 +25,27 @@ duplicate commodity screens or a second demo suite.
 See [feature evidence and remote follow-up](feature-evidence.md).
 
 This revision integrates the scope of consolidation PR #531 and Desk Perspectives
-PR #532, with contiguous migrations through `0523_presentation_perspectives.sql`.
-Deployment qualification remains separate. Personal
-perspectives include the integrated FX and ISO auction pages under their existing
-market-data permission.
+PR #532, with contiguous migrations through `0523_presentation_perspectives.sql`
+on `master` plus `0526_bounded_trading_visibility_and_lifecycle_auth.sql` (D560)
+on PR branch `fix/bounded-trading-visibility-lifecycle-auth`. Deployment
+qualification remains separate. Personal perspectives include the integrated FX
+and ISO auction pages under their existing market-data permission.
+
+D560 (implemented and locally verified on PR branch
+`fix/bounded-trading-visibility-lifecycle-auth`; merge, updated full CI and
+deployment qualification remain separate): migration
+`0526_bounded_trading_visibility_and_lifecycle_auth.sql` eliminates per-row
+catalog/authorization re-evaluation in `security.visible_trading_publications()`,
+`visible_reference_revisions()`, `visible_market_revisions()`,
+`visible_curve_grid_slabs()`, `security.ppa_visible_at(...)` and
+`automation.close_sweep_candidates(...)` and replaces nested per-permission
+lifecycle loops with single-pass set-based `security.grants_until` /
+`automation.lifecycle_grants_until`, while `FuturesLifecycleActions.Discover`
+deduplicates `settlement_data.read_futures_margin_state` to once per distinct
+matched trade so D493 close-triggered `futures.margin` sweeps stay inside
+`OpenEtrm.Worker`'s unchanged 5-second SQL command budget. See
+[D560](decisions.md#d560--bounded-trading-and-reference-visibility-single-pass-lifecycle-authorization-and-per-trade-futures-margin-discovery)
+and [verification](verification.md#bounded-trading-visibility-and-lifecycle-authorization-d560).
 
 Gas portfolio preparation reuses bounded composition reads within each resolved
 source, preserving exact binding revisions, retained cutoffs and per-binding
@@ -388,7 +405,16 @@ explicit. Planned delivery areas include:
   `FtrSoaEngine` with black-box sparse CSR ladder, qualified intra-hub
   zero-net-shift cancellation skipping, and qualified Sparse Linear Incidence
   $J^T w$ adjoint accelerator with `VerifyAcceleratorAgainstBlackBox`) is
-  **merged on `master` via PR #536**, and P48C Side-level CSR
+  **merged on `master` via PR #536** (deployment qualification remains separate).
+  End-to-end P48A/P48B API & PostgreSQL wiring is **merged on `master` via PR
+  #538** (not deployed or qualified): migration
+  `0524_binary64_risk_receipts_and_policy.sql` (persisted `numerical_policy` and
+  `binary64_receipt` on `risk.jobs` with D541 populated-upgrade preservation),
+  explicit opt-in `deterministic_binary64_v1` across `/api/portfolio/risk*` and
+  `RiskWorker` (including booked dated `RetainedSchedule` swaps), bounded LRU
+  `SealedCurveModelCache` wired into `PreviewDatabase.Read` and `RiskWorker`, and
+  bounded paged HTTP `CurveGridSlabRoutes` with matching
+  `deploy/nginx.conf.template` body limits. P48C Side-level CSR
   (`curveNode -> Side -> unitScope -> bookNetHoldings`), qualified intra-hub
   cancellation skipping (`NodeEpoch` pre-filter, cached `BaseSideContexts` discounts
   and base price ratios, exact quote-bounds preservation), `DeterministicCounterRng`
@@ -400,7 +426,7 @@ explicit. Planned delivery areas include:
   PR #537** (deployment qualification remains separate). Exact-rational persisted
   Slice 2 FTR obligation `Instrument`/`Side` booking/UI compositions are implemented
   on pending PR #542 under D559 (while FTR option `Side`s remain Slice 3). Persisted
-  P48A/P48C job-receipt storage/API wiring, API/worker wiring to load persisted slabs
+  P48C job-receipt storage/API wiring, API/worker wiring to load persisted slabs
   into `FtrSoaEngine`, reverse-mode AAD, distributed sharding, paged 20k+ curve UI
   tables, arm64 cross-arch CI, and production qualification remain planned/pending.
 
@@ -3750,10 +3776,9 @@ curves that have none. Related increments and remaining scope:
      same-scope `absolute` vs level-parameter collinearity refusal
      (`vol_surface_shock_collinear`), and `FuturesOptionInstrument` remaining
      surface-unaware.
-   - **Increment 8, Slice 8A (implemented on the local integration under review,
+   - **Increment 8, Slice 8A (merged on `master`,
      [D537](decisions.md#d537--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a),
-     migration `0489_curve_volatility_term_structures.sql`; pending review,
-     merge and deployment):** first-class curve volatility term structures with
+     migration `0489_curve_volatility_term_structures.sql`; not yet deployed):** first-class curve volatility term structures with
      dated shock defaults (`market_data.curve_vol_shock_defaults`),
      whole-curve and exact `YYYY-MM` monthly-bucket vegas and stresses, explicit
      opt-in curve-to-surface ATM (`k = 0`) bindings
@@ -3764,9 +3789,20 @@ curves that have none. Related increments and remaining scope:
      `risk.job_curve_vol_bindings`, `risk.read_job_curve_vol_bindings`), Joint
      Risk volatility derivative axes (`Vega`, `Volga`, `Vanna`, `Cross-volga`)
      and named `surfaceVolatility` scenarios, and presentation-only Workbench UI.
-   - **Increments 6–7 & Increment 8 Slices 8B–8C (planned):**
-     - **Increment 6:** SVI with discrete and continuous butterfly checks and
-       same-underlying calendar checks.
+   - **Increment 6 (implemented on branch `vol-surface-svi-arbitrage`,
+     [D559](decisions.md#d559--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6),
+     migration `0525_vol_surface_svi_and_arbitrage.sql`; pending review, merge
+     and deployment):** Gatheral Raw SVI volatility smile model
+     (`smile_svi_raw_v1`) in pure `LatticeDecimal` with five model-declared
+     shockable parameters (`a`, `b`, `rho`, `m`, `sigma`), fitted-range
+     Quick-Delta root solving with ambiguity detection (`vol_axis_ambiguous_root`),
+     and explicit nullable `arbitrage_policy` (`report` | `refuse`, required on
+     Raw SVI with zero backfill on pre-0525 quadratic definitions) enforcing
+     discrete strike monotonicity/butterfly, European OTM parity and continuous
+     Gatheral `g(k)` / Roger Lee wing bounds (European only), and strictly
+     same-underlying calendar monotonicity across fit, persistence, bound
+     pricing reads, worker replay and Workbench UI.
+   - **Increment 7 & Increment 8 Slices 8B–8C (planned):**
      - **Increment 7:** over-the-counter off-anchor strike interpolation and
        same-underlying time interpolation.
      - **Increment 8, Slice 8B — Extrinsic commercial gas storage (deferred
@@ -4320,4 +4356,3 @@ executable PJM and ERCOT acceptance suites:
 | 5 | ISO settlement statements, charge-code reconciliation, resettlements and disputes ([iso-settlement-charges.md](iso-settlement-charges.md)) | Not started |
 | 6 | ISO capacity (RPM, ICAP, FCM, PRA, RA; ERCOT energy-only refusal) and ancillary services | Not started |
 | 7 | DA/RT physical energy schedules, internal bilateral transactions (IBTs) and real-time imbalance | Not started |
-

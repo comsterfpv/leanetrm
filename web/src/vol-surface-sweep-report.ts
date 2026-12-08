@@ -19,6 +19,11 @@ const dispatchReasons:Readonly<Record<string,string>>={
  pnl_factor_bump:'Configured option sensitivity bump settings are invalid',
 };
 
+const fitJobErrors:Readonly<Record<string,string>>={
+ vol_surface_arbitrage_refused:'Fitted surface failed static-arbitrage checks under its refuse policy',
+ vol_arbitrage_policy_required:'Raw SVI definition requires an explicit arbitrage check policy',
+};
+
 const element=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string)=>{
  const node=document.createElement(tag);
  if(text!==undefined)node.textContent=text;
@@ -66,7 +71,7 @@ export function setupVolSurfaceSweepReport(host:HTMLElement,o:{
     `${displayName(d.name)} · Version ${d.definitionVersion}`,
     friendly(d.product),
     friendly(d.state),
-    d.riskJobState?friendly(d.riskJobState)+(d.riskJobError?' · '+friendly(d.riskJobError):''):'',
+    d.riskJobState?friendly(d.riskJobState)+(d.riskJobError?' · '+(Object.hasOwn(fitJobErrors,d.riskJobError)?fitJobErrors[d.riskJobError]:friendly(d.riskJobError)):''):'',
     d.surfaceRevisionId?'Published':'',
     d.reason?(Object.hasOwn(dispatchReasons,d.reason)?dispatchReasons[d.reason]:friendly(d.reason)):'',
    ])

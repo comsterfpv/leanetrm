@@ -212,6 +212,20 @@ These are shared product requirements, not crude-only interface conventions.
 
 ## Decision and contract record
 
+D560 (**implemented on PR branch `fix/bounded-trading-visibility-lifecycle-auth`**;
+migration `0526_bounded_trading_visibility_and_lifecycle_auth.sql`; merge, full
+CI and deployment qualification remain separate) hoists single-cut catalog and
+close-sweep visibility checks across `security.visible_trading_publications()`,
+`visible_reference_revisions()`, `visible_market_revisions()`,
+`visible_curve_grid_slabs()`, `security.ppa_visible_at(...)` and
+`automation.close_sweep_candidates(...)`, evaluates lifecycle worker permission
+sets in a single set-based pass via internal owner-only `security.grants_until`
+and `automation.lifecycle_grants_until` (preserving `authorized_pre_pilot`
+parity on non-current `checked_at` checks), and deduplicates
+`settlement_data.read_futures_margin_state` to once per distinct matched trade
+in `FuturesLifecycleActions.Discover` under the unchanged 5-second worker
+command budget. See [D560](decisions.md#d560--bounded-trading-and-reference-visibility-single-pass-lifecycle-authorization-and-per-trade-futures-margin-discovery).
+
 D533 corrections developed in PR #485 and merged through PR #490 add exact
 native receipt/reservation fulfillment,
 so parcel allocations and native physical events share capacity without duplicate
@@ -4029,3 +4043,18 @@ distinct from primitive inputs. Yield scenarios add the same decimal annual rate
 to every tenor of an exact declared curve before ordinary Instrument/Side PV.
 Rate conventions and original observation evidence remain intact; dependency
 declarations select affected work rather than assigning exposure.
+
+
+### Raw SVI smile model and static-arbitrage policy boundary (D559)
+
+Implemented on branch `vol-surface-svi-arbitrage` (pending review, merge and
+deployment), [volatility surfaces](vol-surfaces.md#raw-svi-volatility-smile-model-and-static-arbitrage-checks-d558)
+extend `IVolModel` with the Gatheral Raw SVI total-variance smile
+(`smile_svi_raw_v1`, pure `LatticeDecimal` calibration and five shockable model
+parameters `a`, `b`, `rho`, `m`, `sigma`) and add explicit nullable
+`arbitrage_policy` (`report` or `refuse`, required on Raw SVI, zero backfill on
+pre-0525 quadratic definitions). Discrete listed-strike monotonicity/convexity,
+European OTM put-call-parity and continuous Gatheral `g(k)` / Roger Lee wing
+checks (never applied to American CRR), and strictly same-underlying calendar
+monotonicity (preserving seasonal futures curves) execute in the managed
+backend and are enforced through SQL admission, pricing reads and worker replay.
