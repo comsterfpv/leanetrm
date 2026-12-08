@@ -21,7 +21,7 @@ export type Dock={arrangement():Arrangement;set(a:Arrangement):void;reveal(tab:s
  *  control in its body, which asks first about what it holds, so its group's head draws none while it is shown. `maximizable` adds
  *  temporary maximize/restore controls; the arrangement, bodies and their edits stay in place. `actions` sits at the end of the first
  *  group's head. */
-export function setupDock(host:HTMLElement,o:{tabs:readonly Tab[];narrow:()=>boolean;rules:DockRules;initial:Arrangement;changed:(a:Arrangement)=>void;shown?:(id:string)=>void;opened?:(open:string[])=>void;actions?:HTMLElement;label?:string;ownCollapse?:readonly string[];maximizable?:boolean}):Dock{
+export function setupDock(host:HTMLElement,o:{tabs:readonly Tab[];narrow:()=>boolean;rules:DockRules;initial:Arrangement;changed:(a:Arrangement)=>void;shown?:(id:string)=>void;opened?:(open:string[])=>void;actions?:HTMLElement;label?:string;ownCollapse?:readonly string[];maximizable?:boolean;editable?:()=>boolean}):Dock{
   const {rules}=o,label=new Map(o.tabs.map(t=>[t.id,t.label]));
   const flat=(a:Arrangement):Arrangement=>({layout:collapse(a.layout),collapsed:a.collapsed});
   let saved=o.initial,narrow=o.narrow(),shown=narrow?flat(saved):saved,dragged:string|undefined,maximized:string|null=null;
@@ -54,7 +54,7 @@ export function setupDock(host:HTMLElement,o:{tabs:readonly Tab[];narrow:()=>boo
   /** Makes `node` pick up `tab` for a drop on a group. */
   function dragSource(node:HTMLElement,tab:string){
     node.ondragstart=event=>{
-      if(narrow||maximized){event.preventDefault();return;}
+      if(narrow||maximized||o.editable?.()===false){event.preventDefault();return;}
       dragged=tab;host.dataset.dragging='';
       if(event.dataTransfer){event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain',label.get(tab)!);}
     };
@@ -108,16 +108,16 @@ export function setupDock(host:HTMLElement,o:{tabs:readonly Tab[];narrow:()=>boo
     if(l.children.some(barred)){divider.tabIndex=-1;divider.setAttribute('aria-disabled','true');return node;}
     const ratioAt=(event:PointerEvent)=>{const box=node.getBoundingClientRect();return l.direction==='row'?(event.clientX-box.left)/box.width:(event.clientY-box.top)/box.height;};
     divider.onpointerdown=event=>{
-      if(event.button!==0)return;event.preventDefault();divider.setPointerCapture(event.pointerId);
+      if(event.button!==0||o.editable?.()===false)return;event.preventDefault();divider.setPointerCapture(event.pointerId);
       divider.onpointermove=moved=>apply({layout:resize(shown.layout,at,ratioAt(moved),rules),collapsed:shown.collapsed},false);
       const end=()=>{divider.onpointermove=divider.onpointerup=divider.onpointercancel=null;};
-      divider.onpointerup=ended=>{end();apply({layout:resize(saved.layout,at,ratioAt(ended),rules),collapsed:saved.collapsed});};
+      divider.onpointerup=ended=>{end();if(o.editable?.()===false){apply(saved,false);return;}apply({layout:resize(saved.layout,at,ratioAt(ended),rules),collapsed:saved.collapsed});};
       // A cancelled drag carries no position to keep: the arrangement returns to what it was.
       divider.onpointercancel=()=>{end();apply(saved,false);};
     };
     divider.onkeydown=event=>{
       const step=({ArrowLeft:-.05,ArrowUp:-.05,ArrowRight:.05,ArrowDown:.05} as Record<string,number>)[event.key];
-      if(step===undefined)return;event.preventDefault();apply({layout:resize(saved.layout,at,ratioOf(at)+step,rules),collapsed:saved.collapsed});
+      if(step===undefined||o.editable?.()===false)return;event.preventDefault();apply({layout:resize(saved.layout,at,ratioOf(at)+step,rules),collapsed:saved.collapsed});
     };
     return node;
   }
@@ -172,7 +172,7 @@ export function setupDock(host:HTMLElement,o:{tabs:readonly Tab[];narrow:()=>boo
   /** Shows `next`, which is also kept (and `changed` told) as the arrangement unless the page is narrow or `keep` is false (a divider being dragged). */
   function apply(next:Arrangement,keep=true){
     const same=shape(next)===shape(shown),away=o.tabs.find(t=>t.id===focusedIn);
-    shown=next;if(!narrow&&keep){saved=next;o.changed(next);}
+    shown=next;if(!narrow&&keep&&o.editable?.()!==false){saved=next;o.changed(next);}
     if(!same)render();else{groupsOf(shown.layout).forEach(mark);proportion();size();announce();}
     // Focus in a body that is put away, or lost from it (a control there disabled while it works), moves to the tab its group now
     // shows, so that it is not lost.
@@ -193,7 +193,7 @@ export function setupDock(host:HTMLElement,o:{tabs:readonly Tab[];narrow:()=>boo
     watch.observe(button,{attributes:true,attributeFilter:['disabled']});
   }
   function move(tab:string,target:{group:number;edge:DropEdge}){
-    if(narrow||maximized)return;
+    if(narrow||maximized||o.editable?.()===false)return;
     const next=moveArrangement(saved,tab,target,rules);if(next===saved)return;
     apply(next);buttons.get(tab)!.focus({preventScroll:true});
   }

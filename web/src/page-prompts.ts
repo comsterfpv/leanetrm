@@ -41,7 +41,7 @@ export function setupPagePrompts(options:{api:Api;act:(work:()=>Promise<void>)=>
     const next=await options.api<Directory>('settings/ai/page-prompts');
     if(started!==generation||identity!==options.identity())return;
     directory=next;instructions.maxLength=next.configuration.maximumLength;
-    page.replaceChildren(...Object.entries({application:'Application',page:'Pages',tool:'Tools',provider_test:'Provider test'}).map(([kind,label])=>{
+    page.replaceChildren(...Object.entries({application:'Application',page:'Panels',tool:'Tools',provider_test:'Provider test'}).map(([kind,label])=>{
       const group=document.createElement('optgroup');group.label=label;
       group.append(...next.pages.filter(p=>p.kind===kind).map(p=>new Option(displayName(p.name),p.id)));return group;
     }));

@@ -252,16 +252,18 @@ To support composed screens cleanly without dual legacy paths (D541), Phase 2 ex
 
 ## 8. Delivery Order
 
-1. **Phase 1 — Perspectives, Built-In Presets, and AI Perspective Proposals (implemented in this revision; deployment qualification remains separate):**
+1. **Phase 1 — Perspectives, Built-In Presets, and AI Perspective Proposals (merged PR #532; deployment qualification remains separate):**
    - Migration `0523_presentation_perspectives.sql`, backend validator/store (`src/OpenEtrm.Api/Perspectives.cs`), and `/api/perspectives/*` routes.
-   - Top-of-sidebar Perspective switcher preserving `#scheduling-desks` inside `All` (while curated presets and personal perspectives apply their declared `schedulingDesk` automatically) and preserving every existing page ID, permission gate, leave guard, and pending-command recovery path.
+   - Top-of-sidebar Perspective switcher preserving `#scheduling-desks` inside `All` (while curated presets and personal perspectives apply their declared `schedulingDesk` automatically; `Power & ISO` includes `iso-auctions` and `Risk & Settlements` includes `fx-markets`) and preserving every existing page ID, permission gate, leave guard, and pending-command recovery path.
    - Personal perspective editor (clone preset, pick/reorder entries and pinned Blotter views, pick landing page, switch/delete).
    - `AssistantOperations` registration (`perspectives.catalog_v1`, `perspectives.save_v1`, `perspectives.select_v1`, all `CurrentOnly = true`, deletion excluded) with structured plain-language proposal summary and target rename/stale warnings.
-2. **Phase 2 — Panel-Scoped Assistant Cutover, Composed Multi-Pane Docks, and Linked Selection Channels (proposed):**
-   - Assistant cutover migration retiring `assistant.is_prompt_page(text)` and single-row `assistant.turn_prompt_pins` in favor of `assistant.prompt_panel_scopes`, multi-panel `assistant.turn_instruction_pins`, and canonical composite `page_report` parsing in `PageReports.cs`, `AssistantOperations.cs`, `web/src/assistant-pages.ts`, and `web/src/page-prompts.ts`.
+2. **Phase 2A — Panel-Scoped Assistant Prompt Governance and Canonical Composite `page_report` Cutover (D562, implemented on PR branch; deployment qualification remains separate):**
+   - Migration `0528_assistant_panel_scopes.sql` (`turns_v24`) retiring `assistant.is_prompt_page(text)`, single-row `assistant.turn_prompt_pins`, and superseded `start_turn` wrappers in favor of relational `assistant.prompt_panel_scopes(panel_kind, module_code)`, `pg_dump`-safe `SECURITY DEFINER` `scope_check` triggers, unified multi-scope `assistant.turn_instruction_pins`, an explicit 18,000-character combined open-panel prompt budget (`panel_prompt_budget_exceeded`, HTTP 409), and canonical composite `page_report` (`panels[]` + `focusedPanelId`, 1–6 panels, ≤ 12,288 bytes).
+   - Composite `PageReports.cs`, focused-first deduplicated `TurnWorker.Instructions`, per-panel `panelId` / `"mounted"` tool dispatch on `read_current_page`, `read_page_digest`, and `discover_page_operations`, full per-panel D549 `PageSettings` isolation, and updated TypeScript assistant panel/prompt/walkthrough modules (`web/src/assistant-*.ts`, `web/src/page-prompts.ts`).
+3. **Phase 2B — Composed Multi-Pane Docks and Linked Selection Channels (proposed):**
    - Panel registry for composable views (Blotter slice, Curve/LMP viewer, FTR Auction Clearing grid, Virtuals operating-day grid, Risk summary) hosted in `web/src/dock.ts` (≤ 6 panels per dock).
    - Strict typed selection-only channel bus extending `web/src/blotter-channel.ts` across panes and pop-out windows.
-3. **Phase 3 — Workspace-Shared Templates (proposed, opt-in):**
+4. **Phase 3 — Workspace-Shared Templates (proposed, opt-in):**
    - Separate explicitly authorized table (`presentation.perspective_templates`) allowing designated workspace leads to publish read-only team templates that members may clone or adopt explicitly.
 
 ---

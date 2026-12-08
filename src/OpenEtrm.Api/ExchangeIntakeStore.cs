@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using Npgsql;
 using OpenEtrm.Api.Connectors;
 using OpenEtrm.Api.Margin;
+using OpenEtrm.Api.Presentation;
 using OpenEtrm.MarketData;
 using OpenEtrm.MarketData.Connectors;
 using OpenEtrm.MarketData.Margin;
@@ -85,7 +86,8 @@ public sealed record ImportRetainedSettlementsRequest(
     [property: JsonRequired] Guid RequestId,
     [property: JsonRequired] string ProviderCode,
     [property: JsonRequired] string FileName,
-    [property: JsonRequired] string RawPayload);
+    [property: JsonRequired] string RawPayload,
+    string? Format = null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ImportRetainedClearingStatementsRequest(
@@ -119,6 +121,8 @@ public sealed record ExchangeTargetSeriesChoice(
     string CurrencyDisplayCode,
     string UnitCode,
     string UnitSymbol,
+    string QuoteMultiplier,
+    string PriceUnitLabel,
     string ClearingIncrement,
     string? DeliveryFrom,
     string? DeliveryTo,
@@ -171,12 +175,14 @@ public sealed record ExchangeStagedSettlementView(
     string? PriceDelta,
     string CurrencyCode,
     string QuoteUnitCode,
+    string QuoteMultiplier,
     string? Volume,
     string? OpenInterest,
     string DocumentSha256,
     int PublicationOrder,
     ExchangeSettlementPromotionView? Promotion,
-    ImmutableArray<Guid> MatchingMappingIds);
+    ImmutableArray<Guid> MatchingMappingIds,
+    string? PriceUnitLabel = null);
 
 public sealed record ExchangeContractMappingView(
     Guid Id,
@@ -406,11 +412,13 @@ internal sealed partial class ExchangeIntakeStore(PreviewDatabase database, Futu
             var matching = mappingsByContractKey.TryGetValue(ContractKey(s), out var matchedIds)
                 ? matchedIds
                 : ImmutableArray<Guid>.Empty;
+            var sMult = ParseDecimal(string.IsNullOrWhiteSpace(s.QuoteMultiplier) ? "1" : s.QuoteMultiplier, "exchange_intake_read");
             settlements.Add(s with
             {
                 PreviousRevisionPrice = prevPriceText,
                 PriceDelta = deltaText,
-                MatchingMappingIds = matching
+                MatchingMappingIds = matching,
+                PriceUnitLabel = PriceUnitLabel.Format(s.CurrencyCode, s.QuoteUnitCode, sMult)
             });
         }
 
@@ -426,7 +434,12 @@ internal sealed partial class ExchangeIntakeStore(PreviewDatabase database, Futu
             var matchingAccounts = stp.CanReadTrades && accountMappingsByKey.TryGetValue(AccountKey(e), out var matchedAccountIds)
                 ? matchedAccountIds
                 : ImmutableArray<Guid>.Empty;
-            executions.Add(e with { MatchingAccountMappingIds = matchingAccounts });
+            var eMult = ParseDecimal(string.IsNullOrWhiteSpace(e.QuoteMultiplier) ? "1" : e.QuoteMultiplier, "exchange_intake_read");
+            executions.Add(e with
+            {
+                MatchingAccountMappingIds = matchingAccounts,
+                PriceUnitLabel = PriceUnitLabel.Format(e.CurrencyCode, e.PriceUnitCode, eMult)
+            });
         }
 
         var seriesChoices = BuildSeriesChoices(data);
@@ -553,9 +566,23 @@ internal sealed partial class ExchangeIntakeStore(PreviewDatabase database, Futu
             batch = await ExchangeConnectors.FetchSettlementsAsync(
                 adapter, new(request.RequestId, "IFED", request.BusinessDate, role, ["SYN_H"], 100), ct);
         }
+        else if (request.Venue is "NGX_SYNTH" or "ICE_EU_SYNTH" or "EEX_SYNTH")
+        {
+            var (connectorId, products) = request.Venue switch
+            {
+                "NGX_SYNTH" => ("ngx_synth_settlements", ImmutableArray.Create("SYN_AECO")),
+                "ICE_EU_SYNTH" => ("ice_eu_synth_settlements", ImmutableArray.Create("SYN_NBP", "SYN_TTF")),
+                _ => ("eex_synth_settlements", ImmutableArray.Create("SYN_DE_BASE")),
+            };
+            var settings = new ExchangeApiConnectionSettings($"http://127.0.0.1/synthetic/{request.Venue.ToLowerInvariant()}-settle", "synthetic-preview", "synthetic-secret", true, 1024 * 1024);
+            using var http = new HttpClient(new SyntheticRegionalSettlementProxyHandler(request.Venue, request.RevisionNumber));
+            var adapter = new RegionalSettlementPriceAdapter(http, settings, request.Venue, connectorId);
+            batch = await ExchangeConnectors.FetchSettlementsAsync(
+                adapter, new(request.RequestId, request.Venue, request.BusinessDate, role, products, 100), ct);
+        }
         else
         {
-            throw new MarketDataException("exchange_intake_input", "Synthetic settlement intake supports venue CME or ICE.");
+            throw new MarketDataException("exchange_intake_input", "Synthetic settlement intake supports venue CME, ICE, NGX_SYNTH, ICE_EU_SYNTH or EEX_SYNTH.");
         }
 
         return await PersistSettlementBatch(connection, request.RequestId, batch, ct);
@@ -566,14 +593,23 @@ internal sealed partial class ExchangeIntakeStore(PreviewDatabase database, Futu
     {
         if (request is null || request.RequestId == Guid.Empty || !IsIntakeCode(request.ProviderCode) || request.ProviderCode.Length > 44)
             throw new MarketDataException("exchange_intake_input", "Supply a valid requestId, providerCode (1-44 characters without '/'), fileName and rawPayload.");
+        var format = string.IsNullOrWhiteSpace(request.Format) ? "json" : request.Format.Trim().ToLowerInvariant();
+        if (format is not ("json" or "csv"))
+            throw new MarketDataException("exchange_intake_input", "Retained settlement format must be 'json' or 'csv'.");
         var connectorId = request.ProviderCode switch
         {
             "CME" => "cme_settlement_prices",
             "ICE" => "ice_settlement_prices",
+            "NGX_SYNTH" => "ngx_synth_settlements",
+            "ICE_EU_SYNTH" => "ice_eu_synth_settlements",
+            "EEX_SYNTH" => "eex_synth_settlements",
             _ => $"operator_settlement_{request.ProviderCode.ToLowerInvariant()}"
         };
-        var batch = ExchangeSettlementFeedClient.ParseRetainedDocument(
-            request.RequestId, request.ProviderCode, connectorId, request.FileName, request.RawPayload);
+        var batch = format == "csv"
+            ? RegionalMarketIntakeParsers.ParseRetainedSettlementsCsv(
+                request.RequestId, request.ProviderCode, connectorId, request.FileName, request.RawPayload)
+            : ExchangeSettlementFeedClient.ParseRetainedDocument(
+                request.RequestId, request.ProviderCode, connectorId, request.FileName, request.RawPayload);
         return await PersistSettlementBatch(connection, request.RequestId, batch, ct);
     }
 
@@ -610,6 +646,7 @@ internal sealed partial class ExchangeIntakeStore(PreviewDatabase database, Futu
                 price = p.Price.ToString(),
                 currencyCode = p.CurrencyCode,
                 quoteUnitCode = p.QuoteUnitCode,
+                quoteMultiplier = p.QuoteMultiplier.ToString(),
                 volume = p.Volume?.ToString(),
                 openInterest = p.OpenInterest?.ToString(),
                 documentSha256 = p.DocumentSha256
@@ -1298,13 +1335,15 @@ internal sealed partial class ExchangeIntakeStore(PreviewDatabase database, Futu
             var currDisplay = currencyDisplayByCode.TryGetValue(quote.Currency.Code, out var dc) ? dc : quote.Currency.Code.ToUpperInvariant();
             var unitCode = qtyUnitByCode.TryGetValue(quote.Quantity.Code, out var uc) ? uc : quote.Quantity.Code;
             var unitSymbol = unitSymbolByCode.TryGetValue(unitCode, out var us) ? us : unitCode;
+            var unitLabel = PriceUnitLabel.Format(currDisplay, unitSymbol, quote.Multiplier);
             var inc = quote.ClearingIncrement.ToString();
             var labelHead = curveName ?? curveCode ?? seriesCode;
             var labelMid = futuresCode ?? (delFrom is not null ? delFrom[..Math.Min(7, delFrom.Length)] : seriesCode);
-            var label = $"{labelHead} · {labelMid} ({seriesCode} · {currDisplay}/{unitSymbol} · inc {inc})";
+            var label = $"{labelHead} · {labelMid} ({seriesCode} · {unitLabel} · inc {inc})";
             choices.Add(new(
                 data.DefinitionRevision.RevisionId, seriesId, seriesCode, kind, futuresCode,
-                curveCode, curveName, quoteCode, quote.Currency.Code, currDisplay, unitCode, unitSymbol, inc, delFrom, delTo, label));
+                curveCode, curveName, quoteCode, quote.Currency.Code, currDisplay, unitCode, unitSymbol,
+                quote.Multiplier.ToString(), unitLabel, inc, delFrom, delTo, label));
         }
 
         return [.. choices

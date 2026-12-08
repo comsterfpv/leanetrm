@@ -60,6 +60,26 @@ Preparation, schedule labels and detailed price/PPA output still have their own
 allocations. This is not a claim that the full application streams with constant
 memory, nor that every financial calculation is a matrix multiplication.
 
+### Regional DST power interval import (D564)
+
+Implemented on local branch `fx-phase4-worker-regional-hedges` (pending review,
+merge and deployment; migration
+[0530_regional_exchange_intake_multipliers.sql](../db/migrations/0530_regional_exchange_intake_multipliers.sql)).
+`POST /api/interval-series/import/regional-power` (`ImportObservations`, capped
+at 4 MiB in Kestrel and `deploy/nginx.conf.template`) imports operator-retained
+EPEX SPOT 60-minute and 15-minute CSV/JSON power interval payloads into
+`market_data.interval_series`:
+
+- Every operating day is validated against the series' captured IANA DST market
+  clock (23-hour spring-forward, 24-hour standard and 25-hour fall-back days;
+  92, 96 and 100 intervals at 15-minute cadence), requiring explicit `A`/`B` or
+  offset disambiguation for repeated fall-back hours and rejecting missing,
+  duplicate or nonexistent local hours.
+- Writes are D238-idempotent revisions preserving exact decimals and currency/unit
+  provenance, and the response returns exact backend Baseload and Peakload
+  summaries alongside the retained revision receipt. See
+  [exchange connectors](exchange-connectors.md).
+
 ## User interface
 
 Interval data is the reusable input table. Hourly/sub-hourly pricing is a view

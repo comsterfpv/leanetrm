@@ -16,7 +16,7 @@ from fake_model_provider import USAGE, event, recording, status, stream
 from preview_client import PreviewClient, initial_frame
 
 ASK, STOP, GRANTS = 'assistant/turns/ask', 'assistant/turns/stop', 'assistant/grants'
-REPORT = {'page': 'curves', 'selection': {'view': 'curve', 'curve': 'future'}}
+REPORT = {"panels": [{"panelId": "main", "kind": "curves", "selection": {"view": "curve", "curve": "future"}}], "focusedPanelId": "main"}
 QUESTION = 'What does this page show?'
 INSTRUCTIONS = 'Synthetic agent instructions.'
 ENDED = ('completed', 'failed', 'cancelled', 'interrupted')

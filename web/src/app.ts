@@ -8,6 +8,7 @@ import {setupSettlementDocuments} from './settlement-documents.js';
 import {setupExchangeIntake} from './exchange-intake.js';
 import {setupIsoAuctions,setupIsoMarkets} from './iso-markets-view.js';
 import {setupFxWorkspace} from './fx-workspace.js';
+import {setupFxTradeTicket} from './fx-trade-view.js';
 import {setupMarginWorkbench} from './margin-workbench.js';
 import {recContext} from './rec-inventory-model.js';
 import {setupStructuredPower} from './structured-power-view.js';
@@ -46,6 +47,7 @@ import {setupTransportTicket} from './transport-trade-view.js';
 import {optionConvention,setupOptionTicket} from './futures-option-view.js';
 import {setupHeatRateCallTicket} from './heat-rate-call-ticket.js';
 import {setupGasStorageTicket} from './gas-storage-ticket.js';
+import {setupFtrObligationTicket} from './ftr-obligation-view.js';
 import {setupVolSurfaces} from './vol-surface-view.js';
 import {setupOptions} from './options-view.js';
 import {refreshContextPanels} from './context-view.js';
@@ -64,6 +66,7 @@ import {setupIntervalCurves} from './interval-curves-view.js';
 import {setupRiskWorkspace} from './risk-workspace.js';
 import {AsyncReadError,asyncReadRequest,createAsyncReadClient} from './async-read-client.js';
 import {workspaceReadyMarker} from './workspace-ready.js';
+import {setupStartupScreen,startupPageName,type StartupScreenController} from './startup-screen.js';
 import {riskAddress,riskReportAddress} from './risk-results.js';
 import {setupJobs} from './jobs-view.js';
 import {setupEndOfDay} from './end-of-day.js';
@@ -113,7 +116,7 @@ import {setupSchedulingRoadmap} from './scheduling-roadmap.js';
 import {setupPerspectives} from './perspectives-view.js';
 import {pagePresentationTarget} from './assistant-walkthroughs.js';
 import {setupAssistant} from './assistant-panel.js';
-import {pageReport,webPage,facilityReportSection,type TradeShown,type PageState,type PageContext,type Place,type PhysicalDesk} from './assistant-pages.js';
+import {pageReport,focusedPanel,webPage,facilityReportSection,type TradeShown,type PageState,type PageContext,type Place,type PhysicalDesk} from './assistant-pages.js';
 import {readPages,type Target,type TargetContext} from './assistant-events.js';
 import {readCurveShapes,curvesPerRead} from './curve-shapes.js';
 import {batchReads} from './batch-reads.js';
@@ -168,12 +171,12 @@ let referenceTable='';
 let shownReference='',referenceReturn:{table:string;search:string;offset:number}|undefined;
 const canAdvanceReference=()=>!!referencePage&&referencePage.hasMore&&referencePage.offset+referencePage.pageSize<=referencePage.maximumOffset;
 let hostedPilot=false;
-// Whether this installation has an issue tracker connection; without one, Report an issue is not offered.
-let issueTrackerConnected=false;
 const deadlines=requestDeadlines();
+const startupScreen=setupStartupScreen();
 type ProfileChoices={requestDeadlines:unknown;asyncReadProtocol?:string;issueTracker?:boolean;mode:string;profiles:{id:string;name:string}[];customProfiles:{id:string;name:string}[]};
 let asyncReadsEnabled=false,asyncIdentityLost=false,curveRead:AbortController|undefined;
 let pageRead:{page:string;controller:AbortController;pending:boolean}|undefined;
+const hasPendingPageRead=()=>!!pageRead?.pending;
 const readClient=createAsyncReadClient({root:apiRoot,getIdentity:()=>({profile:currentProfile,context:navigation?.context??null}),
  post:(path,body,signal)=>transport(path.slice(apiRoot.length),body,apiRoot,signal),createEventSource:viewEvents});
 function cancelCurveRead(){curveRead?.abort();curveRead=undefined;$('market-page').dataset.readState='idle';}
@@ -188,7 +191,9 @@ function readPage(name:string,work:(signal:AbortSignal)=>Promise<void>){
  $(name+'-page').dataset.readState='pending';syncControls();
  void work(reading.controller.signal).catch(error=>{
   if(pageRead!==reading||reading.controller.signal.aborted||page!==name)return;
-  text('error',errorMessage(error));$('error').hidden=false;$(name+'-page').dataset.readState='failed';
+  const message=errorMessage(error);
+  text('error',message);$('error').hidden=false;$(name+'-page').dataset.readState='failed';
+  if(startupScreen.active()&&!sessionEnded)startupScreen.fail(message);
  }).finally(()=>{if(pageRead===reading){reading.pending=false;if($(name+'-page').dataset.readState==='pending')$(name+'-page').dataset.readState='ready';syncControls();}});
 }
 type StartupAccess={profile:string;permissions:string[]};
@@ -236,7 +241,7 @@ function syncControls(){
   for(const id of ['source-contract','pricing-contract'])select(id).disabled=busy||showAllContracts||!result?.points.length;
   for(const id of ['source-all','pricing-all'])$<HTMLButtonElement>(id).disabled=busy||!result||!result.points.length||(result.points.length<2&&!showAllContracts);
   $('reference-previous').toggleAttribute('disabled',busy||!referencePage||referencePage.offset===0);$('reference-next').toggleAttribute('disabled',busy||!canAdvanceReference());
-  recInventory.sync();settlementStatements.sync();settlementDocuments.sync();exchangeIntake.sync();marginWorkbench.sync();structuredPower.sync();deliverySetup.sync();referenceConsole.sync();riskViewsNav.sync();lifecycle.sync();physicalOperations.sync();pointTraderMark.sync();curveMarks.sync();curveWorkspace.sync();facilities.sync();facilityViewsNav.sync();syncFacilitiesTitle();desks.sync();syncScheduling();perspectives.sync();futures.sync();futures.follow();administration.sync();accessPolicy.sync();assistantPolicy.sync();issueReportPolicy.sync();issueReports.sync();riskJobs.sync();parties.sync();agentGrants.sync();jobs.sync();endOfDay.sync();dashboard.sync();aiSettings.sync();referenceEditor.sync();dateEditor.sync();priceSetup.sync();volSurfaceDefinitions.sync();deliveryPrices.sync();intervalSeries.sync();intervalCurves.sync();ppa.sync();gas.sync();crude.sync();gasSetup.sync();crudeSetup.sync();marketCalendar.sync();renderCloseBadge();if(initialWorkspaceReady)customCurves.sync();assistant.sync();contractPanel.sync(busy);contractPanel.place();customCurves.place();refreshContextPanels();document.body.setAttribute('aria-busy',String(busy||!!curveRead||!!pageRead?.pending));markWorkspaceReady();
+  recInventory.sync();settlementStatements.sync();settlementDocuments.sync();exchangeIntake.sync();marginWorkbench.sync();structuredPower.sync();deliverySetup.sync();referenceConsole.sync();riskViewsNav.sync();lifecycle.sync();physicalOperations.sync();pointTraderMark.sync();curveMarks.sync();curveWorkspace.sync();facilities.sync();facilityViewsNav.sync();syncFacilitiesTitle();desks.sync();syncScheduling();perspectives.sync();futures.sync();futures.follow();administration.sync();accessPolicy.sync();assistantPolicy.sync();issueReportPolicy.sync();issueReports.sync();riskJobs.sync();parties.sync();agentGrants.sync();jobs.sync();endOfDay.sync();dashboard.sync();aiSettings.sync();referenceEditor.sync();dateEditor.sync();priceSetup.sync();volSurfaceDefinitions.sync();deliveryPrices.sync();intervalSeries.sync();intervalCurves.sync();ppa.sync();gas.sync();crude.sync();gasSetup.sync();crudeSetup.sync();marketCalendar.sync();renderCloseBadge();if(initialWorkspaceReady)customCurves.sync();assistant.sync();contractPanel.sync(busy);contractPanel.place();customCurves.place();refreshContextPanels();document.body.setAttribute('aria-busy',String(busy||!!curveRead||!!pageRead?.pending));if(startupScreen.active()&&initialWorkspaceReady&&!busy&&!curveRead&&!pageRead?.pending&&Boolean($('error').hidden))startupScreen.complete();markWorkspaceReady();
 
 }
 function renderWorkspaceMode(){
@@ -275,7 +280,7 @@ async function responseFor(path:string,body?:unknown,root=apiRoot,signal?:AbortS
   try{response=await fetch(root+path,{method:body===undefined?'GET':'POST',credentials:'same-origin',headers:{...readReferenceHeaders(body),'X-OpenETRM-View':workspaceView(),'X-OpenETRM-Document':workspaceDocument,...(path.startsWith('bootstrap?')?reattachHeaders():{}),...(body===undefined?{}:{'Content-Type':'application/json','X-Preview-CSRF':csrf})},body:body===undefined?undefined:JSON.stringify(body),signal:signal?AbortSignal.any([signal,AbortSignal.timeout(deadlines.milliseconds(path))]):AbortSignal.timeout(deadlines.milliseconds(path))});}
   catch{throw Object.assign(Error(body!==undefined?'We could not confirm the result. Refresh and check the saved changes before saving again.':'The app could not connect. Please refresh the page.'),{code:'response_unknown'});}
   signal?.throwIfAborted();
-  if(response.status===401){sessionEnded=true;futures.ended('signed_out');workspace=undefined;result=undefined;historyData=undefined;curve='';document.body.hidden=true;location.replace('/auth');throw Object.assign(Error('Sign in to continue.'),{code:'sign_in_required'});}
+  if(response.status===401){sessionEnded=true;startupScreen.stop();futures.ended('signed_out');workspace=undefined;result=undefined;historyData=undefined;curve='';document.body.hidden=true;location.replace('/auth');throw Object.assign(Error('Sign in to continue.'),{code:'sign_in_required'});}
   if(!response.ok){const error=await apiRefusal(path,response,hostedPilot);signal?.throwIfAborted();throw Object.assign(error,{status:response.status});}
   return response;
 }
@@ -323,16 +328,16 @@ async function api<T>(path:string,body?:unknown,signal?:AbortSignal):Promise<T>{
 }
 function pageStatus(){return page==='rec-inventory'?'REC inventory · exact certificate serials and supplied evidence.':page==='settlement-statements'?'Settlement statements · issued gas trade bills by agreement and delivery month.':page==='settlement-documents'?'Counterparty documents · issued invoices, credit notes and net statements.':page==='exchange-intake'?'Exchange intake · persisted exchange settlements, mappings and clearing statements.':page==='iso-markets'?'ISO markets & nodes · sealed market contracts, versioned network models and pricing nodes.':page==='iso-auctions'?'ISO LMPs & auctions · multi-component interval prices, spreads and clearing marks.':page==='margin'?'Margin · futures initial margin analytics across booked positions.':page==='physical-power'?'Operating facilities · exact saved parameters and supplied-plan pricing.':page==='lifecycle'?'Lifecycle actions and policies at the selected close.':page==='end-of-day'?'End of day · current operational status by close session.':page==='physical-operations'?'Delivery work for the instrument you choose.':page==='facilities'?'Facilities · physical operations, allocations, Transport capacity and route plans.':page==='dashboard'?'Dashboard · widgets read at the selected market date and context.':page==='crude-setup'?'Crude delivery setup · exact delivery and pricing bindings.':page==='gas-setup'?'Gas delivery setup · immutable drafts and explicit publication.':page==='crude'?'Physical crude · fixed contractual standard volume.':page==='gas'?'Physical gas · reference-backed delivery points and independent delivery dates.':page==='delivery'?'Delivery prices · selected delivery dates and knowledge cutoff.':page==='ppa'?'PPA bookings · exact selected inputs and certified knowledge.':page==='interval-series'?'Interval data · working data, known at the chosen time.':page==='interval-curves'?'Hourly / sub-hourly prices · marks from the selected market date; shapes and actuals known at the chosen time.':page==='custom-curves'?'Curve builder · selected market context.':page==='vol-surface-definitions'?'Surface definitions · versioned volatility models, solver policies and dated default shocks.':page==='vol-surfaces'?'Vol surfaces · stored fits at the selected market date and knowledge cutoff.':page==='curve-marks'?'Volatility and correlation · exact monthly curve marks.':page==='options'?'Options · chains from the surface calibrated at the selected close.':page==='risk'?'Risk jobs and retained reports · current authority.':page==='jobs'?'Jobs and infrastructure · current authority.':page==='futures'?'Trading blotter · saved market inputs.':page==='admin'?'Workspace identity and access administration.':page==='ai'?'Page-assistant settings · current authority.':page==='schedules'?'Schedules and symbolic date mappings.':page==='configuration'?'Configure contract pricing and exact publication sources.':result?`Prices for ${instant(result.at)}`:select('snapshot').value?'Choose a curve to get started.':'Choose a curve and a market date to get started.';}
 const errorMessage=(error:unknown)=>error instanceof Error?error.message:'Something went wrong. Please refresh the page.';
-function showFailure(error:unknown){text('error',errorMessage(error));$('error').hidden=false;text('status','Please check the message above.');}
+function showFailure(error:unknown){const message=errorMessage(error);text('error',message);$('error').hidden=false;text('status','Please check the message above.');if(startupScreen.active()&&!sessionEnded)startupScreen.fail(message);}
 function clearFailure(){$('error').hidden=true;if(!busy)text('status',pageStatus());}
 // `keepNotice` is for work that completes a change the person has already made, as reading a changed effective date's end-of-day
 // knowledge does: what that change said, such as that it cleared a risk run, stays on screen.
 async function act(work:()=>Promise<void>,{keepNotice=false}={}){
   // Context changes, writes and reads are serialized. Never retry a mutation.
   // Errors and notices describe the previous action; the next one starts clean.
-  if(busy)return;cancelCurveRead();busy=true;
+  if(busy)return;if(!startupScreen.active()&&startupScreen.state()==='failed')startupScreen.dismiss();cancelCurveRead();busy=true;
   try{syncControls();$('error').hidden=true;if(!keepNotice)$('notice').hidden=true;text('status','Loading…');await work();text('status',pageStatus());}
-  catch(error){text('error',errorMessage(error));$('error').hidden=false;text('status','Please check the message above.');if(page==='custom-curves')await customCurves.recover().catch(()=>undefined);}
+  catch(error){const message=errorMessage(error);text('error',message);$('error').hidden=false;text('status','Please check the message above.');if(startupScreen.active()&&!sessionEnded)startupScreen.fail(message);if(page==='custom-curves')await customCurves.recover().catch(()=>undefined);}
   finally{busy=false;syncControls();syncUnloadQuestion();if(closeCheckDue){closeCheckDue=false;void recheckNewestClose();}}
 }
 // A move of the person's that would give up the amendment the Blotter's panel holds, or the edits of a custom curve, as another page, another
@@ -1349,11 +1354,11 @@ function setHostMode(mode:string){
 const bootstrapPath='bootstrap?includeFrames=false';
 const startupBootstrapPath=bootstrapPath+'&includeAccess=true';
 function renderProfileIdentity(){const name=[...select('profile').options].find(option=>option.value===currentProfile)?.textContent??'Current user';text('profile-label',name);text('profile-avatar',name.slice(0,1));text('profile-title',name);text('profile-access','Current permissions: '+(permissions.length?permissions.map(p=>friendly(p.replace(/([a-z])([A-Z])/g,'$1 $2'))).join(', '):'No workspace access'));$('profile-open').setAttribute('aria-label','Profile · '+name);}
-async function profileChoices(initial?:ProfileChoices){const boot=initial??await api<ProfileChoices>(bootstrapPath);deadlines.read(boot.requestDeadlines);setHostMode(boot.mode);issueTrackerConnected=boot.issueTracker===true;$('preview-access').hidden=hostedPilot;$('sign-out').hidden=!hostedPilot;choose('profile',[...boot.profiles,...boot.customProfiles.filter(p=>!boot.profiles.some(base=>base.id===p.id))].map(p=>({value:p.id,name:p.name})),currentProfile);renderProfileIdentity();}
+async function profileChoices(initial?:ProfileChoices){const boot=initial??await api<ProfileChoices>(bootstrapPath);deadlines.read(boot.requestDeadlines);setHostMode(boot.mode);$('preview-access').hidden=hostedPilot;$('sign-out').hidden=!hostedPilot;choose('profile',[...boot.profiles,...boot.customProfiles.filter(p=>!boot.profiles.some(base=>base.id===p.id))].map(p=>({value:p.id,name:p.name})),currentProfile);renderProfileIdentity();}
 $('sign-out').onclick=()=>void (async()=>{if(!await mayLeaveForDialog('You were not signed out'))return;await act(async()=>{futures.ended('signed_out');try{await api('logout',{});}catch(error){await blotterBack();throw error;}location.assign('/auth');});})();
 // A sign-out or account change that failed after it ended the popped-out Blotter shows the Blotter here again, read afresh, rather than an empty page.
 async function blotterBack(){if(page==='futures'&&select('snapshot').value){futures.reset('read');await futures.load();}}
-async function loadIdentity(initialAccess?:unknown){
+async function loadIdentity(initialAccess?:unknown,startup?:StartupScreenController){
   viewHistory.length=0;inspectedContexts.clear();
   schedulingRoadmap.show(null);perspectives.reset();lastListedBlotterViews='';
   cancelCurveRead();pageRead?.controller.abort();pageRead=undefined;readClient.reset();
@@ -1372,6 +1377,13 @@ async function loadIdentity(initialAccess?:unknown){
     if(!access||access.profile!==currentProfile||!Array.isArray(access.permissions)||!access.permissions.every(p=>typeof p==='string'))throw Error('The workspace access metadata is missing or inconsistent. Refresh and try again.');
     permissions=[...access.permissions];
   }
+  if(startup?.active()){
+    const modeLabel=hostedPilot?'Private pilot':'Synthetic preview';
+    const permLabel=permissions.length===0?'No workspace permissions':`${permissions.length} ${permissions.length===1?'permission':'permissions'}`;
+    startup.finishStep('session',`${modeLabel} · ${permLabel}`);
+    startup.configureMarket(can('ReadMarketData'));
+    startup.startStep('preferences','Loading display preferences and perspectives…');
+  }
   await loadProfile();renderTimeZones();assistant.reset();
   // Navigation follows current permissions; the backend still authorizes every operation.
   const read=can('ReadMarketData'),author=read&&(can('WriteMarketDefinitions')||can('SealMarketDefinitions'));
@@ -1382,6 +1394,7 @@ async function loadIdentity(initialAccess?:unknown){
   // Scheduling then lists the entries of one desk.
   desks.start();
   if(permissions.length>0)await perspectives.load();
+  if(startup?.active())startup.finishStep('preferences',prefs.timeZone);
   $('schedule-inspector').hidden=true;
   const remembered=restoredPage(()=>sessionStorage,administrationScope+':'+exampleId+':'+currentProfile,permissions);
   const perspectiveLanding=!openedLink&&!remembered?perspectives.landing():null;
@@ -1390,10 +1403,28 @@ async function loadIdentity(initialAccess?:unknown){
   // The newest close is chosen between the directory and the first page, which then reads it. A historical view the session
   // kept is not working data, so it chooses nothing.
   let opening:CloseChoice={kind:'none'};
-  if(read){await loadNavigation();await loadCloseSessions();curveCloses=undefined;renderFrames('');renderContext();if(!historicalContext()){opening=openedLink?await selectLinkedClose(openedLink.close):await selectNewestClose();await initializeContext();}else if(openedLink){$('close-window-note').hidden=false;text('close-window-note','This window’s close was not opened: this session is in a historical view. Return to working data, then choose it in As of.');}}else renderLayout();
+  if(read){
+    if(startup?.active())startup.startStep('market','Loading market directory and close conventions…');
+    await loadNavigation();await loadCloseSessions();curveCloses=undefined;renderFrames('');renderContext();
+    if(startup?.active()){
+      const currentNav=directory();
+      const curveCount=currentNav.curves.length,convCount=closeSessionNames.size;
+      const marketDetail=`${curveCount} ${curveCount===1?'curve':'curves'}`+(convCount>0?` · ${convCount} ${convCount===1?'close convention':'close conventions'}`:'');
+      startup.finishStep('market',marketDetail);
+      startup.startStep('context',historicalContext()?'Restoring historical view context…':'Selecting latest market close and knowledge cutoff…');
+    }
+    if(!historicalContext()){opening=openedLink?await selectLinkedClose(openedLink.close):await selectNewestClose();await initializeContext();}else if(openedLink){$('close-window-note').hidden=false;text('close-window-note','This window’s close was not opened: this session is in a historical view. Return to working data, then choose it in As of.');}
+    if(startup?.active()){
+      const retained=historicalContext(),shown=directory().frames.find(f=>f.id===select('snapshot').value);
+      const contextDetail=retained?`Historical view · ${displayDate(retained.effectiveOn)}`:shown?[shown.businessDate?displayDate(shown.businessDate):'',shown.name?displayName(shown.name):''].filter(Boolean).join(' · ')||'Selected market close':opening.kind==='choose'?'Multiple closes available':'Current working context';
+      startup.finishStep('context',contextDetail);
+    }
+  }else renderLayout();
   // A reference address in the location opens that page in place of the first; failing to open it keeps the rest of the opening.
   const address=location.hash.startsWith('#reference')&&pageAvailable('reference',permissions)?location.hash:undefined;
   const riskLink=riskAddress(location.hash)&&pageAvailable('risk',permissions);
+  const landingLabel=riskLink?'Risk':address!==undefined?'Reference data':first!==null?startupPageName(first):'Workspace access';
+  if(startup?.active())startup.startStep('workspace',`Opening ${landingLabel}…`,{detail:landingLabel});
   let unopened:unknown;
   if(first!==null){
     if(riskLink){await showPage('risk').catch(error=>{unopened=error;});}
@@ -1417,6 +1448,7 @@ async function loadIdentity(initialAccess?:unknown){
       }
       if(openedLink?.page==='market'&&first==='market')await selectCurve(openedLink.curve).catch(error=>{unopened=error;});else if(openedLink?.page==='vol-surfaces'&&first==='vol-surfaces')await volSurfaces.open(openedLink.product,openedLink.definitionRevisionId).catch(error=>{unopened=error;});
     }else await openReferenceAddress(address).catch(error=>{unopened=error;});
+    if(startup?.active()&&(!$('nav-futures').hidden||pageAvailable('futures',permissions)))startup.updateStatus(`Loading ${landingLabel} and saved views…`,{subProgress:0.65});
     if(!$('nav-futures').hidden||pageAvailable('futures',permissions))await futures.views();
     if(!riskLink&&address===undefined&&perspectiveLanding?.kind==='blotter_view'&&first==='futures'){
       if(futures.poppedOut())futures.front();
@@ -1425,6 +1457,7 @@ async function loadIdentity(initialAccess?:unknown){
         if(select('snapshot').value)await futures.open();
       }
     }
+    if(startup?.active()&&hasPendingPageRead())startup.updateStatus(`Loading ${landingLabel} data…`,{subProgress:0.8});
     closeCheckDue=false; // the read that chose the close is this page's check for a newer one
     if(opening.kind==='choose')askNewestClose(opening.date);
     openedLink=null;
@@ -1558,8 +1591,9 @@ const accessPolicy=setupOperatingPolicy($('access-policy-page'),'access',{api,ac
 const assistantPolicy=setupOperatingPolicy($('assistant-policy-page'),'assistant',{api,act,zone:()=>prefs.timeZone,identity:()=>administrationScope+':'+currentProfile,can:()=>can('ManageAgents'),busy:()=>busy});
 const issueReportPolicy=setupIssueReportPolicy($('issue-report-policy-page'),{api,act,zone:()=>prefs.timeZone,identity:()=>administrationScope+':'+currentProfile,can:()=>can('ManageIssueReporting'),busy:()=>busy});
 // Report an issue is reachable from every page, so it is a dialog and not a page of its own.
-const issueReports=setupIssueReports($('issue-report-dialog') as HTMLDialogElement,$('issue-report-open') as HTMLButtonElement,{api,identity:()=>administrationScope+':'+currentProfile,can:()=>issueTrackerConnected&&can('SubmitIssueReports')});
-const aiSettings=setupAiSettings({api,act,busy:()=>busy,zone:()=>prefs.timeZone,identity:()=>administrationScope+':'+currentProfile,tabs:()=>aiTabs(permissions)});
+// Local database reporting works without an installation tracker connection.
+const issueReports=setupIssueReports($('issue-report-dialog') as HTMLDialogElement,$('issue-report-open') as HTMLButtonElement,{api,zone:()=>prefs.timeZone,identity:()=>administrationScope+':'+currentProfile,can:()=>can('SubmitIssueReports')});
+const aiSettings=setupAiSettings({api,act,busy:()=>busy,zone:()=>prefs.timeZone,identity:()=>administrationScope+':'+currentProfile,tabs:()=>aiTabs(permissions),onAgentsChanged:()=>assistant.refreshAgents()});
 // Curve definitions preview at the header's selected close.
 const curveDefinitions=setupCurveDefinitionEditor(api,act,()=>{if(contextDirty)throw Error('Apply the changed market context first.');return select('snapshot').value;},
   ()=>prefs.timeZone,()=>busy,()=>contextDirty?'Apply the changed market context first.':historicalContext()?'Historical view is read-only. Return to current knowledge to edit.':null);
@@ -1721,6 +1755,7 @@ const facilityActivity={
  },'page'),
 };
 const storageTicket=setupGasStorageTicket({api,facilityActivity,source:()=>({snapshotId:frame().id}),historical:()=>contextDirty||!!historicalContext(),actor:()=>administrationScope+':'+currentProfile,onBooked:ticketBooked});
+const ftrTicket=setupFtrObligationTicket({api,source:()=>({snapshotId:frame().id}),historical:()=>contextDirty||!!historicalContext(),actor:()=>administrationScope+':'+currentProfile,zone:()=>prefs.timeZone,onBooked:ticketBooked});
 const tollTicket=setupHeatRateCallTicket({api,facilityActivity,source:()=>({snapshotId:frame().id}),historical:()=>contextDirty||!!historicalContext(),actor:()=>administrationScope+':'+currentProfile,onBooked:ticketBooked});
 const optionTicket=setupOptionTicket({api,source:()=>({snapshotId:frame().id}),historical:()=>contextDirty||!!historicalContext(),actor:()=>administrationScope+':'+currentProfile,instant,zone:()=>prefs.timeZone,onBooked:ticketBooked,surface:openVolSurface,unsavedChanged:()=>syncUnloadQuestion()});
 const ppa=setupPpa({api,act,busy:()=>busy,zone:()=>prefs.timeZone,actor:()=>administrationScope+':'+currentProfile,can,historical:()=>contextDirty||!!historicalContext(),onBooked:ppaBooked});
@@ -1732,7 +1767,8 @@ function dashboardMarket():DashboardMarket{
  const close=frame();
  return {navigation:directory(),snapshotId:close.id,zone:prefs.timeZone,historical:!!historicalContext(),close:{at:close.at,label:close.name||null,badge:currentCloseBadge()}};
 }
-const dashboard=setupDashboard({api,act,busy:()=>busy,historical:()=>contextDirty||!!historicalContext(),market:dashboardMarket});
+const dashboard=setupDashboard({api,act,busy:()=>busy,historical:()=>contextDirty||!!historicalContext(),market:dashboardMarket,
+ available:target=>pageAvailable(target,permissions),open:target=>navigate(target)(),curve:(code,contract)=>void act(()=>openCurve(code,contract))});
 const riskJobs=setupRiskWorkspace({api,act,instant,failed:showFailure,failureCleared:clearFailure,busy:()=>busy,zone:()=>prefs.timeZone,identity:()=>exampleId+':'+administrationScope+':'+currentProfile,canRun:()=>can('RunScenario'),canRecordShockDefaults:()=>can('WriteMarketDefinitions')&&!historicalContext(),
   // What P&L explain compares: the header's close convention, named once, and its dates. They are read with the header, not with
   // the market catalog, which Risk does not load.
@@ -1780,9 +1816,14 @@ $('physical-power-page').addEventListener('input',()=>syncUnloadQuestion());$('p
 const unitConverter=setupUnitConverter({api,act,busy:()=>busy});
 // The knowledge the Blotter is read at: working data at current knowledge, the selected historical view, or live corrections.
 const knowledgeView=()=>navigation?.live?'live' as const:historicalContext()?'historical' as const:'working' as const;
+const fxHost=document.createElement('div');fxHost.id='fx-trade-ticket';fxHost.hidden=true;document.body.append(fxHost);
+const fxTradeTicket=setupFxTradeTicket(fxHost,{api,act,busy:()=>busy,identity:()=>administrationScope+':'+exampleId+':'+currentProfile,zone:()=>prefs.timeZone,changed:()=>syncUnloadQuestion(),booked:ticketBooked,
+ context:()=>{if(contextDirty)throw Error('Apply the changed header context before reading FX trade choices.');const retained=historicalContext();return {snapshotId:frame().id,convention:'fx_trade_v1',knowledgeMode:retained?'retained':'current',...(retained?retainedKnowledge(retained):{})};}});
 const recForward=recInventory.forward!;
 const tickets=productTickets({
+ fx:fxTradeTicket,
  rec:{root:recForward.root,begin:()=>recForward.begin(frame().id),inspect:async(id,selection)=>{if(!selection)throw Error('Select the exact REC trade revision.');await recForward.inspect(frame().id,id,selection.revision);},reset:recForward.reset,unsaved:recForward.unsaved,pending:recForward.unconfirmed,sync:recForward.sync},
+ ftr:ftrTicket,
  lng:{root:$('lng-page'),begin:lng.load,inspect:lng.inspect,reset:lng.reset,unsaved:lng.unsaved,pending:lng.pending,sync:lng.sync},
  crude:{root:$('crude-page'),begin:crude.load,inspect:crude.inspect,reset:crude.reset,unsaved:crude.unsaved,pending:crude.pending,sync:crude.sync},
  ppa:{root:$('ppa-page'),begin:()=>ppa.begin(frame().at),inspect:id=>ppa.inspect(frame().at,id),reset:ppa.reset,unsaved:ppa.unsaved,pending:ppa.pending,sync:ppa.sync},
@@ -2223,9 +2264,10 @@ async function selectRetained(contextId:string,sourceTurnId?:string){
 }
 // Back restores the place a move left: its knowledge and frame, then its page and what that showed.
 async function restorePlace(origin:Place){
+  const originPanel=focusedPanel(origin.report);
   let desk:PhysicalDesk|undefined;
-  if(origin.report.page==='physical_operations'&&origin.report.selection.desk!==undefined){
-    const selected=origin.report.selection.desk;
+  if(originPanel.kind==='physical_operations'&&originPanel.selection.desk!==undefined){
+    const selected=originPanel.selection.desk;
     if(selected!=='gas'&&selected!=='crude'&&selected!=='lng')throw Error('The original scheduling desk is not supported.');
     if(deliveriesHeld(selected))throw Error('Check or retry the retained physical request before opening another desk’s deliveries.');
     desk=selected;
@@ -2235,15 +2277,15 @@ async function restorePlace(origin:Place){
   if(desk!==undefined)desks.want(desk);
   if(origin.page==='facilities'){
     await setPage('facilities');
-    if(origin.report.page==='facility_quantities')await facilities.load(origin.report.selection.ledgerId as string|null??'',false);
+    if(originPanel.kind==='facility_quantities')await facilities.load(originPanel.selection.ledgerId as string|null??'',false);
     else{
-      const section=facilityReportSection(origin.report.page);
+      const section=facilityReportSection(originPanel.kind);
       if(!section)throw Error('The original operations workspace is not supported.');
       await facilities.open(section);
     }
     return;
   }
-  if(readPages.includes(origin.report.page))await showTarget(origin.report.page,origin.report.selection);else await showPage(origin.page);
+  if(readPages.includes(originPanel.kind))await showTarget(originPanel.kind,originPanel.selection);else await showPage(origin.page);
 }
 function tableName(code:string){
   const section=workspace?dataSections(Object.keys(workspace.references)).flatMap(g=>g.sections).find(s=>s.value===code):undefined;
@@ -2274,7 +2316,7 @@ const assistant=setupAssistant({launcherHidden:()=>prefs.assistantHidden,launche
       if(busy)throw Error('The page is busy.');
       await acting(act,async()=>{try{await showTarget(step.target.page,step.target.selection,step.target.kind,signal);if(step.target.page.startsWith('blotter')&&!entryReports.includes(step.target.page))await futures.valued();signal.throwIfAborted();}catch(error){if(!signal.aborted)throw error;}});signal.throwIfAborted();return step.target.page.startsWith('blotter')?futures.presentationTarget():pagePresentationTarget(main);
     }
-    const shown=pageReport(pageState()).page;
+    const shown=focusedPanel(pageReport(pageState())).kind;
     if((shown.startsWith('blotter')?'blotter':shown)!==(step.page.startsWith('blotter')?'blotter':step.page))throw Error('The page changed.');
     if(shown.startsWith('blotter'))return futures.present(step,signal);
     if(step.kind==='scroll_to'&&step.widget==='page'){const target=pagePresentationTarget(main);target.scrollIntoView({block:'nearest'});return target;}
@@ -2312,6 +2354,7 @@ let initialWorkspaceReady=false;
 const markWorkspaceReady=workspaceReadyMarker(()=>initialWorkspaceReady&&!busy&&!curveRead&&!pageRead?.pending&&Boolean($('error').hidden),
  callback=>requestAnimationFrame(callback),()=>performance.mark('leanetrm:workspace-ready'));
 void act(async()=>{
+startupScreen.begin('Verifying session and workspace permissions…');
 const [examples,boot]=await Promise.all([transport<{id:string;name:string;url:string}[]>('examples',undefined,'/api/'),api<ProfileChoices & {csrfToken:string;profile:string|null;runId:string;tenantId:string;workspaceId:string;access?:StartupAccess|null}>(startupBootstrapPath)]);
 deadlines.read(boot.requestDeadlines);
 const chooser=select('example-dataset');chooser.replaceChildren(...examples.map(e=>new Option(displayName(e.name),e.id)));chooser.value=exampleId;chooser.onchange=()=>void (async()=>{
@@ -2325,5 +2368,5 @@ workspaceRegistered();csrf=boot.csrfToken;asyncReadsEnabled=boot.asyncReadProtoc
   // Synthetic sign-in is an explicit loopback preview facility only.
   $('example').hidden=hostedPilot;if(hostedPilot&&!boot.profile)throw Error('The signed-in account could not be verified.');
   if(boot.profile===null?boot.access!==null:typeof boot.profile!=='string'||!boot.profile||boot.access===undefined||boot.access===null)throw Error('The workspace access metadata is missing or inconsistent. Refresh and try again.');
-  currentProfile=boot.profile??'viewer';if(boot.profile===null)await api('profile',{profile:currentProfile});await loadIdentity(boot.profile===null?undefined:boot.access);await profileChoices(boot);initialWorkspaceReady=true;
+  currentProfile=boot.profile??'viewer';if(boot.profile===null){if(startupScreen.active())startupScreen.updateStatus('Initializing preview session and permissions…',{subProgress:0.55});await api('profile',{profile:currentProfile});}await loadIdentity(boot.profile===null?undefined:boot.access,startupScreen);await profileChoices(boot);initialWorkspaceReady=true;
 });

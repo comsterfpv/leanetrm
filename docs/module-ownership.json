@@ -1,0 +1,2315 @@
+{
+  "schemaVersion": 1,
+  "auditDate": "2026-12-07",
+  "migrationCutoff": 534,
+  "sharedLayerDirectories": [
+    "src/OpenEtrm.Shared"
+  ],
+  "coreCommodityReferenceCodes": [
+    "crude",
+    "crude_oil",
+    "crude_placeholder_v1",
+    "electricity",
+    "gas",
+    "gas_placeholder_v1",
+    "lng",
+    "lng_placeholder_v1",
+    "natural_gas",
+    "power",
+    "power_placeholder_v1"
+  ],
+  "corePartialTypes": [
+    "CustomCurves",
+    "DeliveryWorkbenchStore",
+    "PricePublicationStore",
+    "RecipeEngine",
+    "RetainedScheduleStore",
+    "ScheduleMarketSources",
+    "SideValuationContext"
+  ],
+  "sqlSchemaMirrors": {
+    "trading_ledger": "trading"
+  },
+  "modules": {
+    "lng": {
+      "displayName": "LNG",
+      "productFamilies": [
+        "physical_lng"
+      ],
+      "productCodes": [
+        "blotter_new_lng",
+        "future_lng_cargo_v1",
+        "lng_actuals",
+        "lng_assignment",
+        "lng_assignment_code",
+        "lng_close_scope",
+        "lng_custody",
+        "lng_delivery_lifecycle",
+        "lng_market_context",
+        "lng_product",
+        "lng_product_code",
+        "lng_terminal",
+        "physical_lng"
+      ],
+      "routePrefixes": [
+        "lng/book",
+        "lng/cash/",
+        "trading/lng"
+      ],
+      "webDomMarkers": [
+        "#lng-book-directory",
+        "#lng-page",
+        "id=\"lng-page\""
+      ],
+      "backendDirectories": [
+        "src/OpenEtrm.MarketData/Lng"
+      ],
+      "backendFiles": [
+        "src/OpenEtrm.Api/LngBlotter.cs",
+        "src/OpenEtrm.Api/LngCargoCashStore.cs",
+        "src/OpenEtrm.Api/LngCashCommands.cs",
+        "src/OpenEtrm.Api/LngCertifiedBooking.cs",
+        "src/OpenEtrm.Api/LngPortfolio.cs",
+        "src/OpenEtrm.Api/LngPositions.cs",
+        "src/OpenEtrm.Api/PhysicalLngStore.cs",
+        "src/OpenEtrm.MarketData/Trading/LngScheduleContext.cs"
+      ],
+      "webDirectories": [],
+      "webFiles": [
+        "web/src/lng-cash-labels.ts",
+        "web/src/lng-cash-operations.ts",
+        "web/src/lng-cash-summary.ts",
+        "web/src/lng-selection.ts",
+        "web/src/lng-trade-view.ts",
+        "web/src/physical-lng-editor.ts",
+        "web/src/physical-lng-model.ts"
+      ],
+      "migrations": [
+        "0176_lng_cargo_references.sql",
+        "0177_lng_cargo_programs.sql",
+        "0178_lng_cargo_admission.sql",
+        "0179_lng_portfolio_scope.sql",
+        "0330_lng_calendar_payment_terms.sql",
+        "0433_lng_certified_cash_contract.sql",
+        "0434_lng_certificates_and_cash_facts.sql",
+        "0435_lng_certified_cash_admission.sql"
+      ],
+      "sqlObjectOverrides": {},
+      "checkScripts": [
+        "tools/check_lng_cargo_schema.py",
+        "tools/check_lng_cash_assistant.py",
+        "tools/check_lng_certified_cash.py",
+        "tools/check_lng_certified_upgrade.py",
+        "tools/check_lng_portfolio.py",
+        "tools/check_lng_retained.py",
+        "tools/check_lng_upgrade.py",
+        "tools/check_physical_lng_preview.py",
+        "tools/lng_fixture.py"
+      ],
+      "browserScenarios": [
+        "tests/browser/lng-certified-cash.mjs",
+        "tests/browser/physical-lng.mjs"
+      ],
+      "documents": [
+        "docs/lng-certified-cash.md",
+        "docs/physical-lng.md"
+      ]
+    },
+    "crude": {
+      "displayName": "Crude",
+      "productFamilies": [
+        "physical_crude"
+      ],
+      "productCodes": [
+        "blotter_new_crude",
+        "crude_assignment",
+        "crude_assignment_code",
+        "crude_close_scope",
+        "crude_delivery_lifecycle",
+        "crude_parcel_movement_v1",
+        "future_crude_delivery_v1",
+        "indexed_crude_purchase_v1",
+        "physical_crude"
+      ],
+      "routePrefixes": [
+        "crude-setup/",
+        "crude/book",
+        "crude/indexed/",
+        "crude/operations/",
+        "crude/parcels/",
+        "trading/crude"
+      ],
+      "webDomMarkers": [
+        "#crude-book-directory",
+        "#crude-operations",
+        "#crude-page",
+        "id=\"crude-page\"",
+        "id=\"crude-setup-page\""
+      ],
+      "backendDirectories": [
+        "src/OpenEtrm.MarketData/Crude"
+      ],
+      "backendFiles": [
+        "src/OpenEtrm.Api/CrudeAssessmentInputs.cs",
+        "src/OpenEtrm.Api/CrudeBlotter.cs",
+        "src/OpenEtrm.Api/CrudeDeliveryReferences.cs",
+        "src/OpenEtrm.Api/CrudeIndexedCashStore.cs",
+        "src/OpenEtrm.Api/CrudeIndexedCommands.cs",
+        "src/OpenEtrm.Api/CrudeLifecycleStore.cs",
+        "src/OpenEtrm.Api/CrudeParcelCommands.cs",
+        "src/OpenEtrm.Api/CrudeParcelCostSources.cs",
+        "src/OpenEtrm.Api/CrudeParcelCostStore.cs",
+        "src/OpenEtrm.Api/CrudeParcelStore.cs",
+        "src/OpenEtrm.Api/CrudePortfolio.cs",
+        "src/OpenEtrm.Api/CrudePositions.cs",
+        "src/OpenEtrm.Api/CrudeSetupEditor.cs",
+        "src/OpenEtrm.Api/PhysicalCrudeStore.cs",
+        "src/OpenEtrm.MarketData/Physical/CrudeOwnedReceiptDeliveryBehavior.cs",
+        "src/OpenEtrm.MarketData/Physical/CrudeParcelDeliveryBehavior.cs",
+        "src/OpenEtrm.MarketData/Physical/CrudeReceiptDeliveryBehavior.cs",
+        "src/OpenEtrm.MarketData/Trading/CrudeScheduleContext.cs"
+      ],
+      "webDirectories": [],
+      "webFiles": [
+        "web/src/crude-assessment-fields.ts",
+        "web/src/crude-indexed-operations.ts",
+        "web/src/crude-indexed-summary.ts",
+        "web/src/crude-operations-model.ts",
+        "web/src/crude-operations.ts",
+        "web/src/crude-parcels-model.ts",
+        "web/src/crude-parcels-view.ts",
+        "web/src/crude-parcels-visuals.ts",
+        "web/src/crude-selection.ts",
+        "web/src/crude-setup-editor.ts",
+        "web/src/crude-trade-view.ts",
+        "web/src/physical-crude-editor.ts",
+        "web/src/physical-crude-model.ts"
+      ],
+      "migrations": [
+        "0151_physical_crude_bookings.sql",
+        "0152_crude_retained_programs.sql",
+        "0153_crude_portfolio_scope.sql",
+        "0154_crude_receipt_cash.sql",
+        "0155_crude_cash_record_reversals.sql",
+        "0157_crude_inventory_sales.sql",
+        "0170_crude_delivery_setups.sql",
+        "0171_crude_setup_bookings.sql",
+        "0173_physical_crude_reference_resolution.sql",
+        "0324_crude_calendar_payment_terms.sql",
+        "0420_crude_assessment_sources.sql",
+        "0421_crude_assessment_booking.sql",
+        "0422_crude_assessment_risk.sql",
+        "0423_crude_indexed_cash.sql",
+        "0424_crude_indexed_cash_admission.sql",
+        "0431_crude_payment_allocations.sql",
+        "0485_crude_parcels_and_measurement.sql",
+        "0492_crude_parcel_cost_scopes.sql",
+        "0522_crude_parcel_cost_sources.sql",
+        "0532_crude_parcel_freight_corrections.sql"
+      ],
+      "sqlObjectOverrides": {},
+      "checkScripts": [
+        "tools/check_crude_inventory_sales.py",
+        "tools/check_crude_lifecycle.py",
+        "tools/check_crude_parcel_cost_upgrade.py",
+        "tools/check_crude_parcel_costs.py",
+        "tools/check_crude_parcels.py",
+        "tools/check_crude_portfolio.py",
+        "tools/check_crude_reversals.py",
+        "tools/check_crude_setup_editor.py",
+        "tools/check_indexed_crude.py",
+        "tools/check_indexed_crude_assistant.py",
+        "tools/check_indexed_crude_upgrade.py",
+        "tools/check_physical_crude_preview.py",
+        "tools/crude_fixture.py",
+        "tools/crude_formula_fixture.py",
+        "tools/crude_parcel_cost_budget_checks.py",
+        "tools/crude_parcel_cost_fixture.py",
+        "tools/crude_parcel_cost_freight_checks.py",
+        "tools/crude_parcel_cost_freight_live.py",
+        "tools/crude_parcel_cost_freight_upgrade.py",
+        "tools/crude_parcel_cost_history_checks.py",
+        "tools/crude_parcel_cost_source_admission_checks.py",
+        "tools/crude_parcel_cost_source_races.py",
+        "tools/crude_parcel_cost_source_regressions.py",
+        "tools/crude_parcel_cost_source_upgrade.py"
+      ],
+      "browserScenarios": [
+        "tests/browser/crude-inventory-sales.mjs",
+        "tests/browser/crude-parcel-cost-scope.mjs",
+        "tests/browser/crude-parcel-costs.mjs",
+        "tests/browser/crude-parcel-fulfillment.mjs",
+        "tests/browser/crude-parcels.mjs",
+        "tests/browser/crude-setup.mjs",
+        "tests/browser/indexed-crude.mjs",
+        "tests/browser/physical-crude.mjs"
+      ],
+      "documents": [
+        "docs/crude-delivery-setups.md",
+        "docs/crude-parcel-cost.md",
+        "docs/crude-parcel-plan.md",
+        "docs/crude-parcels-and-measurement.md",
+        "docs/indexed-crude-cash.md",
+        "docs/parcel-cargo-accounting.md",
+        "docs/physical-crude-operations.md",
+        "docs/physical-crude.md"
+      ]
+    },
+    "power": {
+      "displayName": "Power",
+      "productFamilies": [
+        "heat_rate_call",
+        "iso_markets",
+        "operating_right",
+        "ppa",
+        "rec_forward"
+      ],
+      "productCodes": [
+        "blotter_iso_ftr",
+        "blotter_new_ftr",
+        "blotter_new_heat_rate_call",
+        "blotter_new_operating_right",
+        "blotter_new_ppa",
+        "blotter_new_rec_forward",
+        "heat_rate_call",
+        "iso_arr",
+        "iso_ftr_obligation",
+        "iso_ftr_option",
+        "operating_right",
+        "ppa",
+        "rec_forward"
+      ],
+      "routePrefixes": [
+        "heat-rate-calls/",
+        "iso/",
+        "operating-facilities/",
+        "ppa/",
+        "rec/"
+      ],
+      "webDomMarkers": [
+        "#ppa-book-directory",
+        "#ppa-page",
+        "id=\"iso-markets-page\"",
+        "id=\"ppa-page\"",
+        "id=\"rec-inventory-page\""
+      ],
+      "backendDirectories": [
+        "src/OpenEtrm.MarketData/Iso",
+        "src/OpenEtrm.MarketData/Power/Structured"
+      ],
+      "backendFiles": [
+        "src/OpenEtrm.Api/CustomCurves.PowerIntervals.cs",
+        "src/OpenEtrm.Api/HeatRateCallBlotter.cs",
+        "src/OpenEtrm.Api/HeatRateCallPortfolio.cs",
+        "src/OpenEtrm.Api/HeatRateCallPositions.cs",
+        "src/OpenEtrm.Api/HeatRateCallStore.cs",
+        "src/OpenEtrm.Api/IsoFtrBlotter.cs",
+        "src/OpenEtrm.Api/IsoFtrContracts.cs",
+        "src/OpenEtrm.Api/IsoFtrPortfolio.cs",
+        "src/OpenEtrm.Api/IsoFtrPositions.cs",
+        "src/OpenEtrm.Api/IsoFtrRoutes.cs",
+        "src/OpenEtrm.Api/IsoFtrSlice3Blotter.cs",
+        "src/OpenEtrm.Api/IsoFtrSlice3Contracts.cs",
+        "src/OpenEtrm.Api/IsoFtrSlice3Portfolio.cs",
+        "src/OpenEtrm.Api/IsoFtrSlice3Positions.cs",
+        "src/OpenEtrm.Api/IsoFtrSlice3Routes.cs",
+        "src/OpenEtrm.Api/IsoFtrSlice3Store.cs",
+        "src/OpenEtrm.Api/IsoFtrStore.cs",
+        "src/OpenEtrm.Api/IsoIntakeParsers.cs",
+        "src/OpenEtrm.Api/IsoTopologyRoutes.cs",
+        "src/OpenEtrm.Api/IsoTopologyStore.cs",
+        "src/OpenEtrm.Api/OperatingBlotter.cs",
+        "src/OpenEtrm.Api/OperatingPortfolio.cs",
+        "src/OpenEtrm.Api/OperatingPositions.cs",
+        "src/OpenEtrm.Api/OperatingScheduleSource.cs",
+        "src/OpenEtrm.Api/OperatingSideProgramProof.cs",
+        "src/OpenEtrm.Api/OperatingSideReadProjection.cs",
+        "src/OpenEtrm.Api/PhysicalOperatingFacilityStore.cs",
+        "src/OpenEtrm.Api/PhysicalPowerRequests.cs",
+        "src/OpenEtrm.Api/PowerActualSettlement.cs",
+        "src/OpenEtrm.Api/PowerCollection.cs",
+        "src/OpenEtrm.Api/PowerDayCalendar.cs",
+        "src/OpenEtrm.Api/PowerHistory.cs",
+        "src/OpenEtrm.Api/PowerImportProtocol.cs",
+        "src/OpenEtrm.Api/PowerIntervalCurves.cs",
+        "src/OpenEtrm.Api/PowerLocationGraphs.cs",
+        "src/OpenEtrm.Api/PowerPreview.cs",
+        "src/OpenEtrm.Api/PowerPriceClient.cs",
+        "src/OpenEtrm.Api/PpaBlotter.cs",
+        "src/OpenEtrm.Api/PpaBlotterAdmission.cs",
+        "src/OpenEtrm.Api/PpaBreakEvenStore.cs",
+        "src/OpenEtrm.Api/PpaCompiler.cs",
+        "src/OpenEtrm.Api/PpaContractChange.cs",
+        "src/OpenEtrm.Api/PpaContracts.cs",
+        "src/OpenEtrm.Api/PpaFrameChoice.cs",
+        "src/OpenEtrm.Api/PpaPortfolio.cs",
+        "src/OpenEtrm.Api/PpaQuantitiesStore.cs",
+        "src/OpenEtrm.Api/PpaReads.cs",
+        "src/OpenEtrm.Api/PpaSchedulePivot.cs",
+        "src/OpenEtrm.Api/PpaScheduleSource.cs",
+        "src/OpenEtrm.Api/PpaStore.cs",
+        "src/OpenEtrm.Api/PpaUiCatalog.cs",
+        "src/OpenEtrm.Api/PricePublicationStore.Power.cs",
+        "src/OpenEtrm.Api/PricePublicationStore.PowerProducts.cs",
+        "src/OpenEtrm.Api/RecBlotter.cs",
+        "src/OpenEtrm.Api/RecForwardCatalog.cs",
+        "src/OpenEtrm.Api/RecForwardContracts.cs",
+        "src/OpenEtrm.Api/RecForwardStore.Reads.cs",
+        "src/OpenEtrm.Api/RecForwardStore.cs",
+        "src/OpenEtrm.Api/RecInventoryContracts.cs",
+        "src/OpenEtrm.Api/RecInventoryStore.cs",
+        "src/OpenEtrm.Api/RecPortfolio.cs",
+        "src/OpenEtrm.Api/RecPositions.cs",
+        "src/OpenEtrm.Api/RecScheduleSource.cs",
+        "src/OpenEtrm.Api/RetainedPpaPrograms.cs",
+        "src/OpenEtrm.Api/ScheduledPowerParameters.cs",
+        "src/OpenEtrm.Api/SettlementPreview.cs",
+        "src/OpenEtrm.Api/StructuredPowerBookingContracts.cs",
+        "src/OpenEtrm.Api/StructuredPowerBookingStore.cs",
+        "src/OpenEtrm.Api/StructuredPowerCalculation.cs",
+        "src/OpenEtrm.Api/StructuredPowerCatalog.cs",
+        "src/OpenEtrm.Api/StructuredPowerContracts.cs",
+        "src/OpenEtrm.Api/StructuredPowerHedgeReport.cs",
+        "src/OpenEtrm.Api/StructuredPowerPreview.cs",
+        "src/OpenEtrm.Api/StructuredPowerRightBasis.cs",
+        "src/OpenEtrm.Api/StructuredPowerTradeCatalog.cs",
+        "src/OpenEtrm.Api/StructuredPowerTradeRequests.cs",
+        "src/OpenEtrm.Api/StructuredPowerValuation.cs",
+        "src/OpenEtrm.Api/TouProductStore.cs",
+        "src/OpenEtrm.MarketData/CustomCurves/RecipePowerIntervals.cs",
+        "src/OpenEtrm.MarketData/Power/CapacityNormalization.cs",
+        "src/OpenEtrm.MarketData/Power/ContractFactors.cs",
+        "src/OpenEtrm.MarketData/Power/LocationValuation.cs",
+        "src/OpenEtrm.MarketData/Power/PowerIntervalQuantities.cs",
+        "src/OpenEtrm.MarketData/Power/PowerQuantitySchedule.cs",
+        "src/OpenEtrm.MarketData/Power/PowerSettlement.cs",
+        "src/OpenEtrm.MarketData/Power/PpaContractualChange.cs",
+        "src/OpenEtrm.MarketData/Power/PublishedTouBinding.cs",
+        "src/OpenEtrm.MarketData/Power/QuantitySeriesIndexes.cs",
+        "src/OpenEtrm.MarketData/Power/TimeOfUse.cs",
+        "src/OpenEtrm.MarketData/Publications/HourlyPowerPublication.cs",
+        "src/OpenEtrm.MarketData/Trading/PpaBreakEven.cs",
+        "src/OpenEtrm.MarketData/Trading/PpaGraphPrices.cs",
+        "src/OpenEtrm.MarketData/Trading/PpaGraphQuantities.cs",
+        "src/OpenEtrm.MarketData/Trading/PpaInstrument.cs",
+        "src/OpenEtrm.MarketData/Trading/PpaPricingProfile.cs",
+        "src/OpenEtrm.MarketData/Trading/PpaQuantityPreparation.cs",
+        "src/OpenEtrm.MarketData/Trading/PpaScheduleGraph.cs",
+        "src/OpenEtrm.MarketData/Trading/PpaSides.cs",
+        "src/OpenEtrm.MarketData/Trading/PpaTerms.cs",
+        "src/OpenEtrm.MarketData/Trading/RecForwardInstrument.cs",
+        "src/OpenEtrm.MarketData/Trading/RetainedOperatingInstrument.cs",
+        "src/OpenEtrm.MarketData/Trading/ScheduledPowerQuantityParameters.cs"
+      ],
+      "webDirectories": [],
+      "webFiles": [
+        "web/src/ftr-obligation-view.ts",
+        "web/src/heat-rate-call-ticket-model.ts",
+        "web/src/heat-rate-call-ticket.ts",
+        "web/src/heat-rate-call-view.ts",
+        "web/src/iso-ftr-ops-view.ts",
+        "web/src/iso-markets-model.ts",
+        "web/src/iso-markets-view.ts",
+        "web/src/operating-facility-insight.ts",
+        "web/src/operating-price-labels.ts",
+        "web/src/power-imports-view.ts",
+        "web/src/power-options.ts",
+        "web/src/power-publication-preview.ts",
+        "web/src/power-view.ts",
+        "web/src/ppa-cash-preview.ts",
+        "web/src/ppa-components.ts",
+        "web/src/ppa-contract.ts",
+        "web/src/ppa-editor.ts",
+        "web/src/ppa-pricing.ts",
+        "web/src/ppa-quantity-editor.ts",
+        "web/src/ppa-schedule-rows.ts",
+        "web/src/ppa-side-label.ts",
+        "web/src/ppa-trade-view.ts",
+        "web/src/ppa-view.ts",
+        "web/src/rec-forward-view.ts",
+        "web/src/rec-inventory-model.ts",
+        "web/src/rec-inventory-view.ts",
+        "web/src/structured-power-hedges-view.ts",
+        "web/src/structured-power-model.ts",
+        "web/src/structured-power-sides-view.ts",
+        "web/src/structured-power-trades-model.ts",
+        "web/src/structured-power-trades-view.ts",
+        "web/src/structured-power-view.ts",
+        "web/src/tou-products.ts"
+      ],
+      "migrations": [
+        "0027_tou_products.sql",
+        "0033_power_collection.sql",
+        "0055_collection_job_controls.sql",
+        "0063_power_curve_settlement_sources.sql",
+        "0091_ppa_reference.sql",
+        "0092_ppa_bookings.sql",
+        "0093_ppa_authoring_reads.sql",
+        "0096_meter_finality.sql",
+        "0097_payment_lineage_preview.sql",
+        "0117_ppa_portfolio_reads.sql",
+        "0118_idempotent_power_collection.sql",
+        "0124_ppa_side_schedules.sql",
+        "0167_ppa_composed_sides.sql",
+        "0239_power_interval_outputs.sql",
+        "0240_power_location_graph_bindings.sql",
+        "0241_power_daily_monthly.sql",
+        "0242_power_saved_products.sql",
+        "0243_power_output_settlement.sql",
+        "0244_power_product_admission.sql",
+        "0245_power_booked_prices.sql",
+        "0246_power_actual_prefix.sql",
+        "0247_power_hourly_profiles.sql",
+        "0248_power_daily_price_shapes.sql",
+        "0320_calendar_bound_tou_products.sql",
+        "0342_power_operating_facilities.sql",
+        "0343_operating_facility_page_report.sql",
+        "0344_rec_inventory_and_forwards.sql",
+        "0345_operating_right_bookings.sql",
+        "0346_operating_retained_programs.sql",
+        "0347_rec_forward_booking_operations.sql",
+        "0348_rec_page_reports.sql",
+        "0356_operating_side_composition.sql",
+        "0367_heat_rate_call_bookings.sql",
+        "0368_spread_option_marks.sql",
+        "0369_heat_rate_call_entry_page.sql",
+        "0384_ppa_segment_extension.sql",
+        "0458_operating_facility_revert_and_party_names.sql",
+        "0468_heat_rate_call_instrument_reuse.sql",
+        "0469_rec_forward_instrument_reuse.sql",
+        "0505_iso_topology_and_lmp_components.sql",
+        "0527_iso_ftr_obligations.sql",
+        "0533_iso_ftr_options_arrs_bids_credit.sql"
+      ],
+      "sqlObjectOverrides": {
+        "power_data.prices": "power",
+        "power_data.prices_p_default": "power",
+        "security.read_ppa_program_metadata": "power",
+        "security.read_ppa_publication_identities": "power",
+        "security.require_ppa_clock": "power",
+        "security.risk_ppa_trade_heads": "power"
+      },
+      "checkScripts": [
+        "tools/benchmark_ppa_http.py",
+        "tools/check_dated_power_admission.py",
+        "tools/check_heat_rate_call_http.py",
+        "tools/check_heat_rate_call_storage.py",
+        "tools/check_indexed_settlement_preview.py",
+        "tools/check_iso_ftr.py",
+        "tools/check_iso_ftr_slice3.py",
+        "tools/check_iso_topology.py",
+        "tools/check_meter_finality.py",
+        "tools/check_operating_facilities.py",
+        "tools/check_operating_schedule_storage.py",
+        "tools/check_operating_trades.py",
+        "tools/check_power_actual_http.py",
+        "tools/check_power_actual_storage.py",
+        "tools/check_power_booked_roll.py",
+        "tools/check_power_context.py",
+        "tools/check_power_flat.py",
+        "tools/check_power_history_http.py",
+        "tools/check_power_import.py",
+        "tools/check_power_integrity.py",
+        "tools/check_power_market_http.py",
+        "tools/check_power_output_settlement.py",
+        "tools/check_power_preview.py",
+        "tools/check_power_product_http.py",
+        "tools/check_power_product_resolution.py",
+        "tools/check_power_publication_http.py",
+        "tools/check_power_trades_http.py",
+        "tools/check_ppa_bookings_http.py",
+        "tools/check_ppa_bookings_storage.py",
+        "tools/check_ppa_break_even.py",
+        "tools/check_ppa_http.py",
+        "tools/check_ppa_portfolio.py",
+        "tools/check_ppa_revisions_http.py",
+        "tools/check_ppa_risk_custody.py",
+        "tools/check_ppa_side_schedule_schema.py",
+        "tools/check_ppa_storage.py",
+        "tools/check_ppa_temporal_storage.py",
+        "tools/check_ppa_ui_http.py",
+        "tools/check_rec_forward_storage.py",
+        "tools/check_rec_http.py",
+        "tools/check_rec_inventory.py",
+        "tools/check_settlement_preview.py",
+        "tools/check_structured_power.py",
+        "tools/check_tou_products.py",
+        "tools/power_collection_fixture.py",
+        "tools/ppa_bookings_fixture.py",
+        "tools/ppa_demo_terms.py",
+        "tools/ppa_expected_values.py",
+        "tools/ppa_fixture.py",
+        "tools/ppa_revision_fixture.py",
+        "tools/rec_fixture.py",
+        "tools/seed_preview_ppa.py"
+      ],
+      "browserScenarios": [
+        "tests/browser/iso-ftr-slice3.mjs",
+        "tests/browser/iso-ftr.mjs",
+        "tests/browser/operating-facilities.mjs",
+        "tests/browser/power-publication.mjs",
+        "tests/browser/power.mjs",
+        "tests/browser/ppa-composed.mjs",
+        "tests/browser/ppa-follow.mjs",
+        "tests/browser/ppa-release.mjs",
+        "tests/browser/ppa-ticket.mjs",
+        "tests/browser/ppa.mjs",
+        "tests/browser/structured-power.mjs"
+      ],
+      "documents": [
+        "docs/experimental-ppa-testing.md",
+        "docs/ftr-scale-architecture-design.md",
+        "docs/heat-rate-call-option.md",
+        "docs/iso-ftr-obligations.md",
+        "docs/iso-ftr-options-arrs-credit.md",
+        "docs/iso-settlement-charges.md",
+        "docs/iso-topology-and-lmp.md",
+        "docs/operating-facilities.md",
+        "docs/power-booked-roll.md",
+        "docs/power-contract-conventions.md",
+        "docs/power-curve-composition.md",
+        "docs/power-preview.md",
+        "docs/ppa-break-even.md",
+        "docs/ppa-design.md",
+        "docs/ppa-phase-c.md",
+        "docs/ppa-settlement-next.md",
+        "docs/ppa-settlement-spec.md",
+        "docs/settlement-preview.md",
+        "docs/structured-power-products.md",
+        "docs/structured-power-trading.md"
+      ]
+    },
+    "gas": {
+      "displayName": "Gas",
+      "productFamilies": [
+        "gas_park_custody",
+        "gas_park_loan",
+        "gas_storage",
+        "gas_transport_financial",
+        "physical_gas"
+      ],
+      "productCodes": [
+        "blotter_new_gas",
+        "blotter_new_gas_storage",
+        "blotter_new_park_custody",
+        "blotter_new_park_loan",
+        "blotter_new_transport",
+        "future_gas_delivery_v1",
+        "gas_assignment",
+        "gas_assignment_code",
+        "gas_delivery_lifecycle",
+        "gas_park_custody",
+        "gas_park_loan",
+        "gas_storage",
+        "gas_transport_financial",
+        "physical_gas"
+      ],
+      "routePrefixes": [
+        "delivery/workbench/gas-transport/",
+        "gas-setup/",
+        "gas-storage/",
+        "gas/billing/",
+        "gas/bills/",
+        "gas/operations/",
+        "gas/payments/",
+        "gas/quantities/",
+        "gas/transport/",
+        "tickets/gas-locations/"
+      ],
+      "webDomMarkers": [
+        "#gas-page",
+        "id=\"gas-page\"",
+        "id=\"gas-setup-page\""
+      ],
+      "backendDirectories": [
+        "src/OpenEtrm.MarketData/Gas"
+      ],
+      "backendFiles": [
+        "src/OpenEtrm.Api/DeliveryNominationBatchContracts.cs",
+        "src/OpenEtrm.Api/DeliveryNominationBatchStore.cs",
+        "src/OpenEtrm.Api/DeliveryWorkbenchStore.Gas.cs",
+        "src/OpenEtrm.Api/GasAcceptedQuantityOrder.cs",
+        "src/OpenEtrm.Api/GasAmendments.cs",
+        "src/OpenEtrm.Api/GasBalanceStore.cs",
+        "src/OpenEtrm.Api/GasBillStore.cs",
+        "src/OpenEtrm.Api/GasBillingEnrollment.cs",
+        "src/OpenEtrm.Api/GasBillingLifecycleActions.cs",
+        "src/OpenEtrm.Api/GasBillingOperatingStore.cs",
+        "src/OpenEtrm.Api/GasBlotter.cs",
+        "src/OpenEtrm.Api/GasCashBillingStore.cs",
+        "src/OpenEtrm.Api/GasCashPaymentStore.cs",
+        "src/OpenEtrm.Api/GasCashoutTerms.cs",
+        "src/OpenEtrm.Api/GasCompositionReads.cs",
+        "src/OpenEtrm.Api/GasCompositionRequestJson.cs",
+        "src/OpenEtrm.Api/GasCompositionStore.cs",
+        "src/OpenEtrm.Api/GasDailyQuantities.cs",
+        "src/OpenEtrm.Api/GasDeliveryOperationsStore.cs",
+        "src/OpenEtrm.Api/GasDeliveryQuantityStore.cs",
+        "src/OpenEtrm.Api/GasExerciseAction.cs",
+        "src/OpenEtrm.Api/GasExerciseStore.cs",
+        "src/OpenEtrm.Api/GasExerciseTicket.cs",
+        "src/OpenEtrm.Api/GasFuturesDeliveryActions.cs",
+        "src/OpenEtrm.Api/GasFuturesDeliveryStore.cs",
+        "src/OpenEtrm.Api/GasFuturesQuantityBatchActions.cs",
+        "src/OpenEtrm.Api/GasFuturesReconciliationActions.cs",
+        "src/OpenEtrm.Api/GasFuturesReconciliationSelection.cs",
+        "src/OpenEtrm.Api/GasImbalanceReport.cs",
+        "src/OpenEtrm.Api/GasInTermLoad.cs",
+        "src/OpenEtrm.Api/GasIndexedCash.cs",
+        "src/OpenEtrm.Api/GasLoanFeeActions.cs",
+        "src/OpenEtrm.Api/GasLoanFeeSetup.cs",
+        "src/OpenEtrm.Api/GasLoanQuantityReconciliationActions.cs",
+        "src/OpenEtrm.Api/GasLoanQuantityReconciliationSelection.cs",
+        "src/OpenEtrm.Api/GasLoanQuantitySetup.cs",
+        "src/OpenEtrm.Api/GasLocationBookingStore.cs",
+        "src/OpenEtrm.Api/GasLocationEntry.cs",
+        "src/OpenEtrm.Api/GasNamedIndexCash.cs",
+        "src/OpenEtrm.Api/GasOperationText.cs",
+        "src/OpenEtrm.Api/GasOperatorQuantityActions.cs",
+        "src/OpenEtrm.Api/GasOperatorQuantitySelection.cs",
+        "src/OpenEtrm.Api/GasOperatorQuantitySetup.cs",
+        "src/OpenEtrm.Api/GasOutlookPivot.cs",
+        "src/OpenEtrm.Api/GasOwnedActions.cs",
+        "src/OpenEtrm.Api/GasOwnedAppliedSources.cs",
+        "src/OpenEtrm.Api/GasOwnedHoldings.cs",
+        "src/OpenEtrm.Api/GasOwnedKnownHistoryStore.cs",
+        "src/OpenEtrm.Api/GasOwnedOperations.cs",
+        "src/OpenEtrm.Api/GasOwnedPortfolio.cs",
+        "src/OpenEtrm.Api/GasOwnedProjection.Accepted.cs",
+        "src/OpenEtrm.Api/GasOwnedProjection.Cashouts.cs",
+        "src/OpenEtrm.Api/GasOwnedProjection.cs",
+        "src/OpenEtrm.Api/GasOwnedProjectionSelection.cs",
+        "src/OpenEtrm.Api/GasOwnedQuantityReconciliationActions.cs",
+        "src/OpenEtrm.Api/GasOwnedQuantityReconciliationSelection.cs",
+        "src/OpenEtrm.Api/GasOwnedQuantitySetup.cs",
+        "src/OpenEtrm.Api/GasOwnedSetup.cs",
+        "src/OpenEtrm.Api/GasOwnedSourceReadAdmission.cs",
+        "src/OpenEtrm.Api/GasParkCustodyActions.Effects.cs",
+        "src/OpenEtrm.Api/GasParkCustodyActions.Transport.cs",
+        "src/OpenEtrm.Api/GasParkCustodyActions.cs",
+        "src/OpenEtrm.Api/GasParkCustodyAdapter.cs",
+        "src/OpenEtrm.Api/GasParkCustodyBlotter.cs",
+        "src/OpenEtrm.Api/GasParkCustodyBookingStatusAdmission.cs",
+        "src/OpenEtrm.Api/GasParkCustodyContracts.cs",
+        "src/OpenEtrm.Api/GasParkCustodyEvidenceStore.cs",
+        "src/OpenEtrm.Api/GasParkCustodyPortfolio.cs",
+        "src/OpenEtrm.Api/GasParkCustodyPositions.cs",
+        "src/OpenEtrm.Api/GasParkCustodyReadAdmission.cs",
+        "src/OpenEtrm.Api/GasParkCustodySetup.cs",
+        "src/OpenEtrm.Api/GasParkCustodyTicket.cs",
+        "src/OpenEtrm.Api/GasParkCustodyTicketStore.Choices.cs",
+        "src/OpenEtrm.Api/GasParkCustodyTicketStore.Draft.cs",
+        "src/OpenEtrm.Api/GasParkCustodyTicketStore.Overview.cs",
+        "src/OpenEtrm.Api/GasParkCustodyTicketStore.cs",
+        "src/OpenEtrm.Api/GasParkLoanActions.cs",
+        "src/OpenEtrm.Api/GasParkLoanBalanceFeeAdapter.cs",
+        "src/OpenEtrm.Api/GasParkLoanBlotter.cs",
+        "src/OpenEtrm.Api/GasParkLoanPortfolio.cs",
+        "src/OpenEtrm.Api/GasParkLoanPositions.cs",
+        "src/OpenEtrm.Api/GasParkLoanSetup.cs",
+        "src/OpenEtrm.Api/GasParkLoanTicket.cs",
+        "src/OpenEtrm.Api/GasParkLoanTicketStore.cs",
+        "src/OpenEtrm.Api/GasPaymentStore.cs",
+        "src/OpenEtrm.Api/GasPhysicalKnownAttachmentStore.cs",
+        "src/OpenEtrm.Api/GasPhysicalQuantityMapping.cs",
+        "src/OpenEtrm.Api/GasPhysicalQuantitySupplement.cs",
+        "src/OpenEtrm.Api/GasPipelineOutlookStore.cs",
+        "src/OpenEtrm.Api/GasPointIndexCash.cs",
+        "src/OpenEtrm.Api/GasPointPricing.cs",
+        "src/OpenEtrm.Api/GasPortfolio.cs",
+        "src/OpenEtrm.Api/GasPositions.cs",
+        "src/OpenEtrm.Api/GasQuantityBundleActions.cs",
+        "src/OpenEtrm.Api/GasQuantityBundleSetup.cs",
+        "src/OpenEtrm.Api/GasServiceSidePresentation.cs",
+        "src/OpenEtrm.Api/GasSetupEditor.cs",
+        "src/OpenEtrm.Api/GasSourceInstrumentEvidence.cs",
+        "src/OpenEtrm.Api/GasStorageBlotter.cs",
+        "src/OpenEtrm.Api/GasStorageDraft.cs",
+        "src/OpenEtrm.Api/GasStoragePortfolio.cs",
+        "src/OpenEtrm.Api/GasStoragePositions.cs",
+        "src/OpenEtrm.Api/GasStorageStore.cs",
+        "src/OpenEtrm.Api/GasSwingAction.cs",
+        "src/OpenEtrm.Api/GasSwingBooking.cs",
+        "src/OpenEtrm.Api/GasSwingBookingFrame.cs",
+        "src/OpenEtrm.Api/GasSwingStore.cs",
+        "src/OpenEtrm.Api/GasSwingTicket.cs",
+        "src/OpenEtrm.Api/GasTicket.cs",
+        "src/OpenEtrm.Api/GasTicketStartingValues.cs",
+        "src/OpenEtrm.Api/GasTicketStore.cs",
+        "src/OpenEtrm.Api/GasTransportCapacityAssessments.cs",
+        "src/OpenEtrm.Api/GasTransportCapacityCommands.cs",
+        "src/OpenEtrm.Api/GasTransportCapacityMetadata.cs",
+        "src/OpenEtrm.Api/GasTransportCapacityPresentation.cs",
+        "src/OpenEtrm.Api/GasTransportCapacityStore.Choices.cs",
+        "src/OpenEtrm.Api/GasTransportCapacityStore.cs",
+        "src/OpenEtrm.Api/GasTransportFinancialActions.cs",
+        "src/OpenEtrm.Api/GasTransportFinancialAdapter.cs",
+        "src/OpenEtrm.Api/GasTransportFinancialBlotter.cs",
+        "src/OpenEtrm.Api/GasTransportFinancialCapacity.cs",
+        "src/OpenEtrm.Api/GasTransportFinancialCommands.cs",
+        "src/OpenEtrm.Api/GasTransportFinancialContracts.cs",
+        "src/OpenEtrm.Api/GasTransportFinancialEntry.cs",
+        "src/OpenEtrm.Api/GasTransportFinancialPortfolio.cs",
+        "src/OpenEtrm.Api/GasTransportFinancialPosition.cs",
+        "src/OpenEtrm.Api/GasTransportFinancialPositions.cs",
+        "src/OpenEtrm.Api/GasTransportFinancialSetup.cs",
+        "src/OpenEtrm.Api/GasTransportFinancialStore.Operations.cs",
+        "src/OpenEtrm.Api/GasTransportFinancialStore.cs",
+        "src/OpenEtrm.Api/GasTransportFinancialTicket.cs",
+        "src/OpenEtrm.Api/GasTransportFinancialTicketStore.Choices.cs",
+        "src/OpenEtrm.Api/GasTransportFinancialTicketStore.Labels.cs",
+        "src/OpenEtrm.Api/GasTransportFinancialTicketStore.cs",
+        "src/OpenEtrm.Api/GasTransportRouteAssessments.cs",
+        "src/OpenEtrm.Api/GasTransportRouteCommands.cs",
+        "src/OpenEtrm.Api/GasTransportRouteMetadata.cs",
+        "src/OpenEtrm.Api/GasTransportRoutePresentation.cs",
+        "src/OpenEtrm.Api/GasTransportRouteStore.Choices.cs",
+        "src/OpenEtrm.Api/GasTransportRouteStore.Operations.cs",
+        "src/OpenEtrm.Api/GasTransportRouteStore.cs",
+        "src/OpenEtrm.Api/PhysicalGasStore.cs",
+        "src/OpenEtrm.MarketData/Options/SwingForwardPlan.cs",
+        "src/OpenEtrm.MarketData/Options/SwingIndexBounds.cs",
+        "src/OpenEtrm.MarketData/Options/SwingLatticeAmount.cs",
+        "src/OpenEtrm.MarketData/Options/SwingLatticeNormalizer.cs",
+        "src/OpenEtrm.MarketData/Options/SwingPlanArithmetic.cs",
+        "src/OpenEtrm.MarketData/Options/SwingPlanGrid.cs",
+        "src/OpenEtrm.MarketData/Options/SwingUnitChoice.cs",
+        "src/OpenEtrm.MarketData/Options/SwingUnitLattice.cs",
+        "src/OpenEtrm.MarketData/Options/SwingUnitResources.cs",
+        "src/OpenEtrm.MarketData/Physical/GasPipelineDeliveryBehavior.cs",
+        "src/OpenEtrm.MarketData/Trading/GasScheduleContext.cs",
+        "src/OpenEtrm.MarketData/Trading/RetainedSwingQuantityValuation.cs",
+        "src/OpenEtrm.MarketData/Trading/SwingQuantityRight.cs",
+        "src/OpenEtrm.MarketData/Trading/SwingRightReport.cs",
+        "src/OpenEtrm.MarketData/Trading/SwingRights.cs"
+      ],
+      "webDirectories": [],
+      "webFiles": [
+        "web/src/delivery-nomination-batch.ts",
+        "web/src/gas-billing-scope.ts",
+        "web/src/gas-billing.ts",
+        "web/src/gas-bills.ts",
+        "web/src/gas-custody-lifecycle.ts",
+        "web/src/gas-custody-review.ts",
+        "web/src/gas-daily-quantities.ts",
+        "web/src/gas-loan-fee-review.ts",
+        "web/src/gas-loan-quantity-review.ts",
+        "web/src/gas-location-entry.ts",
+        "web/src/gas-operations.ts",
+        "web/src/gas-operator-quantity-review.ts",
+        "web/src/gas-owned-lifecycle.ts",
+        "web/src/gas-payments.ts",
+        "web/src/gas-retained-days.ts",
+        "web/src/gas-setup-editor.ts",
+        "web/src/gas-storage-charts.ts",
+        "web/src/gas-storage-path.ts",
+        "web/src/gas-storage-ticket-model.ts",
+        "web/src/gas-storage-ticket.ts",
+        "web/src/gas-storage-view.ts",
+        "web/src/gas-swing-split.ts",
+        "web/src/gas-trade-view.ts",
+        "web/src/gas-transport-financial-lifecycle.ts",
+        "web/src/park-loan-trade-view.ts",
+        "web/src/pipeline-outlook.ts",
+        "web/src/ticket-swing.ts",
+        "web/src/transport-capacity-view.ts",
+        "web/src/transport-routes-view.ts",
+        "web/src/transport-trade-view.ts"
+      ],
+      "migrations": [
+        "0142_physical_gas_bookings.sql",
+        "0143_gas_setup_editor.sql",
+        "0144_gas_composition.sql",
+        "0145_gas_daily_quantities.sql",
+        "0146_gas_quantity_read_indexes.sql",
+        "0150_gas_position_scope.sql",
+        "0156_retire_single_point_gas_booking.sql",
+        "0165_gas_portfolio_risk.sql",
+        "0205_gas_cash_billing.sql",
+        "0206_gas_delivery_operations.sql",
+        "0208_multimonth_gas_booking.sql",
+        "0209_gas_trade_amendments.sql",
+        "0210_indexed_gas_consideration.sql",
+        "0216_in_term_gas_lifecycle.sql",
+        "0228_gas_point_pricing_curve.sql",
+        "0229_gas_point_index_cash.sql",
+        "0265_gas_owned_holdings.sql",
+        "0266_gas_owned_operations.sql",
+        "0267_gas_owned_commands.sql",
+        "0268_gas_owned_operation_reads.sql",
+        "0269_gas_owned_action_admission.sql",
+        "0270_gas_owned_projection.sql",
+        "0274_gas_futures_delivery_principal.sql",
+        "0275_gas_futures_delivery_commands.sql",
+        "0277_gas_applied_source_reconciliation.sql",
+        "0287_gas_owned_valuation_labels.sql",
+        "0290_gas_quantity_reconciliation.sql",
+        "0291_risk_gas_consumers.sql",
+        "0294_gas_cashout_projection.sql",
+        "0296_gas_accepted_projection.sql",
+        "0298_risk_full_futures_gas.sql",
+        "0299_gas_principal_carrying.sql",
+        "0300_gas_quantity_reconciliation_batches.sql",
+        "0301_gas_owned_quantity_reconciliation.sql",
+        "0302_gas_quantity_bundles.sql",
+        "0304_gas_owned_quantity_choices.sql",
+        "0305_gas_lifecycle_agent_role.sql",
+        "0307_gas_loan_quantity_reconciliation.sql",
+        "0308_gas_fixed_fee_terms.sql",
+        "0309_gas_operator_quantity_reconciliation.sql",
+        "0312_gas_projection_scope_admission.sql",
+        "0314_gas_owned_financial_fact_acknowledgements.sql",
+        "0315_gas_read_original_deadline.sql",
+        "0316_gas_operator_native_continuation.sql",
+        "0317_gas_owned_title_fact_acknowledgements.sql",
+        "0326_gas_calendar_payment_terms.sql",
+        "0338_gas_park_loan.sql",
+        "0350_gas_park_loan_balance_fee.sql",
+        "0351_gas_park_custody.sql",
+        "0352_gas_transport_capacity.sql",
+        "0353_gas_transport_route.sql",
+        "0354_gas_transport_financial.sql",
+        "0357_scoped_transport_financial_presence.sql",
+        "0358_delivery_workbench_allocations.sql",
+        "0359_delivery_nomination_batches.sql",
+        "0370_gas_storage_contracts.sql",
+        "0371_gas_storage_entry_page.sql",
+        "0387_gas_location_bookings.sql",
+        "0390_gas_delivery_quantity_valuation.sql",
+        "0391_gas_pricing_entries.sql",
+        "0392_gas_exercise_rights.sql",
+        "0394_gas_exercise_elections.sql",
+        "0396_gas_exercise_action_periods.sql",
+        "0399_gas_charge_entries.sql",
+        "0400_gas_charge_boundaries.sql",
+        "0402_gas_imbalance_cashout.sql",
+        "0403_gas_swing_rights.sql",
+        "0404_gas_swing_elections.sql",
+        "0405_gas_swing_point_periods.sql",
+        "0406_gas_daily_entry_billing.sql",
+        "0407_gas_billing_lifecycle.sql",
+        "0408_gas_billing_schedule.sql",
+        "0409_gas_billing_discovery.sql",
+        "0410_gas_billing_enrollments.sql",
+        "0412_gas_indexed_billing.sql",
+        "0413_gas_monthly_bills.sql",
+        "0417_gas_revision_bindings.sql",
+        "0418_gas_billing_bindings.sql",
+        "0419_gas_running_amendment_eligibility.sql",
+        "0426_gas_payment_bindings.sql",
+        "0427_gas_payment_reads.sql",
+        "0428_gas_lifecycle_bindings.sql",
+        "0429_gas_operations_bindings.sql",
+        "0430_gas_operations_carry.sql",
+        "0436_delivery_route_choice_days.sql",
+        "0437_delivery_route_choice_visibility.sql",
+        "0438_gas_charge_rows.sql",
+        "0439_gas_payment_crossing.sql",
+        "0445_gas_cashout_bindings.sql",
+        "0446_gas_service_day_source.sql",
+        "0450_gas_rights_bindings.sql",
+        "0454_gas_swing_split.sql",
+        "0459_gas_swing_shared.sql",
+        "0460_gas_storage_range_search_source.sql",
+        "0464_gas_swing_split_source_days.sql"
+      ],
+      "sqlObjectOverrides": {
+        "trading.gas_futures_delivery_terms": "gas",
+        "trading.require_gas_program_shape": "gas"
+      },
+      "checkScripts": [
+        "tools/benchmark_gas_billing.py",
+        "tools/benchmark_gas_quantities.py",
+        "tools/check_gas_accepted_projection.py",
+        "tools/check_gas_amendment_upgrade.py",
+        "tools/check_gas_amendments.py",
+        "tools/check_gas_applied_sources.py",
+        "tools/check_gas_balance_fee_browser.py",
+        "tools/check_gas_balance_fee_upgrade.py",
+        "tools/check_gas_balance_fee_worker.py",
+        "tools/check_gas_basis_demo.py",
+        "tools/check_gas_billing.py",
+        "tools/check_gas_billing_authority.py",
+        "tools/check_gas_billing_enrollment.py",
+        "tools/check_gas_billing_entries.py",
+        "tools/check_gas_billing_indexed.py",
+        "tools/check_gas_billing_reads.py",
+        "tools/check_gas_bills.py",
+        "tools/check_gas_cashout_projection.py",
+        "tools/check_gas_cashout_upgrade.py",
+        "tools/check_gas_charges.py",
+        "tools/check_gas_composition.py",
+        "tools/check_gas_daily_quantities.py",
+        "tools/check_gas_delivery_quantity.py",
+        "tools/check_gas_exercise.py",
+        "tools/check_gas_fee_browser.py",
+        "tools/check_gas_fee_existing_origins.py",
+        "tools/check_gas_fee_terms.py",
+        "tools/check_gas_futures_delivery.py",
+        "tools/check_gas_imbalance.py",
+        "tools/check_gas_in_term.py",
+        "tools/check_gas_index_upgrade.py",
+        "tools/check_gas_indexed.py",
+        "tools/check_gas_known_cashout.py",
+        "tools/check_gas_lifecycle_agents.py",
+        "tools/check_gas_loan_quantity_browser.py",
+        "tools/check_gas_loan_quantity_reconciliation.py",
+        "tools/check_gas_mixed_quantity_browser.py",
+        "tools/check_gas_mixed_quantity_reconciliation.py",
+        "tools/check_gas_operations.py",
+        "tools/check_gas_operations_authority.py",
+        "tools/check_gas_operator_existing_origins.py",
+        "tools/check_gas_operator_native_upgrade.py",
+        "tools/check_gas_operator_ordinary_value.py",
+        "tools/check_gas_operator_physical_value.py",
+        "tools/check_gas_operator_quantity_browser.py",
+        "tools/check_gas_operator_quantity_reconciliation.py",
+        "tools/check_gas_operator_upgrade.py",
+        "tools/check_gas_owned_fact_acknowledgements.py",
+        "tools/check_gas_owned_holdings.py",
+        "tools/check_gas_owned_quantity_choices.py",
+        "tools/check_gas_owned_reconciliation.py",
+        "tools/check_gas_owned_reconciliation_writes.py",
+        "tools/check_gas_owned_title_acknowledgements.py",
+        "tools/check_gas_park_custody.py",
+        "tools/check_gas_park_custody_browser.py",
+        "tools/check_gas_park_custody_upgrade.py",
+        "tools/check_gas_park_custody_worker.py",
+        "tools/check_gas_park_loan.py",
+        "tools/check_gas_park_loan_balance_fee.py",
+        "tools/check_gas_park_loan_browser.py",
+        "tools/check_gas_park_loan_upgrade.py",
+        "tools/check_gas_park_loan_worker.py",
+        "tools/check_gas_pending_writes.py",
+        "tools/check_gas_physical_foreign_projection.py",
+        "tools/check_gas_physical_known.py",
+        "tools/check_gas_physical_projection.py",
+        "tools/check_gas_point_curve.py",
+        "tools/check_gas_point_in_term.py",
+        "tools/check_gas_portfolio_batches.py",
+        "tools/check_gas_pricing.py",
+        "tools/check_gas_principal_carrying.py",
+        "tools/check_gas_projection_scope.py",
+        "tools/check_gas_quantity_reconciliation.py",
+        "tools/check_gas_quantity_reconciliation_authority.py",
+        "tools/check_gas_quantity_reconciliation_batches.py",
+        "tools/check_gas_quantity_reconciliation_cases.py",
+        "tools/check_gas_read_authority.py",
+        "tools/check_gas_rights_amendment.py",
+        "tools/check_gas_running_amendment.py",
+        "tools/check_gas_setup_editor.py",
+        "tools/check_gas_source_ancestors.py",
+        "tools/check_gas_storage_contract_storage.py",
+        "tools/check_gas_storage_http.py",
+        "tools/check_gas_swing.py",
+        "tools/check_gas_swing_activation.py",
+        "tools/check_gas_swing_elections.py",
+        "tools/check_gas_swing_routes.py",
+        "tools/check_gas_swing_unit_numerics.py",
+        "tools/check_gas_swing_upgrade.py",
+        "tools/check_gas_transport_capacity.py",
+        "tools/check_gas_transport_capacity_browser.py",
+        "tools/check_gas_transport_capacity_upgrade.py",
+        "tools/check_gas_transport_financial.py",
+        "tools/check_gas_transport_financial_browser.py",
+        "tools/check_gas_transport_financial_presence.py",
+        "tools/check_gas_transport_financial_presence_upgrade.py",
+        "tools/check_gas_transport_financial_upgrade.py",
+        "tools/check_gas_transport_financial_worker.py",
+        "tools/check_gas_transport_route.py",
+        "tools/check_gas_transport_route_browser.py",
+        "tools/check_gas_transport_route_upgrade.py",
+        "tools/check_gas_upgrade.py",
+        "tools/check_multimonth_gas_booking.py",
+        "tools/check_multimonth_gas_upgrade.py",
+        "tools/check_physical_gas_preview.py",
+        "tools/check_vol_surface_model_slice_vegas.py",
+        "tools/check_vol_surface_model_slice_vegas_api.py",
+        "tools/configured_gas_loan_agent_cases.py",
+        "tools/gas_balance_fee_adversarial.py",
+        "tools/gas_balance_fee_cases.py",
+        "tools/gas_balance_fee_fixture.py",
+        "tools/gas_fee_adversarial_cases.py",
+        "tools/gas_fee_read_authority.py",
+        "tools/gas_fee_seal_cases.py",
+        "tools/gas_fee_terms_cases.py",
+        "tools/gas_fee_timed_cases.py",
+        "tools/gas_in_term_fixture.py",
+        "tools/gas_indexed_fixture.py",
+        "tools/gas_known_cashout_fixture.py",
+        "tools/gas_lifecycle_agent_upgrade.py",
+        "tools/gas_loan_fee_only.py",
+        "tools/gas_loan_final_authority.py",
+        "tools/gas_loan_maturity.py",
+        "tools/gas_loan_maturity_checks.py",
+        "tools/gas_loan_quantity_fixture.py",
+        "tools/gas_loan_reconciliation_acknowledgements.py",
+        "tools/gas_loan_reconciliation_cases.py",
+        "tools/gas_loan_reconciliation_future.py",
+        "tools/gas_loan_reconciliation_upgrade.py",
+        "tools/gas_loan_retirement.py",
+        "tools/gas_loan_source_authority.py",
+        "tools/gas_loan_withdrawal.py",
+        "tools/gas_operator_browser_authority.py",
+        "tools/gas_operator_browser_cases.py",
+        "tools/gas_operator_cashout_cases.py",
+        "tools/gas_operator_counterpart_cases.py",
+        "tools/gas_operator_managed_cases.py",
+        "tools/gas_operator_native_additional_cases.py",
+        "tools/gas_operator_native_continuation_cases.py",
+        "tools/gas_operator_native_upgrade.py",
+        "tools/gas_operator_ordinary_use_cases.py",
+        "tools/gas_operator_physical_value_fixture.py",
+        "tools/gas_operator_remaining_proofs.py",
+        "tools/gas_operator_seal_cases.py",
+        "tools/gas_operator_source_authority.py",
+        "tools/gas_operator_source_upgrade.py",
+        "tools/gas_owned_fact_acknowledgements.py",
+        "tools/gas_owned_fact_upgrade.py",
+        "tools/gas_owned_reconciliation_authority.py",
+        "tools/gas_owned_reconciliation_cases.py",
+        "tools/gas_owned_reconciliation_seal.py",
+        "tools/gas_owned_title_acknowledgements.py",
+        "tools/gas_owned_title_upgrade.py",
+        "tools/gas_park_custody_fixture.py",
+        "tools/gas_park_custody_seals.py",
+        "tools/gas_park_custody_setup_probes.py",
+        "tools/gas_park_custody_valuation.py",
+        "tools/gas_park_custody_worker_probes.py",
+        "tools/gas_park_loan_adversarial.py",
+        "tools/gas_park_loan_fixture.py",
+        "tools/gas_park_loan_presence.py",
+        "tools/gas_park_loan_stock_race.py",
+        "tools/gas_park_loan_valuation.py",
+        "tools/gas_physical_completion_fixture.py",
+        "tools/gas_pricing_fixture.py",
+        "tools/gas_projection_scope_upgrade.py",
+        "tools/gas_quantity_bundle_seal.py",
+        "tools/gas_quantity_fixture.py",
+        "tools/gas_read_deadline_upgrade.py",
+        "tools/gas_read_final_authority.py",
+        "tools/gas_reconciliation_bounds.py",
+        "tools/gas_scope_callback_authority.py",
+        "tools/gas_swing_fixture.py",
+        "tools/gas_swing_reference.py",
+        "tools/gas_transport_capacity_authority.py",
+        "tools/gas_transport_capacity_fixture.py",
+        "tools/gas_transport_capacity_numerics.py",
+        "tools/gas_transport_capacity_release.py",
+        "tools/gas_transport_capacity_seals.py",
+        "tools/gas_transport_financial_authority.py",
+        "tools/gas_transport_financial_capacities.py",
+        "tools/gas_transport_financial_cash.py",
+        "tools/gas_transport_financial_cross_date.py",
+        "tools/gas_transport_financial_eligibility.py",
+        "tools/gas_transport_financial_expiry_ack.py",
+        "tools/gas_transport_financial_fences.py",
+        "tools/gas_transport_financial_fixture.py",
+        "tools/gas_transport_financial_managed.py",
+        "tools/gas_transport_financial_receipts.py",
+        "tools/gas_transport_financial_seals.py",
+        "tools/gas_transport_financial_time.py",
+        "tools/gas_transport_route_authority.py",
+        "tools/gas_transport_route_concurrency.py",
+        "tools/gas_transport_route_fixture.py",
+        "tools/gas_transport_route_future.py",
+        "tools/gas_transport_route_managed.py",
+        "tools/gas_transport_route_numerics.py",
+        "tools/gas_transport_route_seals.py",
+        "tools/seed_gas_basis_demo.py"
+      ],
+      "browserScenarios": [
+        "tests/browser/gas-amendments.mjs",
+        "tests/browser/gas-balance-fee.mjs",
+        "tests/browser/gas-basis-demo.mjs",
+        "tests/browser/gas-billing-scope.mjs",
+        "tests/browser/gas-billing.mjs",
+        "tests/browser/gas-bills.mjs",
+        "tests/browser/gas-charges.mjs",
+        "tests/browser/gas-delivery-quantity.mjs",
+        "tests/browser/gas-entry-outlook.mjs",
+        "tests/browser/gas-exercise.mjs",
+        "tests/browser/gas-imbalance.mjs",
+        "tests/browser/gas-in-term.mjs",
+        "tests/browser/gas-indexed.mjs",
+        "tests/browser/gas-loan-fee.mjs",
+        "tests/browser/gas-loan-quantity.mjs",
+        "tests/browser/gas-operations.mjs",
+        "tests/browser/gas-operator-quantity.mjs",
+        "tests/browser/gas-park-custody.mjs",
+        "tests/browser/gas-park-loan.mjs",
+        "tests/browser/gas-pricing.mjs",
+        "tests/browser/gas-quantity-bundle.mjs",
+        "tests/browser/gas-setup.mjs",
+        "tests/browser/gas-swing.mjs",
+        "tests/browser/gas-ticket.mjs",
+        "tests/browser/gas-ticket.test.mjs",
+        "tests/browser/gas-transport-capacity.mjs",
+        "tests/browser/gas-transport-financial.mjs",
+        "tests/browser/physical-gas.mjs",
+        "tests/browser/transport-routes.mjs"
+      ],
+      "documents": [
+        "docs/gas-basis-demo.md",
+        "docs/gas-cash-billing.md",
+        "docs/gas-delivery-operations.md",
+        "docs/gas-facility-desk.md",
+        "docs/gas-monthly-bills.md",
+        "docs/gas-owned-holdings.md",
+        "docs/gas-park-custody.md",
+        "docs/gas-park-loan-balance-fee.md",
+        "docs/gas-park-loan.md",
+        "docs/gas-quantity-performance.md",
+        "docs/gas-storage-contract.md",
+        "docs/gas-transport-capacity-api.md",
+        "docs/gas-transport-capacity-operations.md",
+        "docs/gas-transport-financial.md",
+        "docs/gas-transport-routes.md",
+        "docs/gas-transport.md",
+        "docs/indexed-physical-gas-example.md",
+        "docs/physical-gas-daily-quantities.md",
+        "docs/physical-gas-field-contract.md",
+        "docs/physical-gas-quantities.md",
+        "docs/physical-gas-side.md"
+      ]
+    }
+  },
+  "coreSqlObjectOverrides": {
+    "accounting.book_coverage_acceptances": "core",
+    "accounting.book_coverage_revisions": "core",
+    "accounting.book_coverage_withdrawals": "core",
+    "accounting.book_source_participation": "core",
+    "accounting.books": "core",
+    "market_data.curve_physical_price_sources": "core",
+    "ref_data.incoterms_editions": "core",
+    "ref_data.incoterms_rules": "core",
+    "risk.require_worker_attempt": "core",
+    "risk.worker_attempt_contexts": "core",
+    "security.cash_payment_status": "core",
+    "security.ppa_visible_at": "core",
+    "security.read_custom_curve_activation_at": "core",
+    "security.require_cash_payment_status": "core",
+    "security.spread_mark_scope": "core",
+    "trading.rec_keys": "core"
+  },
+  "coreTableColumnAllowlist": [],
+  "baselines": {
+    "sharedBackendMentions": {
+      "lng": [
+        "src/OpenEtrm.Api/AgentTools.cs",
+        "src/OpenEtrm.Api/AssistantOperations.cs",
+        "src/OpenEtrm.Api/BookedScheduleSources.cs",
+        "src/OpenEtrm.Api/PageReports.cs",
+        "src/OpenEtrm.Api/PhysicalMarketSelection.cs",
+        "src/OpenEtrm.Api/PhysicalSchedulePivot.cs",
+        "src/OpenEtrm.Api/PortfolioRiskPreview.cs",
+        "src/OpenEtrm.Api/PortfolioValuation.cs",
+        "src/OpenEtrm.Api/Program.cs",
+        "src/OpenEtrm.Api/RetainedInstrumentSidePresentation.cs",
+        "src/OpenEtrm.Api/RetainedScheduleStore.cs",
+        "src/OpenEtrm.Api/RiskTradeScope.cs",
+        "src/OpenEtrm.Api/ToolResults.cs",
+        "src/OpenEtrm.Api/TradePositionFacts.cs",
+        "src/OpenEtrm.Api/TradeReads.Position.cs",
+        "src/OpenEtrm.Api/TradingBlotter.Position.cs",
+        "src/OpenEtrm.Api/TradingBlotter.cs",
+        "src/OpenEtrm.MarketData/Trading/BookedSideProgram.cs",
+        "src/OpenEtrm.MarketData/Trading/Instruments.cs",
+        "src/OpenEtrm.MarketData/Trading/PaymentSchedules.cs",
+        "src/OpenEtrm.MarketData/Trading/ScheduleDefinition.cs",
+        "src/OpenEtrm.MarketData/Trading/ScheduleDefinitionCompiler.cs",
+        "src/OpenEtrm.MarketData/Trading/ScheduleMarketPrices.cs",
+        "src/OpenEtrm.MarketData/Trading/ScheduleProgramDemand.cs",
+        "src/OpenEtrm.MarketData/Trading/ScheduleTopology.cs"
+      ],
+      "crude": [
+        "src/OpenEtrm.Api/AgentTools.cs",
+        "src/OpenEtrm.Api/AssistantOperations.cs",
+        "src/OpenEtrm.Api/AssistantWorkspace.cs",
+        "src/OpenEtrm.Api/BookedScheduleSources.cs",
+        "src/OpenEtrm.Api/DeliverySetupDefaults.cs",
+        "src/OpenEtrm.Api/DeliveryWorkbenchStore.cs",
+        "src/OpenEtrm.Api/PageReports.cs",
+        "src/OpenEtrm.Api/PhysicalMarketSelection.cs",
+        "src/OpenEtrm.Api/PhysicalSchedulePivot.cs",
+        "src/OpenEtrm.Api/PortfolioRiskPreview.cs",
+        "src/OpenEtrm.Api/PortfolioValuation.cs",
+        "src/OpenEtrm.Api/PreviewDatabase.cs",
+        "src/OpenEtrm.Api/Program.cs",
+        "src/OpenEtrm.Api/RetainedInstrumentSidePresentation.cs",
+        "src/OpenEtrm.Api/RetainedScheduleStore.cs",
+        "src/OpenEtrm.Api/RiskTradeScope.cs",
+        "src/OpenEtrm.Api/ToolResults.cs",
+        "src/OpenEtrm.Api/TradePositionFacts.cs",
+        "src/OpenEtrm.Api/TradeReads.Position.cs",
+        "src/OpenEtrm.Api/TradingBlotter.Position.cs",
+        "src/OpenEtrm.Api/TradingBlotter.cs",
+        "src/OpenEtrm.MarketData/Trading/BookedSideProgram.cs",
+        "src/OpenEtrm.MarketData/Trading/DefinitionIdentity.cs",
+        "src/OpenEtrm.MarketData/Trading/PaymentSchedules.cs",
+        "src/OpenEtrm.MarketData/Trading/ScheduleDefinition.cs",
+        "src/OpenEtrm.MarketData/Trading/ScheduleDefinitionCompiler.cs",
+        "src/OpenEtrm.MarketData/Trading/ScheduleMarketPrices.cs",
+        "src/OpenEtrm.MarketData/Trading/ScheduleProgramDemand.cs",
+        "src/OpenEtrm.MarketData/Trading/ScheduleTopology.cs"
+      ],
+      "power": [
+        "src/OpenEtrm.Api/AgentTools.cs",
+        "src/OpenEtrm.Api/AssistantOperations.cs",
+        "src/OpenEtrm.Api/BlotterRun.cs",
+        "src/OpenEtrm.Api/BookedSchedulePivot.cs",
+        "src/OpenEtrm.Api/BookedScheduleReader.cs",
+        "src/OpenEtrm.Api/BookedScheduleSources.cs",
+        "src/OpenEtrm.Api/CloseBookRiskJobs.cs",
+        "src/OpenEtrm.Api/CloseRiskAdmission.cs",
+        "src/OpenEtrm.Api/CollectionJobs.cs",
+        "src/OpenEtrm.Api/Connectors/ExchangeSettlementConnectors.cs",
+        "src/OpenEtrm.Api/ContractPriceTerms.cs",
+        "src/OpenEtrm.Api/ContractPriceTermsStore.cs",
+        "src/OpenEtrm.Api/CurveGridSlabRoutes.cs",
+        "src/OpenEtrm.Api/CustomCurves.Projections.cs",
+        "src/OpenEtrm.Api/CustomCurves.Published.cs",
+        "src/OpenEtrm.Api/CustomCurves.Reads.cs",
+        "src/OpenEtrm.Api/CustomCurves.cs",
+        "src/OpenEtrm.Api/CustomCurvesStore.cs",
+        "src/OpenEtrm.Api/DashboardLayouts.cs",
+        "src/OpenEtrm.Api/IntervalCurveDefinitions.cs",
+        "src/OpenEtrm.Api/IntervalCurvesStore.cs",
+        "src/OpenEtrm.Api/MarginAnalyticsStore.cs",
+        "src/OpenEtrm.Api/OptionPositionAnalytics.cs",
+        "src/OpenEtrm.Api/PageReports.cs",
+        "src/OpenEtrm.Api/PortfolioRiskPreview.History.cs",
+        "src/OpenEtrm.Api/PortfolioRiskPreview.Joint.cs",
+        "src/OpenEtrm.Api/PortfolioRiskPreview.cs",
+        "src/OpenEtrm.Api/PortfolioValuation.cs",
+        "src/OpenEtrm.Api/PreviewDatabase.cs",
+        "src/OpenEtrm.Api/PricePublicationStore.cs",
+        "src/OpenEtrm.Api/PricePublications.cs",
+        "src/OpenEtrm.Api/PriceSettlementInputs.cs",
+        "src/OpenEtrm.Api/Program.cs",
+        "src/OpenEtrm.Api/RetainedInstrumentSidePresentation.cs",
+        "src/OpenEtrm.Api/RetainedScheduleLimits.cs",
+        "src/OpenEtrm.Api/RetainedScheduleStore.cs",
+        "src/OpenEtrm.Api/RiskTradeScope.cs",
+        "src/OpenEtrm.Api/ScheduleReads.cs",
+        "src/OpenEtrm.Api/SideCalendarPolicies.cs",
+        "src/OpenEtrm.Api/SideScheduleReads.cs",
+        "src/OpenEtrm.Api/SwapDraft.cs",
+        "src/OpenEtrm.Api/SwapLifecycleActions.cs",
+        "src/OpenEtrm.Api/SwapObservationOptions.cs",
+        "src/OpenEtrm.Api/SwapScheduled.cs",
+        "src/OpenEtrm.Api/SwapScheduledAssembly.cs",
+        "src/OpenEtrm.Api/SwapSettlement.cs",
+        "src/OpenEtrm.Api/SwapSettlementOperations.cs",
+        "src/OpenEtrm.Api/SwapStore.cs",
+        "src/OpenEtrm.Api/ToolResults.cs",
+        "src/OpenEtrm.Api/TradePositionFacts.cs",
+        "src/OpenEtrm.Api/TradeReads.cs",
+        "src/OpenEtrm.Api/TradingBlotter.Position.cs",
+        "src/OpenEtrm.Api/TradingBlotter.cs",
+        "src/OpenEtrm.MarketData/CustomCurves/RecipeEngine.cs",
+        "src/OpenEtrm.MarketData/CustomCurves/RecipeTopology.cs",
+        "src/OpenEtrm.MarketData/Power/AssetVolumes.cs",
+        "src/OpenEtrm.MarketData/Power/BlockShaping.cs",
+        "src/OpenEtrm.MarketData/Power/IntervalBlocks.cs",
+        "src/OpenEtrm.MarketData/Power/IntervalContracts.cs",
+        "src/OpenEtrm.MarketData/Power/IntervalPriceResolver.cs",
+        "src/OpenEtrm.MarketData/Power/IntervalQuantities.cs",
+        "src/OpenEtrm.MarketData/Power/PowerHours.cs",
+        "src/OpenEtrm.MarketData/Publications/PricePublications.cs",
+        "src/OpenEtrm.MarketData/Risk/DeterministicBinary64Risk.cs",
+        "src/OpenEtrm.MarketData/Settlement/MonthlyGrossPreview.cs",
+        "src/OpenEtrm.MarketData/Trading/BookValuation.cs",
+        "src/OpenEtrm.MarketData/Trading/ContractObservationSide.cs",
+        "src/OpenEtrm.MarketData/Trading/DefinitionIdentity.cs",
+        "src/OpenEtrm.MarketData/Trading/FinancialSwaps.cs",
+        "src/OpenEtrm.MarketData/Trading/FuturesOptions.cs",
+        "src/OpenEtrm.MarketData/Trading/InstrumentScheduleExecution.cs",
+        "src/OpenEtrm.MarketData/Trading/Instruments.cs",
+        "src/OpenEtrm.MarketData/Trading/IntervalPaymentSides.cs",
+        "src/OpenEtrm.MarketData/Trading/IntervalScheduleParameters.cs",
+        "src/OpenEtrm.MarketData/Trading/IntervalValuationBatch.cs",
+        "src/OpenEtrm.MarketData/Trading/IntervalValuationInputs.cs",
+        "src/OpenEtrm.MarketData/Trading/IntervalValuationSession.cs",
+        "src/OpenEtrm.MarketData/Trading/OperatingSides.cs",
+        "src/OpenEtrm.MarketData/Trading/PaymentSchedules.cs",
+        "src/OpenEtrm.MarketData/Trading/RetainedNativeBlocks.cs",
+        "src/OpenEtrm.MarketData/Trading/RetainedScheduleAdmission.cs",
+        "src/OpenEtrm.MarketData/Trading/RetainedSideSchedules.cs",
+        "src/OpenEtrm.MarketData/Trading/ScheduleDefinition.cs",
+        "src/OpenEtrm.MarketData/Trading/ScheduleDefinitionCompiler.cs",
+        "src/OpenEtrm.MarketData/Trading/ScheduleMarketPrices.cs",
+        "src/OpenEtrm.MarketData/Trading/ScheduleMarketSources.cs",
+        "src/OpenEtrm.MarketData/Trading/ScheduleReferences.cs",
+        "src/OpenEtrm.MarketData/Trading/ScheduleRow.cs",
+        "src/OpenEtrm.MarketData/Trading/ScheduleRows.cs",
+        "src/OpenEtrm.MarketData/Trading/ScheduleSourceReceipt.cs",
+        "src/OpenEtrm.MarketData/Trading/SideCalendarPolicy.cs",
+        "src/OpenEtrm.MarketData/Trading/SwapQuantitySchedule.cs",
+        "src/OpenEtrm.MarketData/Trading/SwapSettlement.cs",
+        "src/OpenEtrm.MarketData/Trading/SwapSidePeriods.cs"
+      ],
+      "gas": [
+        "src/OpenEtrm.Api/AgentTools.Workspace.cs",
+        "src/OpenEtrm.Api/AgentTools.cs",
+        "src/OpenEtrm.Api/AssistantOperations.cs",
+        "src/OpenEtrm.Api/AssistantWorkspace.cs",
+        "src/OpenEtrm.Api/BlotterRun.cs",
+        "src/OpenEtrm.Api/BookedScheduleSources.cs",
+        "src/OpenEtrm.Api/CurveMarkStore.cs",
+        "src/OpenEtrm.Api/DeliveryWorkbenchCommands.cs",
+        "src/OpenEtrm.Api/DeliveryWorkbenchStore.cs",
+        "src/OpenEtrm.Api/FuturesMarginCommands.cs",
+        "src/OpenEtrm.Api/FuturesMarginCoordinator.cs",
+        "src/OpenEtrm.Api/FuturesMarginPortfolio.Economic.cs",
+        "src/OpenEtrm.Api/FuturesOptionPhysicalPortfolio.cs",
+        "src/OpenEtrm.Api/FuturesPhysicalDeliveryStore.cs",
+        "src/OpenEtrm.Api/LifecycleEndpoints.cs",
+        "src/OpenEtrm.Api/LifecycleOperations.cs",
+        "src/OpenEtrm.Api/LifecyclePhysicalSettings.cs",
+        "src/OpenEtrm.Api/LifecyclePortfolioProjection.Options.cs",
+        "src/OpenEtrm.Api/LifecyclePortfolioProjection.Physical.cs",
+        "src/OpenEtrm.Api/LifecyclePortfolioProjection.Prepare.cs",
+        "src/OpenEtrm.Api/LifecyclePortfolioProjection.cs",
+        "src/OpenEtrm.Api/LifecycleSchedule.cs",
+        "src/OpenEtrm.Api/LifecycleScheduleProcessor.cs",
+        "src/OpenEtrm.Api/PageReports.cs",
+        "src/OpenEtrm.Api/PhysicalDeliveryViews.cs",
+        "src/OpenEtrm.Api/PhysicalMarketSelection.cs",
+        "src/OpenEtrm.Api/PhysicalSchedulePivot.cs",
+        "src/OpenEtrm.Api/PointTraderMarkCommands.cs",
+        "src/OpenEtrm.Api/PortfolioRiskPreview.Economic.cs",
+        "src/OpenEtrm.Api/PortfolioRiskPreview.Joint.cs",
+        "src/OpenEtrm.Api/PortfolioRiskPreview.cs",
+        "src/OpenEtrm.Api/PortfolioValuation.cs",
+        "src/OpenEtrm.Api/PreviewDatabase.cs",
+        "src/OpenEtrm.Api/Program.cs",
+        "src/OpenEtrm.Api/RetainedInstrumentSidePresentation.cs",
+        "src/OpenEtrm.Api/RetainedScheduleStore.cs",
+        "src/OpenEtrm.Api/RiskJobs.cs",
+        "src/OpenEtrm.Api/RiskPricingPolicies.cs",
+        "src/OpenEtrm.Api/RiskTradeScope.cs",
+        "src/OpenEtrm.Api/SettlementDocumentStore.cs",
+        "src/OpenEtrm.Api/SettlementStatementStore.cs",
+        "src/OpenEtrm.Api/StorageFacilityMetadata.cs",
+        "src/OpenEtrm.Api/StorageFacilityStore.Choices.cs",
+        "src/OpenEtrm.Api/StorageFacilityStore.cs",
+        "src/OpenEtrm.Api/ToolResults.cs",
+        "src/OpenEtrm.Api/TradePositionFacts.cs",
+        "src/OpenEtrm.Api/TradeReads.Position.cs",
+        "src/OpenEtrm.Api/TradingBlotter.Position.cs",
+        "src/OpenEtrm.Api/TradingBlotter.cs",
+        "src/OpenEtrm.Api/TradingPnlReport.cs",
+        "src/OpenEtrm.MarketData/Risk/ConnectedPortfolioRisk.cs",
+        "src/OpenEtrm.MarketData/Risk/JointScenarioRisk.cs",
+        "src/OpenEtrm.MarketData/Risk/RiskEngine.cs",
+        "src/OpenEtrm.MarketData/Settlement/CounterpartyStatement.cs",
+        "src/OpenEtrm.MarketData/Trading/BookValuation.cs",
+        "src/OpenEtrm.MarketData/Trading/BookedSideProgram.cs",
+        "src/OpenEtrm.MarketData/Trading/ContractObservationSide.cs",
+        "src/OpenEtrm.MarketData/Trading/DefinitionIdentity.cs",
+        "src/OpenEtrm.MarketData/Trading/DeliveryIndexSide.cs",
+        "src/OpenEtrm.MarketData/Trading/EntryQuantities.cs",
+        "src/OpenEtrm.MarketData/Trading/FinancialSwaps.cs",
+        "src/OpenEtrm.MarketData/Trading/FuturesOptionLifecycleProjection.cs",
+        "src/OpenEtrm.MarketData/Trading/FuturesOptionPhysicalValueBinding.cs",
+        "src/OpenEtrm.MarketData/Trading/FuturesPhysicalBasisValueBinding.cs",
+        "src/OpenEtrm.MarketData/Trading/Instruments.cs",
+        "src/OpenEtrm.MarketData/Trading/KnownFuturesPhysicalFinal.cs",
+        "src/OpenEtrm.MarketData/Trading/PaymentSchedules.cs",
+        "src/OpenEtrm.MarketData/Trading/PhysicalLifecycle.cs",
+        "src/OpenEtrm.MarketData/Trading/ProjectedFuturesDelivery.cs",
+        "src/OpenEtrm.MarketData/Trading/ProjectedFuturesMargin.cs",
+        "src/OpenEtrm.MarketData/Trading/RetainedExerciseValuation.cs",
+        "src/OpenEtrm.MarketData/Trading/RetainedProgramInstrument.cs",
+        "src/OpenEtrm.MarketData/Trading/RetainedProgramSide.cs",
+        "src/OpenEtrm.MarketData/Trading/ScheduleDefinition.cs",
+        "src/OpenEtrm.MarketData/Trading/ScheduleDefinitionCompiler.cs",
+        "src/OpenEtrm.MarketData/Trading/ScheduleFollowedDay.cs",
+        "src/OpenEtrm.MarketData/Trading/ScheduleMarketPrices.cs",
+        "src/OpenEtrm.MarketData/Trading/ScheduleMarketSources.cs",
+        "src/OpenEtrm.MarketData/Trading/ScheduleProgramDemand.cs",
+        "src/OpenEtrm.MarketData/Trading/ScheduleTopology.cs",
+        "src/OpenEtrm.MarketData/Trading/ScheduleView.cs",
+        "src/OpenEtrm.MarketData/Trading/SideScheduleInspection.cs",
+        "src/OpenEtrm.MarketData/Trading/SwapSidePeriods.cs"
+      ]
+    },
+    "sharedWebMentions": {
+      "lng": [
+        "web/src/app.css",
+        "web/src/app.ts",
+        "web/src/assistant-pages.ts",
+        "web/src/dashboard-data.ts",
+        "web/src/desk-model.ts",
+        "web/src/futures-view.ts",
+        "web/src/index.html",
+        "web/src/physical-operations-grid.ts",
+        "web/src/physical-operations.ts",
+        "web/src/position-window.ts",
+        "web/src/trade-requests.ts",
+        "web/src/trading-instrument-types.ts",
+        "web/src/valuation-status.ts"
+      ],
+      "crude": [
+        "web/src/app.css",
+        "web/src/app.ts",
+        "web/src/assistant-pages.ts",
+        "web/src/dashboard-data.ts",
+        "web/src/delivery-workbench-view.ts",
+        "web/src/desk-model.ts",
+        "web/src/facilities-workspace.ts",
+        "web/src/futures-view.ts",
+        "web/src/index.html",
+        "web/src/pending-command.ts",
+        "web/src/physical-operations-grid.ts",
+        "web/src/physical-operations.ts",
+        "web/src/position-window.ts",
+        "web/src/trade-requests.ts",
+        "web/src/trading-instrument-types.ts",
+        "web/src/valuation-status.ts"
+      ],
+      "power": [
+        "web/src/api-refusal.ts",
+        "web/src/app.css",
+        "web/src/app.ts",
+        "web/src/assistant-pages.ts",
+        "web/src/blotter-window.ts",
+        "web/src/dashboard-catalog.ts",
+        "web/src/desk-model.ts",
+        "web/src/futures-view.ts",
+        "web/src/index.html",
+        "web/src/navigation-groups.ts",
+        "web/src/new-trade.ts",
+        "web/src/pending-command.ts",
+        "web/src/position-panel.ts",
+        "web/src/position-window.ts",
+        "web/src/price-publications-view.ts",
+        "web/src/product-tickets.ts",
+        "web/src/request-deadline.ts",
+        "web/src/retained-side-trade-view.ts",
+        "web/src/side-panel.ts",
+        "web/src/trading-instrument-types.ts"
+      ],
+      "gas": [
+        "web/src/app.css",
+        "web/src/app.ts",
+        "web/src/assistant-pages.ts",
+        "web/src/dashboard-data.ts",
+        "web/src/deal-ticket.ts",
+        "web/src/delivery-workbench-view.ts",
+        "web/src/described-operations-view.ts",
+        "web/src/desk-model.ts",
+        "web/src/facilities-workspace.ts",
+        "web/src/facility-insight.ts",
+        "web/src/futures-view.ts",
+        "web/src/index.html",
+        "web/src/jobs-view.ts",
+        "web/src/lifecycle-model.ts",
+        "web/src/lifecycle-view.ts",
+        "web/src/pending-command.ts",
+        "web/src/physical-operations-grid.ts",
+        "web/src/physical-operations.ts",
+        "web/src/position-window.ts",
+        "web/src/risk-report-elements.ts",
+        "web/src/ticket-controller.ts",
+        "web/src/ticket-exercise-action.ts",
+        "web/src/ticket-preview.ts",
+        "web/src/ticket-types.ts",
+        "web/src/trade-requests.ts",
+        "web/src/trading-instrument-types.ts",
+        "web/src/valuation-status.ts"
+      ]
+    },
+    "crossModuleBackendReferences": {
+      "crude": {
+        "src/OpenEtrm.Api/CrudeParcelCommands.cs": [
+          "gas"
+        ],
+        "src/OpenEtrm.Api/PhysicalCrudeStore.cs": [
+          "power"
+        ],
+        "src/OpenEtrm.MarketData/Crude/IndexedCrudePurchaseInstrument.cs": [
+          "power"
+        ],
+        "src/OpenEtrm.MarketData/Crude/PhysicalCrudeSide.cs": [
+          "power"
+        ],
+        "src/OpenEtrm.MarketData/Crude/RetainedCrudeInstrument.cs": [
+          "gas"
+        ]
+      },
+      "gas": {
+        "src/OpenEtrm.Api/GasCompositionStore.cs": [
+          "power"
+        ],
+        "src/OpenEtrm.Api/GasStoragePortfolio.cs": [
+          "power"
+        ],
+        "src/OpenEtrm.Api/GasStorageStore.cs": [
+          "power"
+        ],
+        "src/OpenEtrm.Api/GasTicketStartingValues.cs": [
+          "power"
+        ],
+        "src/OpenEtrm.Api/PhysicalGasStore.cs": [
+          "power"
+        ],
+        "src/OpenEtrm.MarketData/Gas/GasChargeSides.cs": [
+          "power"
+        ],
+        "src/OpenEtrm.MarketData/Gas/GasStorageInstrument.cs": [
+          "power"
+        ]
+      },
+      "lng": {
+        "src/OpenEtrm.Api/LngCargoCashStore.cs": [
+          "crude"
+        ],
+        "src/OpenEtrm.Api/PhysicalLngStore.cs": [
+          "power"
+        ],
+        "src/OpenEtrm.MarketData/Lng/CertifiedLngInstrument.cs": [
+          "gas"
+        ],
+        "src/OpenEtrm.MarketData/Lng/PhysicalLngCargoSide.cs": [
+          "power"
+        ],
+        "src/OpenEtrm.MarketData/Lng/RetainedLngInstrument.cs": [
+          "gas"
+        ]
+      },
+      "power": {
+        "src/OpenEtrm.MarketData/Trading/RetainedOperatingInstrument.cs": [
+          "gas"
+        ]
+      }
+    },
+    "crossModuleWebReferences": {},
+    "sharedSqlTableExceptions": [
+      {
+        "kind": "fk",
+        "table": "accounting.book_source_participation",
+        "detail": "trading.crude_invoice_voids",
+        "module": "crude"
+      },
+      {
+        "kind": "fk",
+        "table": "accounting.book_source_participation",
+        "detail": "trading.crude_invoices",
+        "module": "crude"
+      },
+      {
+        "kind": "fk",
+        "table": "accounting.book_source_participation",
+        "detail": "trading.crude_parcel_cost_dispatches",
+        "module": "crude"
+      },
+      {
+        "kind": "fk",
+        "table": "accounting.book_source_participation",
+        "detail": "trading.crude_parcel_cost_enrollments",
+        "module": "crude"
+      },
+      {
+        "kind": "column",
+        "table": "automation.close_risk_profiles",
+        "detail": "ppa_implementation",
+        "module": "power"
+      },
+      {
+        "kind": "column",
+        "table": "automation.lifecycle_profiles",
+        "detail": "gas_revision",
+        "module": "gas"
+      },
+      {
+        "kind": "fk",
+        "table": "automation.lifecycle_profiles",
+        "detail": "trading.gas_trade_revisions",
+        "module": "gas"
+      },
+      {
+        "kind": "column",
+        "table": "automation.pilot_report_discounts",
+        "detail": "ppa_side_id",
+        "module": "power"
+      },
+      {
+        "kind": "fk",
+        "table": "automation.pilot_report_discounts",
+        "detail": "trading.ppa_memberships",
+        "module": "power"
+      },
+      {
+        "kind": "column",
+        "table": "automation.pilot_report_models",
+        "detail": "ppa_instrument_id",
+        "module": "power"
+      },
+      {
+        "kind": "fk",
+        "table": "automation.pilot_report_models",
+        "detail": "trading.ppa_instruments",
+        "module": "power"
+      },
+      {
+        "kind": "column",
+        "table": "automation.pilot_report_positions",
+        "detail": "ppa_revision",
+        "module": "power"
+      },
+      {
+        "kind": "fk",
+        "table": "automation.pilot_report_positions",
+        "detail": "trading.ppa_revision_bindings",
+        "module": "power"
+      },
+      {
+        "kind": "fk",
+        "table": "automation.pilot_report_positions",
+        "detail": "trading.ppa_trade_revisions",
+        "module": "power"
+      },
+      {
+        "kind": "fk",
+        "table": "automation.pilot_report_ppa_actuals",
+        "detail": "power_data.batches",
+        "module": "power"
+      },
+      {
+        "kind": "fk",
+        "table": "automation.pilot_report_ppa_assets",
+        "detail": "market_data.generation_asset_versions",
+        "module": "power"
+      },
+      {
+        "kind": "column",
+        "table": "desk.facility_profiles",
+        "detail": "output_gas_assignment",
+        "module": "gas"
+      },
+      {
+        "kind": "fk",
+        "table": "desk.facility_profiles",
+        "detail": "market_data.gas_valuation_assignments",
+        "module": "gas"
+      },
+      {
+        "kind": "fk",
+        "table": "desk.facility_profiles",
+        "detail": "physical.power_operating_facility_versions",
+        "module": "power"
+      },
+      {
+        "kind": "column",
+        "table": "market_data.curve_blocks",
+        "detail": "tou_product_id",
+        "module": "power"
+      },
+      {
+        "kind": "column",
+        "table": "market_data.curve_blocks",
+        "detail": "tou_version",
+        "module": "power"
+      },
+      {
+        "kind": "fk",
+        "table": "market_data.curve_blocks",
+        "detail": "market_data.tou_product_versions",
+        "module": "power"
+      },
+      {
+        "kind": "fk",
+        "table": "market_data.curve_physical_price_sources",
+        "detail": "power_data.sources",
+        "module": "power"
+      },
+      {
+        "kind": "fk",
+        "table": "market_data.shaped_curve_actual_rules",
+        "detail": "power_data.sources",
+        "module": "power"
+      },
+      {
+        "kind": "column",
+        "table": "security.request_contexts",
+        "detail": "swing_replay_catalog_id",
+        "module": "gas"
+      },
+      {
+        "kind": "column",
+        "table": "security.request_contexts",
+        "detail": "swing_replay_operation_id",
+        "module": "gas"
+      },
+      {
+        "kind": "column",
+        "table": "security.request_contexts",
+        "detail": "swing_replay_until",
+        "module": "gas"
+      },
+      {
+        "kind": "fk",
+        "table": "security.request_contexts",
+        "detail": "trading.gas_swing_commands",
+        "module": "gas"
+      },
+      {
+        "kind": "fk",
+        "table": "settlement_data.counterparty_document_gas_bills",
+        "detail": "trading.gas_bills",
+        "module": "gas"
+      },
+      {
+        "kind": "fk",
+        "table": "settlement_data.futures_delivery_obligations",
+        "detail": "trading.gas_owned_positions",
+        "module": "gas"
+      },
+      {
+        "kind": "fk",
+        "table": "trading.facility_gas_allocations",
+        "detail": "trading.gas_revision_bindings",
+        "module": "gas"
+      },
+      {
+        "kind": "fk",
+        "table": "trading.facility_gas_allocations",
+        "detail": "trading.gas_trade_revisions",
+        "module": "gas"
+      },
+      {
+        "kind": "fk",
+        "table": "trading.facility_gas_delivery_scopes",
+        "detail": "ref_data.gas_delivery_conventions",
+        "module": "gas"
+      },
+      {
+        "kind": "fk",
+        "table": "trading.facility_gas_delivery_scopes",
+        "detail": "trading.gas_delivery_obligations",
+        "module": "gas"
+      },
+      {
+        "kind": "fk",
+        "table": "trading.facility_gas_targets",
+        "detail": "trading.gas_delivery_obligations",
+        "module": "gas"
+      },
+      {
+        "kind": "fk",
+        "table": "trading.facility_quantity_commands",
+        "detail": "trading.gas_delivery_obligations",
+        "module": "gas"
+      },
+      {
+        "kind": "column",
+        "table": "trading.instrument_side_schedules",
+        "detail": "crude_side_id",
+        "module": "crude"
+      },
+      {
+        "kind": "column",
+        "table": "trading.instrument_side_schedules",
+        "detail": "gas_side_id",
+        "module": "gas"
+      },
+      {
+        "kind": "column",
+        "table": "trading.instrument_side_schedules",
+        "detail": "lng_side_id",
+        "module": "lng"
+      },
+      {
+        "kind": "column",
+        "table": "trading.instrument_side_schedules",
+        "detail": "operating_side_id",
+        "module": "power"
+      },
+      {
+        "kind": "column",
+        "table": "trading.instrument_side_schedules",
+        "detail": "ppa_side_id",
+        "module": "power"
+      },
+      {
+        "kind": "column",
+        "table": "trading.instrument_side_schedules",
+        "detail": "rec_forward_side_id",
+        "module": "power"
+      },
+      {
+        "kind": "fk",
+        "table": "trading.instrument_side_schedules",
+        "detail": "trading.crude_memberships",
+        "module": "crude"
+      },
+      {
+        "kind": "fk",
+        "table": "trading.instrument_side_schedules",
+        "detail": "trading.gas_memberships",
+        "module": "gas"
+      },
+      {
+        "kind": "fk",
+        "table": "trading.instrument_side_schedules",
+        "detail": "trading.lng_memberships",
+        "module": "lng"
+      },
+      {
+        "kind": "fk",
+        "table": "trading.instrument_side_schedules",
+        "detail": "trading.operating_memberships",
+        "module": "power"
+      },
+      {
+        "kind": "fk",
+        "table": "trading.instrument_side_schedules",
+        "detail": "trading.ppa_sides",
+        "module": "power"
+      },
+      {
+        "kind": "fk",
+        "table": "trading.instrument_side_schedules",
+        "detail": "trading.rec_forward_memberships",
+        "module": "power"
+      },
+      {
+        "kind": "column",
+        "table": "trading.side_schedule_bindings",
+        "detail": "crude_assignment_code",
+        "module": "crude"
+      },
+      {
+        "kind": "column",
+        "table": "trading.side_schedule_bindings",
+        "detail": "crude_grade_code",
+        "module": "crude"
+      },
+      {
+        "kind": "column",
+        "table": "trading.side_schedule_bindings",
+        "detail": "crude_product_code",
+        "module": "crude"
+      },
+      {
+        "kind": "column",
+        "table": "trading.side_schedule_bindings",
+        "detail": "gas_assignment_code",
+        "module": "gas"
+      },
+      {
+        "kind": "column",
+        "table": "trading.side_schedule_bindings",
+        "detail": "gas_product_code",
+        "module": "gas"
+      },
+      {
+        "kind": "column",
+        "table": "trading.side_schedule_bindings",
+        "detail": "lng_assignment_code",
+        "module": "lng"
+      },
+      {
+        "kind": "column",
+        "table": "trading.side_schedule_bindings",
+        "detail": "lng_product_code",
+        "module": "lng"
+      },
+      {
+        "kind": "fk",
+        "table": "trading.side_schedule_bindings",
+        "detail": "market_data.crude_valuation_assignments",
+        "module": "crude"
+      },
+      {
+        "kind": "fk",
+        "table": "trading.side_schedule_bindings",
+        "detail": "market_data.gas_valuation_assignments",
+        "module": "gas"
+      },
+      {
+        "kind": "fk",
+        "table": "trading.side_schedule_bindings",
+        "detail": "market_data.generation_assets",
+        "module": "power"
+      },
+      {
+        "kind": "fk",
+        "table": "trading.side_schedule_bindings",
+        "detail": "market_data.lng_valuation_assignments",
+        "module": "lng"
+      },
+      {
+        "kind": "fk",
+        "table": "trading.side_schedule_bindings",
+        "detail": "market_data.volume_sources",
+        "module": "power"
+      },
+      {
+        "kind": "fk",
+        "table": "trading.side_schedule_bindings",
+        "detail": "ref_data.crude_grades",
+        "module": "crude"
+      },
+      {
+        "kind": "fk",
+        "table": "trading.side_schedule_bindings",
+        "detail": "ref_data.lng_products",
+        "module": "lng"
+      },
+      {
+        "kind": "fk",
+        "table": "trading.storage_facility_ports",
+        "detail": "ref_data.gas_delivery_conventions",
+        "module": "gas"
+      }
+    ],
+    "sharedSqlFunctionExceptions": {
+      "automation.capture_lifecycle_source": [
+        "gas"
+      ],
+      "automation.close_risk_scope": [
+        "power"
+      ],
+      "automation.control_job": [
+        "gas"
+      ],
+      "automation.create_close_risk_job": [
+        "gas"
+      ],
+      "automation.create_job": [
+        "gas"
+      ],
+      "automation.create_lifecycle_job": [
+        "gas"
+      ],
+      "automation.create_pilot_close_job": [
+        "gas"
+      ],
+      "automation.finish_lifecycle_result": [
+        "gas"
+      ],
+      "automation.lifecycle_definition": [
+        "gas"
+      ],
+      "automation.lifecycle_job_result": [
+        "gas"
+      ],
+      "automation.publish_lifecycle_result": [
+        "gas"
+      ],
+      "automation.require_lifecycle_action_scope": [
+        "gas"
+      ],
+      "automation.require_lifecycle_settings": [
+        "gas"
+      ],
+      "automation.run_close_sweep_page": [
+        "gas"
+      ],
+      "automation.unsafe_pilot_ppa": [
+        "power"
+      ],
+      "automation.update_job": [
+        "gas"
+      ],
+      "desk.admit_revision": [
+        "crude",
+        "gas",
+        "lng",
+        "power"
+      ],
+      "desk.attach_booking": [
+        "gas",
+        "power"
+      ],
+      "desk.attribute": [
+        "gas",
+        "power"
+      ],
+      "desk.facility_activity": [
+        "gas",
+        "power"
+      ],
+      "desk.gas_at": [
+        "gas"
+      ],
+      "desk.products": [
+        "crude",
+        "gas",
+        "lng",
+        "power"
+      ],
+      "desk.profile_setup": [
+        "gas",
+        "power"
+      ],
+      "desk.profiles": [
+        "gas",
+        "power"
+      ],
+      "desk.save_profile": [
+        "gas",
+        "power"
+      ],
+      "desk.save_settlement_terms": [
+        "gas"
+      ],
+      "desk.settlement_terms_directory": [
+        "gas"
+      ],
+      "lifecycle.discovery_authority": [
+        "gas"
+      ],
+      "lifecycle.finish_command": [
+        "gas"
+      ],
+      "lifecycle.require_action_read": [
+        "gas"
+      ],
+      "market_data.collected_source_fits": [
+        "power"
+      ],
+      "market_data.validate_interval_curve_definitions": [
+        "power"
+      ],
+      "market_data.validate_interval_price_sources": [
+        "power"
+      ],
+      "power_data.available_dates": [
+        "power"
+      ],
+      "power_data.ensure_price_partitions": [
+        "power"
+      ],
+      "power_data.publish_operating_day": [
+        "power"
+      ],
+      "power_data.require_operating_day": [
+        "power"
+      ],
+      "power_data.require_operating_days": [
+        "power"
+      ],
+      "risk.authorized": [
+        "gas"
+      ],
+      "risk.bind": [
+        "gas"
+      ],
+      "risk.finish": [
+        "gas"
+      ],
+      "risk.list": [
+        "gas"
+      ],
+      "risk.needs_gas": [
+        "gas"
+      ],
+      "risk.owner": [
+        "gas"
+      ],
+      "risk.worker_read": [
+        "gas"
+      ],
+      "security.append_side_schedule_aux": [
+        "gas"
+      ],
+      "security.blotter_head": [
+        "crude",
+        "gas",
+        "power"
+      ],
+      "security.cash_payment_status": [
+        "gas"
+      ],
+      "security.certify_knowledge": [
+        "crude",
+        "gas",
+        "power"
+      ],
+      "security.facility_gas_target": [
+        "gas"
+      ],
+      "security.facility_quantity_choices": [
+        "gas"
+      ],
+      "security.facility_quantity_status": [
+        "gas"
+      ],
+      "security.gas_owned_command_recorded": [
+        "gas"
+      ],
+      "security.lock_side_schedule_request": [
+        "power"
+      ],
+      "security.pilot_report_sources_visible": [
+        "power"
+      ],
+      "security.prepare_postgresql_upgrade": [
+        "crude",
+        "gas",
+        "power"
+      ],
+      "security.publish_catalogue": [
+        "power"
+      ],
+      "security.publish_operation_side_schedules": [
+        "gas",
+        "power"
+      ],
+      "security.publish_side_schedules": [
+        "crude",
+        "gas",
+        "lng",
+        "power"
+      ],
+      "security.read_instrument_side_schedule_headers": [
+        "gas",
+        "power"
+      ],
+      "security.read_settlement_gas_trades": [
+        "gas"
+      ],
+      "security.read_trade_facility_allocations": [
+        "gas"
+      ],
+      "security.read_trade_facility_final_quantities": [
+        "gas"
+      ],
+      "security.record_facility_quantity_command": [
+        "gas"
+      ],
+      "security.record_storage_facility": [
+        "gas"
+      ],
+      "security.require_facility_adoption_targets": [
+        "gas"
+      ],
+      "security.require_facility_plan_targets": [
+        "gas"
+      ],
+      "security.require_side_schedule_read": [
+        "gas",
+        "power"
+      ],
+      "security.require_staged_payment_dates": [
+        "power"
+      ],
+      "security.resolve_facility_gas_targets": [
+        "gas"
+      ],
+      "security.save_composed_swap": [
+        "power"
+      ],
+      "security.save_projected_swap_core": [
+        "power"
+      ],
+      "security.save_scheduled_swap": [
+        "power"
+      ],
+      "security.seal_side_schedule": [
+        "gas"
+      ],
+      "security.trading_access": [
+        "gas"
+      ],
+      "settlement_data.apply_futures_final_delivery": [
+        "gas"
+      ],
+      "settlement_data.assemble_counterparty_document": [
+        "gas"
+      ],
+      "settlement_data.check_futures_delivery_profile": [
+        "gas"
+      ],
+      "settlement_data.check_futures_margin_delivery_window": [
+        "gas"
+      ],
+      "settlement_data.counterparty_document_view": [
+        "gas"
+      ],
+      "settlement_data.determine_futures_margin": [
+        "gas"
+      ],
+      "settlement_data.futures_delivery_profile_document": [
+        "gas"
+      ],
+      "settlement_data.futures_delivery_profile_value": [
+        "gas"
+      ],
+      "settlement_data.futures_margin_delivery_authority": [
+        "gas"
+      ],
+      "settlement_data.guard_futures_delivery_adoption": [
+        "gas"
+      ],
+      "settlement_data.guard_futures_delivery_obligation": [
+        "gas"
+      ],
+      "settlement_data.read_futures_delivery_final": [
+        "gas"
+      ],
+      "settlement_data.read_futures_delivery_profile": [
+        "gas"
+      ],
+      "settlement_data.read_futures_delivery_settings": [
+        "gas"
+      ],
+      "settlement_data.read_payment_lineages": [
+        "power"
+      ],
+      "settlement_data.require_conserved_counterparty_document": [
+        "gas"
+      ],
+      "settlement_data.require_futures_delivery_profile_read": [
+        "gas"
+      ],
+      "settlement_data.require_futures_delivery_reference": [
+        "gas"
+      ],
+      "settlement_data.require_futures_margin_authority": [
+        "gas"
+      ],
+      "settlement_data.require_futures_margin_delivery": [
+        "gas"
+      ],
+      "settlement_data.require_futures_margin_delivery_commit": [
+        "gas"
+      ],
+      "settlement_data.require_futures_margin_selected": [
+        "gas"
+      ],
+      "settlement_data.require_futures_margin_selected_preview": [
+        "gas"
+      ],
+      "settlement_data.save_futures_delivery_profile": [
+        "gas"
+      ],
+      "trading.guard_storage_facility": [
+        "gas"
+      ],
+      "trading.guard_storage_facility_commit": [
+        "gas"
+      ],
+      "trading.require_instrument_side_schedules": [
+        "gas",
+        "power"
+      ],
+      "trading.require_side_program_content": [
+        "gas"
+      ],
+      "trading.require_storage_facility_source": [
+        "gas"
+      ],
+      "trading.side_program_document": [
+        "gas"
+      ],
+      "trading.storage_facility_fact": [
+        "gas"
+      ]
+    }
+  }
+}

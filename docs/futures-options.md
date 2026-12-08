@@ -619,10 +619,15 @@ The sensitivities are the option model's own; Risk reports keep theirs.
   lifted portfolio-wide pinning, and Joint Risk volatility axes /
   `surfaceVolatility` scenarios (Increment 8 Slice 8A,
   [D537](decisions.md#d537--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a))
-  are implemented on the local integration under review
-  (pending review and merge; not yet deployed). SVI/arbitrage checks
-  (Increment 6), interpolated values for unsettled/OTC series (Increment 7), and
-  extrinsic gas storage / thermal tolling `Side` pricers (Increment 8 Slices
+  are merged on `master` (not yet deployed). Raw SVI volatility smiles
+  (`smile_svi_raw_v1`, five shockable parameters) and explicit static-arbitrage
+  check policies (`report` | `refuse`: discrete strike monotonicity/butterfly,
+  European OTM parity and continuous `g(k)` / Roger Lee wing checks, and
+  same-underlying calendar monotonicity) (Increment 6,
+  [D559](decisions.md#d559--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6))
+  are implemented on branch `vol-surface-svi-arbitrage` (pending review, merge
+  and deployment). Interpolated values for unsettled/OTC series (Increment 7)
+  and extrinsic gas storage / thermal tolling `Side` pricers (Increment 8 Slices
   8B–8C) remain planned increments in
   [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects)
   ([design](superpowers/specs/2026-12-01-vol-surface-market-objects-design.md)).
@@ -633,7 +638,9 @@ The sensitivities are the option model's own; Risk reports keep theirs.
   parallel additive/multiplicative surface shocks (D518, merged on `master`),
   smooth-model sticky-moneyness transport (D522, merged on `master`), per-slice
   and model-parameter shifts (D528, merged on `master`), curve-vol monthly
-  buckets and ATM (`k = 0`) coordinates (D537, on local branch), and
+  buckets and ATM (`k = 0`) coordinates (D537, merged on `master`), Raw SVI
+  5-parameter shifts and `refuse` arbitrage enforcement (D559, on branch
+  `vol-surface-svi-arbitrage`), and
   weighted-node shocks with explicit annualized-volatility units. See
   [valuation layers](valuation-context-layers.md).
 - **Tick-sized risk bumps.** Parametric VaR and the PCA hybrid bump futures by

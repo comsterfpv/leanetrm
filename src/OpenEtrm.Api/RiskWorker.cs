@@ -395,8 +395,10 @@ public static class RiskWorker
         }
         else if(request.Parametric?.PriceSettings is not null||request.Historical?.Comparison?.PriceSettings is not null)
             throw new MarketDataException("risk_settings_receipt","Configured statistical derivatives require their admitted settings receipts.");
+        var fxTablePinsNode=job["frame"]!["fxTablePins"];
+        var workerFxTables=await FxWorkspaceStore.ReadWorkerFxTables(connection,catalog,id,lease,fxTablePinsNode,ct);
         var prepared=await new PortfolioRiskPreview(database).Prepare(connection,data,frame,request,ct,markets.ToImmutable(),
-            new(connected,excluded,workerVolSurfaces,workerCurveVolBindings),historyPlan,historical,retainedReport:true,retainedPriceSettings:settingsReceipts);
+            new(connected,excluded,workerVolSurfaces,workerCurveVolBindings,workerFxTables),historyPlan,historical,retainedReport:true,retainedPriceSettings:settingsReceipts);
         RiskJobs.RequireEconomicFrame(job["frame"]!["economicLifecycle"],prepared.Economic);
         if(!settingsReceipts.IsEmpty)prepared=CurveRiskSettings.Replay(prepared,settingsReceipts,ct);
         if(job["frame"]!["volatilitySettings"] is {} volatilitySettings)
@@ -413,6 +415,7 @@ public static class RiskWorker
         RiskJobs.RequireOptionCalibrations(job["frame"]!["optionCalibrations"],prepared.Portfolio.OptionCalibrations);
         RiskJobs.RequireVolSurfaceBindings(allowSurfacePins,job["frame"]!["volSurfaceBindings"],prepared.Portfolio.VolSurfaceBindings);
         RiskJobs.RequireCurveVolSurfaceBindings(curveVolBindingsNode,prepared.Portfolio.CurveVolSurfaceBindings);
+        RiskJobs.RequireFxTablePins(fxTablePinsNode,RiskJobs.CollectFxTablePins(prepared));
         if(requiresHistory)
         {
             await using var authority=ScheduleStore.Command(connection,"SELECT risk.check_history($1,$2)",id,lease);

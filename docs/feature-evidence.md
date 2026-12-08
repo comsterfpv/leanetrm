@@ -25,6 +25,14 @@ generated footage or edited-in outcomes. Video supplements behavioral checks;
 it does not prove accounting correctness, authorization, performance or release
 qualification by itself.
 
+The dashboard workspace flow (`dashboard-widgets`) reuses
+`tests/browser/dashboard-widgets-flow.mjs` from its acceptance checks. It adds
+market, trade, delivery, selected power and status widgets, moves/resizes a card,
+creates a dock split, resizes its divider and reloads the saved arrangement. The
+recording shows the standard fixture's empty trade scope explicitly; the native
+dashboard check also covers seeded trade-row inspection and narrow layouts. Both
+select the fixture's example market date before opening dashboard widgets.
+
 ## Record a flow
 
 Use the same stock PostgreSQL 19, pinned .NET and Node versions, and installed

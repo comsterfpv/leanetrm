@@ -155,6 +155,7 @@ def main():
     parser.add_argument('--port', type=int, default=0, help='Loopback HTTP port; 0 chooses an unused port')
     parser.add_argument('--no-build', action='store_true', help='Use already-built assets')
     parser.add_argument('--check', action='store_true', help='Run HTTP integration checks, then clean up')
+    parser.add_argument('--dashboard-check',action='store_true',help='Qualify dashboard layouts, widget commands and optional browser interactions in an owned fixture')
     parser.add_argument('--structured-power-check',action='store_true',help='Qualify saved operating facilities and supplied-plan power previews in an owned database')
     parser.add_argument('--inventory-access-check',action='store_true',help='Qualify which installed roles reach REC inventory and owned gas through the public routes')
     parser.add_argument('--power-actual-check',action='store_true',help='Qualify exact collected-price interval settlement sources')
@@ -204,6 +205,16 @@ def main():
     parser.add_argument('--regional-seed-startup-check',action='store_true',help='Qualify the complete interactive regional/date seed and exit')
     parser.add_argument('--reference-check',action='store_true',help='Qualify reference metadata authoring and reviewed display activation')
     parser.add_argument('--iso-topology-check',action='store_true',help='Qualify Slice 1 ISO market topology, versioned pnodes, multi-component LMPs and auction clearing marks')
+    parser.add_argument(
+        "--iso-ftr-check",
+        action="store_true",
+        help="Qualify Slice 2 ISO FTR/CRR/TCR/TCC obligations, D516 reuse, RiskEngine nodal shocks, award intake, funding and browser UI",
+    )
+    parser.add_argument(
+        "--iso-ftr-slice3-check",
+        action="store_true",
+        help="Qualify Slice 3 ISO FTR/CRR options (Bachelier, MTA, ERCOT §7.9.1.2), ARRs, bid staging, ISO credit and browser UI",
+    )
     parser.add_argument('--booking-check',action='store_true',help='Qualify backend-owned immutable trade booking facts')
     parser.add_argument('--unit-check', action='store_true', help='Run amount/unit integration checks in the owned standard fixture')
     parser.add_argument('--execution-check',action='store_true',help='Qualify standard futures execution policies in an owned synthetic fixture')
@@ -251,6 +262,11 @@ def main():
     )
     parser.add_argument('--close-risk-settings-upgrade-check',action='store_true',help='Qualify pre-settings existing-close profiles and worker replay across migration 0501')
     parser.add_argument('--vol-surface-valuation-check',action='store_true',help='Qualify D512 Increment 2 product bindings, vol_surface_bound_v1 parity and worker pinning over HTTP')
+    parser.add_argument(
+        "--vol-surface-svi-check",
+        action="store_true",
+        help="Qualify D512 Increment 6 Raw SVI and static-arbitrage policies over HTTP and risk worker",
+    )
     parser.add_argument('--with-exchange',action='store_true',help='Publish the independent exchange futures dataset in this newly owned database')
     parser.add_argument('--party-check', action='store_true', help='Run party-editor integration checks in an owned fixture')
     parser.add_argument('--execution-commissions-check', action='store_true', help='Qualify D494 brokers, commission schedule rows and determinations')
@@ -377,11 +393,11 @@ def main():
         args.check=True
     if args.option_analytics_check or args.option_governance_check:
         args.option_risk_settings_check = True
-    if args.cash_pnl_check or args.vol_surface_valuation_check or args.option_risk_settings_check:args.with_exchange=True
+    if args.cash_pnl_check or args.vol_surface_valuation_check or args.vol_surface_svi_check or args.option_risk_settings_check:args.with_exchange=True
     if args.context_read_check:
         args.check=True
         if args.example!='standard':parser.error('--context-read-check requires the standard fixture')
-    if args.side_calendar_check or args.lifecycle_swap_browser_check or args.factor_swap_check or args.scheduled_swap_check or args.side_observation_check or args.ppa_bookings_check or args.ppa_check or args.live_calculation_check or args.connected_portfolio_check or args.risk_jobs_check or args.async_workbench_check or args.factor_history_check or args.parametric_risk_check or args.historical_risk_check or args.monte_carlo_risk_check or args.power_actual_check or args.interval_series_check or args.interval_curves_check or args.index_fixing_check or args.swap_risk_holdings_check or args.close_out_drafts_check or args.pilot_close_check or args.regional_closes_check or args.contract_dates_check or args.identity_check or args.unit_check or args.party_check or args.execution_commissions_check or args.exchange_check or args.exchange_intake_check or args.fx_workspace_check or args.cash_pnl_check or args.vol_surface_valuation_check or args.option_risk_settings_check or args.booking_check or args.draft_check or args.hosted_check or args.jobs_check or args.issue_report_check or args.reference_check or args.iso_topology_check or args.execution_check or args.assistant_check or args.provider_adapters_check or args.custom_curves_check or args.contract_observation_curve_check or args.market_dates_check or args.market_read_check or args.reference_demo_check or args.valuation_status_check or args.desk_fields_check:
+    if args.side_calendar_check or args.lifecycle_swap_browser_check or args.factor_swap_check or args.scheduled_swap_check or args.side_observation_check or args.ppa_bookings_check or args.ppa_check or args.live_calculation_check or args.connected_portfolio_check or args.risk_jobs_check or args.async_workbench_check or args.factor_history_check or args.parametric_risk_check or args.historical_risk_check or args.monte_carlo_risk_check or args.power_actual_check or args.interval_series_check or args.interval_curves_check or args.index_fixing_check or args.swap_risk_holdings_check or args.close_out_drafts_check or args.pilot_close_check or args.regional_closes_check or args.contract_dates_check or args.identity_check or args.unit_check or args.party_check or args.execution_commissions_check or args.exchange_check or args.exchange_intake_check or args.fx_workspace_check or args.cash_pnl_check or args.vol_surface_valuation_check or args.vol_surface_svi_check or args.iso_ftr_check or args.option_risk_settings_check or args.booking_check or args.draft_check or args.hosted_check or args.jobs_check or args.issue_report_check or args.reference_check or args.iso_topology_check or args.iso_ftr_slice3_check or args.execution_check or args.assistant_check or args.provider_adapters_check or args.custom_curves_check or args.contract_observation_curve_check or args.market_dates_check or args.market_read_check or args.reference_demo_check or args.valuation_status_check or args.desk_fields_check:
         args.check = True
         if args.example != 'standard' or args.identity_check and args.browser_check:
             parser.error('--identity-check requires the standard fixture without --browser-check')
@@ -394,6 +410,10 @@ def main():
         if args.fx_workspace_check and args.browser_check:
             parser.error(
                 "--fx-workspace-check has no browser scenarios; omit --browser-check"
+            )
+        if args.vol_surface_svi_check and args.browser_check:
+            parser.error(
+                "--vol-surface-svi-check has no browser scenarios; omit --browser-check"
             )
     if not 0 <= args.port <= 65535:
         parser.error('Port must be between 0 and 65535')
@@ -818,7 +838,7 @@ def main():
             if args.assistant_check and migration.name=='0087_hosted_turn_sessions.sql':
                 from check_agent_turns import check_hosted_upgrade
                 check_hosted_upgrade(query,migration.read_text())
-            if args.check and args.example=='standard' and not (args.exchange_check or args.cash_pnl_check or args.vol_surface_valuation_check or args.option_risk_settings_check) and migration.name=='0052_unambiguous_discount_defaults.sql':
+            if args.check and args.example=='standard' and not (args.exchange_check or args.cash_pnl_check or args.vol_surface_valuation_check or args.vol_surface_svi_check or args.option_risk_settings_check) and migration.name=='0052_unambiguous_discount_defaults.sql':
                 from check_discount_default_upgrade import run_checks as check_default_upgrade
                 from swap_fixture import fixture as swap_fixture
                 from preview_fixture import trading_fixture
@@ -856,6 +876,16 @@ def main():
                 from check_agent_turns import check_current_runtime_upgrade
 
                 check_current_runtime_upgrade(query, migration.read_text())
+            if (
+                args.assistant_check
+                or args.assistant_runtime_check
+                or args.assistant_workspace_check
+            ) and migration.name == "0528_assistant_panel_scopes.sql":
+                from check_assistant_panel_scopes_upgrade import (
+                    run_checks as check_panel_scopes_upgrade,
+                )
+
+                check_panel_scopes_upgrade(query, migration)
             if args.check and migration.name=='0116_remove_unused_cash_rounding.sql':
                 from check_cash_rounding_retirement import run_checks as check_cash_retirement
                 check_cash_retirement(query,migration.read_text())
@@ -1141,7 +1171,7 @@ def main():
         if args.factor_swap_check:
             from check_factor_swap_upgrade import run_checks as check_factor_upgrade
             check_factor_upgrade(query,psql,env,ROOT)
-        if args.check and args.example=='standard' and not (args.exchange_check or args.cash_pnl_check or args.vol_surface_valuation_check or args.option_risk_settings_check or args.ephemeral_context_check):
+        if args.check and args.example=='standard' and not (args.exchange_check or args.cash_pnl_check or args.vol_surface_valuation_check or args.vol_surface_svi_check or args.option_risk_settings_check or args.ephemeral_context_check):
             from check_trade_revision_upgrade import run_checks as check_upgrade
             legacy_reference,legacy_market,legacy_security,_=fixture(ROOT,current_schema=False)
             check_upgrade(query,psql,env,ROOT,[legacy_reference,legacy_market,legacy_security,trading_fixture(manifest['catalogId'],annotations=False)],manifest)
@@ -1166,6 +1196,22 @@ def main():
                     ('interest_rate_definitions','value_specifications')}},
                 expected_head=query(f"SELECT id FROM market_data.catalogue_publications WHERE catalog_id='{manifest['catalogId']}' ORDER BY publication_order DESC LIMIT 1;"),
                 request_id='fbf30992-496b-4cd5-9abf-2d7cd3ab0a96'))
+        if args.iso_ftr_check or args.iso_ftr_slice3_check:
+            from check_iso_ftr import prepare_iso_ftr_fixture
+
+            iso_ftr_fixture = prepare_iso_ftr_fixture(query, manifest)
+            query(
+                catalogue_fixture(
+                    manifest,
+                    "https://preview.invalid",
+                    curve_sources=[iso_ftr_fixture["definitionRevisionId"]],
+                    role_revisions=catalogue_roles,
+                    expected_head=query(
+                        f"SELECT id FROM market_data.catalogue_publications WHERE catalog_id='{manifest['catalogId']}' ORDER BY publication_order DESC LIMIT 1;"
+                    ),
+                    request_id=str(uuid4()),
+                )
+            )
         # Only recorded closes are closes (D334): the built-in frames are recorded as synthetic session closes.
         from seed_session_closes import seed as seed_session_closes
         # The aligned-history check reads a correction through a working frame of its day, which a close's exact pins never take.
@@ -1445,6 +1491,50 @@ def main():
                 from check_preview_scheduler import run_checks as check_scheduler
                 manifests={'baseline':manifest,'exchange':exchange_manifest}
                 check_scheduler(url,query,manifests,lambda example:seed_eod(url,run_id,temporary,query,manifests[example],example))
+            elif args.dashboard_check:
+                from check_dashboard_layout import run_checks as check_dashboard_layout
+                from preview_client import PreviewClient
+
+                browsers = [PreviewClient(url) for _ in range(2)]
+                for browser in browsers:
+                    browser.bootstrap()
+                check_dashboard_layout(url, query, browsers)
+                if args.browser_check:
+                    from seed_preview_positions import seed_positions
+
+                    seed_positions(url, run_id, temporary)
+                    target = temporary / "browser-target.json"
+                    target.write_text(
+                        json.dumps(
+                            {
+                                "suite": "business_browser_v1",
+                                "url": url,
+                                "runId": run_id,
+                            }
+                        )
+                    )
+                    browser_process = subprocess.Popen(
+                        [
+                            "node",
+                            str(ROOT / "tests/browser/dashboard-widgets.mjs"),
+                            str(target),
+                            str(args.browser.resolve()),
+                        ],
+                        cwd=ROOT,
+                        env=env,
+                        start_new_session=True,
+                    )
+                    if browser_process.wait(timeout=240):
+                        raise RuntimeError(
+                            "Owned dashboard widget browser checks failed"
+                        )
+                    if evidence := os.environ.get(
+                        "OPENETRM_DASHBOARD_BROWSER_EVIDENCE"
+                    ):
+                        destination = Path(evidence).resolve()
+                        destination.mkdir(parents=True, exist_ok=True)
+                        for name in ('dashboard-widgets','dashboard-docked','dashboard-mobile'):
+                            shutil.copy2(temporary/(name+'.png'),destination/(name+'.png'))
             elif args.structured_power_check:
                 from check_structured_power import run_checks as check_structured_power
                 structured=check_structured_power(url,query,manifest,operating_predecessors=operating_predecessors,run_worker=risk_worker_runner(manifest,'structured_power_worker',timeout=120))
@@ -2153,6 +2243,11 @@ def main():
             elif args.issue_report_check:
                 from check_issue_report_http import run_checks as check_issue_reports
                 check_issue_reports(url,query,issue_tracker,temporary/'app.log')
+                if args.browser_check:
+                    target=temporary/'browser-target.json'
+                    target.write_text(json.dumps({'suite':'business_browser_v1','url':url,'runId':run_id}))
+                    browser_process=subprocess.Popen(['node',str(ROOT/'tests/browser/run.mjs'),str(target),str(args.browser.resolve()),'--issue-reports'],cwd=ROOT,env=env,start_new_session=True)
+                    if browser_process.wait(timeout=180):raise RuntimeError('Owned issue-reports browser checks failed')
             elif args.jobs_check:
                 from check_jobs_http import observe_nodes, run_checks as check_jobs
                 check_jobs(url,query)
@@ -2293,6 +2388,23 @@ def main():
             elif args.vol_surface_valuation_check:
                 from check_vol_surface_valuation_api import run_checks as check_vol_surface_valuation_api
                 check_vol_surface_valuation_api(url,query,exchange_manifest,run_worker=risk_worker_runner(exchange_manifest,'exchange_val_worker',timeout=300))
+            elif args.vol_surface_svi_check:
+                from check_vol_surface_svi_arbitrage_api import (
+                    run_standalone as check_vol_surface_svi_api,
+                )
+
+                if exchange_manifest is None:
+                    raise RuntimeError(
+                        "--vol-surface-svi-check requires the exchange manifest"
+                    )
+                check_vol_surface_svi_api(
+                    url,
+                    query,
+                    exchange_manifest,
+                    run_worker=risk_worker_runner(
+                        exchange_manifest, "exchange_svi_worker", timeout=300
+                    ),
+                )
             elif args.exchange_check or args.cash_pnl_check:
                 if args.exchange_check:
                     from check_exchange_preview import run_checks as check_exchange
@@ -2356,7 +2468,9 @@ def main():
             elif args.fx_workspace_check:
                 from check_fx_workspace import run_checks as check_fx_workspace
 
-                check_fx_workspace(url, query, manifest)
+                check_fx_workspace(
+                    url, query, manifest, run_worker=risk_worker_runner()
+                )
             elif args.execution_commissions_check:
                 from check_execution_brokers import run_checks as check_execution_brokers
                 check_execution_brokers(url,query,manifest)
@@ -2391,6 +2505,90 @@ def main():
                 from check_iso_topology import run_checks as check_iso_topology
 
                 check_iso_topology(url, query, manifest)
+            elif args.iso_ftr_check:
+                from check_iso_ftr import run_checks as check_iso_ftr
+
+                worker_env = prepare_risk_worker()
+
+                def run_iso_ftr_worker() -> None:
+                    subprocess.run(
+                        [str(dotnet), str(frozen_dll), "--risk-worker", "once"],
+                        cwd=ROOT,
+                        env=worker_env,
+                        check=True,
+                        timeout=90,
+                    )
+
+                check_iso_ftr(url, query, manifest, run_worker=run_iso_ftr_worker)
+                if args.browser_check:
+                    target = temporary / "browser-target.json"
+                    target.write_text(
+                        json.dumps(
+                            {
+                                "suite": "business_browser_v1",
+                                "url": url,
+                                "runId": run_id,
+                            }
+                        )
+                    )
+                    browser_process = subprocess.Popen(
+                        [
+                            "node",
+                            str(ROOT / "tests/browser/run.mjs"),
+                            str(target),
+                            str(args.browser.resolve()),
+                            "--iso-ftr",
+                        ],
+                        cwd=ROOT,
+                        env=env,
+                        start_new_session=True,
+                    )
+                    if browser_process.wait(timeout=180):
+                        raise RuntimeError("Owned ISO FTR browser checks failed")
+            elif args.iso_ftr_slice3_check:
+                from check_iso_ftr_slice3 import run_checks as check_iso_ftr_slice3
+
+                worker_env = prepare_risk_worker()
+
+                def run_iso_ftr_slice3_worker() -> None:
+                    subprocess.run(
+                        [str(dotnet), str(frozen_dll), "--risk-worker", "once"],
+                        cwd=ROOT,
+                        env=worker_env,
+                        check=True,
+                        timeout=90,
+                    )
+
+                check_iso_ftr_slice3(
+                    url, query, manifest, run_worker=run_iso_ftr_slice3_worker
+                )
+                if args.browser_check:
+                    target = temporary / "browser-target.json"
+                    target.write_text(
+                        json.dumps(
+                            {
+                                "suite": "business_browser_v1",
+                                "url": url,
+                                "runId": run_id,
+                            }
+                        )
+                    )
+                    browser_process = subprocess.Popen(
+                        [
+                            "node",
+                            str(ROOT / "tests/browser/run.mjs"),
+                            str(target),
+                            str(args.browser.resolve()),
+                            "--iso-ftr-slice3",
+                        ],
+                        cwd=ROOT,
+                        env=env,
+                        start_new_session=True,
+                    )
+                    if browser_process.wait(timeout=180):
+                        raise RuntimeError(
+                            "Owned ISO FTR Slice 3 browser checks failed"
+                        )
             elif args.market_read_check:
                 from check_market_read_authority import run_checks as check_market_authority
                 check_market_authority(query,manifest)

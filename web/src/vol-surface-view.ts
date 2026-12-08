@@ -9,7 +9,11 @@ import {surfaceLink,type SurfaceLink} from './vol-surface-link.js';
 import {drawSurface3d,levelRange} from './vol-surface-3d.js';
 import {richCheapColour,richCheapTone,volTheme} from './vol-surface-theme.js';
 import {termPoints,type TermPoint} from './vol-term-structure.js';
-import {parseSurfaceDefinitionValue,surfaceDefinitionKey,volShockDefaultText,volSurfaceDefinitionChoiceLabel,type VolSurfaceDefinitionSelection,type VolSurfaceDefinitionVersion} from './vol-surface-definitions-model.js';
+import {
+ VOL_MODELS,arbitragePolicyLabel,arbitrageStatusLabel,arbitrageViolationKindLabel,
+ parseSurfaceDefinitionValue,surfaceDefinitionKey,volModelLabel,volShockDefaultText,volSurfaceDefinitionChoiceLabel,
+ type VolSurfaceDefinitionSelection,type VolSurfaceDefinitionVersion,
+} from './vol-surface-definitions-model.js';
 import {setupVolSurfaceSweepBoard} from './vol-surface-sweep-board.js';
 import {prepareOptionRiskSettings,inspectOptionRiskSettings,type OptionPriceOffer} from './option-risk-settings.js';
 import {renderRegularTable} from './regular-table.js';
@@ -17,8 +21,8 @@ import {riskSettingsReceipts,type PriceRiskReceipt} from './risk-settings-receip
 
 // Vol surfaces (Markets): a library of the option products and the closes each is calibrated at, and the chosen product's stored
 // volatility surface at the selected close, fitted by a job on the risk queue, shown as a rich/cheap heat map, a rotatable 3D
-// surface and one smile per expiry. Every value, fit, rich/cheap and reason is the backend's; the page maps them to pixels,
-// colours and display text. Wire values are decimal fractions, shown as volatility points (0.012 is 1.20).
+// surface, static-arbitrage checks and one smile per expiry. Every value, fit, rich/cheap, arbitrage check and reason is the
+// backend's; the page maps them to pixels, colours and display text. Wire values are decimal fractions, shown as volatility points (0.012 is 1.20).
 type Api=<T>(path:string,body?:unknown)=>Promise<T>;
 /** The trading context a read is made at, as the option operations state it. */
 export type FuturesReadRequest={snapshotId:string;convention:string;knowledgeMode:'current'|'retained';contextId?:string};
@@ -31,19 +35,21 @@ export type SurfaceSeries={series:{code:string;right:Right;strike:string;expiryA
  logMoneyness:string|null;fitted:string|null;richCheap:string|null;fitPoint:boolean;inTheMoney:boolean|null;analytics:SeriesAnalytics|null;axisValue:string|null};
 export type AxisPoint={id:string;value:string;label:string};
 export type AxisPolicy={id:string;label:string;unit:string;preset:{name:string;points:AxisPoint[]};reversed:boolean};
-export type SurfaceDefinitionRef={id:string;version:number;code:string;name:string;transportWingRule?:string|null};
+export type SurfaceDefinitionRef={id:string;version:number;code:string;name:string;transportWingRule?:string|null;arbitragePolicy?:string|null};
 export type SurfaceShockDefaultRef={revisionId:string;revision:number;basis:'absolute'|'relative';amount:string;effectiveAt?:string|null};
+export type SurfaceArbitrageViolation={kind:string;underlyingCode:string;expiryAt:string;laterExpiryAt?:string|null;right?:Right|null;strikes?:string[]|null;logMoneyness?:string|null;metricValue:string;boundValue:string;detail:string};
+export type SurfaceArbitrageReport={policy:string;status:string;discreteButterflyChecked:boolean;continuousButterflyChecked:boolean;sameUnderlyingCalendarPairsChecked:number;violationCount:number;violations:SurfaceArbitrageViolation[]};
 export type AxisOffer={definitionRevisionId:string;snapshotId:string;model:string;initialAxis:string;axes:AxisPolicy[];requiresRefit:boolean;canFit:boolean;sensitivities:SensitivityOffer;job:Job|null;
  legacy?:boolean;surfaceDefinition?:SurfaceDefinitionRef|null;shockDefault?:SurfaceShockDefaultRef|null;definitions?:VolSurfaceDefinitionVersion[];selectedDefinition?:VolSurfaceDefinitionVersion|null};
 export type AxisNode={pointId:string;axisValue:string;label:string;logMoneyness:string|null;strike:string|null;fitted:string|null;covered:boolean;reason:{code:string;message:string}|null};
 type PlotAxis={id:string;label:string;unit:string;ticks:AxisPoint[];reversed:boolean};
 export type SurfaceProjection={numericalPolicy:string;normalImplementation:string;tolerance:string;axes:AxisPolicy[];x:PlotAxis;depth:PlotAxis;height:PlotAxis};
-export type SurfaceExpiry={expiryAt:string;underlyingCode:string;futures:string|null;status:string;parameters:{a:string;b:string;c:string}|null;points:number;
- rmsResidual:string|null;maxAbsResidual:string|null;grid:{strike:string;logMoneyness:string;fitted:string}[];atTheMoneyStrike:string|null;daysToExpiry:string|null;yearFraction:string|null;timeLabel:string|null;nodes:AxisNode[]};
+export type SurfaceExpiry={expiryAt:string;underlyingCode:string;futures:string|null;status:string;parameters:{a:string;b:string;c?:string|null;rho?:string|null;m?:string|null;sigma?:string|null}|null;points:number;
+ rmsResidual:string|null;maxAbsResidual:string|null;grid:{strike:string;logMoneyness:string;fitted:string}[];atTheMoneyStrike:string|null;atTheMoneyVolatility?:string|null;daysToExpiry:string|null;yearFraction:string|null;timeLabel:string|null;nodes:AxisNode[]};
 /** The sensitivity selection a surface's analytics were computed under, with the clock and instant of its one day. */
 export type SurfaceSensitivities={policy:string;ticks:number|null;priceSteps:number|null;priceSettings?:PriceRiskReceipt[]|null;volatilityBump:string;volatilityBumpBasis?:'absolute'|'relative'|null;clockSource:string|null;clockZone:string|null;dayTo:string|null};
 export type VolSurfaceResult={modelId:string;strikeAxis:string[];expiries:SurfaceExpiry[];series:SurfaceSeries[];sensitivities:SurfaceSensitivities|null;projection:SurfaceProjection;
- surfaceDefinition?:SurfaceDefinitionRef|null;shockDefault?:SurfaceShockDefaultRef|null};
+ surfaceDefinition?:SurfaceDefinitionRef|null;shockDefault?:SurfaceShockDefaultRef|null;arbitrage?:SurfaceArbitrageReport|null};
 type Job={id:string;state:string;errorCode:string|null};
 type ClockRule={code:string;kind:string;fixedOffsetSeconds:number|null;ianaZone:string|null;tzdbVersion:string|null};
 /** What a fit may select: the selection the backend offers (only once a published surface definition is selected), and the clocks a working snapshot names one of. */
@@ -54,9 +60,9 @@ type SurfaceRead={definitionRevisionId:string;snapshotId:string;model:string;sta
 
 const clockText=(clock:ClockRule)=>namedClock({code:clock.code,kind:clock.kind,iana_zone:clock.ianaZone,fixed_offset_seconds:clock.fixedOffsetSeconds});
 
-// The only vol model: an explicit input of every read and fit, shown read-only.
-const model='smile_quadratic_log_moneyness_v1';
-export {model as volModel};
+// Default vol model for option-chain reads that target the baseline smile; Vol surfaces allows explicit switching across VOL_MODELS.
+const defaultVolModel='smile_quadratic_log_moneyness_v1';
+export {defaultVolModel as volModel};
 // How often the page reads again while a fit job is queued or running.
 const checkBackMs=1500;
 const active=(job:Job|null)=>!!job&&['queued','running','cancellation_requested'].includes(job.state);
@@ -110,7 +116,8 @@ function outcomeReason(outcome:string):string{
  try{return valuationReason(outcome as ValuationReason,'futures_option');}catch{throw Error('The surface returned an unknown series outcome.');}
 }
 const jobFailures:Record<string,string>={risk_job_authority_changed:'Access changed after submission. Review current access before trying again.',vol_surface_no_settlements:'No settlements for this date',option_expired:'Every series has expired',
- discount_coverage:'No live expiry is inside the discount curve'};
+ discount_coverage:'No live expiry is inside the discount curve',vol_surface_arbitrage_refused:'Fitted surface failed static-arbitrage checks under its definition’s refuse policy',
+ vol_arbitrage_policy_required:'Select an explicit arbitrage check policy before fitting Raw SVI'};
 
 /** The surface as the views draw it: every expiry whose series have all expired is left out with its series, and returned to be named. */
 export function liveSurface(surface:VolSurfaceResult):{surface:VolSurfaceResult;expired:SurfaceExpiry[]}{
@@ -261,6 +268,9 @@ export function hereHeading(here:Here|undefined,sessionName:(code:string)=>strin
 function termLine(host:HTMLElement,term:TermPoint[],label:(expiryAt:string)=>string,expiryOf:(code:string)=>string|undefined,choose:(expiryAt:string)=>void):View{
  const colors=volTheme(host),axis={axisLine:{lineStyle:{color:colors.border}},axisTick:{show:false},splitLine:{lineStyle:{color:colors.border,type:'dashed'}}};
  const tip=(p:{dataIndex:number})=>{const point=term[p.dataIndex];if(!point||point.level===null)return '';
+  if(point.svi){
+   return `<b>${escape(label(point.expiryAt))}</b><br>ATM ${points(point.level)} vol pts · a ${significantText(point.svi.a,4)} · b ${significantText(point.svi.b,4)} · ρ ${significantText(point.svi.rho,4)} · m ${significantText(point.svi.m,4)} · σ ${significantText(point.svi.sigma,4)}`;
+  }
   return `<b>${escape(label(point.expiryAt))}</b><br>Level (a) ${points(point.level)} vol pts · Slope (b) ${points(point.slope!,true)}${point.curvature===null?'':` · Curvature (c) ${points(point.curvature,true)}`}`;};
  const {chart,dispose}=mount(host,chart=>chart.setOption({
   textStyle:{fontFamily:colors.font},animation:false,
@@ -307,10 +317,17 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
  const button=(className:string,text:string,id?:string)=>{const b=el('button',className,text);b.type='button';if(id)b.id=id;return b;};
 
  // The close in view, named as large as the page's title, with the explicit vol model beside it.
+ let model:string=defaultVolModel;
  const hero=el('header','vol-hero'),hereKind=el('span','vol-eyebrow'),hereTitle=el('h2','vol-here');hereTitle.id='vol-here';
  const heroText=el('div');heroText.append(hereKind,hereTitle);
- const modelChip=el('div','vol-model-chip'),modelValue=el('span','vol-model','Quadratic log-moneyness smile · version 1');modelValue.id='vol-model';
- modelChip.append(el('span',undefined,'Vol model'),modelValue);
+ const modelChip=el('div','vol-model-chip'),modelValue=el('span','vol-model',volModelLabel(model));modelValue.id='vol-model';
+ const modelSelect=el('select','vol-model-select');modelSelect.id='vol-model-select';modelSelect.setAttribute('aria-label','Volatility model');
+ modelSelect.append(...VOL_MODELS.map(id=>new Option(volModelLabel(id),id)));modelSelect.value=model;
+ modelSelect.onchange=()=>{
+  if(model===modelSelect.value)return;
+  model=modelSelect.value;modelValue.textContent=volModelLabel(model);selectedSurfaceDef=null;void refresh();
+ };
+ modelChip.append(el('span',undefined,'Vol model'),modelValue,modelSelect);
  const heroTools=el('div','vol-hero-tools');heroTools.append(modelChip);
  if(o.openDefinitions){
   const openDefs=button('secondary','Surface definitions','vol-open-definitions');
@@ -392,8 +409,10 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
  const termHead=el('div','vol-card-head');termHead.append(el('h3',undefined,'Term structure'),el('span','vol-3d-hint','Fitted volatility at the money, by expiry'));
  const termChart=el('div','vol-chart'),strip=el('div','vol-expiry-strip');strip.id='vol-expiry-strip';
  term.append(termHead,termChart,strip);
+ // Static-arbitrage diagnostics receipt rendered directly from backend check results when an arbitrage policy is configured.
+ const arbitrageCard=el('section','vol-card vol-arbitrage');arbitrageCard.id='vol-arbitrage';arbitrageCard.hidden=true;
  const smiles=el('section','vol-smiles');smiles.id='vol-smiles';
- const views=el('div','vol-views');views.append(heat,readout,surface3d,term,smiles);
+ const views=el('div','vol-views');views.append(heat,readout,surface3d,term,arbitrageCard,smiles);
  const expiryLabel=(e:{expiryAt:string})=>new Intl.DateTimeFormat('en',{month:'short',day:'numeric',year:'numeric',timeZone:o.zone()}).format(new Date(e.expiryAt));
  const sweepBoard=setupVolSurfaceSweepBoard({api:o.api,zone:o.zone,identity:o.identity,openJobs:o.openJobs,expiryLabel,formatRms:points});
  detail.append(placeholder,productHead,status,riskSettings,overridePanel,closes,missing,axesForm,views,sweepBoard.element);
@@ -454,7 +473,9 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
  function clearViews(){
   riskSettings.replaceChildren();
   for(const view of drawn)view.dispose();view3d?.dispose();drawn=[];view3d=undefined;cells=[];drawnFor=undefined;drawnRevision='';link.set(null);
-  smiles.replaceChildren();strip.replaceChildren();scale.replaceChildren();canvasHost.replaceChildren();levelScale.replaceChildren();renderReadout(null);
+  smiles.replaceChildren();strip.replaceChildren();scale.replaceChildren();canvasHost.replaceChildren();levelScale.replaceChildren();
+  arbitrageCard.replaceChildren();arbitrageCard.hidden=true;
+  renderReadout(null);
   sweepBoard.clearCoverage();
  }
  function stop(){clearTimeout(timer);timer=undefined;}
@@ -464,7 +485,7 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
   if(!selected)throw Error('Read the option product directory before using its definition.');
   return selected;
  }
- const scopeOf=()=>JSON.stringify([o.context(),product,requireDefinition(),selectedSurfaceDef]);
+ const scopeOf=()=>JSON.stringify([o.context(),model,product,requireDefinition(),selectedSurfaceDef]);
 
  // The shelf: a card per product, in the library's order, the chosen one pressed.
  function productLabel(code:string){
@@ -744,133 +765,176 @@ export function setupVolSurfaces(o:{api:Api;context:()=>FuturesReadRequest;histo
   }else if(read.state==='fitted'&&revision){
    const defInfo=read.surfaceDefinition?` · ${referenceName(read.surfaceDefinition.name,read.surfaceDefinition.code)} v${read.surfaceDefinition.version}`:'';
    const shockInfo=read.shockDefault?` · Default shock ${volShockDefaultText({basis:read.shockDefault.basis,amount:read.shockDefault.amount})} (rev ${read.shockDefault.revision})`:'';
-   status.append(el('span','vol-dot vol-dot-here'),`Calibrated at ${hereName(true)} · known from ${instant(revision.knownFrom)}${defInfo}${shockInfo}`);
-   if(read.legacy)status.append(' ',el('span','vol-chip vol-chip-warn','Legacy surface (pre-definition) · select a published definition to calibrate'));
-   if(read.selectedDefinition?.activeShockDefault&&read.shockDefault&&read.selectedDefinition.activeShockDefault.revision>read.shockDefault.revision)
-    status.append(' ',el('span','vol-chip vol-chip-warn',`Active default shock updated to ${volShockDefaultText(read.selectedDefinition.activeShockDefault.default)}`));
-   if(revision.inputsRevised)status.append(' ',el('span','vol-chip vol-chip-warn','Inputs revised after this fit'));
-  }else{
-   const activeShock=read.selectedDefinition?.activeShockDefault?` · Active default shock ${volShockDefaultText(read.selectedDefinition.activeShockDefault.default)} (rev ${read.selectedDefinition.activeShockDefault.revision})`:'';
-   status.append(el('span','vol-dot'),`Not calibrated at ${hereName(true)}${activeShock}`);
+    status.append(el('span','vol-dot vol-dot-here'),`Calibrated at ${hereName(true)} · known from ${instant(revision.knownFrom)}${defInfo}${shockInfo}`);
+    if(read.surface?.arbitrage){
+     const arb=read.surface.arbitrage;
+     const badgeText=arb.violationCount>0
+      ?`Arbitrage (${arbitragePolicyLabel(arb.policy)}): ${arbitrageStatusLabel(arb.status)} · ${arb.violationCount}`
+      :`Arbitrage (${arbitragePolicyLabel(arb.policy)}): ${arbitrageStatusLabel(arb.status)}`;
+     status.append(' ',el('span',arb.status==='clean'?'vol-chip':'vol-chip vol-chip-warn',badgeText));
+    }
+    if(read.legacy)status.append(' ',el('span','vol-chip vol-chip-warn','Legacy surface (pre-definition) · select a published definition to calibrate'));
+    if(read.selectedDefinition?.activeShockDefault&&read.shockDefault&&read.selectedDefinition.activeShockDefault.revision>read.shockDefault.revision)
+     status.append(' ',el('span','vol-chip vol-chip-warn',`Active default shock updated to ${volShockDefaultText(read.selectedDefinition.activeShockDefault.default)}`));
+    if(revision.inputsRevised)status.append(' ',el('span','vol-chip vol-chip-warn','Inputs revised after this fit'));
+   }else{
+    const activeShock=read.selectedDefinition?.activeShockDefault?` · Active default shock ${volShockDefaultText(read.selectedDefinition.activeShockDefault.default)} (rev ${read.selectedDefinition.activeShockDefault.revision})`:'';
+    status.append(el('span','vol-dot'),`Not calibrated at ${hereName(true)}${activeShock}`);
+   }
+   // Calibrating is offered only to those who may, and only in the current workspace, where a fit is admitted. Before a first
+   // fit the panel below offers it; the header offers a refit.
+   const historical=o.historical();
+   const hasDefinitions=(read.definitions?.length??0)>0;
+   fit.hidden=!read.canFit||historical||running||!!pending.command||read.state!=='fitted';fit.textContent='Recalibrate';fit.classList.toggle('secondary',true);
+   note.textContent=submitting?'Submitting the calibration…':read.canFit&&!historical&&!hasDefinitions?'No published surface definition for this product. Publish one in Surface definitions.'
+    :read.state==='fitted'&&!read.canFit?'Calibrating needs Publish market data and Read trades.':read.state==='fitted'&&historical&&!running?'Calibrate in the current workspace':'';
+   const ended=!running&&job&&(job.state==='failed'||job.state==='cancelled');
+   failure.textContent=fitMessage||(ended?`Last calibration ${job!.state==='failed'?'failed':'was cancelled'}${job!.errorCode?` · ${jobFailures[job!.errorCode]??friendly(job!.errorCode)}`:''}`:'');
+   retry.hidden=!pending.command||submitting;
+   // Published surface definitions and clocks come from the read; nothing is chosen for the person.
+   syncDefinitions(read.definitions,running);
+   clockLabel.hidden=!read.canFit||historical||running||!read.sensitivities.clockRequired;
+   const chosen=clock.value;
+   clock.replaceChildren(new Option('Choose a clock',''),...read.sensitivities.clocks.map(rule=>new Option(clockText(rule),rule.code)));
+   clock.value=read.sensitivities.clocks.some(rule=>rule.code===chosen)?chosen:'';
+   actions.hidden=false;
+   root.dataset.state=read.state;error.hidden=true;views.hidden=read.state!=='fitted';
+   renderTimeline();renderMissing();
+   if(read.state==='fitted')drawSurface(read.surface!,revision!.id);else clearViews();
+   const receipts=read.surface?.sensitivities?.priceSettings;
+   riskSettings.replaceChildren(...(receipts?.length?[riskSettingsReceipts(receipts,[],revision!.id)]:[]));
   }
-  // Calibrating is offered only to those who may, and only in the current workspace, where a fit is admitted. Before a first
-  // fit the panel below offers it; the header offers a refit.
-  const historical=o.historical();
-  const hasDefinitions=(read.definitions?.length??0)>0;
-  fit.hidden=!read.canFit||historical||running||!!pending.command||read.state!=='fitted';fit.textContent='Recalibrate';fit.classList.toggle('secondary',true);
-  note.textContent=submitting?'Submitting the calibration…':read.canFit&&!historical&&!hasDefinitions?'No published surface definition for this product. Publish one in Surface definitions.'
-   :read.state==='fitted'&&!read.canFit?'Calibrating needs Publish market data and Read trades.':read.state==='fitted'&&historical&&!running?'Calibrate in the current workspace':'';
-  const ended=!running&&job&&(job.state==='failed'||job.state==='cancelled');
-  failure.textContent=fitMessage||(ended?`Last calibration ${job!.state==='failed'?'failed':'was cancelled'}${job!.errorCode?` · ${jobFailures[job!.errorCode]??friendly(job!.errorCode)}`:''}`:'');
-  retry.hidden=!pending.command||submitting;
-  // Published surface definitions and clocks come from the read; nothing is chosen for the person.
-  syncDefinitions(read.definitions,running);
-  clockLabel.hidden=!read.canFit||historical||running||!read.sensitivities.clockRequired;
-  const chosen=clock.value;
-  clock.replaceChildren(new Option('Choose a clock',''),...read.sensitivities.clocks.map(rule=>new Option(clockText(rule),rule.code)));
-  clock.value=read.sensitivities.clocks.some(rule=>rule.code===chosen)?chosen:'';
-  actions.hidden=false;
-  root.dataset.state=read.state;error.hidden=true;views.hidden=read.state!=='fitted';
-  renderTimeline();renderMissing();
-  if(read.state==='fitted')drawSurface(read.surface!,revision!.id);else clearViews();
-  const receipts=read.surface?.sensitivities?.priceSettings;
-  riskSettings.replaceChildren(...(receipts?.length?[riskSettingsReceipts(receipts,[],revision!.id)]:[]));
- }
 
- async function submit(){
-  if(submitting)return;
-  if(!selectedSurfaceDef){fitMessage='Choose a published surface definition, then calibrate.';if(shown)render();else failure.textContent=fitMessage;return;}
-  const offer=shown?.sensitivities??axisOffer?.sensitivities,named=offer?.clocks.find(rule=>rule.code===clock.value)??null;
-  if(!offer?.offered){fitMessage='The selected surface definition has no active default volatility shock at this close.';if(shown)render();else failure.textContent=fitMessage;return;}
-  if(offer.clockRequired&&!named){fitMessage='Choose the clock one day is counted on, then calibrate.';if(shown)render();else failure.textContent=fitMessage;return;}
-  let command=pending.command;
-  if(!command){
-   const preparingScope=scopeOf(),preparingLifecycle=lifecycle;
-   submitting=true;fitMessage='';if(shown)render();else renderRecovery();
-   try{
-    const c=o.context(),definitionRevisionId=requireDefinition();
-    const sensitivities={...offer.offered,...(offer.offered.priceSettings?{priceSettings:priceSelection(offer.offered.priceSettings)}:{})};
-    const prepared=sensitivities.priceSettings?await prepareOptionRiskSettings(o.api,c,product,definitionRevisionId,sensitivities.priceSettings):{};
-    if(preparingLifecycle!==lifecycle||preparingScope!==scopeOf())return;
-    command=pending.begin('vol-surfaces/fit',{snapshotId:c.snapshotId,product,model,surfaceDefinition:selectedSurfaceDef,
-     sensitivities:{...sensitivities,clock:offer.clockRequired?named:null},definitionRevisionId,...prepared});
-   }catch(cause){fitMessage=messageOf(cause);return;}
-   finally{submitting=false;if(shown)render();else renderRecovery();}
+  async function submit(){
+   if(submitting)return;
+   if(!selectedSurfaceDef){fitMessage='Choose a published surface definition, then calibrate.';if(shown)render();else failure.textContent=fitMessage;return;}
+   const offer=shown?.sensitivities??axisOffer?.sensitivities,named=offer?.clocks.find(rule=>rule.code===clock.value)??null;
+   if(!offer?.offered){fitMessage='The selected surface definition has no active default volatility shock at this close.';if(shown)render();else failure.textContent=fitMessage;return;}
+   if(offer.clockRequired&&!named){fitMessage='Choose the clock one day is counted on, then calibrate.';if(shown)render();else failure.textContent=fitMessage;return;}
+   let command=pending.command;
+   if(!command){
+    const preparingScope=scopeOf(),preparingLifecycle=lifecycle;
+    submitting=true;fitMessage='';if(shown)render();else renderRecovery();
+    try{
+     const c=o.context(),definitionRevisionId=requireDefinition();
+     const sensitivities={...offer.offered,...(offer.offered.priceSettings?{priceSettings:priceSelection(offer.offered.priceSettings)}:{})};
+     const prepared=sensitivities.priceSettings?await prepareOptionRiskSettings(o.api,c,product,definitionRevisionId,sensitivities.priceSettings):{};
+     if(preparingLifecycle!==lifecycle||preparingScope!==scopeOf())return;
+     command=pending.begin('vol-surfaces/fit',{snapshotId:c.snapshotId,product,model,surfaceDefinition:selectedSurfaceDef,
+      sensitivities:{...sensitivities,clock:offer.clockRequired?named:null},definitionRevisionId,...prepared});
+    }catch(cause){fitMessage=messageOf(cause);return;}
+    finally{submitting=false;if(shown)render();else renderRecovery();}
+   }
+   const submittedScope=scopeOf(),submittedLifecycle=lifecycle;submitting=true;fitMessage='';if(shown)render();else renderRecovery();
+   const previouslyUncertain=pending.sending();
+   let queued=false;
+   try{await o.api('vol-surfaces/fit',{requestId:command.operationId,...command.body});pending.clear();queued=true;}
+   catch(cause){
+    pending.failed(codeOf(cause),previouslyUncertain);
+    fitMessage=pending.command?`The calibration request is not confirmed: ${messageOf(cause)} Retry it to submit the same request.`:`Calibration refused: ${messageOf(cause)}`;
+   }finally{submitting=false;}
+   if(submittedLifecycle!==lifecycle)return;
+   let sameScope=false;try{sameScope=submittedScope===scopeOf();}catch{/* A reset or unapplied context has no read scope. */}
+   if(!sameScope)return;
+   const number=generation;
+   // The job is read back at once, and checked on until it ends.
+   if(queued&&axisOffer?.requiresRefit)await readProduct(true);
+   else if(queued)await read(number).catch(cause=>{if(number===generation)failed(cause);});else if(shown)render();else renderRecovery();
   }
-  const submittedScope=scopeOf(),submittedLifecycle=lifecycle;submitting=true;fitMessage='';if(shown)render();else renderRecovery();
-  const previouslyUncertain=pending.sending();
-  let queued=false;
-  try{await o.api('vol-surfaces/fit',{requestId:command.operationId,...command.body});pending.clear();queued=true;}
-  catch(cause){
-   pending.failed(codeOf(cause),previouslyUncertain);
-   fitMessage=pending.command?`The calibration request is not confirmed: ${messageOf(cause)} Retry it to submit the same request.`:`Calibration refused: ${messageOf(cause)}`;
-  }finally{submitting=false;}
-  if(submittedLifecycle!==lifecycle)return;
-  let sameScope=false;try{sameScope=submittedScope===scopeOf();}catch{/* A reset or unapplied context has no read scope. */}
-  if(!sameScope)return;
-  const number=generation;
-  // The job is read back at once, and checked on until it ends.
-  if(queued&&axisOffer?.requiresRefit)await readProduct(true);
-  else if(queued)await read(number).catch(cause=>{if(number===generation)failed(cause);});else if(shown)render();else renderRecovery();
- }
- fit.onclick=()=>void submit();retry.onclick=()=>void submit();
- resetView.onclick=()=>view3d?.reset();
+  fit.onclick=()=>void submit();retry.onclick=()=>void submit();
+  resetView.onclick=()=>view3d?.reset();
 
- // The surface's views, drawn for each stored revision a read returns; reading the same revision again, as checking on a refit
- // does, keeps them as drawn.
- function drawSurface(listed:VolSurfaceResult,revision:string){
-  const projectionKey=revision+JSON.stringify(listed.projection);
-  if(drawnRevision===projectionKey)return;
-  const keep=link.current();clearViews();const {surface,expired}=liveSurface(listed);drawnFor=surface;drawnRevision=projectionKey;
-  const totalFitPoints=surface.expiries.filter(e=>e.status==='fitted').reduce((sum,e)=>sum+(e.points??0),0);
-  sweepBoard.updateCoverage(surface.expiries,expired.length,totalFitPoints);
-  cells=heatCells(surface);
-  const rich=surface.series.filter(s=>s.richCheap!==null);
-  const largest=rich.reduce<SurfaceSeries|undefined>((top,s)=>!top||Math.abs(plotNumber(s.richCheap!))>Math.abs(plotNumber(top.richCheap!))?s:top,undefined);
-  const extent=largest?Math.abs(plotNumber(largest.richCheap!))||1:1;
-  if(largest){const end=points(largest.richCheap!.replace(/^-/,''));scale.append(el('span',undefined,'Cheap'),el('span','vol-scale-end','-'+end),el('span','vol-scale-bar'),el('span','vol-scale-end','+'+end),el('span',undefined,'Rich'));}
-  drawn.push(heatMap(heatChart,surface,cells,expiryLabel,extent,link));
-  axisGaps.replaceChildren(...surface.expiries.flatMap(e=>e.nodes.filter(n=>!n.covered).map(n=>{
-   const reason=`${expiryLabel(e)} · ${n.label}: ${n.reason!.message}`,gap=button('secondary vol-axis-gap',`${expiryLabel(e)} · ${n.label}`);
-   gap.title=reason;gap.setAttribute('aria-label',reason);gap.onfocus=()=>{gap.textContent=reason;};gap.onblur=()=>{gap.textContent=`${expiryLabel(e)} · ${n.label}`;};
-   return gap;
-  })));
-  const levels=levelRange(surface);
-  if(levels){
-   const canvas=el('canvas');canvasHost.append(canvas);
-   levelScale.append(el('span','vol-scale-end',points(levels.low)),el('span','vol-3d-level-bar'),el('span','vol-scale-end',`${points(levels.high)} vol pts`));
-   view3d=drawSurface3d(canvas,surface,link);
-  }else canvasHost.append(el('p','vol-gap','None of the selected points is covered by a fitted expiry. See the point coverage reasons.'));
-  // Choosing an expiry, on the term structure or its card, brings its smile into view.
-  const chooseExpiry=(expiryAt:string)=>{
-   for(const card of strip.querySelectorAll<HTMLElement>('.vol-expiry-card'))card.setAttribute('aria-pressed',String(card.dataset.expiry===expiryAt));
-   [...smiles.querySelectorAll<HTMLElement>('.vol-smile')].find(card=>card.dataset.expiry===expiryAt)?.scrollIntoView({block:'nearest',behavior:'smooth'});
-  };
-  const structure=termPoints(surface),labelAt=(expiryAt:string)=>expiryLabel(surface.expiries.find(e=>e.expiryAt===expiryAt)!);
-  drawn.push(termLine(termChart,structure,labelAt,code=>surface.series.find(s=>s.series.code===code)?.series.expiryAt,chooseExpiry));
-  strip.replaceChildren(...structure.map(point=>{
-   const card=button('vol-expiry-card','');card.dataset.expiry=point.expiryAt;card.dataset.status=point.status;card.setAttribute('aria-pressed','false');
-   card.append(el('span','vol-expiry-name',labelAt(point.expiryAt)));
-   if(point.level===null)card.append(el('span','vol-expiry-gap',`Not fitted: ${expiryReason(point.status)}`));
-   else card.append(el('span','vol-expiry-level',`${points(point.level)} vol pts`),
-    el('span','vol-expiry-facts',`Slope ${points(point.slope!,true)}${point.curvature===null?'':` · Curvature ${points(point.curvature,true)}`} · ${point.points} fit points${point.rmsResidual===null?'':` · RMS ${points(point.rmsResidual)}`}`));
-   card.onclick=()=>chooseExpiry(point.expiryAt);
-   return card;
-  }));
-  for(const expiry of surface.expiries){
-   const members=surface.series.filter(s=>s.series.expiryAt===expiry.expiryAt),card=el('article','vol-card vol-smile');card.dataset.expiry=expiry.expiryAt;
-   const head=el('header','vol-smile-head'),title=el('h4',undefined,expiryLabel(expiry)),sub=el('p','vol-smile-sub',expiry.futures===null?'No futures settlement':`Futures settlement ${trimmed(expiry.futures)}`);
-   head.append(title,sub);card.append(head);
-   if(expiry.status==='fitted'){
-    head.append(el('p','vol-smile-stats',`RMS ${points(expiry.rmsResidual!)} · Max ${points(expiry.maxAbsResidual!)} vol pts · ${expiry.points} fit points`));
-    const host=el('div','vol-chart');card.append(host);smiles.append(card);
-    drawn.push(smile(host,expiry,members,extent,link));
-   }else{card.append(el('p','vol-gap',`Not fitted: ${expiryReason(expiry.status)}`));smiles.append(card);}
+  function renderArbitrage(report:SurfaceArbitrageReport|null|undefined,revision:string){
+   arbitrageCard.replaceChildren();
+   if(!report){arbitrageCard.hidden=true;return;}
+   arbitrageCard.hidden=false;
+   const head=el('div','vol-card-head');
+   head.append(el('h3',undefined,'Static-arbitrage checks'),
+    el('span',report.status==='clean'?'vol-chip':'vol-chip vol-chip-warn',`${arbitragePolicyLabel(report.policy)} · ${arbitrageStatusLabel(report.status)}`));
+   const summary=el('p','vol-arbitrage-summary',
+    `Discrete butterfly: ${report.discreteButterflyChecked?'Checked':'Skipped'} · Continuous density: ${report.continuousButterflyChecked?'Checked':'Skipped'} · Same-underlying calendar pairs checked: ${report.sameUnderlyingCalendarPairsChecked}`);
+   arbitrageCard.append(head,summary);
+   if(!report.violations.length){
+    arbitrageCard.append(el('p','vol-arbitrage-clean','No static-arbitrage violations detected across checked slices and same-underlying calendar pairs.'));
+    return;
+   }
+   const host=el('div','vol-arbitrage-table');
+   arbitrageCard.append(host);
+   renderRegularTable(host,'vol-surface-arbitrage',revision,
+    ['Check','Underlying','Expiry','Coordinate','Observed','Bound','Detail'],
+    report.violations.map(v=>[
+     arbitrageViolationKindLabel(v.kind),
+     publicText(v.underlyingCode),
+     v.laterExpiryAt?`${instant(v.expiryAt)} → ${instant(v.laterExpiryAt)}`:instant(v.expiryAt),
+     v.strikes?.length?`${v.right?`${rightLabel(v.right)} `:''}${v.strikes.map(trimmed).join(' / ')}`
+      :v.logMoneyness!=null?`k = ${decimalText(v.logMoneyness,{places:4})}`:'—',
+     significantText(v.metricValue,6),
+     significantText(v.boundValue,6),
+     publicText(v.detail),
+    ]),
+    [4,5],()=>false);
   }
-  smiles.prepend(el('p','vol-smiles-key','● call · ▲ put · hollow: not a fit point · line: fitted smile · bars: rich/cheap'));
-  if(expired.length)smiles.prepend(el('p','vol-expired',`Expired, not shown: ${expired.map(expiryLabel).join(', ')}`));
-  if(keep&&surface.series.some(s=>s.series.code===keep))link.set(keep);
- }
+
+  // The surface's views, drawn for each stored revision a read returns; reading the same revision again, as checking on a refit
+  // does, keeps them as drawn.
+  function drawSurface(listed:VolSurfaceResult,revision:string){
+   const projectionKey=revision+JSON.stringify(listed.projection);
+   if(drawnRevision===projectionKey)return;
+   const keep=link.current();clearViews();const {surface,expired}=liveSurface(listed);drawnFor=surface;drawnRevision=projectionKey;
+   const totalFitPoints=surface.expiries.filter(e=>e.status==='fitted').reduce((sum,e)=>sum+(e.points??0),0);
+   sweepBoard.updateCoverage(surface.expiries,expired.length,totalFitPoints);
+   cells=heatCells(surface);
+   const rich=surface.series.filter(s=>s.richCheap!==null);
+   const largest=rich.reduce<SurfaceSeries|undefined>((top,s)=>!top||Math.abs(plotNumber(s.richCheap!))>Math.abs(plotNumber(top.richCheap!))?s:top,undefined);
+   const extent=largest?Math.abs(plotNumber(largest.richCheap!))||1:1;
+   if(largest){const end=points(largest.richCheap!.replace(/^-/,''));scale.append(el('span',undefined,'Cheap'),el('span','vol-scale-end','-'+end),el('span','vol-scale-bar'),el('span','vol-scale-end','+'+end),el('span',undefined,'Rich'));}
+   drawn.push(heatMap(heatChart,surface,cells,expiryLabel,extent,link));
+   axisGaps.replaceChildren(...surface.expiries.flatMap(e=>e.nodes.filter(n=>!n.covered).map(n=>{
+    const reason=`${expiryLabel(e)} · ${n.label}: ${n.reason!.message}`,gap=button('secondary vol-axis-gap',`${expiryLabel(e)} · ${n.label}`);
+    gap.title=reason;gap.setAttribute('aria-label',reason);gap.onfocus=()=>{gap.textContent=reason;};gap.onblur=()=>{gap.textContent=`${expiryLabel(e)} · ${n.label}`;};
+    return gap;
+   })));
+   const levels=levelRange(surface);
+   if(levels){
+    const canvas=el('canvas');canvasHost.append(canvas);
+    levelScale.append(el('span','vol-scale-end',points(levels.low)),el('span','vol-3d-level-bar'),el('span','vol-scale-end',`${points(levels.high)} vol pts`));
+    view3d=drawSurface3d(canvas,surface,link);
+   }else canvasHost.append(el('p','vol-gap','None of the selected points is covered by a fitted expiry. See the point coverage reasons.'));
+   // Choosing an expiry, on the term structure or its card, brings its smile into view.
+   const chooseExpiry=(expiryAt:string)=>{
+    for(const card of strip.querySelectorAll<HTMLElement>('.vol-expiry-card'))card.setAttribute('aria-pressed',String(card.dataset.expiry===expiryAt));
+    [...smiles.querySelectorAll<HTMLElement>('.vol-smile')].find(card=>card.dataset.expiry===expiryAt)?.scrollIntoView({block:'nearest',behavior:'smooth'});
+   };
+   const structure=termPoints(surface),labelAt=(expiryAt:string)=>expiryLabel(surface.expiries.find(e=>e.expiryAt===expiryAt)!);
+   drawn.push(termLine(termChart,structure,labelAt,code=>surface.series.find(s=>s.series.code===code)?.series.expiryAt,chooseExpiry));
+   strip.replaceChildren(...structure.map(point=>{
+    const card=button('vol-expiry-card','');card.dataset.expiry=point.expiryAt;card.dataset.status=point.status;card.setAttribute('aria-pressed','false');
+    card.append(el('span','vol-expiry-name',labelAt(point.expiryAt)));
+    if(point.level===null)card.append(el('span','vol-expiry-gap',`Not fitted: ${expiryReason(point.status)}`));
+    else{
+     const facts=point.svi
+      ?`a ${significantText(point.svi.a,4)} · b ${significantText(point.svi.b,4)} · ρ ${significantText(point.svi.rho,4)} · m ${significantText(point.svi.m,4)} · σ ${significantText(point.svi.sigma,4)} · ${point.points} fit points${point.rmsResidual===null?'':` · RMS ${points(point.rmsResidual)}`}`
+      :`Slope ${points(point.slope!,true)}${point.curvature===null?'':` · Curvature ${points(point.curvature,true)}`} · ${point.points} fit points${point.rmsResidual===null?'':` · RMS ${points(point.rmsResidual)}`}`;
+     card.append(el('span','vol-expiry-level',`${points(point.level)} vol pts`),el('span','vol-expiry-facts',facts));
+    }
+    card.onclick=()=>chooseExpiry(point.expiryAt);
+    return card;
+   }));
+   renderArbitrage(listed.arbitrage,revision);
+   for(const expiry of surface.expiries){
+    const members=surface.series.filter(s=>s.series.expiryAt===expiry.expiryAt),card=el('article','vol-card vol-smile');card.dataset.expiry=expiry.expiryAt;
+    const head=el('header','vol-smile-head'),title=el('h4',undefined,expiryLabel(expiry)),sub=el('p','vol-smile-sub',expiry.futures===null?'No futures settlement':`Futures settlement ${trimmed(expiry.futures)}`);
+    head.append(title,sub);card.append(head);
+    if(expiry.status==='fitted'){
+     head.append(el('p','vol-smile-stats',`RMS ${points(expiry.rmsResidual!)} · Max ${points(expiry.maxAbsResidual!)} vol pts · ${expiry.points} fit points`));
+     const host=el('div','vol-chart');card.append(host);smiles.append(card);
+     drawn.push(smile(host,expiry,members,extent,link));
+    }else{card.append(el('p','vol-gap',`Not fitted: ${expiryReason(expiry.status)}`));smiles.append(card);}
+   }
+   smiles.prepend(el('p','vol-smiles-key','● call · ▲ put · hollow: not a fit point · line: fitted smile · bars: rich/cheap'));
+   if(expired.length)smiles.prepend(el('p','vol-expired',`Expired, not shown: ${expired.map(expiryLabel).join(', ')}`));
+   if(keep&&surface.series.some(s=>s.series.code===keep))link.set(keep);
+  }
 
  function renderReadout(code:string|null){
   const s=code===null?undefined:drawnFor?.series.find(m=>m.series.code===code);

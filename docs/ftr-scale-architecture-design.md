@@ -4,21 +4,28 @@
 > (`perf/curves-graph-opt`), managed P48A and its `deterministic_binary64_v1` entry point,
 > and Slice 1B storage (migration
 > [`0504_curve_grid_slabs_and_partitioning.sql`](../db/migrations/0504_curve_grid_slabs_and_partitioning.sql))
-> are **merged on `master` via PR #531**, and the `.NET 10` P48D SoA curve DAG & FTR
+> are **merged on `master` via PR #531**, the `.NET 10` P48D SoA curve DAG & FTR
 > compute kernel (`CurveTopologyCodec`, `CurveDagSoa`, `MarketSlabView`, `PortfolioSoa`,
-> `FtrSoaEngine`) is **merged on `master` via PR #536**; deployment qualification remains
-> separate. End-to-end P48A/P48B API & PostgreSQL wiring — migration
+> `FtrSoaEngine`) is **merged on `master` via PR #536**, and **P48C Side-level CSR,
+> qualified intra-hub cancellation skipping, and opt-in Low-Rank Factor + Idiosyncratic
+> Monte Carlo (`low_rank_factor_mc_binary64_v1`)** are **merged on `master` via PR #537**.
+> End-to-end P48A/P48B API & PostgreSQL wiring — migration
 > [`0524_binary64_risk_receipts_and_policy.sql`](../db/migrations/0524_binary64_risk_receipts_and_policy.sql),
 > persisted `DeterministicBinary64Receipt` & opt-in API/worker `numericalPolicy`,
 > [`SealedCurveModelCache.cs`](../src/OpenEtrm.Api/SealedCurveModelCache.cs), and
-> [`CurveGridSlabRoutes.cs`](../src/OpenEtrm.Api/CurveGridSlabRoutes.cs) — is implemented on
-> pending PR branch `perf/p48ab-receipts-cache-api` (PR #538, not merged, deployed, or
-> qualified). **P48C Side-level CSR, qualified intra-hub cancellation skipping, and opt-in
-> Low-Rank Factor + Idiosyncratic Monte Carlo (`low_rank_factor_mc_binary64_v1`)** are also
-> implemented on PR branch `perf/p48c-side-csr-lowrank-mc` (PR #537, pending review and
-> merge; not deployed or qualified). Persisted `binary64` / low-rank MC job receipts,
-> first-class persisted FTR `Instrument`/`Side` compositions, distributed sharding, and
-> arm64 cross-architecture CI remain planned.
+> [`CurveGridSlabRoutes.cs`](../src/OpenEtrm.Api/CurveGridSlabRoutes.cs) — is **merged on
+> `master` via PR #538**; deployment qualification remains separate. Exact-rational FTR obligation
+> `Instrument`/`Side` compositions (`IsoTransmissionRightInstrument`,
+> `IsoNodeCongestionSide`, `IsoPathCongestionSide`, `IsoFtrAcquisitionSide`) and generic
+> `RiskEngine` repricing are implemented in Slice 2
+> ([iso-ftr-obligations.md](iso-ftr-obligations.md), D561, pending PR #542), and FTR
+> option (`IsoOptionSide` / Bachelier / ERCOT §7.9.1.2) and ARR (`IsoArrInstrument`,
+> `IsoArrSide`) compositions are implemented in Slice 3
+> ([iso-ftr-options-arrs-credit.md](iso-ftr-options-arrs-credit.md), D567, pending PR
+> on branch `iso-slice-3-options-arrs-credit`).
+> Persisted low-rank MC job receipts,
+> API/worker wiring to load persisted slabs into `FtrSoaEngine`, distributed sharding,
+> and arm64 cross-architecture CI remain planned.
 > Following Phase 0 measurements, the owner selected **optimized `.NET 10` behind the P48D
 > SoA boundary** for Phase 1/2 first (keeping a lean Rust kernel as a drop-in Phase 2 option
 > if multi-GB GC pauses or cross-arch CORE-MATH bit-identity become binding).
@@ -60,17 +67,19 @@ arithmetic.
 
 > **Implementation status:** The managed `Int128` exact fast path (§2.1) and opt-in
 > `deterministic_binary64_v1` risk/option primitives and `RiskEngine.CalculateBinary64`
-> entry point (§2.2) are **merged on `master` via PR #531**; deployment qualification
-> remains separate. End-to-end PostgreSQL & API/worker receipt wiring (migration
+> entry point (§2.2) are **merged on `master` via PR #531**, and bit-identical pure-IEEE-754
+> AVX2 4-lane/8-lane `BachelierOptionPrice4/8` and `KirkSpreadCallPrice4/8` kernels extend
+> `DeterministicBinary64` with zero `libm` calls (**merged on `master` via PR #537**).
+> End-to-end PostgreSQL & API/worker receipt wiring (migration
 > `0524_binary64_risk_receipts_and_policy.sql`, opt-in `numericalPolicy` on
 > `/api/portfolio/risk*`, `RiskWorker` persistence of `binary64_receipt`, and dated
-> `RetainedSchedule` swap support in `FinancialSwaps.CompileBinary64`) is implemented on
-> pending PR branch `perf/p48ab-receipts-cache-api` (PR #538, not merged, deployed, or
-> qualified). On PR branch `perf/p48c-side-csr-lowrank-mc` (PR #537, pending review and
-> merge), bit-identical pure-IEEE-754 AVX2 4-lane/8-lane `BachelierOptionPrice4/8` and
-> `KirkSpreadCallPrice4/8` kernels extend `DeterministicBinary64` with zero `libm` calls.
-> Persisted database/API job-receipt wiring for `deterministic_binary64_v1`, first-class
-> persisted FTR `Side` definitions, binomial-tree `binary64` solvers, and arm64
+> `RetainedSchedule` swap support in `FinancialSwaps.CompileBinary64`) is **merged on
+> `master` via PR #538**; deployment qualification remains separate. Exact-rational
+> persisted FTR obligation `Side` definitions are implemented in Slice 2
+> ([iso-ftr-obligations.md](iso-ftr-obligations.md), D561, pending PR #542), and FTR
+> option/ARR `Side` definitions are implemented in Slice 3
+> ([iso-ftr-options-arrs-credit.md](iso-ftr-options-arrs-credit.md), D567, pending PR #548).
+> Binomial-tree `binary64` solvers and arm64
 > cross-architecture CI verification remain planned.
 
 ### 2.1 Exact Contractual Mode (`Int128` Fast Path inside `ExactDecimal` & `SignedRatio`)

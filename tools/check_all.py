@@ -2,9 +2,16 @@
 """Run the synthetic verification suites with explicitly supplied local tools."""
 import argparse
 import os
-from pathlib import Path
+import shutil
 import subprocess
 import sys
+import tempfile
+import threading
+import time
+from collections import deque
+from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CHECK_PROJECTS = (
@@ -21,6 +28,7 @@ CHECK_PROJECTS = (
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--vol-surface-shocks',)),
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--vol-surface-sticky-moneyness',)),
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--vol-surface-model-slice-vegas',)),
+    ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--vol-surface-svi-arbitrage',)),
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--curve-vol-term-structures',)),
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--calendar-policy',)),
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--payment-date-policy',)),
@@ -65,6 +73,7 @@ CHECK_PROJECTS = (
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--vol-surface-close-sweeps',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--vol-surface-sticky-moneyness',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--vol-surface-model-slice-vegas',)),
+    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--vol-surface-svi-arbitrage',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--curve-vol-term-structures',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--programmatic-api',)),
     (
@@ -82,6 +91,15 @@ CHECK_PROJECTS = (
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--iso-topology',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--iso-topology',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--perspectives',)),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--iso-ftr",),
+    ),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--iso-ftr-slice3",),
+    ),
+    ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--iso-ftr",)),
 )
 
 
@@ -92,19 +110,185 @@ SHARED_GROUPS = ('repository', 'frontend', 'managed', 'database')
 ALL_GROUPS = (*SHARED_GROUPS, *GROUPS)
 
 
-def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
-    if group not in ('all', *ALL_GROUPS):
-        raise ValueError(f'Unknown verification group: {group}')
-    if not __debug__ or os.environ.get('PYTHONOPTIMIZE') not in (None, '', '0'):
-        raise ValueError('Python assertions must remain enabled for verification.')
-    environment = {**os.environ, 'DOTNET_CLI_TELEMETRY_OPTOUT': '1', 'DOTNET_NOLOGO': '1',
-                   'CHROME_BIN': str(browser), 'OPENETRM_CHECK_BROWSER': str(browser), 'DOTNET': str(dotnet)}
+def copy_checkout(destination: Path, *, source: Path = ROOT) -> None:
+    """Copy tracked and unignored files so each lane builds and runs in its own tree."""
+    destination.mkdir(parents=True, exist_ok=True)
+    git_env = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR")
+    }
+    names = subprocess.check_output(
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+        cwd=source,
+        env=git_env,
+    )
+    for name in dict.fromkeys(filter(None, names.split(b"\0"))):
+        original = source / os.fsdecode(name)
+        if original.is_symlink() or original.is_file():
+            # A tracked file can be deleted in the working tree.
+            copy = destination / os.fsdecode(name)
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(original, copy, follow_symlinks=False)
 
-    def check(label, command, *, suite='repository'):
-        if group != 'all' and suite != group:
-            return
-        print(f'CHECK {label}', flush=True)
-        run(command, cwd=ROOT, env=environment, check=True)
+
+def run_lanes(
+    preparation: Sequence[tuple[str, list[str]]],
+    checks: Sequence[tuple[str, list[str]]],
+    jobs: int,
+    environment: Mapping[str, str],
+    run: Callable[..., object],
+    checkout: Callable[[Path], object],
+) -> None:
+    """Run the checks in `jobs` concurrent lanes.
+
+    Each lane owns a copy of the checkout, prepares it, then takes the next
+    unstarted check until none remains. Lanes share no build output, so a check
+    that rebuilds or publishes a project cannot disturb another lane. A failure
+    lets running checks finish, starts no further check and is raised.
+    """
+    pending = deque(checks)
+    queue_lock = threading.Lock()
+    printing = threading.Lock()
+    stop = threading.Event()
+
+    def execute(lane: int, root: Path, label: str, command: list[str]) -> None:
+        started = time.monotonic()
+        with printing:
+            print(f"START {label} [lane {lane}]", flush=True)
+        failed = False
+        with tempfile.TemporaryFile() as output:
+            try:
+                run(
+                    command,
+                    cwd=root,
+                    env=environment,
+                    check=True,
+                    stdout=output,
+                    stderr=subprocess.STDOUT,
+                )
+            except BaseException:
+                # Signal sibling lanes before blocking on printing.
+                failed = True
+                stop.set()
+                raise
+            finally:
+                output.seek(0)
+                text = output.read().decode(errors="replace")
+                if text and not text.endswith("\n"):
+                    text += "\n"
+                heading = "FAIL" if failed else "CHECK"
+                with printing:
+                    print(
+                        f"{heading} {label} [lane {lane}, {time.monotonic() - started:.0f}s]"
+                    )
+                    print(text, end="", flush=True)
+
+    def work(lane: int, root: Path) -> None:
+        try:
+            if stop.is_set():
+                return
+            try:
+                checkout(root)
+            except BaseException as failure:
+                stop.set()
+                with printing:
+                    print(
+                        f"FAIL checkout [lane {lane}]: {type(failure).__name__}: {failure}",
+                        flush=True,
+                    )
+                raise
+            for label, command in preparation:
+                if stop.is_set():
+                    return
+                execute(lane, root, label, command)
+            while True:
+                with queue_lock:
+                    if stop.is_set() or not pending:
+                        return
+                    label, command = pending.popleft()
+                execute(lane, root, label, command)
+        except BaseException:
+            stop.set()
+            raise
+
+    first_failure: BaseException | None = None
+    with (
+        tempfile.TemporaryDirectory(
+            prefix="openetrm-lanes-", ignore_cleanup_errors=True
+        ) as directory,
+        ThreadPoolExecutor(max_workers=jobs) as pool,
+    ):
+        futures = [
+            pool.submit(work, number, Path(directory) / f"lane-{number}")
+            for number in range(1, jobs + 1)
+        ]
+        try:
+            for future in as_completed(futures):
+                if (failure := future.exception()) is None:
+                    continue
+                if first_failure is None:
+                    first_failure = failure
+                else:
+                    with printing:
+                        print(
+                            f"FAIL additional lane error: {type(failure).__name__}: {failure}",
+                            flush=True,
+                        )
+                    if not isinstance(failure, Exception) and isinstance(
+                        first_failure, Exception
+                    ):
+                        first_failure = failure
+        except BaseException:
+            stop.set()
+            raise
+    if first_failure is not None:
+        raise first_failure
+
+
+def run_checks(
+    pg_bin: Path,
+    dotnet: Path,
+    browser: Path,
+    *,
+    group: str = "all",
+    jobs: int = 1,
+    run: Callable[..., object] = subprocess.run,
+    checkout: Callable[[Path], object] = copy_checkout,
+) -> None:
+    """Run the selected verification group sequentially or in concurrent lanes."""
+    if group not in ("all", *ALL_GROUPS):
+        raise ValueError(f"Unknown verification group: {group}")
+    if jobs < 1:
+        raise ValueError("--jobs must be at least 1.")
+    if jobs > 1 and group in ("all", "repository"):
+        raise ValueError(
+            f"--jobs above 1 is not supported for --group {group}; "
+            "use a lane-capable verification group or --jobs 1."
+        )
+    if not __debug__ or os.environ.get("PYTHONOPTIMIZE") not in (None, "", "0"):
+        raise ValueError("Python assertions must remain enabled for verification.")
+    environment = {
+        **os.environ,
+        "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
+        "DOTNET_NOLOGO": "1",
+        "CHROME_BIN": str(browser),
+        "OPENETRM_CHECK_BROWSER": str(browser),
+        "DOTNET": str(dotnet),
+    }
+
+    selected: list[tuple[bool, str, list[str]]] = []
+
+    def check(
+        label: str,
+        command: list[str],
+        *,
+        suite: str = "repository",
+        prepares: bool = False,
+    ) -> None:
+        """Select a command; `prepares` marks setup each concurrent lane repeats."""
+        if group == "all" or suite == group:
+            selected.append((prepares, label, command))
 
     check('verification runner', [sys.executable, '-m', 'unittest', 'discover',
                                   '-s', 'tests', '-p', 'test_*.py'])
@@ -114,8 +298,8 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
     check('standalone dependencies', [sys.executable, 'tools/check_standalone.py'])
     if group in ('all','reference','trading'):
         regional_group='reference' if group=='all' else group
-        check('locked regional seed restore',[str(dotnet),'restore','tools/OpenEtrm.Seed/OpenEtrm.Seed.csproj','--locked-mode'],suite=regional_group)
-        check('regional seed build',[str(dotnet),'build','tools/OpenEtrm.Seed/OpenEtrm.Seed.csproj','--no-restore'],suite=regional_group)
+        check('locked regional seed restore',[str(dotnet),'restore','tools/OpenEtrm.Seed/OpenEtrm.Seed.csproj','--locked-mode'],suite=regional_group,prepares=True)
+        check('regional seed build',[str(dotnet),'build','tools/OpenEtrm.Seed/OpenEtrm.Seed.csproj','--no-restore'],suite=regional_group,prepares=True)
     check('owned process cleanup', [sys.executable, 'tools/check_owned_process.py'])
     check('owned browser readiness', ['node', '--test', 'tests/browser/owned-browser.test.mjs', 'tests/browser/recalculations.test.mjs', 'tests/browser/gas-ticket.test.mjs', 'tests/browser/booking-release.test.mjs'])
     check('feature video capture', ['node', '--test', 'tests/browser/feature-video.test.mjs'])
@@ -123,19 +307,30 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
     # Each integration checkout builds its own assets; shared behavior checks
     # execute only in their named groups.
     if group in ('database', *GROUPS):
-        check('locked frontend install', ['npm', 'ci', '--prefix', 'web', '--ignore-scripts'], suite=group)
-        check('frontend build', ['npm', 'run', 'build', '--prefix', 'web'], suite=group)
+        check('locked frontend install', ['npm', 'ci', '--prefix', 'web', '--ignore-scripts'], suite=group, prepares=True)
+        check('frontend build', ['npm', 'run', 'build', '--prefix', 'web'], suite=group, prepares=True)
         for project in ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj',
                         'src/OpenEtrm.Worker/OpenEtrm.Worker.csproj',
                         'tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj'):
             check(f'locked integration restore: {Path(project).stem}',
-                  [str(dotnet), 'restore', project, '--locked-mode'], suite=group)
+                  [str(dotnet), 'restore', project, '--locked-mode'], suite=group, prepares=True)
             check(f'integration build: {Path(project).stem}',
-                  [str(dotnet), 'build', project, '--no-restore'], suite=group)
-    check('locked frontend install', ['npm', 'ci', '--prefix', 'web', '--ignore-scripts'], suite='frontend')
+                  [str(dotnet), 'build', project, '--no-restore'], suite=group, prepares=True)
+    check('locked frontend install', ['npm', 'ci', '--prefix', 'web', '--ignore-scripts'], suite='frontend', prepares=True)
     check('frontend build and checks', ['npm', 'test', '--prefix', 'web'], suite='frontend')
     for project in dict.fromkeys(project for project, _ in CHECK_PROJECTS):
-        check(f'locked restore: {Path(project).stem}', [str(dotnet), 'restore', project, '--locked-mode'], suite='managed')
+        check(
+            f"locked restore: {Path(project).stem}",
+            [str(dotnet), "restore", project, "--locked-mode"],
+            suite="managed",
+            prepares=True,
+        )
+        check(
+            f"managed build: {Path(project).stem}",
+            [str(dotnet), "build", project, "--no-restore"],
+            suite="managed",
+            prepares=True,
+        )
     for project, arguments in CHECK_PROJECTS:
         command = [str(dotnet), 'run', '--no-restore', '--project', project]
         check(' '.join((Path(project).stem, *arguments)), [*command, '--', *arguments] if arguments else command, suite='managed')
@@ -146,8 +341,8 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
     check('independent gas swing finite-grid and analytic references',
           [sys.executable, 'tools/check_gas_swing_unit_numerics.py', '--dotnet', str(dotnet)], suite='managed')
     worker_project='src/OpenEtrm.Worker/OpenEtrm.Worker.csproj'
-    check('locked worker restore',[str(dotnet),'restore',worker_project,'--locked-mode'], suite='managed')
-    check('independent worker build',[str(dotnet),'build',worker_project,'--no-restore'], suite='managed')
+    check('locked worker restore',[str(dotnet),'restore',worker_project,'--locked-mode'], suite='managed', prepares=True)
+    check('independent worker build',[str(dotnet),'build',worker_project,'--no-restore'], suite='managed', prepares=True)
     check('running lifecycle schedulers and explicit demo policies',
           [sys.executable,'tools/run_preview.py','--pg-bin',str(pg_bin),'--dotnet',str(dotnet),'--no-build','--scheduler-check'],suite='lifecycle')
     check('isolated database login boundaries',[sys.executable,'tools/check_database_login_boundaries.py',
@@ -200,6 +395,16 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
         ],
         suite="database",
     )
+    check(
+        "native Raw SVI and static-arbitrage policies (0525)",
+        [
+            sys.executable,
+            "tools/check_vol_surface_svi_arbitrage.py",
+            "--pg-bin",
+            str(pg_bin),
+        ],
+        suite="database",
+    )
     check('single-pass permission dispatch (0475)',[sys.executable,'tools/check_permission_dispatch.py','--pg-bin',str(pg_bin)], suite='database')
     check(
         "official trade ledger boundary over booked futures (0490)",
@@ -247,7 +452,29 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
         ],
         suite="database",
     )
-    check('bounded close visibility and headers (0482)',[sys.executable,'tools/check_close_visibility_scale.py','--pg-bin',str(pg_bin)], suite='database')
+    check(
+        "bounded close visibility and headers (0482)",
+        [
+            sys.executable,
+            "tools/check_close_visibility_scale.py",
+            "--pg-bin",
+            str(pg_bin),
+        ],
+        suite="database",
+    )
+    check(
+        "bounded trading visibility and lifecycle authorization (0526)",
+        [
+            sys.executable,
+            "tools/check_trading_visibility_and_lifecycle_auth.py",
+            "--pg-bin",
+            str(pg_bin),
+            "--dotnet",
+            str(dotnet),
+            "--no-build",
+        ],
+        suite="database",
+    )
     check(
         "programmatic API v1 (0483)",
         [
@@ -265,6 +492,16 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
     check(
         "ISO market topology, LMP components and auction clearing upgrade (0505)",
         [sys.executable, "tools/check_iso_topology.py", "--pg-bin", str(pg_bin)],
+        suite="database",
+    )
+    check(
+        "ISO FTR/CRR/TCR/TCC obligations migration upgrade (0527)",
+        [sys.executable, "tools/check_iso_ftr.py", "--pg-bin", str(pg_bin)],
+        suite="database",
+    )
+    check(
+        "ISO FTR options, ARRs, bid staging and credit migration upgrade (0533)",
+        [sys.executable, "tools/check_iso_ftr_slice3.py", "--pg-bin", str(pg_bin)],
         suite="database",
     )
     check('owned reference metadata database',[sys.executable,'tools/check_reference_editing.py','--pg-bin',str(pg_bin)], suite='database')
@@ -589,6 +826,22 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
         [*preview, "--iso-topology-check"],
         suite="ppa",
     )
+    preview_check(
+        "ISO FTR/CRR/TCR/TCC obligations, D516 reuse, nodal RiskEngine shocks, award intake, funding and browser",
+        [*preview, "--iso-ftr-check", "--browser-check", "--browser", str(browser)],
+        suite="ppa",
+    )
+    preview_check(
+        "ISO FTR/CRR options (Bachelier/MTA/ERCOT 7.9.1.2), ARRs, bid staging, ISO credit and browser",
+        [
+            *preview,
+            "--iso-ftr-slice3-check",
+            "--browser-check",
+            "--browser",
+            str(browser),
+        ],
+        suite="ppa",
+    )
     preview_check('isolated nested risk and durable workers', [*preview, '--risk-jobs-check', '--browser-check', '--browser', str(browser)], suite='risk')
     preview_check('curve-owned risk settings and editor authority', [*preview, '--curve-risk-settings-check'], suite='risk')
     preview_check('large retained report custody and exact reconstruction', [*preview, '--risk-report-check', '--browser-check', '--browser', str(browser)], suite='risk')
@@ -598,36 +851,81 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
     preview_check('parametric VaR/ES, retained history custody and graphical reports', [*preview, '--parametric-risk-check', '--browser-check', '--browser', str(browser)], suite='risk')
     preview_check('aligned held-factor history and graphical diagnostics', [*preview, '--factor-history-check', '--browser-check', '--browser', str(browser)], suite='risk')
     preview_check('mixed-period preview', [*preview, '--example', 'mixed-gas'])
-    message = ('All synthetic verification suites passed.' if group == 'all'
-               else f'Synthetic verification group {group} passed.')
+    preparation = [
+        (label, command) for prepares, label, command in selected if prepares
+    ]
+    checks = [(label, command) for prepares, label, command in selected if not prepares]
+    # A single check gains nothing from a second checkout.
+    if min(jobs, len(checks)) > 1:
+        run_lanes(
+            preparation, checks, min(jobs, len(checks)), environment, run, checkout
+        )
+    else:
+        for _, label, command in selected:
+            print(f"CHECK {label}", flush=True)
+            run(command, cwd=ROOT, env=environment, check=True)
+    message = (
+        "All synthetic verification suites passed."
+        if group == "all"
+        else f"Synthetic verification group {group} passed."
+    )
     print(message, flush=True)
 
 
-def main():
+def main() -> int:
+    """Parse CLI tool paths and run the requested synthetic verification group."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--pg-bin', type=Path, required=True, help='Installed stock PostgreSQL binaries')
-    parser.add_argument('--dotnet', type=Path, required=True, help='Installed SDK matching global.json')
-    parser.add_argument('--browser', type=Path, required=True, help='Installed Chromium-compatible executable')
-    parser.add_argument('--group', choices=('all', *ALL_GROUPS), default='all',
-                        help='CI partition; integration groups build assets without repeating shared checks')
+    parser.add_argument(
+        "--pg-bin", type=Path, required=True, help="Installed stock PostgreSQL binaries"
+    )
+    parser.add_argument(
+        "--dotnet", type=Path, required=True, help="Installed SDK matching global.json"
+    )
+    parser.add_argument(
+        "--browser",
+        type=Path,
+        required=True,
+        help="Installed Chromium-compatible executable",
+    )
+    parser.add_argument(
+        "--group",
+        choices=("all", *ALL_GROUPS),
+        default="all",
+        help="CI partition; integration groups build assets without repeating shared checks",
+    )
+    parser.add_argument(
+        "--jobs",
+        type=int,
+        default=1,
+        help="Concurrent lanes; above 1, each lane prepares and runs checks in its own copy of the checkout",
+    )
     args = parser.parse_args()
-    pg_bin, dotnet, browser = (p.resolve() for p in (args.pg_bin, args.dotnet, args.browser))
+    pg_bin, dotnet, browser = (
+        p.resolve() for p in (args.pg_bin, args.dotnet, args.browser)
+    )
     binaries = [dotnet, browser]
-    if args.group in ('all', 'database', *GROUPS):
-        binaries.extend(pg_bin / name for name in ('initdb', 'pg_ctl', 'psql'))
+    if args.group in ("all", "database", *GROUPS):
+        binaries.extend(pg_bin / name for name in ("initdb", "pg_ctl", "psql"))
     for binary in binaries:
         if not binary.is_file():
-            parser.error(f'Missing installed binary: {binary}')
-    expected_node = 'v' + (ROOT / '.node-version').read_text().strip()
-    actual_node = subprocess.check_output(['node', '--version'], cwd=ROOT, text=True).strip()
+            parser.error(f"Missing installed binary: {binary}")
+    expected_node = "v" + (ROOT / ".node-version").read_text().strip()
+    actual_node = subprocess.check_output(
+        ["node", "--version"], cwd=ROOT, text=True
+    ).strip()
     if actual_node != expected_node:
-        parser.error(f'Use Node {expected_node} from .node-version; found {actual_node}')
+        parser.error(
+            f"Use Node {expected_node} from .node-version; found {actual_node}"
+        )
     try:
-        run_checks(pg_bin, dotnet, browser, group=args.group)
+        run_checks(pg_bin, dotnet, browser, group=args.group, jobs=args.jobs)
     except ValueError as error:
         parser.error(str(error))
     except subprocess.CalledProcessError as error:
-        print(f'Verification stopped after exit status {error.returncode}.', file=sys.stderr)
+        print(
+            f"Verification stopped after exit status {error.returncode}.",
+            file=sys.stderr,
+        )
         return error.returncode
     return 0
 

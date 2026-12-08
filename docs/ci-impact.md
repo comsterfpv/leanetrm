@@ -86,6 +86,21 @@ or previous result is shared as test evidence. Lightweight groups skip PostgreSQ
 installation; other jobs preserve pinned verified package acquisition and caches.
 The complete local gate retains every command in the same order.
 
+D571 (PR #474 branch) runs the checks of the database and integration jobs in up
+to two concurrent lanes with `tools/check_all.py --jobs 2`. Each lane prepares
+its own copy of the checkout with the same locked restores, installs and builds,
+and each check still runs exactly once. `--jobs` above `1` is refused for
+`--group all` (so the complete local gate keeps its single-checkout build order)
+and `--group repository` (whose checks inspect `.git` metadata omitted from
+lane copies). The `repository`, `frontend` and `managed` CI jobs keep one
+checkout: lanes repeat preparation, and those jobs have no queue of database
+checks to gain from it. Selection, groups and the required aggregate check are
+unchanged. Three lanes passed one hosted full run and timed out four checks in
+another; with two lanes one hosted full run passed all 20 groups in 48 minutes
+and a second passed 19 of 20 before `database` hit a 300 s risk-fit timeout
+(since shortened on `master`). See [the verification record](verification.md#hosted-runs)
+and [the tools guide](../tools/README.md#concurrent-lanes).
+
 Gas qualification runs in three independently prepared jobs. `gas-native` owns
 native, populated-upgrade and retained-worker helpers. `gas-browser` owns the
 application-browser helpers, including provider-only custody, plus the complete

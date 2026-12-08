@@ -577,12 +577,14 @@ def run_checks(
     completed = job(first['jobId'])
     fitted = read()
     surface = fitted['surface']
+    # The stored surface's canonical bytes omit an absent arbitrage policy; the read states it as null.
+    stored_definition = {k: v for k, v in fitted['surfaceDefinition'].items() if k != 'arbitragePolicy' or v is not None}
     check('fit job completes and read returns the stored surface',
           completed['state'] == 'completed' and fitted['state'] == 'fitted' and fitted['canFit'] is True
           and fitted['legacy'] is False
-          and fitted['surfaceDefinition'] == {'id': published_defs[PRODUCT]['id'], 'version': 1, 'code': published_defs[PRODUCT]['code'], 'name': 'NYMEX Natural Gas Option Surface', 'transportWingRule': 'model_continuation_v1'}
+          and fitted['surfaceDefinition'] == {'id': published_defs[PRODUCT]['id'], 'version': 1, 'code': published_defs[PRODUCT]['code'], 'name': 'NYMEX Natural Gas Option Surface', 'transportWingRule': 'model_continuation_v1', 'arbitragePolicy': None}
           and fitted['shockDefault']['revision'] == 1 and fitted['shockDefault']['basis'] == 'absolute' and fitted['shockDefault']['amount'] == '0.01'
-          and surface['surfaceDefinition'] == fitted['surfaceDefinition']
+          and surface['surfaceDefinition'] == stored_definition
           and surface['shockDefault'] == {'revisionId': fitted['shockDefault']['revisionId'], 'revision': 1, 'basis': 'absolute', 'amount': '0.01'}
           and fitted['revision']['id'] == completed['result']['revision'] and completed['result']['created'] is True
           and fitted['revision']['actor'] == trader and fitted['revision']['knownFrom'] and fitted['revision']['inputsRevised'] is False

@@ -4,6 +4,7 @@ import {friendly,publicText,referenceName} from './market-view.js';
 export type VolSurfaceProductRef={referenceCatalogId:string;referenceRevisionId:string;code:string;name?:string;exerciseStyle?:string};
 export type VolSurfaceShockBasis='absolute'|'relative'|'volatility_points';
 export type VolTransportWingRule='model_continuation_v1'|'refuse';
+export type VolArbitragePolicy='report'|'refuse';
 export type VolSurfaceShockDefault={basis:VolSurfaceShockBasis;amount:string;stability?:{first:string;second:string}};
 export type VolSurfaceShockOwner={catalogId:string;definitionId:string;version:number};
 export type VolSurfaceShockDefaultRevision={id:string;owner?:VolSurfaceShockOwner;revision:number;previousId?:string|null;default:VolSurfaceShockDefault;effectiveAt:string|null;knownAt:string;reason:string};
@@ -12,11 +13,12 @@ export type VolSurfaceDefinitionVersion={
  id:string;version:number;generation:number;state:'draft'|'published';code:string;name:string;
  product:VolSurfaceProductRef;model:string;solverPolicy:string;
  transportWingRule?:VolTransportWingRule|null;
+ arbitragePolicy?:VolArbitragePolicy|null;
  publicationOrder:number|null;publishedAt:string|null;knownFrom:string|null;
  activeShockDefault?:VolSurfaceShockDefaultRevision|null;
 };
 export type VolSurfaceDefinitionSelection={id:string;version:number};
-export type VolSurfaceBindingDefinitionSummary={id:string;version:number;code:string;name:string;model:string;solverPolicy:string;transportWingRule?:VolTransportWingRule|null};
+export type VolSurfaceBindingDefinitionSummary={id:string;version:number;code:string;name:string;model:string;solverPolicy:string;transportWingRule?:VolTransportWingRule|null;arbitragePolicy?:VolArbitragePolicy|null};
 export type VolSurfaceBindingRevision={
  id:string;product:VolSurfaceProductRef;revision:number;previousId?:string|null;
  definition:VolSurfaceBindingDefinitionSummary;effectiveAt:string|null;knownAt:string;reason:string;
@@ -26,8 +28,11 @@ export type VolSurfaceBindingState={
  selected:VolSurfaceBindingRevision|null;headRevision:number;
 };
 
+export const VOL_MODELS=['smile_quadratic_log_moneyness_v1','smile_svi_raw_v1'] as const;
+
 const MODEL_LABELS:Record<string,string>={
  smile_quadratic_log_moneyness_v1:'Quadratic log-moneyness smile · version 1',
+ smile_svi_raw_v1:'Raw SVI total-variance smile · version 1',
 };
 const SOLVER_LABELS:Record<string,string>={
  american_futures_option_crr_v1:'Cox–Ross–Rubinstein binomial tree (American)',
@@ -36,6 +41,28 @@ const SOLVER_LABELS:Record<string,string>={
 const WING_RULE_LABELS:Record<string,string>={
  model_continuation_v1:'Model continuation (v1)',
  refuse:'Refuse outside fitted strikes',
+};
+const ARBITRAGE_POLICY_LABELS:Record<string,string>={
+ report:'Report violations',
+ refuse:'Refuse violations',
+};
+const ARBITRAGE_STATUS_LABELS:Record<string,string>={
+ clean:'Clean (no violations)',
+ violations_reported:'Violations reported',
+ violations_refused:'Violations refused',
+};
+const ARBITRAGE_VIOLATION_KIND_LABELS:Record<string,string>={
+ discrete_call_monotonicity:'Discrete call spread monotonicity',
+ discrete_call_butterfly:'Discrete call butterfly convexity',
+ discrete_put_monotonicity:'Discrete put spread monotonicity',
+ discrete_put_butterfly:'Discrete put butterfly convexity',
+ discrete_european_otm_monotonicity:'European OTM parity monotonicity',
+ discrete_european_otm_butterfly:'European OTM parity butterfly',
+ continuous_butterfly_density:'Continuous butterfly density g(k)',
+ continuous_svi_wing_bound:'SVI asymptotic wing slope bound',
+ discrete_calendar:'Same-underlying discrete calendar',
+ continuous_calendar:'Same-underlying total variance calendar',
+ continuous_svi_calendar_wing:'Same-underlying SVI wing calendar',
 };
 
 export function volModelLabel(modelId:string):string{
@@ -52,6 +79,22 @@ export function transportWingRuleLabel(rule:string|null|undefined):string{
  if(rule==null||rule==='')return 'None (sticky strike only)';
  if(!Object.hasOwn(WING_RULE_LABELS,rule))throw Error(`Unsupported transport wing rule '${rule}'.`);
  return WING_RULE_LABELS[rule];
+}
+
+export function arbitragePolicyLabel(policy:string|null|undefined):string{
+ if(policy==null||policy==='')return 'Not configured';
+ if(!Object.hasOwn(ARBITRAGE_POLICY_LABELS,policy))throw Error(`Unsupported arbitrage check policy '${policy}'.`);
+ return ARBITRAGE_POLICY_LABELS[policy];
+}
+
+export function arbitrageStatusLabel(status:string):string{
+ if(!Object.hasOwn(ARBITRAGE_STATUS_LABELS,status))throw Error(`Unsupported arbitrage check status '${status}'.`);
+ return ARBITRAGE_STATUS_LABELS[status];
+}
+
+export function arbitrageViolationKindLabel(kind:string):string{
+ if(!Object.hasOwn(ARBITRAGE_VIOLATION_KIND_LABELS,kind))throw Error(`Unsupported arbitrage violation kind '${kind}'.`);
+ return ARBITRAGE_VIOLATION_KIND_LABELS[kind];
 }
 
 // Exact decimal string shift by 2 places (annualized fraction -> vol points or percent), half-to-even rounding. Display only.
@@ -125,6 +168,7 @@ export function volSurfaceDefinitionRows(
    volModelLabel(def.model),
    solverPolicyLabel(def.solverPolicy),
    transportWingRuleLabel(def.transportWingRule),
+   arbitragePolicyLabel(def.arbitragePolicy),
    friendly(def.state),
    String(def.version),
    shock,

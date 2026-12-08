@@ -141,6 +141,8 @@ public sealed class AgentTurns(PreviewDatabase database,string scope,AgentWorker
         "turn_not_found"=>"You have no such question here.",
         "grant_required"=>"Grant this agent version its reads before asking it.",
         "access_changed"=>"This agent no longer has the access an earlier answer in this conversation used, so it cannot continue it. Ask an administrator to restore the agent's access.",
+        "panel_prompt_budget_exceeded"=>$"The combined assistant guidance configured across the open panels exceeds the {RuntimeSet.PanelPromptBudget:N0}-character limit. Shorten a panel prompt or open fewer panels before asking.",
+        "page_report_invalid"=>"Name the open panels you asked from, from the supported set, with their selections in the documented form.",
         _=>"Supply every required field in its documented form."
     };
 }

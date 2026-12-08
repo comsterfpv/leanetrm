@@ -38,7 +38,7 @@ async function fixture(work){
    const dashboard=setupDashboard({api:async path=>{
     if(path!=='dashboard/layout')throw Error('Unexpected layout fixture API: '+path);
     return {version:'synthetic-v1',layout:{version:1,arrangement:'board',widgets}};
-   },act:work=>work(),busy:()=>false,historical:()=>false,market:()=>{throw Error('No market observations in this layout fixture.');}});
+   },act:work=>work(),busy:()=>false,historical:()=>false,available:()=>false,open:()=>{},curve:()=>{},market:()=>{throw Error('No market observations in this layout fixture.');}});
    await dashboard.load();
    for(const select of document.querySelectorAll('select'))if(!select.options.length)select.add(new Option('Synthetic choice','synthetic'));
    document.getElementById('curve-title').textContent='Synthetic power forward curve';
@@ -160,8 +160,8 @@ test('dashboard widgets stack before their controls need horizontal scrolling',{
   for(const card of cards){assert.ok(card.width>=board.width-1,JSON.stringify({board,card}));assert.ok(card.scroll<=card.client+1,JSON.stringify(card));}
   assert.ok(cards[1].top>=cards[0].bottom-1,JSON.stringify(cards));
   assert.deepEqual(await evaluate("layoutOverflow('.dashboard-widget')"),[]);
-  const actions=await evaluate("[...document.querySelectorAll('.dashboard-widget-actions')].map(group=>({arrange:group.querySelector('.dashboard-arrange-buttons').getBoundingClientRect().bottom,remove:group.querySelector(':scope>button').getBoundingClientRect().bottom}))");
-  for(const row of actions)assert.ok(Math.abs(row.arrange-row.remove)<=1,JSON.stringify(row));
+  const actions=await evaluate("[...document.querySelectorAll('.dashboard-widget-actions')].map(group=>{const menu=group.querySelector('.dashboard-arrange-buttons').getBoundingClientRect(),remove=group.querySelector(':scope>button').getBoundingClientRect(),card=group.closest('.dashboard-widget').getBoundingClientRect();return {top:menu.top,left:menu.left,right:menu.right,removeBottom:remove.bottom,cardLeft:card.left,cardRight:card.right};})");
+  for(const row of actions){assert.ok(row.top>=row.removeBottom-1,JSON.stringify(row));assert.ok(row.left>=row.cardLeft&&row.right<=row.cardRight,JSON.stringify(row));}
  });
 });
 
