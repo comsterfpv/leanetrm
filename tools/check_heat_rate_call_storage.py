@@ -38,8 +38,8 @@ def run_checks(query,manifest):
     query(trading_fixture(catalog))
     assert (
         query(
-            "SELECT EXISTS (SELECT 1 FROM assistant.prompt_panel_scopes WHERE panel_kind='blotter_new_heat_rate_call')"
-            " AND NOT EXISTS (SELECT 1 FROM assistant.prompt_panel_scopes WHERE panel_kind='synthetic_unlisted_page');"
+            "SELECT assistant.is_prompt_scope('blotter_new_heat_rate_call')"
+            " AND NOT assistant.is_prompt_scope('synthetic_unlisted_page');"
         )
         == "t"
     )

@@ -281,7 +281,7 @@ def checks(query,manifest):
         )
         == "t"
     )
-    assert query("SELECT EXISTS (SELECT 1 FROM assistant.prompt_panel_scopes WHERE panel_kind='lifecycle');") == "t"
+    assert query("SELECT assistant.is_prompt_scope('lifecycle');") == "t"
     managed={**request,'operationId':str(uuid4()),'context':dict(contextId=capture(),asOf=request['context']['asOf'],businessDate=request['context']['businessDate']),
              'selection':{**request['selection'],'evidenceId':str(uuid4()),'expectedEventVersion':1}}
     host=query('SHOW unix_socket_directories;')
