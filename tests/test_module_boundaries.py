@@ -1,4 +1,4 @@
-"""Stage 0 core-and-product-modules ownership map and boundary guard checks (D558)."""
+"""Stage 0 core-and-product-modules ownership map and boundary guard checks (D570)."""
 
 from __future__ import annotations
 

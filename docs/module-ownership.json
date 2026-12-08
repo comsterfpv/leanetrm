@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "auditDate": "2026-12-07",
-  "migrationCutoff": 523,
+  "migrationCutoff": 534,
   "sharedLayerDirectories": [
     "src/OpenEtrm.Shared"
   ],
@@ -204,7 +204,8 @@
         "0431_crude_payment_allocations.sql",
         "0485_crude_parcels_and_measurement.sql",
         "0492_crude_parcel_cost_scopes.sql",
-        "0522_crude_parcel_cost_sources.sql"
+        "0522_crude_parcel_cost_sources.sql",
+        "0532_crude_parcel_freight_corrections.sql"
       ],
       "sqlObjectOverrides": {},
       "checkScripts": [
@@ -224,6 +225,9 @@
         "tools/crude_formula_fixture.py",
         "tools/crude_parcel_cost_budget_checks.py",
         "tools/crude_parcel_cost_fixture.py",
+        "tools/crude_parcel_cost_freight_checks.py",
+        "tools/crude_parcel_cost_freight_live.py",
+        "tools/crude_parcel_cost_freight_upgrade.py",
         "tools/crude_parcel_cost_history_checks.py",
         "tools/crude_parcel_cost_source_admission_checks.py",
         "tools/crude_parcel_cost_source_races.py",
@@ -261,11 +265,16 @@
         "rec_forward"
       ],
       "productCodes": [
+        "blotter_iso_ftr",
+        "blotter_new_ftr",
         "blotter_new_heat_rate_call",
         "blotter_new_operating_right",
         "blotter_new_ppa",
         "blotter_new_rec_forward",
         "heat_rate_call",
+        "iso_arr",
+        "iso_ftr_obligation",
+        "iso_ftr_option",
         "operating_right",
         "ppa",
         "rec_forward"
@@ -294,6 +303,18 @@
         "src/OpenEtrm.Api/HeatRateCallPortfolio.cs",
         "src/OpenEtrm.Api/HeatRateCallPositions.cs",
         "src/OpenEtrm.Api/HeatRateCallStore.cs",
+        "src/OpenEtrm.Api/IsoFtrBlotter.cs",
+        "src/OpenEtrm.Api/IsoFtrContracts.cs",
+        "src/OpenEtrm.Api/IsoFtrPortfolio.cs",
+        "src/OpenEtrm.Api/IsoFtrPositions.cs",
+        "src/OpenEtrm.Api/IsoFtrRoutes.cs",
+        "src/OpenEtrm.Api/IsoFtrSlice3Blotter.cs",
+        "src/OpenEtrm.Api/IsoFtrSlice3Contracts.cs",
+        "src/OpenEtrm.Api/IsoFtrSlice3Portfolio.cs",
+        "src/OpenEtrm.Api/IsoFtrSlice3Positions.cs",
+        "src/OpenEtrm.Api/IsoFtrSlice3Routes.cs",
+        "src/OpenEtrm.Api/IsoFtrSlice3Store.cs",
+        "src/OpenEtrm.Api/IsoFtrStore.cs",
         "src/OpenEtrm.Api/IsoIntakeParsers.cs",
         "src/OpenEtrm.Api/IsoTopologyRoutes.cs",
         "src/OpenEtrm.Api/IsoTopologyStore.cs",
@@ -382,9 +403,11 @@
       ],
       "webDirectories": [],
       "webFiles": [
+        "web/src/ftr-obligation-view.ts",
         "web/src/heat-rate-call-ticket-model.ts",
         "web/src/heat-rate-call-ticket.ts",
         "web/src/heat-rate-call-view.ts",
+        "web/src/iso-ftr-ops-view.ts",
         "web/src/iso-markets-model.ts",
         "web/src/iso-markets-view.ts",
         "web/src/operating-facility-insight.ts",
@@ -454,7 +477,9 @@
         "0458_operating_facility_revert_and_party_names.sql",
         "0468_heat_rate_call_instrument_reuse.sql",
         "0469_rec_forward_instrument_reuse.sql",
-        "0505_iso_topology_and_lmp_components.sql"
+        "0505_iso_topology_and_lmp_components.sql",
+        "0527_iso_ftr_obligations.sql",
+        "0533_iso_ftr_options_arrs_bids_credit.sql"
       ],
       "sqlObjectOverrides": {
         "power_data.prices": "power",
@@ -470,6 +495,8 @@
         "tools/check_heat_rate_call_http.py",
         "tools/check_heat_rate_call_storage.py",
         "tools/check_indexed_settlement_preview.py",
+        "tools/check_iso_ftr.py",
+        "tools/check_iso_ftr_slice3.py",
         "tools/check_iso_topology.py",
         "tools/check_meter_finality.py",
         "tools/check_operating_facilities.py",
@@ -517,6 +544,8 @@
         "tools/seed_preview_ppa.py"
       ],
       "browserScenarios": [
+        "tests/browser/iso-ftr-slice3.mjs",
+        "tests/browser/iso-ftr.mjs",
         "tests/browser/operating-facilities.mjs",
         "tests/browser/power-publication.mjs",
         "tests/browser/power.mjs",
@@ -531,6 +560,8 @@
         "docs/experimental-ppa-testing.md",
         "docs/ftr-scale-architecture-design.md",
         "docs/heat-rate-call-option.md",
+        "docs/iso-ftr-obligations.md",
+        "docs/iso-ftr-options-arrs-credit.md",
         "docs/iso-settlement-charges.md",
         "docs/iso-topology-and-lmp.md",
         "docs/operating-facilities.md",
@@ -1235,13 +1266,16 @@
         "src/OpenEtrm.Api/Connectors/ExchangeSettlementConnectors.cs",
         "src/OpenEtrm.Api/ContractPriceTerms.cs",
         "src/OpenEtrm.Api/ContractPriceTermsStore.cs",
+        "src/OpenEtrm.Api/CurveGridSlabRoutes.cs",
         "src/OpenEtrm.Api/CustomCurves.Projections.cs",
         "src/OpenEtrm.Api/CustomCurves.Published.cs",
         "src/OpenEtrm.Api/CustomCurves.Reads.cs",
         "src/OpenEtrm.Api/CustomCurves.cs",
         "src/OpenEtrm.Api/CustomCurvesStore.cs",
+        "src/OpenEtrm.Api/DashboardLayouts.cs",
         "src/OpenEtrm.Api/IntervalCurveDefinitions.cs",
         "src/OpenEtrm.Api/IntervalCurvesStore.cs",
+        "src/OpenEtrm.Api/MarginAnalyticsStore.cs",
         "src/OpenEtrm.Api/OptionPositionAnalytics.cs",
         "src/OpenEtrm.Api/PageReports.cs",
         "src/OpenEtrm.Api/PortfolioRiskPreview.History.cs",
@@ -1285,6 +1319,7 @@
         "src/OpenEtrm.MarketData/Publications/PricePublications.cs",
         "src/OpenEtrm.MarketData/Risk/DeterministicBinary64Risk.cs",
         "src/OpenEtrm.MarketData/Settlement/MonthlyGrossPreview.cs",
+        "src/OpenEtrm.MarketData/Trading/BookValuation.cs",
         "src/OpenEtrm.MarketData/Trading/ContractObservationSide.cs",
         "src/OpenEtrm.MarketData/Trading/DefinitionIdentity.cs",
         "src/OpenEtrm.MarketData/Trading/FinancialSwaps.cs",
@@ -1405,6 +1440,7 @@
         "web/src/app.css",
         "web/src/app.ts",
         "web/src/assistant-pages.ts",
+        "web/src/dashboard-data.ts",
         "web/src/desk-model.ts",
         "web/src/futures-view.ts",
         "web/src/index.html",
@@ -1419,6 +1455,7 @@
         "web/src/app.css",
         "web/src/app.ts",
         "web/src/assistant-pages.ts",
+        "web/src/dashboard-data.ts",
         "web/src/delivery-workbench-view.ts",
         "web/src/desk-model.ts",
         "web/src/facilities-workspace.ts",
@@ -1438,6 +1475,7 @@
         "web/src/app.ts",
         "web/src/assistant-pages.ts",
         "web/src/blotter-window.ts",
+        "web/src/dashboard-catalog.ts",
         "web/src/desk-model.ts",
         "web/src/futures-view.ts",
         "web/src/index.html",
@@ -1457,6 +1495,7 @@
         "web/src/app.css",
         "web/src/app.ts",
         "web/src/assistant-pages.ts",
+        "web/src/dashboard-data.ts",
         "web/src/deal-ticket.ts",
         "web/src/delivery-workbench-view.ts",
         "web/src/described-operations-view.ts",
@@ -1928,11 +1967,6 @@
       }
     ],
     "sharedSqlFunctionExceptions": {
-      "assistant.is_prompt_page": [
-        "crude",
-        "gas",
-        "power"
-      ],
       "automation.capture_lifecycle_source": [
         "gas"
       ],

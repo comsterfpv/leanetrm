@@ -13527,14 +13527,14 @@ clone with original-row and sequence preservation. All 34 disposable PostgreSQL
 preview check also passed. A fresh complete rehearsal and exact-release
 qualification remain required before activation.
 
-## Core and product modules Stage 0 boundary guard (D558, 2026-12-07)
+## Core and product modules Stage 0 boundary guard (D570, 2026-12-07)
 
 Implemented on branch `feat/core-product-modules-stage0`, initially audited over
 `master` `2239195` and rebased onto `master` `f14545c` (after PR #536 merged;
 migrations remain through `0523_presentation_perspectives.sql`); Stages 1–6
 remain pending and unimplemented. Stage 0 adds `docs/module-ownership.json`,
 `tools/check_module_boundaries.py`, `tests/test_module_boundaries.py` and the
-D558 decision/architecture/plan/extension-guide updates without changing C#,
+D570 decision/architecture/plan/extension-guide updates without changing C#,
 TypeScript or SQL migration files.
 
 - Failing-first unit checks reproduced `OpenEtrm.Shared` namespace/alias/static
@@ -13570,6 +13570,32 @@ client unit/browser suites, `tools/check_all.py` and hosted Linux CI (Stage 0
 changes no runtime, schema or frontend files; hosted PR CI remains a separate
 integration gate). Stages 1–6 (module extraction, installation activation,
 with-trades startup enforcement and benchmarks) remain unimplemented.
+
+### Stage 0 baselines after integrating the outstanding PRs (D570, 2026-12-07)
+
+The guard landed after Raw SVI (D559), bounded trading visibility (D560), ISO
+FTR Slices 2 and 3 (D561, D567), panel-scoped assistant prompts (D562), FX phase
+4 (D563–D565), parcel freight corrections (D566), assistant issue reports (D568)
+and dashboard widgets (D569). Migrations `0524`–`0534` predate the guard, so
+`migrationCutoff` moved to `0534`. The ownership map now assigns the ISO FTR
+files, migrations `0527` and `0533`, their checks, browser scenarios and guides,
+and the `blotter_iso_ftr`, `blotter_new_ftr`, `iso_arr`, `iso_ftr_obligation`
+and `iso_ftr_option` product codes to `power`, and migration `0532` and the
+freight checks to `crude`. The baselines were then measured again.
+
+- `python3 tools/check_module_boundaries.py --summary` exited 0: `lng` 25 shared
+  backend / 13 shared web / 5 cross-module backend / 34 SQL tables / 21 SQL
+  functions / 3 core SQL function exceptions; `crude` 29 / 16 / 5 / 89 / 118 /
+  6; `power` 94 / 20 / 1 / 167 / 204 / 34; `gas` 83 / 27 / 7 / 333 / 576 / 88;
+  0 cross-module web; 649 core SQL tables, 1,388 core SQL functions and 188
+  core SQL policies; 63 shared-table column/FK exceptions; 106 shared SQL
+  function exceptions. The new shared mentions are the dashboard widget data and
+  catalog modules, the dashboard layout, curve-grid slab and margin analytics
+  services and book valuation. `assistant.is_prompt_page`, which migration
+  `0528` drops, left the function exceptions.
+- `python3 tools/check_module_boundaries.py --require-zero lng` exited 1 listing
+  43 LNG extraction targets.
+- `python3 -m unittest tests.test_module_boundaries` passed all 21 tests.
 
 ### F4 parcel late freight revisions and adjustment bridges (D566) — 2026-12-07
 

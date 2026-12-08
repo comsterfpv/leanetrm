@@ -1,6 +1,6 @@
 # Delivery plan and acceptance criteria
 
-D558 (**Stage 0 implemented on branch `feat/core-product-modules-stage0`; Stages
+D570 (**Stage 0 implemented on branch `feat/core-product-modules-stage0`; Stages
 1–6 remain pending**) approves
 [core and product modules](superpowers/specs/2026-12-05-core-and-product-modules-design.md)
 (Approach B: four compile-time modules — `lng`, `crude`, `power` including RECs
@@ -10,11 +10,11 @@ and adds the Stage 0 ownership map (`docs/module-ownership.json`) and repository
 boundary guard (`tools/check_module_boundaries.py`,
 `tests/test_module_boundaries.py`). Stage 0 enforces `OpenEtrm.Shared`
 isolation (0 violations), mandatory `-- module: <core|gas|power|crude|lng>`
-headers and ownership/reference direction on every migration after `0523`, and
-non-rising Stage 0 coupling baselines (`lng`: 25 shared backend / 12 shared web /
-5 cross-module backend; `crude`: 29 / 15 / 5; `power`: 90 / 19 / 1; `gas`:
-83 / 26 / 7; 0 cross-module web; 63 frozen shared-table column/FK exceptions;
-107 shared SQL function exceptions). Delivery order: Stage 0 (guard, on this
+headers and ownership/reference direction on every migration after `0534`, and
+non-rising Stage 0 coupling baselines (`lng`: 25 shared backend / 13 shared web /
+5 cross-module backend; `crude`: 29 / 16 / 5; `power`: 94 / 20 / 1; `gas`:
+83 / 27 / 7; 0 cross-module web; 63 frozen shared-table column/FK exceptions;
+106 shared SQL function exceptions). Delivery order: Stage 0 (guard, on this
 branch) -> Stage 1 (`lng` pilot, reducing LNG shared mentions to zero) ->
 Stage 2 (`crude`, ahead of remaining F4–F11 landed-cost work) -> Stage 3
 (explicit module activation and with-trades startup check) -> Stage 4 (`power`)

@@ -1,8 +1,8 @@
 # Product scope: a gas and power core with switchable desks
 
-Status: superseded in part by [D558](../../decisions.md#d558--core-and-product-modules-one-host-contract-one-schema-and-stage-0-boundary-guards)
+Status: superseded in part by [D570](../../decisions.md#d570--core-and-product-modules-one-host-contract-one-schema-and-stage-0-boundary-guards)
 and [core and product modules](2026-12-05-core-and-product-modules-design.md).
-D558 carries forward the explicit activation setting and the with-trades
+D570 carries forward the explicit activation setting and the with-trades
 startup refusal rule (delivered at Stage 3) while superseding this draft's
 non-goal of separate assemblies at Stage 6. Activation remains unimplemented.
 

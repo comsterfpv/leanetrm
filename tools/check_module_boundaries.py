@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage 0 core-and-product-modules ownership map validator and boundary guard (D558).
+"""Stage 0 core-and-product-modules ownership map validator and boundary guard (D570).
 
 Enforces the module layer rules and Stage 0 non-regression baselines across:
 - `OpenEtrm.Shared` isolation (zero references to application layers or modules)

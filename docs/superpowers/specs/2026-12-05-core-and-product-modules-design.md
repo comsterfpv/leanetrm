@@ -1,6 +1,6 @@
 # A common core with product modules
 
-Status: approved by the owner on 2026-12-07 ([D558](../../decisions.md#d558--core-and-product-modules-one-host-contract-one-schema-and-stage-0-boundary-guards)).
+Status: approved by the owner on 2026-12-07 ([D570](../../decisions.md#d570--core-and-product-modules-one-host-contract-one-schema-and-stage-0-boundary-guards)).
 Stage 0 (decision record, checked-in ownership map `docs/module-ownership.json`,
 and repository guard `tools/check_module_boundaries.py` /
 `tests/test_module_boundaries.py`) is implemented on branch
@@ -45,19 +45,20 @@ topology/LMP, crude parcel cost scopes/sources and Desk Perspectives landed):
 | Check scripts under `tools/` by owner | shared 351, gas 126, power 30, crude 10, LNG 8 |
 
 Stage 0 replaces those estimates with an exact repository check recorded in
-`docs/module-ownership.json` (measured at `master` `f14545c`, migration `0523`,
+`docs/module-ownership.json` (first measured at `master` `f14545c`, migration
+`0523`, and re-measured with the work integrated through migration `0534`,
 enforced by `tools/check_module_boundaries.py` and
 `tests/test_module_boundaries.py`):
 
 | Module | Shared backend files | Shared web files | Cross-module backend refs | Cross-module web refs | SQL tables | SQL functions | Shared SQL function exceptions |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `lng` | 25 | 12 | 5 | 0 | 34 | 21 | 3 |
-| `crude` | 29 | 15 | 5 | 0 | 87 | 114 | 7 |
-| `power` | 90 | 19 | 1 | 0 | 120 | 170 | 35 |
-| `gas` | 83 | 26 | 7 | 0 | 333 | 576 | 89 |
+| `lng` | 25 | 13 | 5 | 0 | 34 | 21 | 3 |
+| `crude` | 29 | 16 | 5 | 0 | 89 | 118 | 6 |
+| `power` | 94 | 20 | 1 | 0 | 167 | 204 | 34 |
+| `gas` | 83 | 27 | 7 | 0 | 333 | 576 | 88 |
 
-Core SQL owns 643 live tables, 1,360 live functions and 183 policies, with 63
-frozen shared-table column/FK exceptions and 107 distinct core SQL functions
+Core SQL owns 649 live tables, 1,388 live functions and 188 policies, with 63
+frozen shared-table column/FK exceptions and 106 distinct core SQL functions
 referencing module objects or product codes. `OpenEtrm.Shared` has 0 violations.
 Commodity reference codes used as market or reference data (`crude`, `gas`,
 `lng`, `power`, etc.) are listed explicitly under `coreCommodityReferenceCodes`
@@ -472,21 +473,21 @@ On approval:
 - RECs are part of the Power module (decided for desks on 2026-11-27).
 - Financial instruments on crude and LNG are core and always available (decided
   on 2026-11-27).
-- **Direction (2026-12-07, D558).** Approach B: one contract, modules compiled
+- **Direction (2026-12-07, D570).** Approach B: one contract, modules compiled
   into the host, one version, one release.
-- **The with-trades rule (2026-12-07, D558).** Two states only (active or
+- **The with-trades rule (2026-12-07, D570).** Two states only (active or
   inactive): an inactive module registers no readers and refuses startup if it
   holds booked trades.
-- **One schema for every installation (2026-12-07, D558).** All first-party
+- **One schema for every installation (2026-12-07, D570).** All first-party
   migrations stay in one ordered chain with explicit ownership recorded in
   `docs/module-ownership.json` and `-- module:` headers on migrations after
-  `0523`.
-- **Order (2026-12-07, D558).** Stage 0 guard -> Stage 1 LNG pilot -> Stage 2
+  `0534`.
+- **Order (2026-12-07, D570).** Stage 0 guard -> Stage 1 LNG pilot -> Stage 2
   Crude (before remaining F4–F11 landed-cost work; F1–F3 already landed in
   migrations `0492` and `0522`) -> Stage 3 Activation -> Stage 4 Power ->
   Stage 5 Gas -> Stage 6 separate projects only when an outside-repo module is
   needed.
-- **ISO topology, LMPs and auctions (2026-12-07, D558).** Owned by the Power
+- **ISO topology, LMPs and auctions (2026-12-07, D570).** Owned by the Power
   module (matching Desk Perspectives' `Power & ISO` grouping and `0505`).
 
 ## Choices made on the owner's behalf

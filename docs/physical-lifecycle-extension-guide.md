@@ -21,9 +21,9 @@ The [implemented facility contract](facility-quantity-ledger.md) uses relational
 write functions and constraint triggers. Reuse those boundaries; proposed domain
 object names do not justify a parallel persistence or event framework.
 
-## Product-module boundaries and Stage 0 guard (D558)
+## Product-module boundaries and Stage 0 guard (D570)
 
-Under [D558](decisions.md#d558--core-and-product-modules-one-host-contract-one-schema-and-stage-0-boundary-guards)
+Under [D570](decisions.md#d570--core-and-product-modules-one-host-contract-one-schema-and-stage-0-boundary-guards)
 and [core and product modules](superpowers/specs/2026-12-05-core-and-product-modules-design.md),
 commodity products belong to one of four compile-time modules (`lng`, `crude`,
 `power` including RECs and ISO topology/LMP/auctions, and `gas`) on top of the
