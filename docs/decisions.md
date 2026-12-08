@@ -14282,7 +14282,7 @@ Decision:
   `market_data.vol_surface_definition_commands` with zero backfill on pre-0525
   quadratic definitions. `smile_svi_raw_v1` definitions require an explicit
   `arbitragePolicy` (`report` or `refuse`); omitting it refuses with
-  `vol_arbitrage_policy_required` across domain, API and SQL. Pre-0524
+  `vol_arbitrage_policy_required` across domain, API and SQL. Pre-0525
   quadratic definitions retain `arbitrage_policy = NULL` (no check run) while
   new quadratic definitions may also explicitly opt into `report` or `refuse`;
   pre-0525 D238 save request digests remain byte-identical when
