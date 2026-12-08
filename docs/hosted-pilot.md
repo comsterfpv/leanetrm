@@ -379,10 +379,10 @@ migration also registers `blotter_new_ftr` and `blotter_iso_ftr` in
 ### ISO FTR / CRR options, ARRs, bid staging and ISO credit (D567, migration 0533)
 
 Migration [0533_iso_ftr_options_arrs_bids_credit.sql](../db/migrations/0533_iso_ftr_options_arrs_bids_credit.sql)
-adds Slice 3 persistence and applies directly after `0527_iso_ftr_obligations.sql`
+adds Slice 3 persistence and applies directly after `0532_crude_parcel_freight_corrections.sql`
 with no intermediate stop and zero conversion or rewrite of existing trades,
 positions, market data, closes or retained results. Prerequisites: schema
-through `0527`, a verified pre-upgrade backup, and matching API, risk-worker and
+through `0532`, a verified pre-upgrade backup, and matching API, risk-worker and
 browser release artifacts.
 
 - **Affected interfaces:** adds 12 `openetrm_security_owner` append-only tables
@@ -402,7 +402,7 @@ browser release artifacts.
   Slice 1–2 ISO intake routes. An earlier rendered gateway refuses payloads over
   32 KiB with HTTP 413.
 - **Upgrade rehearsal and recovery:** `python3 tools/check_iso_ftr_slice3.py
-  --pg-bin <PG_BIN>` verifies a populated `0527 -> 0533` upgrade, all 12
+  --pg-bin <PG_BIN>` verifies a populated `0532 -> 0533` upgrade, all 12
   RLS-enforced tables, the 8/6 RPC privilege split and untouched D542
   trade-ledger invariants on a disposable PostgreSQL cluster;
   `tools/run_preview.py --iso-ftr-slice3-check --browser-check` exercises live

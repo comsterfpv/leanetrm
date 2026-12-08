@@ -14953,7 +14953,7 @@ Decision.
   writes. `deploy/nginx.conf.template` and `Program.cs` enforce a 4 MiB body cap
   on `/api/iso/ftr/bids/save` and `/api/iso/ftr/options/determinants/record`.
 - **Upgrade path (D541).** Migration `0533_iso_ftr_options_arrs_bids_credit.sql`
-  upgrades directly from `0527` with zero conversion of pre-existing business
+  upgrades directly from `0532` with zero conversion of pre-existing business
   data; verified on a populated disposable PostgreSQL 19 cluster via
   `tools/check_iso_ftr_slice3.py` including D542 official trade-ledger checks.
 

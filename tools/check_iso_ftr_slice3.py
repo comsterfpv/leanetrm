@@ -1348,7 +1348,7 @@ def run_checks(
 
 
 def run_upgrade_check() -> None:
-    """Verify live PostgreSQL 19 migration upgrade from 0527 -> 0533 on a populated database."""
+    """Verify live PostgreSQL 19 migration upgrade from 0532 -> 0533 on a populated database."""
     import check_trade_ledger
     from check_reference_editing import main as run_with_cluster
     from preview_fixture import fixture as baseline
@@ -1429,7 +1429,7 @@ def run_upgrade_check() -> None:
         check_trade_ledger.structure_checks(query)
 
         print(
-            "PASS ISO FTR Slice 3 upgrade 0527 -> 0533: 12 RLS/append-only tables, "
+            "PASS ISO FTR Slice 3 upgrade 0532 -> 0533: 12 RLS/append-only tables, "
             "8 runtime + 6 risk-worker functions, and D542 official trade-ledger boundary verified",
             flush=True,
         )

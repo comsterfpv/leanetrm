@@ -61,7 +61,7 @@ Every financial instrument derives from `SidedInstrument` (D417), marks economic
 
 ## 3. Database persistence, security, D238 and D375
 
-Migration `db/migrations/0533_iso_ftr_options_arrs_bids_credit.sql` upgrades directly from `0527` with zero conversion of pre-existing business data:
+Migration `db/migrations/0533_iso_ftr_options_arrs_bids_credit.sql` upgrades directly from `0532` with zero conversion of pre-existing business data:
 
 - **12 immutable operational tables**: `trading.iso_ftr_option_sides`, `trading.iso_ftr_option_instruments`, `trading.iso_ftr_option_memberships`, `trading.iso_ftr_option_trade_revisions`, `settlement_data.iso_billing_determinants`, `trading.iso_arr_sides`, `trading.iso_arr_instruments`, `trading.iso_arr_allocations`, `trading.iso_arr_conversions`, `trading.iso_auction_bid_portfolios`, `trading.iso_auction_bids`, and `trading.iso_slice3_requests`.
 - Every table is owned by `openetrm_security_owner`, enforces `ENABLE` + `FORCE ROW LEVEL SECURITY` with `owner_access` and deny-direct-read `private_storage` policies, and attaches `immutable_record` (`market_data.guard_knowledge_receipt()`).

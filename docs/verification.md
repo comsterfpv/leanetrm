@@ -13742,9 +13742,9 @@ headless Chrome 158 using synthetic data only.
   - `OpenEtrm.Api.Checks --iso-ftr` and `--iso-topology` passed closed Slice 2
     and Slice 3 DTO contracts, ISO credit methodology registration, and page
     report classification.
-- **Database upgrade, ceiling audit & security (`0527 -> 0533`):**
+- **Database upgrade, ceiling audit & security (`0532 -> 0533`):**
   - `python3 tools/check_iso_ftr_slice3.py --pg-bin /usr/lib/postgresql/19/bin`
-    passed populated upgrade `0527 -> 0533`, verifying all 12
+    passed populated upgrade `0532 -> 0533`, verifying all 12
     `openetrm_security_owner` `FORCE ROW LEVEL SECURITY` (`private_storage`)
     append-only tables, 8 runtime-only `SECURITY DEFINER` RPCs (explicitly denied
     to `PUBLIC` and `openetrm_risk_worker`), 6 risk-worker-admitted read RPCs
