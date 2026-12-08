@@ -10,30 +10,69 @@ from uuid import uuid4
 
 from preview_client import PreviewClient, initial_frame
 from preview_fixture import futures_brokers, trade_booking
+from synthetic_side_calendars import all_dates_policy
 
 
 def prepare(market: str, manifest: dict[str, Any]) -> str:
-    """Inject synthetic EUR/GBP/CAD currencies and an alternate USD rate curve before revision freeze."""
+    """Inject synthetic EUR/GBP/CAD currencies, an alternate USD rate curve, and a synthetic EUR gas forward curve."""
     catalog = manifest["catalogId"]
     def_rev = manifest["revisionId"]
     ref_cat = manifest["referenceCatalogId"]
     ref_rev = manifest["referenceRevisionId"]
+    ref_pair = f"'{ref_cat}','{ref_rev}'"
     extra_ref_sql = (
         "INSERT INTO ref_data.currencies(catalog_id,revision_id,code,display_code,name,display_minor_units) VALUES "
         f"('{ref_cat}','{ref_rev}','eur','EUR','Synthetic Euro',2),"
         f"('{ref_cat}','{ref_rev}','gbp','GBP','Synthetic Pound Sterling',2),"
         f"('{ref_cat}','{ref_rev}','cad','CAD','Synthetic Canadian Dollar',2) "
         "ON CONFLICT DO NOTHING;\n"
+        "INSERT INTO ref_data.quote_specifications "
+        "SELECT (jsonb_populate_record(NULL::ref_data.quote_specifications,"
+        "row_to_json(q)::jsonb || jsonb_build_object("
+        "'code','test_eur_gas_outright','currency_code','eur','multiplier',1))).* "
+        "FROM ref_data.quote_specifications q "
+        f"WHERE (q.catalog_id,q.revision_id,q.code)=({ref_pair},'test_gas_outright');\n"
+        "INSERT INTO ref_data.price_index_definitions "
+        "SELECT (jsonb_populate_record(NULL::ref_data.price_index_definitions,"
+        "row_to_json(p)::jsonb || jsonb_build_object("
+        "'code','test_eur_gas_index','currency_code','eur','quote_multiplier',1))).* "
+        "FROM ref_data.price_index_definitions p "
+        f"WHERE (p.catalog_id,p.revision_id,p.code)=({ref_pair},'test_price');\n"
+        "INSERT INTO ref_data.settlement_targets(catalog_id,revision_id,code,kind,index_a_code,index_b_code) "
+        f"VALUES ({ref_pair},'test_eur_gas_target','index','test_eur_gas_index',NULL);\n"
     )
     from rate_curve_fixture import dated_curve
 
-    ref_pair = f"'{ref_cat}','{ref_rev}'"
     alt_pillars = ["2021-01-18", "2021-06-18", "2021-12-18"]
     alt_series = [f"90000000-0000-0000-0000-00000000090{i}" for i in range(3)]
     alt_series_sql = "\n".join(
         f"INSERT INTO market_data.series VALUES('{catalog}','{def_rev}','{sid}','zero_rate_alt_{i}',{ref_pair},NULL,NULL,'test_zero_rate');"
         for i, sid in enumerate(alt_series)
     )
+    eur_cid = "90000000-0000-0000-0000-000000000951"
+    eur_sid = "90000000-0000-0000-0000-000000000952"
+    eur_oid = "90000000-0000-0000-0000-000000000953"
+    eur_curve_sql = (
+        "INSERT INTO market_data.curves(catalog_id,revision_id,code,reference_catalog_id,reference_revision_id,"
+        "commodity_code,location_code,quote_code,profile_code,settlement_target_code,rule,direct_source_code,direct_role,name) "
+        f"VALUES ('{catalog}','{def_rev}','eur_gas_forward',{ref_pair},"
+        "'test_gas','test_hub_a','test_eur_gas_outright','test_uniform','test_eur_gas_target','direct','fixture','trader_mark','Synthetic EUR gas forwards');\n"
+        f"INSERT INTO market_data.contracts VALUES ('{catalog}','{def_rev}','{eur_cid}',{ref_pair},"
+        "'forward','2021-01-01','2021-02-01','2020-12-29 20:00:00+00',NULL);\n"
+        f"INSERT INTO market_data.curve_members VALUES ('{catalog}','{def_rev}','eur_gas_forward','{eur_cid}',0);\n"
+        f"INSERT INTO market_data.series VALUES ('{catalog}','{def_rev}','{eur_sid}','eur_gas_forward_jan21',{ref_pair},'{eur_cid}','test_eur_gas_outright',NULL);\n"
+    )
+    eur_obs_sql = (
+        f"\nINSERT INTO market_data.observations VALUES ('{catalog}','{eur_oid}','{def_rev}','{eur_sid}',{ref_pair},"
+        "'fixture','eur_gas_jan21_obs','1','trader_mark','final','2020-12-18 16:00:00+00','2020-12-18 16:00:00+00',4.00,NULL);\n"
+    )
+    for frame in manifest["frames"]:
+        if str(frame["at"]).startswith("2020-12-18"):
+            frame["observationIds"] = [*frame["observationIds"], eur_oid]
+            frame["curveContracts"] = {
+                **frame["curveContracts"],
+                "eur_gas_forward": [eur_cid],
+            }
     extra_market_sql = (
         alt_series_sql
         + "\n"
@@ -51,6 +90,7 @@ def prepare(market: str, manifest: dict[str, Any]) -> str:
             named=True,
         )
         + "\n"
+        + eur_curve_sql
     )
     assert "UPDATE ref_data.revisions SET" in market
     assert "UPDATE market_data.revisions SET" in market
@@ -59,16 +99,24 @@ def prepare(market: str, manifest: dict[str, Any]) -> str:
         extra_ref_sql + "UPDATE ref_data.revisions SET",
         1,
     )
-    return market.replace(
+    market = market.replace(
         "UPDATE market_data.revisions SET",
         extra_market_sql + "UPDATE market_data.revisions SET",
         1,
     )
+    if market.rstrip().endswith("COMMIT;"):
+        head, sep, tail = market.rpartition("COMMIT;")
+        return head + eur_obs_sql + sep + tail
+    return market + eur_obs_sql
 
 
-def run_checks(url: str, query: Callable[[str], str], manifest: dict[str, Any]) -> None:
-    """Verify FX workspace HTTP endpoints, D238/D375, conversion, dated cash, blotter and FX risk."""
-    del query
+def run_checks(
+    url: str,
+    query: Callable[[str], str],
+    manifest: dict[str, Any],
+    run_worker: Callable[[], None] | None = None,
+) -> None:
+    """Verify FX workspace HTTP endpoints, D238/D375, conversion, dated cash, blotter, FX risk and durable risk.jobs worker replay."""
     ref_cat = manifest["referenceCatalogId"]
     ref_rev = manifest["referenceRevisionId"]
     def_rev = manifest["revisionId"]
@@ -644,13 +692,47 @@ def run_checks(url: str, query: Callable[[str], str], manifest: dict[str, Any]) 
             }
         ],
     }
-    # Durable risk.jobs refuses reportingFx/fxBumps explicitly rather than silently discarding them (C3).
-    job_refused = risk_client.call(
+    # Negative risk.jobs FX contract refusals.
+    no_rfx_body = {k: v for k, v in risk_body.items() if k != "reportingFx"}
+    no_rfx_refused = risk_client.call(
         "portfolio/risk/jobs",
-        {"requestId": str(uuid4()), "request": risk_body},
+        {"requestId": str(uuid4()), "request": no_rfx_body},
         expected=422,
     )
-    assert job_refused["code"] == "fx_risk_job_unsupported", job_refused
+    assert no_rfx_refused["code"] == "fx_risk_input", no_rfx_refused
+
+    joint_fx_body = {
+        **risk_body,
+        "bumps": [],
+        "joint": {
+            "convention": "portfolio_joint_risk_v1",
+            "scenarios": {
+                "id": "fx_mode_check",
+                "version": "1",
+                "convention": "named_joint_scenarios_v1",
+                "scenarios": [
+                    {
+                        "id": "s1",
+                        "label": "Synthetic up",
+                        "shifts": [
+                            {
+                                "factor": fut_factor["factor"],
+                                "size": "0.1",
+                                "convention": "curve_shift_parent_additive_v1",
+                            }
+                        ],
+                    }
+                ],
+            },
+            "derivatives": None,
+        },
+    }
+    mode_refused = risk_client.call(
+        "portfolio/risk/jobs",
+        {"requestId": str(uuid4()), "request": joint_fx_body},
+        expected=422,
+    )
+    assert mode_refused["code"] == "fx_risk_mode_unsupported", mode_refused
 
     risk_report = risk_client.call("portfolio/risk", risk_body)
     rcr = risk_report["reportingCurrencyRisk"]
@@ -675,7 +757,663 @@ def run_checks(url: str, query: Callable[[str], str], manifest: dict[str, Any]) 
     assert (gamma > 0) == (native_pv > 0), (
         f"Unexpected FX gamma convexity: {gamma} for native PV {native_pv}"
     )
+
+    # Queue futures-only FX reporting risk job (D563) + verify D238 replay, 409 conflict, RLS & immutability.
+    job1_req_id = str(uuid4())
+    queued1 = risk_client.call(
+        "portfolio/risk/jobs",
+        {"requestId": job1_req_id, "request": risk_body},
+    )
+    job1_id = queued1["id"]
+    assert queued1["state"] == "queued", queued1
+    replay1 = risk_client.call(
+        "portfolio/risk/jobs",
+        {"requestId": job1_req_id, "request": risk_body},
+    )
+    assert replay1["id"] == job1_id, replay1
+    conflict_body = {
+        **risk_body,
+        "fxBumps": [{**risk_body["fxBumps"][0], "size": "0.02"}],
+    }
+    conflict1 = risk_client.call(
+        "portfolio/risk/jobs",
+        {"requestId": job1_req_id, "request": conflict_body},
+        expected=409,
+    )
+    assert conflict1["code"] == "risk_job_conflict", conflict1
+
+    pin_count_1 = query(
+        f"SELECT count(*) FROM risk.job_fx_tables WHERE job_id='{job1_id}' AND purpose='reporting_fx_v1' AND revision=2;"
+    )
+    assert pin_count_1 == "1", (
+        f"Expected 1 reporting_fx_v1 pin for job1, got {pin_count_1}"
+    )
+
+    # Verify RLS / REVOKE blocks direct access by runtime & worker roles, and UPDATE/DELETE is immutable.
+    for role in ("preview_runtime", "openetrm_risk_worker"):
+        denied = False
+        try:
+            query(
+                f"BEGIN;SET LOCAL SESSION AUTHORIZATION {role};SELECT count(*) FROM risk.job_fx_tables;ROLLBACK;"
+            )
+        except RuntimeError as exc:
+            denied = "permission denied" in str(exc).lower()
+        assert denied, (
+            f"Expected direct SELECT on risk.job_fx_tables to be denied for {role}"
+        )
+    imm_refused = False
+    try:
+        query(
+            f"BEGIN;DELETE FROM risk.job_fx_tables WHERE job_id='{job1_id}';ROLLBACK;"
+        )
+    except RuntimeError:
+        imm_refused = True
+    assert imm_refused, (
+        "Expected DELETE on risk.job_fx_tables to be refused by immutability trigger"
+    )
+
+    # Persist & publish a DB-backed fx_convert custom curve (0529) converting eur_gas_forward (EUR/MMBtu) -> USD/MMBtu via desk_fx_live@2.
+    fx_curve_def = {
+        "code": "eur_gas_in_usd",
+        "name": "Synthetic EUR gas converted to USD",
+        "output": "result",
+        "nodes": [
+            {
+                "id": "source",
+                "kind": "source",
+                "parameters": {"curve": "eur_gas_forward"},
+                "inputs": {},
+            },
+            {
+                "id": "select",
+                "kind": "select",
+                "parameters": {
+                    "mode": "positions",
+                    "first": "1",
+                    "count": "1",
+                    "binding": "each_sample",
+                },
+                "inputs": {"source": "source"},
+            },
+            {
+                "id": "dates",
+                "kind": "dates",
+                "parameters": {
+                    "mode": "context",
+                    "sampling": "context_utc_time",
+                    "corrections": "exact_context_frame_history_latest_visible",
+                },
+                "inputs": {},
+            },
+            {
+                "id": "sample",
+                "kind": "sample",
+                "parameters": {},
+                "inputs": {"selection": "select", "dates": "dates"},
+            },
+            {
+                "id": "convert",
+                "kind": "fx_convert",
+                "parameters": {
+                    "targetCurrency": "usd",
+                    "targetQuantity": "test_gas_quantity",
+                    "targetMultiplier": "1",
+                    "fxSource": "desk_fx_live@2",
+                    "fxDateBasis": "spot",
+                    "conversionPolicy": "fx_and_unit_exact_conversion_v1",
+                },
+                "inputs": {"values": "sample"},
+            },
+            {
+                "id": "result",
+                "kind": "output",
+                "parameters": {},
+                "inputs": {"values": "convert"},
+            },
+        ],
+    }
+    saved_cc = editor.call(
+        "custom-curves/save",
+        {
+            "requestId": str(uuid4()),
+            "snapshotId": snap_id,
+            "definition": fx_curve_def,
+            "layout": {},
+        },
+    )
+    assert saved_cc["state"] == "draft" and saved_cc["version"] == 1, saved_cc
+    published_cc = approver.call(
+        "custom-curves/publish",
+        {
+            "requestId": str(uuid4()),
+            "snapshotId": snap_id,
+            "id": saved_cc["id"],
+            "version": saved_cc["version"],
+            "generation": saved_cc["generation"],
+            "shockDefault": {"basis": "absolute", "amount": "0.01", "ticks": None},
+        },
+    )
+    assert published_cc["state"] == "published", published_cc
+    cc_preview = editor.call(
+        "custom-curves/preview",
+        {
+            "snapshotId": snap_id,
+            "definition": fx_curve_def,
+            "id": published_cc["id"],
+            "version": published_cc["version"],
+        },
+    )
+    # 4.00 EUR/MMBtu * 1.25 EUR/USD = 5.00 USD/MMBtu
+    pt0 = cc_preview["points"][0]["price"]
+    assert Fraction(pt0["numerator"]) / Fraction(pt0["denominator"]) == Fraction(
+        5, 1
+    ), cc_preview
+
+    # Book a USD swap referencing the published fx_convert custom curve (native PV = (5.00 - 4.50) * 100 = +50 USD).
+    swap_ctx = {**base_ctx, "convention": "independent_side_financial_swap_v2"}
+    swap_cat = trader.call("swaps/catalog", swap_ctx)
+    usd_idx = next(
+        i
+        for i in swap_cat["indices"]
+        if i["curve"] == "base_forward" and i["definitionRevisionId"] == def_rev
+    )
+    fx_proj = next(
+        p["reference"]
+        for p in usd_idx["customProjections"]
+        if p["reference"]["curveId"] == published_cc["id"]
+    )
+    payment = {
+        "frequency": "monthly",
+        "rule": "days_after_period_end",
+        "days": 18,
+        "dayOfMonth": None,
+        "dayBasis": "calendar_days",
+        "shortMonth": None,
+        "adjustment": "unadjusted",
+        "calendar": None,
+        "implementation": "monthly_payment_date_rules_v1",
+    }
+    swap_book_body = {
+        **swap_ctx,
+        **trade_booking(),
+        "operationId": str(uuid4()),
+        "bookId": book,
+        "definitionRevisionId": usd_idx["definitionRevisionId"],
+        "commodity": usd_idx["commodity"],
+        "quantity": "100",
+        "fixedCoefficient": "-1",
+        "discounting": False,
+        "fixed": {
+            "calendarPolicy": all_dates_policy(observation=False),
+            "price": "4.50",
+            "currency": usd_idx["currencyCode"],
+            "deliveryFrom": "2021-01-01",
+            "deliveryTo": "2021-02-01",
+            "paymentSchedule": payment,
+        },
+        "floating": {
+            "calendarPolicy": all_dates_policy(observation=True),
+            "spread": "0",
+            "settlement": {
+                "mode": "curve_target",
+                "index": None,
+                "projectionPolicy": None,
+            },
+            "curve": usd_idx["curve"],
+            "index": usd_idx["index"],
+            "currency": usd_idx["currencyCode"],
+            "deliveryFrom": "2021-01-01",
+            "deliveryTo": "2021-02-01",
+            "paymentSchedule": payment,
+            "resetFrequency": "monthly",
+            "averagingMethod": "none",
+            "customProjection": fx_proj,
+        },
+    }
+    booked_swap = trader.call("swaps/book", swap_book_body)
+    assert booked_swap["tradeId"], booked_swap
+
+    # Re-capture retained context (now including the booked FX-converted custom curve swap!)
+    risk_cat2 = risk_client.call(
+        "portfolio/risk/catalog",
+        {"context": base_ctx, "bookIds": [book], "portfolioIds": []},
+    )
+    retained_ctx2 = {
+        **base_ctx,
+        "knowledgeMode": "retained",
+        "contextId": risk_cat2["context"]["contextId"],
+    }
+    eur_factor = next(
+        f for f in risk_cat2["factors"] if "eur_gas_forward" in f["curves"]
+    )
+    risk_body2 = {
+        **risk_body,
+        "context": retained_ctx2,
+        "bumps": [
+            {
+                "factor": eur_factor["factor"],
+                "size": "0.1",
+                "convention": risk_cat2["bumpConvention"],
+            }
+        ],
+    }
+    interactive2 = risk_client.call("portfolio/risk", risk_body2)
+    rcr2 = interactive2["reportingCurrencyRisk"]
+    swap_measure = next(
+        m for m in rcr2["measures"] if m["measure"] == "swap_present_value"
+    )
+    # Swap native PV(R) = (4.00 * R - 4.50) * 100 in USD; reporting EUR PV(R) = (400*R - 450) / R = 400 - 450/R.
+    # Under fx_reporting_leaf_half_even_18_v1:
+    # Base (1.25): 400 - 360 = 40 EUR;
+    # Up (1.26): 54 / 1.26 = 300/7 -> 42.857142857142857143 EUR;
+    # Down (1.24): 46 / 1.24 = 1150/31 -> 37.096774193548387097 EUR!
+    swap_fx_port = swap_measure["fxSensitivities"][0]["portfolio"]
+    assert Decimal(swap_fx_port["base"]) == Decimal(40), swap_fx_port
+    assert Decimal(swap_fx_port["up"]) == Decimal("42.857142857142857143"), swap_fx_port
+    assert Decimal(swap_fx_port["down"]) == Decimal("37.096774193548387097"), (
+        swap_fx_port
+    )
+
+    job2_req_id = str(uuid4())
+    queued2 = risk_client.call(
+        "portfolio/risk/jobs",
+        {"requestId": job2_req_id, "request": risk_body2},
+    )
+    job2_id = queued2["id"]
+    pin_purposes = sorted(
+        query(
+            f"SELECT purpose FROM risk.job_fx_tables WHERE job_id='{job2_id}' AND revision=2 ORDER BY purpose;"
+        ).splitlines()
+    )
+    assert pin_purposes == ["custom_curve_fx_v1", "reporting_fx_v1"], pin_purposes
+
+    # Save Rev 3 (EUR/USD = 1.40) AFTER queueing both jobs and BEFORE running the worker to prove immutability!
+    entries_rev3 = [{**entries_rev1[0], "rate": "1.40"}, *entries_rev1[1:]]
+    saved_rev3 = editor.call(
+        "fx/tables/save",
+        {
+            **save_body,
+            "requestId": str(uuid4()),
+            "expectedRevision": 2,
+            "reason": "Post-queue FX table revision 3 (1.40) must not alter pinned Rev 2 worker jobs",
+            "entries": entries_rev3,
+        },
+    )
+    assert saved_rev3["revision"] == 3, saved_rev3
+
+    assert run_worker is not None, (
+        "run_worker is required for durable FX risk job verification"
+    )
+    run_worker()
+    run_worker()
+
+    done1 = risk_client.call(f"portfolio/risk/jobs/{job1_id}")
+    assert done1["state"] == "completed", done1
+    assert (
+        done1["result"]["reportingCurrencyRisk"] == risk_report["reportingCurrencyRisk"]
+    ), (
+        done1["result"]["reportingCurrencyRisk"],
+        risk_report["reportingCurrencyRisk"],
+    )
+    assert done1["result"]["factors"] == risk_report["factors"], (
+        done1["result"]["factors"],
+        risk_report["factors"],
+    )
+
+    done2 = risk_client.call(f"portfolio/risk/jobs/{job2_id}")
+    assert done2["state"] == "completed", done2
+    assert (
+        done2["result"]["reportingCurrencyRisk"]
+        == interactive2["reportingCurrencyRisk"]
+    ), (
+        done2["result"]["reportingCurrencyRisk"],
+        interactive2["reportingCurrencyRisk"],
+    )
+    assert done2["result"]["factors"] == interactive2["factors"], (
+        done2["result"]["factors"],
+        interactive2["factors"],
+    )
+
     print(
-        f"PASS Portfolio Risk reportingCurrencyRisk HTTP: risk-job refusal + tableName='{rcr['tableName']}', EUR/USD base={port_vals['base']} EUR, delta={delta}, gamma={gamma}",
+        f"PASS Portfolio Risk & durable risk-worker FX (D563): interactive + worker bit-for-bit parity on Rev 2 (despite post-queue Rev 3), "
+        f"DB-persisted fx_convert custom curve dual-pin (base=40 EUR, up=300/7, down=1150/31), RLS/immutability, and EUR/USD delta={delta}, gamma={gamma}",
+        flush=True,
+    )
+
+    # 8. Phase 4B (D565): Bookable FX Forward & FX Swap hedges, D516 cross-book unit reuse, Blotter with/without fxValuation,
+    #    and interactive + durable worker FX-only sensitivity runs pinned to instrument_fx_v1.
+    book_b = "d1000000-0000-0000-0000-000000000002"
+    fx_trade_ctx = {**base_ctx, "convention": "fx_trade_v1"}
+    fx_cat = trader.call("fx/trades/catalog", {"context": fx_trade_ctx})
+    assert fx_cat["canBook"] is True and len(fx_cat["fxTables"]) >= 1, fx_cat
+    fx_owner = fx_cat["ownerId"]
+
+    # Explicit fxValuation pinning desk_fx_live Rev 2 (EUR/USD spot 2020-12-18 = 1.25, forward 2021-06-18 = 1.22).
+    fx_val_rev2 = {
+        "tableId": table_id,
+        "revision": 2,
+        "paths": [
+            {
+                "fromCurrency": "eur",
+                "toCurrency": "usd",
+                "legs": [
+                    {
+                        "baseCurrency": "eur",
+                        "quoteCurrency": "usd",
+                        "inverse": False,
+                    }
+                ],
+            }
+        ],
+    }
+
+    fwd_terms = {
+        "instrumentKind": "fx_forward",
+        "referenceCatalogId": ref_cat,
+        "referenceRevisionId": ref_rev,
+        "baseCurrency": "eur",
+        "quoteCurrency": "usd",
+        "valuationCurrency": "usd",
+        "valuationPolicy": "fx_two_curve_spot_pv_v1",
+        "direction": "buy_base",
+        "baseNotional": "1000000",
+        "nearValueDate": "2021-06-18",
+        "nearRate": "1.20",
+        "farValueDate": None,
+        "farRate": None,
+        "farBaseNotional": None,
+        "farBaseRatioNum": None,
+        "farBaseRatioDen": None,
+        "discounting": False,
+    }
+    # Undiscounted TwoCurveSpotPv: PV = 1,000,000 * (1.25 - 1.20) = +50,000 USD!
+    fwd_preview = trader.call(
+        "fx/trades/preview",
+        {"context": fx_trade_ctx, "terms": fwd_terms, "fxValuation": fx_val_rev2},
+    )
+    assert Fraction(fwd_preview["valuation"]["presentValue"]) == Fraction(50000), (
+        fwd_preview
+    )
+
+    fwd1_op = str(uuid4())
+    fwd1_id = str(uuid4())
+    fwd1_body = {
+        "context": fx_trade_ctx,
+        "operationId": fwd1_op,
+        "tradeId": fwd1_id,
+        "ownerId": fx_owner,
+        "bookId": book,
+        "tradeDate": "2020-12-18",
+        **trade_booking(),
+        "terms": fwd_terms,
+    }
+    booked_fwd1 = trader.call("fx/trades/book", fwd1_body)
+    assert booked_fwd1["changed"] is True and booked_fwd1["tradeId"] == fwd1_id, (
+        booked_fwd1
+    )
+    # D238 exact HTTP booking replay returns identical receipt!
+    replayed_fwd1 = trader.call("fx/trades/book", fwd1_body)
+    assert replayed_fwd1 == booked_fwd1, (replayed_fwd1, booked_fwd1)
+    status_fwd1 = trader.call(
+        "fx/trades/status",
+        {"context": fx_trade_ctx, "ownerId": fx_owner, "operationId": fwd1_op},
+    )
+    assert status_fwd1 == booked_fwd1, status_fwd1
+
+    # D516 cross-book unit reuse: Book B books sell_base 400,000 with identical canonical economics -> same instrumentId, distinct bindingId!
+    fwd2_id = str(uuid4())
+    booked_fwd2 = trader.call(
+        "fx/trades/book",
+        {
+            **fwd1_body,
+            "operationId": str(uuid4()),
+            "tradeId": fwd2_id,
+            "bookId": book_b,
+            "terms": {
+                **fwd_terms,
+                "direction": "sell_base",
+                "baseNotional": "400000",
+            },
+        },
+    )
+    assert booked_fwd2["instrumentId"] == booked_fwd1["instrumentId"], (
+        booked_fwd1,
+        booked_fwd2,
+    )
+    assert booked_fwd2["bindingId"] != booked_fwd1["bindingId"], (
+        booked_fwd1,
+        booked_fwd2,
+    )
+
+    # Uneven FX Swap (ObservedForwardPv, undiscounted):
+    # Near 2020-12-18 (F=1.25): buy 1,000,000 EUR @ 1.24 -> +10,000 USD;
+    # Far  2021-06-18 (F=1.22): sell 1,500,000 EUR @ 1.21 -> -15,000 USD;
+    # Total PV = -5,000 USD!
+    # M4 regression: explicit conflicting farBaseRatioNum/Den is refused cleanly (never silently overwritten).
+    bad_ratio_refused = trader.call(
+        "fx/trades/book",
+        {
+            **fwd1_body,
+            "operationId": str(uuid4()),
+            "tradeId": str(uuid4()),
+            "bookId": book,
+            "terms": {
+                **fwd_terms,
+                "instrumentKind": "fx_swap",
+                "valuationPolicy": "fx_observed_forward_pv_v1",
+                "nearValueDate": "2020-12-18",
+                "nearRate": "1.24",
+                "farValueDate": "2021-06-18",
+                "farRate": "1.21",
+                "farBaseNotional": "1500000",
+                "farBaseRatioNum": "9",
+                "farBaseRatioDen": "1",
+            },
+        },
+        expected=422,
+    )
+    assert bad_ratio_refused["code"] == "fx_trade_input", bad_ratio_refused
+
+    swap_fx_id = str(uuid4())
+    booked_fx_swap = trader.call(
+        "fx/trades/book",
+        {
+            **fwd1_body,
+            "operationId": str(uuid4()),
+            "tradeId": swap_fx_id,
+            "bookId": book,
+            "terms": {
+                **fwd_terms,
+                "instrumentKind": "fx_swap",
+                "valuationPolicy": "fx_observed_forward_pv_v1",
+                "nearValueDate": "2020-12-18",
+                "nearRate": "1.24",
+                "farValueDate": "2021-06-18",
+                "farRate": "1.21",
+                "farBaseNotional": "1500000",
+            },
+        },
+    )
+    assert booked_fx_swap["changed"] is True, booked_fx_swap
+    read_fx_swap = trader.call(
+        "fx/trades/get", {"context": fx_trade_ctx, "tradeId": swap_fx_id}
+    )
+    assert len(read_fx_swap["sides"]) == 4, read_fx_swap
+    val_fx_swap = trader.call(
+        "fx/trades/valuation",
+        {"context": fx_trade_ctx, "tradeId": swap_fx_id, "fxValuation": fx_val_rev2},
+    )
+    assert Fraction(val_fx_swap["presentValue"]) == Fraction(-5000), val_fx_swap
+
+    # Blotter without fxValuation -> FX positions explicitly report unavailableReason='fx_table_not_selected'.
+    blotter_view = {
+        "mode": "trades",
+        "bookIds": [book, book_b],
+        "portfolioIds": [],
+        "groupBy": [],
+        "measures": [],
+        "pivotConvention": None,
+    }
+    blotter_no_fx = trader.call(
+        "trading/blotter", {"context": base_ctx, "view": blotter_view}
+    )
+    no_fx_fwd = next(h for h in blotter_no_fx["holdings"] if h["tradeId"] == fwd1_id)
+    assert (
+        no_fx_fwd["presentValue"] is None
+        and no_fx_fwd["unavailableReason"] == "fx_table_not_selected"
+    ), no_fx_fwd
+
+    # Blotter WITH explicit fxValuation (Rev 2) -> exact PVs (+50,000, -20,000, -5,000 USD)!
+    blotter_with_fx = trader.call(
+        "trading/blotter",
+        {
+            "context": base_ctx,
+            "view": blotter_view,
+            "fxValuation": fx_val_rev2,
+        },
+    )
+    by_trade = {h["tradeId"]: h for h in blotter_with_fx["holdings"]}
+    assert Fraction(by_trade[fwd1_id]["presentValue"]) == Fraction(50000), by_trade[
+        fwd1_id
+    ]
+    assert Fraction(by_trade[fwd2_id]["presentValue"]) == Fraction(-20000), by_trade[
+        fwd2_id
+    ]
+    assert Fraction(by_trade[swap_fx_id]["presentValue"]) == Fraction(-5000), by_trade[
+        swap_fx_id
+    ]
+
+    # FX-only Portfolio Risk (bumps=[], fxValuation Rev 2, reportingFx EUR Rev 2, fxBumps=[EUR/USD ±0.01])!
+    fx_risk_cat = risk_client.call(
+        "portfolio/risk/catalog",
+        {
+            "context": base_ctx,
+            "bookIds": [book, book_b],
+            "portfolioIds": [],
+            "tradeIds": [fwd1_id, fwd2_id, swap_fx_id],
+            "fxValuation": fx_val_rev2,
+        },
+    )
+    fx_retained_ctx = {
+        **base_ctx,
+        "knowledgeMode": "retained",
+        "contextId": fx_risk_cat["context"]["contextId"],
+    }
+    fx_only_risk_body = {
+        "context": fx_retained_ctx,
+        "bookIds": [book, book_b],
+        "portfolioIds": [],
+        "tradeIds": [fwd1_id, fwd2_id, swap_fx_id],
+        "bumps": [],
+        "convention": fx_risk_cat["convention"],
+        "numericalPolicy": fx_risk_cat["numericalPolicy"],
+        "pricingPolicy": fx_risk_cat["pricingPolicy"],
+        "detail": "books",
+        "stress": [],
+        "fxValuation": fx_val_rev2,
+        "reportingFx": reporting_fx,
+        "fxBumps": [
+            {
+                "baseCurrency": "eur",
+                "quoteCurrency": "usd",
+                "size": "0.01",
+                "convention": "symmetric_absolute_fx_rate_bump_v1",
+            }
+        ],
+    }
+    # H2 regression: unknown currency in fxBumps returns 422 fx_bump (not 500), and all-excluded portfolio + reportingFx succeeds cleanly.
+    bad_bump_ccy = risk_client.call(
+        "portfolio/risk",
+        {
+            **fx_only_risk_body,
+            "fxBumps": [
+                {
+                    "baseCurrency": "zzz",
+                    "quoteCurrency": "usd",
+                    "size": "0.01",
+                    "convention": "symmetric_absolute_fx_rate_bump_v1",
+                }
+            ],
+        },
+        expected=422,
+    )
+    assert bad_bump_ccy["code"] == "fx_bump", bad_bump_ccy
+
+    all_excluded_rfx = risk_client.call(
+        "portfolio/risk",
+        {
+            **fx_only_risk_body,
+            "fxValuation": None,
+        },
+        expected=422,
+    )
+    assert all_excluded_rfx["code"] == "risk_position", all_excluded_rfx
+
+    interactive_fx = risk_client.call("portfolio/risk", fx_only_risk_body)
+    assert interactive_fx["factors"] == [], interactive_fx
+    assert len(interactive_fx["fxRisk"]) == 1, interactive_fx
+    native_fx_totals = {
+        (t["measure"], t["bookId"]): t["values"]
+        for t in interactive_fx["fxRisk"][0]["totals"]
+    }
+    # Book A FX Forward: PV(S) = 1,000,000*(S-1.20) -> Base=50,000, Up=60,000, Down=40,000, Delta=+1,000,000, Gamma=0!
+    fwd_a = native_fx_totals[("fx_forward_present_value", book)]
+    assert Fraction(fwd_a["base"]) == Fraction(50000), fwd_a
+    assert Fraction(fwd_a["delta"]) == Fraction(1000000), fwd_a
+    assert Fraction(fwd_a["gamma"]) == Fraction(0), fwd_a
+    # Book B FX Forward: PV(S) = -400,000*(S-1.20) -> Base=-20,000, Delta=-400,000, Gamma=0!
+    fwd_b = native_fx_totals[("fx_forward_present_value", book_b)]
+    assert Fraction(fwd_b["base"]) == Fraction(-20000), fwd_b
+    assert Fraction(fwd_b["delta"]) == Fraction(-400000), fwd_b
+    # Book A FX Swap: PV(S) = 1,000,000*(S_near-1.24) - 1,500,000*(S_far-1.21) -> Delta = 1,000,000 - 1,500,000 = -500,000!
+    swap_a = native_fx_totals[("fx_swap_present_value", book)]
+    assert Fraction(swap_a["base"]) == Fraction(-5000), swap_a
+    assert Fraction(swap_a["delta"]) == Fraction(-500000), swap_a
+    assert Fraction(swap_a["gamma"]) == Fraction(0), swap_a
+
+    # Queue FX-only risk job, verify instrument_fx_v1 + reporting_fx_v1 pins, save Rev 4 (1.60), run worker, verify bit-for-bit parity!
+    queued_fx = risk_client.call(
+        "portfolio/risk/jobs",
+        {"requestId": str(uuid4()), "request": fx_only_risk_body},
+    )
+    job_fx_id = queued_fx["id"]
+    fx_job_pins = sorted(
+        query(
+            f"SELECT purpose FROM risk.job_fx_tables WHERE job_id='{job_fx_id}' AND revision=2 ORDER BY purpose;"
+        ).splitlines()
+    )
+    assert fx_job_pins == ["instrument_fx_v1", "reporting_fx_v1"], fx_job_pins
+
+    entries_rev4 = [{**entries_rev1[0], "rate": "1.60"}, *entries_rev1[1:]]
+    saved_rev4 = editor.call(
+        "fx/tables/save",
+        {
+            **save_body,
+            "requestId": str(uuid4()),
+            "expectedRevision": 3,
+            "reason": "Post-queue FX table revision 4 (1.60) must not alter pinned Rev 2 instrument_fx_v1 worker job",
+            "entries": entries_rev4,
+        },
+    )
+    assert saved_rev4["revision"] == 4, saved_rev4
+
+    run_worker()
+    done_fx = risk_client.call(f"portfolio/risk/jobs/{job_fx_id}")
+    assert done_fx["state"] == "completed", done_fx
+    assert done_fx["result"]["fxRisk"] == interactive_fx["fxRisk"], (
+        done_fx["result"]["fxRisk"],
+        interactive_fx["fxRisk"],
+    )
+    assert (
+        done_fx["result"]["reportingCurrencyRisk"]
+        == interactive_fx["reportingCurrencyRisk"]
+    ), (
+        done_fx["result"]["reportingCurrencyRisk"],
+        interactive_fx["reportingCurrencyRisk"],
+    )
+    print(
+        "PASS FX Forward & FX Swap end-to-end HTTP + durable worker (D565): D516 cross-book reuse, D238 replay, "
+        "Blotter explicit fxValuation vs fx_table_not_selected, FX-only sensitivity run (fwd Delta=+1000000/-400000, swap Delta=-500000), "
+        "and durable instrument_fx_v1 + reporting_fx_v1 worker bit-for-bit parity despite post-queue Rev 4",
         flush=True,
     )

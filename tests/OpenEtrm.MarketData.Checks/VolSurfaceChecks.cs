@@ -211,7 +211,7 @@ internal static class VolSurfaceChecks
         var fit = Fitted(Model.Fit(Quadratic("0.45", "-0.10", "0.80", Moneyness)));
         Near(fit.Parameters.A, L("0.45"), Tolerance25, "a");
         Near(fit.Parameters.B, L("-0.10"), Tolerance25, "b");
-        Near(fit.Parameters.C, L("0.80"), Tolerance25, "c");
+        Near(fit.Parameters.C!.Value, L("0.80"), Tolerance25, "c");
         Near(fit.RmsResidual, L("0"), Tolerance25, "rms");
         Near(fit.MaxAbsResidual, L("0"), Tolerance25, "max residual");
         if (fit.Points != 7) throw new Exception($"Expected 7 points; got {fit.Points}.");
@@ -251,7 +251,7 @@ internal static class VolSurfaceChecks
         LatticeDecimal Solved(int row) => L((m[row, 3] / m[row, row]).ToString("0.####################", CultureInfo.InvariantCulture));
         Near(fit.Parameters.A, Solved(0), Tolerance20, "a");
         Near(fit.Parameters.B, Solved(1), Tolerance20, "b");
-        Near(fit.Parameters.C, Solved(2), Tolerance20, "c");
+        Near(fit.Parameters.C!.Value, Solved(2), Tolerance20, "c");
     }
 
     private static decimal Pow(decimal x, int n) { var v = 1m; for (var i = 0; i < n; i++) v *= x; return v; }

@@ -30,6 +30,7 @@ LEDGER = (
     "gas_transport_financial_trades",
     "gas_park_loan_trades",
     "gas_park_custody_trades",
+    "fx_trade_revisions",
 )
 # The one role besides the migrating owner that may name a ledger table: it
 # owns five of them and checks their deferred constraints by name.
@@ -481,9 +482,13 @@ def qualification() -> None:
         retained["manifest"] = manifest
         retained["operations"] = [book(query), book(query)]
         retained["rows"] = {
-            name: query(
-                "SELECT coalesce(json_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text),"
-                f" '[]')::text FROM trading.{name} t;"
+            name: (
+                query(
+                    "SELECT coalesce(json_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text),"
+                    f" '[]')::text FROM trading.{name} t;"
+                )
+                if query(f"SELECT to_regclass('trading.{name}') IS NOT NULL;") == "t"
+                else "[]"
             )
             for name in LEDGER
         }

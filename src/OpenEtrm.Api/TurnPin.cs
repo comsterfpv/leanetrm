@@ -48,7 +48,7 @@ public sealed class TurnPin
             if(catalog!=manifest.CatalogId||frame?.Id!=frameId||businessDate is not null&&frame is not null||working&&frame is null&&businessDate is null)throw Unreadable();
             return new(working,id,context.GetProperty("cutoff").GetDateTimeOffset(),frame){BusinessDate=businessDate};
         }
-        catch(Exception e) when(e is KeyNotFoundException or FormatException or InvalidOperationException){throw Unreadable();}
+        catch(Exception e) when(e is KeyNotFoundException or FormatException or InvalidOperationException or ToolRefusal){throw Unreadable();}
     }
 
     // The pins a requested financial read records for its As of frame (§7.2), which a turn's reads rebuild.

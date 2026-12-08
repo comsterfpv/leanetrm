@@ -246,6 +246,258 @@ def qualification() -> None:
             baseline_defaults=baseline_defaults,
         )
 
+    def before_with_0528(query: Callable[[str], str], migration: Path) -> None:
+        if migration.name == "0520_fx_tables_and_discount_defaults.sql":
+            before(query, migration)
+            return
+        if migration.name == "0530_regional_exchange_intake_multipliers.sql":
+            manifest_524: dict[str, Any] = retained["manifest"]
+            catalog_524: str = manifest_524["catalogId"]
+            req_s = str(uuid4())
+            req_e = str(uuid4())
+            doc_sha = "a" * 64
+            pre_settle_price = {
+                "providerCode": "CME",
+                "exchangeCode": "NYMEX",
+                "productCode": "SYN_NG",
+                "contractCode": "SYN_NG_PRE0529",
+                "maturityPeriod": "2021-02",
+                "instrumentKind": "Future",
+                "optionRight": None,
+                "strikePrice": None,
+                "businessDate": "2021-01-15",
+                "observedAtUtc": "2021-01-15T16:00:00Z",
+                "role": "daily_settlement",
+                "publicationState": "final",
+                "revisionNumber": 1,
+                "price": "3.25",
+                "currencyCode": "USD",
+                "quoteUnitCode": "MMBtu",
+                "volume": "500",
+                "openInterest": "9000",
+                "documentSha256": doc_sha,
+            }
+            pre_settle_body = {
+                "receipt": {
+                    "connectorId": "cme_settlement_prices",
+                    "providerCode": "CME",
+                    "provenanceKind": "OperatorRetainedFile",
+                    "requestId": req_s,
+                    "startedAtUtc": "2021-01-15T16:00:00Z",
+                    "completedAtUtc": "2021-01-15T16:00:01Z",
+                    "inputSha256": "1" * 64,
+                    "outputSha256": "2" * 64,
+                    "documents": [],
+                },
+                "prices": [pre_settle_price],
+            }
+            s_res = json.loads(
+                _runtime(
+                    query,
+                    manifest_524,
+                    f"SELECT market_data.record_exchange_settlement_batch('{catalog_524}','{req_s}','{_sql_json(pre_settle_body)}'::jsonb)::text;",
+                    actor="editor",
+                )
+            )
+            assert s_res["insertedCount"] == 1, s_res
+            pre_exec = {
+                "providerCode": "CME",
+                "exchangeCode": "NYMEX",
+                "clearingHouseCode": "CME_CLEARING",
+                "executionId": "EXEC-PRE-0529",
+                "revisionNumber": 1,
+                "supersedesExecutionId": None,
+                "tradeDate": "2021-01-15",
+                "executedAtUtc": "2021-01-15T15:00:00Z",
+                "instrumentKind": "Future",
+                "productCode": "SYN_NG",
+                "contractCode": "SYN_NG_PRE0529",
+                "maturityPeriod": "2021-02",
+                "optionRight": None,
+                "strikePrice": None,
+                "side": "Buy",
+                "quantityLots": "4",
+                "executionPrice": "3.25",
+                "currencyCode": "USD",
+                "priceUnitCode": "MMBtu",
+                "positionEffect": "Open",
+                "accountCode": "ACCT-01",
+                "clearingFirmCode": "FCM-01",
+                "executingBrokerCode": None,
+                "counterpartyCode": None,
+                "status": "New",
+                "documentSha256": doc_sha,
+                "dedupKey": "3" * 64,
+                "economicPayloadSha256": "4" * 64,
+            }
+            pre_exec_body = {
+                "receipt": {
+                    "connectorId": "cme_stp_fixml",
+                    "providerCode": "CME",
+                    "provenanceKind": "OperatorRetainedFile",
+                    "requestId": req_e,
+                    "startedAtUtc": "2021-01-15T16:00:00Z",
+                    "completedAtUtc": "2021-01-15T16:00:01Z",
+                    "inputSha256": "5" * 64,
+                    "outputSha256": "6" * 64,
+                    "documents": [],
+                },
+                "executions": [pre_exec],
+            }
+            e_res = json.loads(
+                _runtime(
+                    query,
+                    manifest_524,
+                    f"SELECT market_data.record_exchange_execution_batch('{catalog_524}','{req_e}','{_sql_json(pre_exec_body)}'::jsonb)::text;",
+                    actor="editor",
+                )
+            )
+            assert e_res["insertedCount"] == 1, e_res
+            s_id = s_res["settlementIds"][0]
+            e_id = e_res["executionIds"][0]
+            s_hash = query(
+                f"SELECT encode(fact_hash,'hex') FROM market_data.exchange_settlement_revisions WHERE id='{s_id}';"
+            ).strip()
+            e_hash = query(
+                f"SELECT encode(fact_hash,'hex') FROM market_data.exchange_execution_revisions WHERE id='{e_id}';"
+            ).strip()
+            retained.update(
+                pre_0529_settle_id=s_id,
+                pre_0529_settle_hash=s_hash,
+                pre_0529_settle_price=pre_settle_price,
+                pre_0529_exec_id=e_id,
+                pre_0529_exec_hash=e_hash,
+                pre_0529_exec=pre_exec,
+            )
+            return
+        if migration.name != "0529_fx_risk_jobs_and_custom_curve_nodes.sql":
+            return
+        manifest: dict[str, Any] = retained["manifest"]
+        catalog: str = manifest["catalogId"]
+        def_rev: str = manifest["revisionId"]
+        ref_cat: str = manifest["referenceCatalogId"]
+        ref_rev: str = manifest["referenceRevisionId"]
+        frame_seed = manifest["frames"][0]
+        at = frame_seed["at"]
+        from check_risk_jobs_db import provision_worker
+
+        provision_worker(query, manifest, "fx_0528_worker")
+        books = json.loads(
+            query(
+                f"SELECT coalesce(jsonb_agg(id),'[]'::jsonb)::text FROM trading.books WHERE catalog_id='{catalog}';"
+            )
+        )
+        curve = {
+            "revision": {"catalogId": catalog, "revisionId": def_rev},
+            "code": next(iter(frame_seed["curveContracts"])),
+        }
+        factor = {
+            "coordinate": "market_quote",
+            "target": {"kind": "parallel", "curve": curve},
+        }
+        axis = {
+            "id": "a" * 64,
+            "marketRevisionId": def_rev,
+            "factor": factor,
+            "points": [{"curve": curve, "pointId": str(uuid4())}],
+        }
+        legacy_frame: dict[str, Any] = {
+            "id": str(uuid4()),
+            "name": "Pre-0528 legacy retained inputs",
+            "at": at,
+            "contextId": None,
+            "observationIds": frame_seed["observationIds"],
+            "curveContracts": frame_seed["curveContracts"],
+            "frozenObservationIds": [],
+            "businessDate": at[:10],
+            "sourceInputs": None,
+            "resolvesLatestCorrection": False,
+            "source": {
+                "definitionRevisionId": def_rev,
+                "referenceCatalogId": ref_cat,
+                "referenceRevisionId": ref_rev,
+            },
+            "supplementalMarkets": {},
+            "swapMarketSelections": {},
+            "scenarioAxes": [axis],
+            "connectedMarkets": [
+                {
+                    "revisionId": def_rev,
+                    "manifestId": "b" * 64,
+                    "sourceExecutionConvention": "contract_lot_execution_pnl_v2",
+                    "recipes": [],
+                    "samples": [],
+                }
+            ],
+        }
+        legacy_request: dict[str, Any] = {
+            "context": {
+                "snapshotId": legacy_frame["id"],
+                "contextId": None,
+                "knowledgeMode": "retained",
+                "convention": "trading_workspace_v1",
+            },
+            "bookIds": books,
+            "portfolioIds": [],
+            "bumps": [
+                {
+                    "factor": factor,
+                    "size": "0.01",
+                    "convention": "absolute_curve_coordinate_symmetric_v1",
+                }
+            ],
+            "convention": "portfolio_instrument_repricing_v1",
+            "numericalPolicy": "exact_rational_portfolio_repricing_v1",
+            "detail": "books",
+            "stress": [],
+            "engineVersion": "synthetic_legacy_0522_engine_v1",
+            "pricingPolicy": {
+                "curveNumericalPolicy": "exact_18_fractional_abs_lt_1e24_v1",
+                "riskNumericalPolicy": "exact_rational_portfolio_repricing_v1",
+                "futuresConvention": "contract_lot_execution_pnl_v2",
+                "swapConvention": "independent_side_financial_swap_v2",
+                "rateNumericalPolicy": "rate_curve_lattice30_to_even_18_v1",
+                "discountInterpolationPolicy": "log_discount_geometric_root_to_even_18_v1",
+                "bumpConvention": "absolute_quote_v1",
+                "bumpBasis": "trading_tick",
+                "bumpTicks": 1,
+            },
+        }
+        submitted = json.loads(
+            _runtime(
+                query,
+                manifest,
+                "CREATE TEMP TABLE _legacy_0522(res jsonb) ON COMMIT DROP;"
+                "DO $sub$ DECLARE ctx uuid; req jsonb; frm jsonb; job jsonb; BEGIN "
+                f"ctx:=security.resolve_operation_context('{catalog}','{at[:10]}',NULL);"
+                f"req:=jsonb_set('{_sql_json(legacy_request)}'::jsonb,'{{context,contextId}}',to_jsonb(ctx::text));"
+                f"frm:=jsonb_set('{_sql_json(legacy_frame)}'::jsonb,'{{contextId}}',to_jsonb(ctx::text));"
+                f"PERFORM security.use_market_context('{catalog}',ctx);"
+                f"PERFORM security.use_trading_context('{catalog}','{at}');"
+                f"job:=risk.submit('{catalog}','{uuid4()}',ctx,'{def_rev}','{at}',req,frm);"
+                "PERFORM security.finish_operation_read();"
+                "INSERT INTO _legacy_0522 VALUES(jsonb_build_object('job',job,'ctx',ctx));"
+                "END $sub$;"
+                "SELECT res::text FROM _legacy_0522;",
+                actor="risk",
+            )
+        )
+        legacy_job = submitted["job"]
+        ctx_id = submitted["ctx"]
+        legacy_frame["contextId"] = ctx_id
+        legacy_request["context"] = {**legacy_request["context"], "contextId": ctx_id}
+        baseline_legacy_job = query(
+            f"SELECT row_to_json(j)::text FROM risk.jobs j WHERE j.catalog_id='{catalog}' AND j.id='{legacy_job['jobId']}';"
+        )
+        retained.update(
+            legacy_job=legacy_job,
+            baseline_legacy_job=baseline_legacy_job,
+            legacy_frame=legacy_frame,
+            legacy_request=legacy_request,
+            legacy_ctx=ctx_id,
+            legacy_at=at,
+        )
+
     def after(query: Callable[[str], str], _: dict[str, Any]) -> None:
         manifest: dict[str, Any] = retained["manifest"]
         catalog: str = manifest["catalogId"]
@@ -724,9 +976,677 @@ def qualification() -> None:
             flush=True,
         )
 
+        # 7. 0528 D541 populated upgrade + risk.job_fx_tables / guard_run / read_job_fx_tables / fx_convert SQL security.
+        legacy_job = retained["legacy_job"]
+        post_legacy_job = query(
+            f"SELECT row_to_json(j)::text FROM risk.jobs j WHERE j.catalog_id='{catalog}' AND j.id='{legacy_job['jobId']}';"
+        )
+        assert post_legacy_job == retained["baseline_legacy_job"], (
+            "Pre-0528 non-FX risk job drifted after 0528 upgrade"
+        )
+        legacy_claim = json.loads(
+            query(
+                "SET SESSION AUTHORIZATION fx_0528_worker;"
+                "SELECT risk.claim(30,'synthetic_legacy_0522_engine_v1')::text;"
+            )
+        )
+        assert legacy_claim["jobId"] == legacy_job["jobId"], legacy_claim
+        empty_fx = json.loads(
+            query(
+                "BEGIN;SET LOCAL SESSION AUTHORIZATION fx_0528_worker;"
+                f"SELECT risk.bind('{legacy_job['jobId']}','{legacy_claim['leaseToken']}');"
+                f"SELECT risk.read_job_fx_tables('{legacy_job['jobId']}','{legacy_claim['leaseToken']}')::text;"
+                "ROLLBACK;"
+            ).splitlines()[-1]
+        )
+        assert empty_fx == [], f"Expected [] FX pins for pre-0528 job, got {empty_fx}"
+        query(
+            "SET SESSION AUTHORIZATION fx_0528_worker;"
+            f"SELECT risk.finish('{legacy_job['jobId']}','{legacy_claim['leaseToken']}','{{\"measure\":\"portfolio\"}}',NULL);"
+        )
+
+        # Verify risk.guard_run() rejects multi-part runs with mismatched reportingFx, fxBumps, or fxTablePins.
+        fx_at = retained["legacy_at"]
+        fx_ctx = _runtime(
+            query,
+            manifest,
+            f"SELECT security.resolve_operation_context('{catalog}','{fx_at[:10]}',NULL);",
+            actor="risk",
+        )
+        tbl_row = json.loads(
+            query(
+                "SELECT jsonb_build_object('tableId',t.table_id,'revision',t.revision,'revisionId',t.id)::text "
+                f"FROM market_data.fx_tables t WHERE t.catalog_id='{catalog}' AND t.code='desk_fx_main' "
+                "ORDER BY t.revision DESC LIMIT 1;"
+            )
+        )
+        fx_pin = {
+            "purpose": "reporting_fx_v1",
+            "tableId": tbl_row["tableId"],
+            "revision": tbl_row["revision"],
+            "tableRevisionId": tbl_row["revisionId"],
+            "code": "desk_fx_main",
+            "referenceCatalogId": ref_cat,
+            "referenceRevisionId": ref_rev,
+        }
+        rfx_eur = {
+            "currency": {
+                "revision": {"catalogId": ref_cat, "revisionId": ref_rev},
+                "code": "eur",
+            },
+            "numericalPolicy": "fx_reporting_leaf_half_even_18_v1",
+            "valuePolicy": "fx_declared_current_pv_v1",
+            "paths": [],
+            "table": {
+                "tableId": tbl_row["tableId"],
+                "revision": tbl_row["revision"],
+                "paths": [],
+            },
+        }
+        fx_bump_1 = [
+            {
+                "baseCurrency": "eur",
+                "quoteCurrency": "usd",
+                "size": "0.01",
+                "convention": "symmetric_absolute_fx_rate_bump_v1",
+            }
+        ]
+        fx_bump_2 = [
+            {
+                "baseCurrency": "eur",
+                "quoteCurrency": "usd",
+                "size": "0.02",
+                "convention": "symmetric_absolute_fx_rate_bump_v1",
+            }
+        ]
+
+        def submit_fx_job(
+            req_extra: dict[str, Any],
+            frame_extra: dict[str, Any],
+            actor: str = "risk",
+        ) -> dict[str, Any]:
+            req_payload: dict[str, Any] = {
+                **deepcopy(retained["legacy_request"]),
+                "engineVersion": "synthetic_fx_0528_engine_v1",
+                **req_extra,
+            }
+            req_payload["context"] = {**req_payload["context"], "contextId": fx_ctx}
+            frm_payload = {
+                **deepcopy(retained["legacy_frame"]),
+                "contextId": fx_ctx,
+                **frame_extra,
+            }
+            return json.loads(
+                _runtime(
+                    query,
+                    manifest,
+                    f"SELECT security.use_market_context('{catalog}','{fx_ctx}');"
+                    f"SELECT security.use_trading_context('{catalog}','{fx_at}');"
+                    f"SELECT risk.submit('{catalog}','{uuid4()}','{fx_ctx}','{def_rev}','{fx_at}',"
+                    f"'{_sql_json(req_payload)}'::jsonb,'{_sql_json(frm_payload)}'::jsonb)::text;",
+                    actor=actor,
+                )
+            )
+
+        run_id = str(uuid4())
+        part1 = submit_fx_job(
+            {"reportingFx": rfx_eur, "fxBumps": fx_bump_1},
+            {"fxTablePins": [fx_pin], "run": {"id": run_id, "part": 1, "parts": 2}},
+        )
+        # Mismatched fxBumps across parts of one run -> refused by risk.guard_run()
+        _expect_error(
+            lambda: submit_fx_job(
+                {"reportingFx": rfx_eur, "fxBumps": fx_bump_2},
+                {"fxTablePins": [fx_pin], "run": {"id": run_id, "part": 2, "parts": 2}},
+            ),
+            "risk_job_run",
+        )
+        # Mismatched reportingFx across parts of one run -> refused by risk.guard_run()
+        _expect_error(
+            lambda: submit_fx_job(
+                {},
+                {"run": {"id": run_id, "part": 2, "parts": 2}},
+            ),
+            "risk_job_run",
+        )
+
+        # Claim part1 as worker -> verify wrong lease refused, unbound read fails closed,
+        # valid bound lease returns pinned table, and revoking submitter's risk_analyst role
+        # causes read_job_fx_tables to refuse with risk_job_authority_changed!
+        fx_claim = json.loads(
+            query(
+                "SET SESSION AUTHORIZATION fx_0528_worker;"
+                "SELECT risk.claim(30,'synthetic_fx_0528_engine_v1')::text;"
+            )
+        )
+        assert fx_claim["jobId"] == part1["jobId"], fx_claim
+        _expect_error(
+            lambda: query(
+                "SET SESSION AUTHORIZATION fx_0528_worker;"
+                f"SELECT risk.read_job_fx_tables('{part1['jobId']}','{uuid4()}');"
+            ),
+            "risk_job_fence",
+        )
+        _expect_error(
+            lambda: query(
+                "SET SESSION AUTHORIZATION fx_0528_worker;"
+                f"SELECT risk.read_job_fx_tables('{part1['jobId']}','{fx_claim['leaseToken']}');"
+            ),
+            "fx_bundle_missing",
+        )
+        pinned_rows = json.loads(
+            query(
+                "BEGIN;SET LOCAL SESSION AUTHORIZATION fx_0528_worker;"
+                f"SELECT risk.bind('{part1['jobId']}','{fx_claim['leaseToken']}');"
+                f"SELECT risk.read_job_fx_tables('{part1['jobId']}','{fx_claim['leaseToken']}')::text;"
+                "ROLLBACK;"
+            ).splitlines()[-1]
+        )
+        assert (
+            len(pinned_rows) == 1
+            and pinned_rows[0]["purpose"] == "reporting_fx_v1"
+            and pinned_rows[0]["code"] == "desk_fx_main"
+            and pinned_rows[0]["revision"] == tbl_row["revision"]
+            and len(pinned_rows[0]["entries"]) >= 4
+        ), pinned_rows
+        # Revoke submitter's role inside a rolled-back transaction -> risk_job_authority_changed!
+        _expect_error(
+            lambda: query(
+                "BEGIN;"
+                "UPDATE security.role_grants SET granted_to=clock_timestamp()-interval '1 second' "
+                f"WHERE principal_id=(SELECT actor_id FROM risk.jobs WHERE id='{part1['jobId']}');"
+                "SET LOCAL SESSION AUTHORIZATION fx_0528_worker;"
+                f"SELECT risk.read_job_fx_tables('{part1['jobId']}','{fx_claim['leaseToken']}');"
+                "ROLLBACK;"
+            ),
+            "risk_job_authority_changed",
+        )
+        query(
+            "SET SESSION AUTHORIZATION fx_0528_worker;"
+            f"SELECT risk.finish('{part1['jobId']}','{fx_claim['leaseToken']}','{{\"measure\":\"portfolio\"}}',NULL);"
+        )
+
+        # Verify SQL publication guards on fx_convert nodes: malformed fxDateBasis refused by guard_fx_convert_publication,
+        # and cross-currency fx_convert with empty fxSource refused by zz_recipe_price_units!
+        for bad_params, expected_err in (
+            (
+                {
+                    "targetCurrency": "usd",
+                    "targetQuantity": "test_gas_quantity",
+                    "targetMultiplier": "1",
+                    "fxSource": "desk_fx_main@1",
+                    "fxDateBasis": "bad_basis",
+                    "conversionPolicy": "fx_and_unit_exact_conversion_v1",
+                },
+                "recipe_fx_convert_policy",
+            ),
+            (
+                {
+                    "targetCurrency": "eur",
+                    "targetQuantity": "test_gas_quantity",
+                    "targetMultiplier": "1",
+                    "fxSource": "",
+                    "fxDateBasis": "spot",
+                    "conversionPolicy": "fx_and_unit_exact_conversion_v1",
+                },
+                "recipe_units",
+            ),
+        ):
+            bad_curve_id = str(uuid4())
+            _runtime(
+                query,
+                manifest,
+                f"INSERT INTO market_data.custom_curves(catalog_id,id,code) VALUES('{catalog}','{bad_curve_id}','bad_fx_{bad_curve_id[:8]}');"
+                f"INSERT INTO market_data.custom_curve_versions(catalog_id,curve_id,version,generation,state,name,output_node,engine_version,layout) "
+                f"VALUES('{catalog}','{bad_curve_id}',1,1,'draft','Bad FX curve','out','custom_curve_recipe_v2','{{}}'::jsonb);"
+                f"INSERT INTO market_data.custom_curve_nodes(catalog_id,curve_id,version,node_id,kind,parameters) VALUES "
+                f"('{catalog}','{bad_curve_id}',1,'src','source','{{}}'::jsonb),"
+                f'(\'{catalog}\',\'{bad_curve_id}\',1,\'sel\',\'select\',\'{{"mode":"positions","first":"1","count":"1","binding":"each_sample"}}\'::jsonb),'
+                f'(\'{catalog}\',\'{bad_curve_id}\',1,\'dt\',\'dates\',\'{{"mode":"context","sampling":"context_utc_time","corrections":"exact_context_frame_history_latest_visible"}}\'::jsonb),'
+                f"('{catalog}','{bad_curve_id}',1,'smp','sample','{{}}'::jsonb),"
+                f"('{catalog}','{bad_curve_id}',1,'fx','fx_convert','{_sql_json(bad_params)}'::jsonb),"
+                f"('{catalog}','{bad_curve_id}',1,'out','output','{{}}'::jsonb);"
+                f"INSERT INTO market_data.custom_curve_node_sources(catalog_id,curve_id,version,node_id,source_catalog_id,source_revision_id,source_curve_code) "
+                f"VALUES('{catalog}','{bad_curve_id}',1,'src','{catalog}','{def_rev}','base_forward');"
+                f"INSERT INTO market_data.custom_curve_edges(catalog_id,curve_id,version,node_id,port,source_node) VALUES "
+                f"('{catalog}','{bad_curve_id}',1,'sel','source','src'),"
+                f"('{catalog}','{bad_curve_id}',1,'smp','selection','sel'),"
+                f"('{catalog}','{bad_curve_id}',1,'smp','dates','dt'),"
+                f"('{catalog}','{bad_curve_id}',1,'fx','values','smp'),"
+                f"('{catalog}','{bad_curve_id}',1,'out','values','fx');",
+                actor="editor",
+            )
+            _expect_error(
+                lambda cid=bad_curve_id: _runtime(
+                    query,
+                    manifest,
+                    f"SELECT security.publish_custom_curve('{catalog}','{cid}',1,1);",
+                    actor="approver",
+                ),
+                expected_err,
+            )
+
+        print(
+            "PASS 0529 D541 populated upgrade & SQL security (D563): pre-0529 job preserved and replayed, multi-part FX mismatch refused, "
+            "read_job_fx_tables lease/authority enforced, and fx_convert SQL publication & unit guards enforced",
+            flush=True,
+        )
+
+        # 8. 0530 D541 populated upgrade & SQL quote_multiplier / bare-therm admission checks (D564).
+        s_id_524 = retained["pre_0529_settle_id"]
+        e_id_524 = retained["pre_0529_exec_id"]
+        assert (
+            query(
+                f"SELECT trim_scale(quote_multiplier)::text||'|'||encode(fact_hash,'hex') "
+                f"FROM market_data.exchange_settlement_revisions WHERE id='{s_id_524}';"
+            ).strip()
+            == f"1|{retained['pre_0529_settle_hash']}"
+        )
+        assert (
+            query(
+                f"SELECT trim_scale(quote_multiplier)::text||'|'||encode(fact_hash,'hex') "
+                f"FROM market_data.exchange_execution_revisions WHERE id='{e_id_524}';"
+            ).strip()
+            == f"1|{retained['pre_0529_exec_hash']}"
+        )
+
+        # Readers expose quoteMultiplier on pre-0529 rows.
+        intake_read = json.loads(
+            _runtime(
+                query,
+                manifest,
+                f"SELECT market_data.read_exchange_intake('{catalog}')::text;",
+                actor="editor",
+            )
+        )
+        pre_s_view = next(s for s in intake_read["settlements"] if s["id"] == s_id_524)
+        assert pre_s_view["quoteMultiplier"] == "1", pre_s_view
+        stp_read = json.loads(
+            _runtime(
+                query,
+                manifest,
+                f"SELECT market_data.read_exchange_stp('{catalog}','2021-01-15T16:00:00Z'::timestamptz,100)::text;",
+                actor="editor",
+            )
+        )
+        pre_e_view = next(e for e in stp_read["executions"] if e["id"] == e_id_524)
+        assert pre_e_view["quoteMultiplier"] == "1", pre_e_view
+
+        def _stage_settle(price_row: dict[str, Any]) -> dict[str, Any]:
+            rid = str(uuid4())
+            payload = {
+                "receipt": {
+                    "connectorId": "cme_settlement_prices",
+                    "providerCode": price_row["providerCode"],
+                    "provenanceKind": "OperatorRetainedFile",
+                    "requestId": rid,
+                    "startedAtUtc": "2021-01-15T16:00:00Z",
+                    "completedAtUtc": "2021-01-15T16:00:01Z",
+                    "inputSha256": "a" * 64,
+                    "outputSha256": "b" * 64,
+                    "documents": [],
+                },
+                "prices": [price_row],
+            }
+            return json.loads(
+                _runtime(
+                    query,
+                    manifest,
+                    f"SELECT market_data.record_exchange_settlement_batch('{catalog}','{rid}','{_sql_json(payload)}'::jsonb)::text;",
+                    actor="editor",
+                )
+            )
+
+        def _stage_exec(exec_row: dict[str, Any]) -> dict[str, Any]:
+            rid = str(uuid4())
+            payload = {
+                "receipt": {
+                    "connectorId": "cme_stp_fixml",
+                    "providerCode": exec_row["providerCode"],
+                    "provenanceKind": "OperatorRetainedFile",
+                    "requestId": rid,
+                    "startedAtUtc": "2021-01-15T16:00:00Z",
+                    "completedAtUtc": "2021-01-15T16:00:01Z",
+                    "inputSha256": "c" * 64,
+                    "outputSha256": "d" * 64,
+                    "documents": [],
+                },
+                "executions": [exec_row],
+            }
+            return json.loads(
+                _runtime(
+                    query,
+                    manifest,
+                    f"SELECT market_data.record_exchange_execution_batch('{catalog}','{rid}','{_sql_json(payload)}'::jsonb)::text;",
+                    actor="editor",
+                )
+            )
+
+        # D238 compatibility: re-importing pre-0529 rows with quoteMultiplier="1" is a no-op; "0.01" raises conflict!
+        s_noop = _stage_settle(
+            {**retained["pre_0529_settle_price"], "quoteMultiplier": "1"}
+        )
+        assert s_noop["insertedCount"] == 0 and s_noop["duplicateCount"] == 1, s_noop
+        _expect_error(
+            lambda: _stage_settle(
+                {**retained["pre_0529_settle_price"], "quoteMultiplier": "0.01"}
+            ),
+            "exchange_settlement_conflict",
+        )
+        e_noop = _stage_exec({**retained["pre_0529_exec"], "quoteMultiplier": "1"})
+        assert e_noop["insertedCount"] == 0 and e_noop["duplicateCount"] == 1, e_noop
+        _expect_error(
+            lambda: _stage_exec(
+                {**retained["pre_0529_exec"], "quoteMultiplier": "0.01"}
+            ),
+            "exchange_execution_conflict",
+        )
+
+        # Bare "therm", missing quoteMultiplier, and non-positive quoteMultiplier refused in SQL!
+        for bad_row in (
+            {
+                **retained["pre_0529_settle_price"],
+                "contractCode": "BAD_THERM",
+                "quoteUnitCode": "therm",
+                "quoteMultiplier": "0.01",
+            },
+            {**retained["pre_0529_settle_price"], "contractCode": "BAD_NOMULT"},
+            {
+                **retained["pre_0529_settle_price"],
+                "contractCode": "BAD_ZERO",
+                "quoteMultiplier": "0",
+            },
+        ):
+            _expect_error(lambda r=bad_row: _stage_settle(r), "exchange_intake_input")
+
+        # Post-0529 UK NBP 0.01 settlement promotes onto uk_nbp_pence (multiplier=0.01), while multiplier=1 is refused!
+        nbp_series_id = "90000000-0000-0000-0000-000000000999"
+        nbp_s_001 = _stage_settle(
+            {
+                **retained["pre_0529_settle_price"],
+                "providerCode": "ICE_EU",
+                "exchangeCode": "IFEU",
+                "productCode": "SYN_NBP",
+                "contractCode": "SYN_NBP_001",
+                "price": "82.50",
+                "currencyCode": "GBP",
+                "quoteUnitCode": "MMBtu",
+                "quoteMultiplier": "0.01",
+            }
+        )
+        nbp_s_1 = _stage_settle(
+            {
+                **retained["pre_0529_settle_price"],
+                "providerCode": "ICE_EU",
+                "exchangeCode": "IFEU",
+                "productCode": "SYN_NBP",
+                "contractCode": "SYN_NBP_MAJOR",
+                "price": "0.825",
+                "currencyCode": "GBP",
+                "quoteUnitCode": "MMBtu",
+                "quoteMultiplier": "1",
+            }
+        )
+        assert nbp_s_001["insertedCount"] == 1 and nbp_s_1["insertedCount"] == 1
+
+        def _save_map(contract_code: str) -> str:
+            rid = str(uuid4())
+            mbody = {
+                "expectedRevision": 0,
+                "providerCode": "ICE_EU",
+                "exchangeCode": "IFEU",
+                "productCode": "SYN_NBP",
+                "contractCode": contract_code,
+                "maturityPeriod": "2021-02",
+                "instrumentKind": "Future",
+                "optionRight": None,
+                "strikePrice": None,
+                "definitionRevisionId": def_rev,
+                "seriesId": nbp_series_id,
+                "sourceCode": "fixture",
+            }
+            return json.loads(
+                _runtime(
+                    query,
+                    manifest,
+                    f"SELECT market_data.save_exchange_contract_mapping('{catalog}','{rid}','{_sql_json(mbody)}'::jsonb)::text;",
+                    actor="editor",
+                )
+            )["id"]
+
+        map_001 = _save_map("SYN_NBP_001")
+        map_major = _save_map("SYN_NBP_MAJOR")
+        promo_001 = json.loads(
+            _runtime(
+                query,
+                manifest,
+                f"SELECT market_data.promote_exchange_settlement('{catalog}','{uuid4()}',"
+                f"'{_sql_json({'stagedSettlementId': nbp_s_001['settlementIds'][0], 'mappingId': map_001, 'observedAtUtc': '2021-01-15T16:00:00Z'})}'::jsonb)::text;",
+                actor="editor",
+            )
+        )
+        assert promo_001["observationId"], promo_001
+        _expect_error(
+            lambda: _runtime(
+                query,
+                manifest,
+                f"SELECT market_data.promote_exchange_settlement('{catalog}','{uuid4()}',"
+                f"'{_sql_json({'stagedSettlementId': nbp_s_1['settlementIds'][0], 'mappingId': map_major, 'observedAtUtc': '2021-01-15T16:00:00Z'})}'::jsonb)::text;",
+                actor="editor",
+            ),
+            "exchange_promote_unit",
+        )
+        print(
+            "PASS 0530 D541 populated upgrade & SQL quote_multiplier admission (D564): pre-0530 rows backfilled to 1 with D238 compatibility, "
+            "bare therm/non-positive multiplier refused, 0.01 NBP promoted cleanly and multiplier mismatch refused",
+            flush=True,
+        )
+
+        # 0531 (D565): FX instruments, D542 ledger/view isolation, D516 cross-book canonical reuse, D238 replay & conflict, instrument_fx_v1 pinning.
+        ledger_meta = query(
+            "SELECT c.relrowsecurity::text || '|' || c.relforcerowsecurity::text || '|' || v.relkind::text "
+            "FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
+            "JOIN pg_class v ON v.relname='fx_trade_revisions' "
+            "JOIN pg_namespace vn ON vn.oid=v.relnamespace "
+            "WHERE n.nspname='trading_ledger' AND c.relname='fx_trade_revisions' AND vn.nspname='trading';"
+        )
+        assert ledger_meta == "true|true|v", ledger_meta
+
+        owner_id = _runtime(
+            query,
+            manifest,
+            f"SELECT security.fx_trade_owner('{catalog}');",
+            actor="trader",
+        )
+        book_a = "d1000000-0000-0000-0000-000000000001"
+        book_b = "d1000000-0000-0000-0000-000000000002"
+        snap_525 = str(uuid4())
+        op_fwd1 = str(uuid4())
+        tr_fwd1 = str(uuid4())
+        inst_fwd1 = str(uuid4())
+        fwd1_terms = {
+            "instrumentKind": "fx_forward",
+            "referenceCatalogId": ref_cat,
+            "referenceRevisionId": ref_rev,
+            "baseCurrency": "eur",
+            "quoteCurrency": "usd",
+            "valuationCurrency": "usd",
+            "valuationPolicy": "fx_two_curve_spot_pv_v1",
+            "direction": "buy_base",
+            "baseNotional": "1000000",
+            "nearValueDate": "2021-06-18",
+            "nearRate": "1.2",
+            "farValueDate": None,
+            "farRate": None,
+            "farBaseNotional": None,
+            "farBaseRatioNum": None,
+            "farBaseRatioDen": None,
+            "discounting": False,
+        }
+        fwd1_req = {
+            "context": {
+                "snapshotId": snap_525,
+                "convention": "fx_trade_v1",
+                "knowledgeMode": "current",
+                "contextId": None,
+            },
+            "operationId": op_fwd1,
+            "tradeId": tr_fwd1,
+            "ownerId": owner_id,
+            "bookId": book_a,
+            "tradeDate": "2020-12-18",
+            **trade_booking(),
+            "terms": fwd1_terms,
+        }
+        fx_rec1 = json.loads(
+            _runtime(
+                query,
+                manifest,
+                f"SELECT security.book_fx_trade('{catalog}','{_sql_json(fwd1_req)}'::jsonb,"
+                f"'{_sql_json({'instrumentId': inst_fwd1})}'::jsonb,'{BOOKED_AT}')::text;",
+                actor="trader",
+            )
+        )
+        assert fx_rec1["changed"] is True and fx_rec1["instrumentId"] == inst_fwd1, (
+            fx_rec1
+        )
+
+        # D238 exact replay and conflict detection.
+        fx_replay = json.loads(
+            _runtime(
+                query,
+                manifest,
+                f"SELECT security.fx_trade_booking_replay('{catalog}','{_sql_json(fwd1_req)}'::jsonb)::text;",
+                actor="trader",
+            )
+        )
+        assert fx_replay == fx_rec1, fx_replay
+        _expect_error(
+            lambda: _runtime(
+                query,
+                manifest,
+                f"SELECT security.book_fx_trade('{catalog}','{_sql_json({**fwd1_req, 'terms': {**fwd1_terms, 'baseNotional': '2000000'}})}'::jsonb,"
+                f"'{_sql_json({'instrumentId': str(uuid4())})}'::jsonb,'{BOOKED_AT}')::text;",
+                actor="trader",
+            ),
+            "fx_trade_request_conflict",
+        )
+        _expect_error(
+            lambda: _runtime(
+                query,
+                manifest,
+                f"SELECT security.book_fx_trade('{catalog}','{_sql_json({**fwd1_req, 'operationId': str(uuid4()), 'terms': {**fwd1_terms, 'baseNotional': '2000000'}})}'::jsonb,"
+                f"'{_sql_json({'instrumentId': str(uuid4())})}'::jsonb,'{BOOKED_AT}')::text;",
+                actor="trader",
+            ),
+            "fx_trade_revision_conflict",
+        )
+
+        # D516 cross-book canonical deduplication: Book B books opposite direction & different notional on identical canonical economics.
+        fwd2_req = {
+            **fwd1_req,
+            "operationId": str(uuid4()),
+            "tradeId": str(uuid4()),
+            "bookId": book_b,
+            "terms": {
+                **fwd1_terms,
+                "direction": "sell_base",
+                "baseNotional": "400000",
+            },
+        }
+        fx_rec2 = json.loads(
+            _runtime(
+                query,
+                manifest,
+                f"SELECT security.book_fx_trade('{catalog}','{_sql_json(fwd2_req)}'::jsonb,"
+                f"'{_sql_json({'instrumentId': str(uuid4())})}'::jsonb,'{BOOKED_AT}')::text;",
+                actor="trader",
+            )
+        )
+        assert fx_rec2["changed"] is True, fx_rec2
+        assert fx_rec2["instrumentId"] == fx_rec1["instrumentId"], (fx_rec1, fx_rec2)
+        assert fx_rec2["bindingId"] != fx_rec1["bindingId"], (fx_rec1, fx_rec2)
+
+        # H1 regression: backdated booking (earlier at_time) with identical canonical economics reuses same instrumentId cleanly.
+        fwd_backdated_req = {
+            **fwd2_req,
+            "operationId": str(uuid4()),
+            "tradeId": str(uuid4()),
+            "tradeDate": "2020-12-17",
+        }
+        fx_rec_backdated = json.loads(
+            _runtime(
+                query,
+                manifest,
+                f"SELECT security.book_fx_trade('{catalog}','{_sql_json(fwd_backdated_req)}'::jsonb,"
+                f"'{_sql_json({'instrumentId': inst_fwd1})}'::jsonb,'2020-12-17T16:00:00Z')::text;",
+                actor="trader",
+            )
+        )
+        assert fx_rec_backdated["instrumentId"] == fx_rec1["instrumentId"], (
+            fx_rec1,
+            fx_rec_backdated,
+        )
+        assert fx_rec_backdated["bindingId"] != fx_rec1["bindingId"], (
+            fx_rec1,
+            fx_rec_backdated,
+        )
+
+        # Uneven FX Swap (ratio 3/2) books cleanly; unauthorized viewer refused.
+        swap_req = {
+            **fwd1_req,
+            "operationId": str(uuid4()),
+            "tradeId": str(uuid4()),
+            "bookId": book_a,
+            "terms": {
+                **fwd1_terms,
+                "instrumentKind": "fx_swap",
+                "nearValueDate": "2021-02-18",
+                "nearRate": "1.24",
+                "farValueDate": "2021-06-18",
+                "farRate": "1.22",
+                "farBaseNotional": "1500000",
+                "farBaseRatioNum": "3",
+                "farBaseRatioDen": "2",
+            },
+        }
+        fx_rec3 = json.loads(
+            _runtime(
+                query,
+                manifest,
+                f"SELECT security.book_fx_trade('{catalog}','{_sql_json(swap_req)}'::jsonb,"
+                f"'{_sql_json({'instrumentId': str(uuid4())})}'::jsonb,'{BOOKED_AT}')::text;",
+                actor="trader",
+            )
+        )
+        assert fx_rec3["changed"] is True, fx_rec3
+        _expect_error(
+            lambda: _runtime(
+                query,
+                manifest,
+                f"SELECT security.book_fx_trade('{catalog}','{_sql_json({**swap_req, 'operationId': str(uuid4()), 'tradeId': str(uuid4())})}'::jsonb,"
+                f"'{_sql_json({'instrumentId': str(uuid4())})}'::jsonb,'{BOOKED_AT}')::text;",
+                actor="viewer",
+            ),
+            "fx_trade_denied",
+        )
+
+        # Verify job_fx_tables constraint admits instrument_fx_v1.
+        purpose_def = query(
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+            "WHERE conname='job_fx_tables_purpose_check' AND conrelid='risk.job_fx_tables'::regclass;"
+        )
+        assert "instrument_fx_v1" in purpose_def, purpose_def
+        print(
+            "PASS 0531 D541 populated upgrade & FX instruments SQL (D565): D542 ledger+view isolation, "
+            "D516 cross-book shared instrumentId with distinct bindingIds, uneven 3/2 FX swap, D238 replay/conflict, "
+            "unauthorized viewer refusal, and instrument_fx_v1 constraint",
+            flush=True,
+        )
+
     main(
         checks=after,
-        before_migration=before,
+        before_migration=before_with_0528,
         fixture_factory=lambda _root: ("", "", "", {}),
     )
 

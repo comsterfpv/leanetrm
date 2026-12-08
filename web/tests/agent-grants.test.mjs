@@ -31,6 +31,15 @@ test('a grant whose tools save curve drafts says so plainly, beside what it read
   assert.throws(()=>grantPhrase(['SealMarketDefinitions']),/agent grants are inconsistent/);
 });
 
+test('a grant whose tools include SubmitIssueReports states that clearly beside what it reads',()=>{
+  const reporting=['ReadMarketData','SubmitIssueReports'];
+  assert.equal(readsPhrase(reporting),'market data');
+  assert.equal(grantPhrase(reporting),'read market data and submit issue reports when workspace policy allows');
+  assert.equal(grantItem({...grant,permissions:reporting},vendors,instant).reads,'Reads market data and submits issue reports when policy allows');
+  assert.equal(inForceRow({operationId:'o1',delegator:'Synthetic trader',agentName:'Bug reporter',version:1,...model,permissions:reporting,
+    grantedAt:'2026-10-20T12:00:00Z',expiresAt:'2026-10-27T12:00:00Z'},vendors,instant)[3],'market data; submits issue reports when policy allows');
+});
+
 test("a person's grant names its agent and version, model, reads and term, and its Revoke names the agent",()=>{
   assert.deepEqual(grantItem(grant,vendors,instant),{title:'Page guide · version 4',model:'Model one · model-one (Anthropic)',reads:'Reads trades and market data',
     term:'Allowed at 2026-10-20T12:00:00Z · until at 2026-10-27T12:00:00Z',revoke:'Revoke Page guide'});

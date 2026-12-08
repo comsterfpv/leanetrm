@@ -475,3 +475,28 @@ ids that the behavior still needs.
 - Breakpoints, spacing, motion and the exact overlay menu layout.
 - Module structure for the page models and the panel modes.
 - Batch scheduling for the market board within the page budget.
+
+## FX markets workspace (D552)
+
+Merged on `master` in PR #531 (migration
+[0520_fx_tables_and_discount_defaults.sql](../db/migrations/0520_fx_tables_and_discount_defaults.sql);
+not yet deployed). **Markets → FX markets** (`web/src/fx-workspace.ts`) adds a
+presentation-only workspace over the `/api/fx/*` operations:
+
+- **User-supplied FX spot/forward tables:** author immutable D238-idempotent
+  revisions (`POST /api/fx/tables/save`, `WriteMarketDefinitions`) with explicit
+  base/quote currency references, spot rates, dated forward pillars and
+  interpolation policy, read under D375 temporal visibility (`GET /api/fx/workspace`,
+  `ReadMarketData`).
+- **Conversion and triangulation calculator:** convert exact money amounts and
+  unit prices (`POST /api/fx/tables/convert`) and discover explicit direct or
+  triangulated paths (`POST /api/fx/tables/paths`) without inferring rates or
+  defaulting missing pairs.
+- **FX fixings, dated cash projection and currency discount defaults:** record
+  observed FX fixings (`POST /api/fx/fixings/record`, `ImportObservations`),
+  project dated multi-currency cash (`POST /api/fx/dated-cash`), and govern
+  per-currency default discount curve assignments
+  (`POST /api/fx/currency-discount-defaults`, `SealMarketDefinitions`).
+
+See [FX curves and reporting-currency P&L](fx-reporting-design.md) and
+[exact currency and price units](currency-and-price-units.md).

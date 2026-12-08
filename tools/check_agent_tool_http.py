@@ -13,6 +13,7 @@ import re
 import signal
 import threading
 import time
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 from assistant_context import Contexts, holding
@@ -26,7 +27,15 @@ ASK, STOP, GRANTS = 'assistant/turns/ask', 'assistant/turns/stop', 'assistant/gr
 INPUTS = 'SELECT count(*) FROM assistant.turns WHERE input_known_at IS NOT NULL;'
 ENDED = ('completed', 'failed', 'cancelled', 'interrupted')
 TOOLS = ('read_current_page', 'read_market_data', 'read_trades', 'read_trade_parties', 'read_schedules', 'read_reference_data', 'navigate')
-CURVE = {'page': 'curves', 'selection': {'view': 'curve', 'curve': 'future'}}
+def panel(kind: str, selection: Mapping[str, object], **extra: object) -> dict[str, object]:
+    """Builds a single-panel composite page report."""
+    return {
+        "panels": [{"panelId": "main", "kind": kind, "selection": selection, **extra}],
+        "focusedPanelId": "main",
+    }
+
+
+CURVE = panel("curves", {"view": "curve", "curve": "future"})
 # Every member of a tool's input is named; those a view does not take are null.
 CURVES = {'view': 'curves', 'curve': None}
 NO_TRADE = {'tradeId': None, 'instrumentType': None, 'revision': None}
@@ -249,9 +258,11 @@ def run_checks(url, query, psql, manifest, environment, log, fake, trap, admin, 
     admin.call('profile', {'profile': 'admin'})
 
     # The tool loop (§7.3): two calls stop for tools, between them reading with every tool, and a third ends the turn.
-    first = [('toolu_synthetic_01', 'read_market_data', CURVES),
-             ('toolu_synthetic_02', 'read_market_data', {'view': 'curve', 'curve': 'future'}),
-             ('toolu_synthetic_03', 'read_current_page', {})]
+    first = [
+        ("toolu_synthetic_01", "read_market_data", CURVES),
+        ("toolu_synthetic_02", "read_market_data", {"view": "curve", "curve": "future"}),
+        ("toolu_synthetic_03", "read_current_page", {"panelId": None}),
+    ]
     second = [('toolu_synthetic_04', 'read_market_data', {'view': 'observations', 'curve': 'future'}),
               ('toolu_synthetic_05', 'read_market_data', {'view': 'contract_definitions', 'curve': None}),
               ('toolu_synthetic_06', 'read_reference_data', {'table': 'units', 'search': 'mega'}),
@@ -300,14 +311,17 @@ def run_checks(url, query, psql, manifest, environment, log, fake, trap, admin, 
     operations = ['market_data.curves_v1', 'market_data.curve_v1', 'market_data.curve_v1', 'market_data.observations_v1',
                   'market_data.contract_definitions_v1', 'reference_data.table_v1', 'schedules.library_v1', 'schedules.tou_products_v1',
                   'schedules.power_hours_v1', 'trade_parties.versions_v1', 'trades.blotter_v1', 'trades.blotter_v1', 'trades.trade_v1', 'trades.trade_v1']
-    check("a step records its tool, operation, the request's input, the instant it read, after its call's close and before the next "
-          "call, and every access its read ran under; its event carries only its number and tool; the turn records turns_v23",
-          [(s['tool'], s['operation'], s['input'], s['code']) for s in recorded] == [(r[1], o, r[2], None) for r, o in zip(first + second, operations)]
-          and [s['access'] for s in recorded] == [market] * 9 + [parties] + [trades] * 4
-          and all(at(loop[0]['closed']) <= at(s['read_at']) <= at(loop[1]['started']) for s in recorded[:3])
-          and all(at(loop[1]['closed']) <= at(s['read_at']) <= at(loop[2]['started']) for s in recorded[3:])
-          and [e['payload'] for e in events if e['kind'] == 'step'] == [{'ordinal': n, 'tool': s['tool']} for n, s in enumerate(recorded, start=1)]
-          and query(f"SELECT runtime_set FROM assistant.turns WHERE id='{turn['id']}';") == 'turns_v23', recorded)
+    check(
+        "a step records its tool, operation, the request's input, the instant it read, after its call's close and before the next "
+        "call, and every access its read ran under; its event carries only its number and tool; the turn records turns_v24",
+        [(s["tool"], s["operation"], s["input"], s["code"]) for s in recorded] == [(r[1], o, r[2], None) for r, o in zip(first + second, operations)]
+        and [s["access"] for s in recorded] == [market] * 9 + [parties] + [trades] * 4
+        and all(at(loop[0]["closed"]) <= at(s["read_at"]) <= at(loop[1]["started"]) for s in recorded[:3])
+        and all(at(loop[1]["closed"]) <= at(s["read_at"]) <= at(loop[2]["started"]) for s in recorded[3:])
+        and [e["payload"] for e in events if e["kind"] == "step"] == [{"ordinal": n, "tool": s["tool"]} for n, s in enumerate(recorded, start=1)]
+        and query(f"SELECT runtime_set FROM assistant.turns WHERE id='{turn['id']}';") == "turns_v24",
+        recorded,
+    )
     grant_id = delegation(turn)
     contexts_read = issued(grant_id)
     check("each read runs in one request context of its own, issued to the agent's principal under the turn's grant on the agent pools, "
@@ -531,40 +545,61 @@ def run_checks(url, query, psql, manifest, environment, log, fake, trap, admin, 
           == ('failed', 'limit_tool_read', [('limit_tool_read', 'navigation.target_v1', market, True)], 1), (slow_check, slow_steps))
 
     # Refusals are steps the model receives, and the turn continues (§7.3).
-    fake.respond(stream(tool_use(model_name, [('toolu_synthetic_21', 'read_current_page', {}),
-                                              ('toolu_synthetic_22', 'read_market_data', {'view': 'curve'}),
-                                              ('toolu_synthetic_23', 'read_market_data', {'view': 'curve', 'curve': 'no_such_curve'})])),
-                 stream(recording(model_name, text='Unavailable.')))
+    fake.respond(
+        stream(
+            tool_use(
+                model_name,
+                [
+                    ("toolu_synthetic_21", "read_current_page", {"panelId": None}),
+                    ("toolu_synthetic_22", "read_market_data", {"view": "curve"}),
+                    ("toolu_synthetic_23", "read_market_data", {"view": "curve", "curve": "no_such_curve"}),
+                ],
+            )
+        ),
+        stream(recording(model_name, text="Unavailable.")),
+    )
     since = len(fake.received)
-    refusing, events = settled(ask(report={'page': 'curves', 'selection': {'view': 'curve', 'curve': 'no_such_curve'}})['turn'])
+    refusing, events = settled(ask(report=panel("curves", {"view": "curve", "curve": "no_such_curve"}))["turn"])
     refused, given = steps(refusing), answers(requests(since)[-1])
-    check("a read refusing the page's selection is page_selection_unavailable, arguments outside the schema tool_arguments_invalid and a "
-          "read's own refusal its code, each a step the model receives as an error with only its code and fixed text, and the turn continues",
-          refusing['state'] == 'completed' and len(fake.received) == since + 2
-          and [(s['tool'], s['operation'], s['input'], s['code']) for s in refused]
-          == [('read_current_page', 'market_data.curve_v1', {}, 'page_selection_unavailable'), ('read_market_data', None, None, 'tool_arguments_invalid'),
-              ('read_market_data', 'market_data.curve_v1', {'view': 'curve', 'curve': 'no_such_curve'}, 'curve_not_selected')]
-          and [s['access'] for s in refused] == [market, [], market]
-          and [e['payload'] for e in events if e['kind'] == 'step'] == [{'ordinal': n, 'tool': s['tool'], 'code': s['code']} for n, s in enumerate(refused, start=1)]
-          and all(error and set(content) == {'code', 'message'} for content, error in given.values())
-          and given['toolu_synthetic_23'][0] == {'code': 'curve_not_selected', 'message': 'The selected close does not include this curve in its published scope.'},
-          (refused, given))
-    fake.respond(stream(tool_use(model_name, [('toolu_synthetic_31', 'read_current_page', {})])), stream(recording(model_name, text='Off.')))
+    check(
+        "a read refusing the page's selection is page_selection_unavailable, arguments outside the schema tool_arguments_invalid and a "
+        "read's own refusal its code, each a step the model receives as an error with only its code and fixed text, and the turn continues",
+        refusing["state"] == "completed"
+        and len(fake.received) == since + 2
+        and [(s["tool"], s["operation"], s["input"], s["code"]) for s in refused]
+        == [
+            ("read_current_page", "market_data.curve_v1", {"panelId": None}, "page_selection_unavailable"),
+            ("read_market_data", None, None, "tool_arguments_invalid"),
+            ("read_market_data", "market_data.curve_v1", {"view": "curve", "curve": "no_such_curve"}, "curve_not_selected"),
+        ]
+        and [s["access"] for s in refused] == [market, [], market]
+        and [e["payload"] for e in events if e["kind"] == "step"] == [{"ordinal": n, "tool": s["tool"], "code": s["code"]} for n, s in enumerate(refused, start=1)]
+        and all(error and set(content) == {"code", "message"} for content, error in given.values())
+        and given["toolu_synthetic_23"][0] == {"code": "curve_not_selected", "message": "The selected close does not include this curve in its published scope."},
+        (refused, given),
+    )
+    fake.respond(stream(tool_use(model_name, [("toolu_synthetic_31", "read_current_page", {"panelId": None})])), stream(recording(model_name, text="Off.")))
     since = len(fake.received)
-    disabled, _ = settled(ask(agent_state=narrow, report={'page': 'blotter', 'selection': BLOTTER})['turn'])
-    offered = [t['name'] for t in requests(since)[0]['tools']]
-    check("a version offers only its switched-on tools, in the fixed order, and Read current page on a page whose tool is off is "
-          "tool_not_enabled, reading nothing",
-          disabled['state'] == 'completed' and offered == ['read_current_page', 'read_market_data']
-          and [(s['code'], s['operation'], s['input'], s['access']) for s in steps(disabled)] == [('tool_not_enabled', None, {}, [])], offered)
+    disabled, _ = settled(ask(agent_state=narrow, report=panel("blotter", BLOTTER))["turn"])
+    offered = [t["name"] for t in requests(since)[0]["tools"]]
+    check(
+        "a version offers only its switched-on tools, in the fixed order, and Read current page on a page whose tool is off is "
+        "tool_not_enabled, reading nothing",
+        disabled["state"] == "completed"
+        and offered == ["read_current_page", "read_market_data"]
+        and [(s["code"], s["operation"], s["input"], s["access"]) for s in steps(disabled)] == [("tool_not_enabled", None, {"panelId": None}, [])],
+        offered,
+    )
 
     # The Blotter's layout reaches the model with Read current page's result on the Blotter, as its page report states it, and with no
     # other result (D271).
-    layout = {'pane': {'details': True, 'charts': False}, 'poppedOut': False}
-    fake.respond(stream(tool_use(model_name, [('toolu_layout_1', 'read_current_page', {}), ('toolu_layout_2', 'read_trades', BLOTTER)])),
-                 stream(recording(model_name, text='The details are open.')))
+    layout = {"pane": {"details": True, "charts": False}, "poppedOut": False}
+    fake.respond(
+        stream(tool_use(model_name, [("toolu_layout_1", "read_current_page", {"panelId": None}), ("toolu_layout_2", "read_trades", BLOTTER)])),
+        stream(recording(model_name, text="The details are open.")),
+    )
     since = len(fake.received)
-    laid, _ = settled(ask(report={'page': 'blotter', 'selection': BLOTTER, 'layout': layout})['turn'])
+    laid, _ = settled(ask(report=panel("blotter", BLOTTER, layout=layout))["turn"])
     given = answers(requests(since)[-1])
     check("Read current page's result on the Blotter carries the layout its page report states, exactly, beside the read it dispatches; "
           "Read trades' result carries none",
@@ -575,18 +610,26 @@ def run_checks(url, query, psql, manifest, environment, log, fake, trap, admin, 
     # A historical view without a frame (§7.2): current-only definitions and frame-consuming reads are refused before reading, and
     # the curve directory reads at the retained context.
     selected = trader.call('market/context', {'effectiveOn': '2020-12-18', 'mode': 'current', 'selection': 'latest_correction'})['context']
-    fake.respond(stream(tool_use(model_name, [('toolu_synthetic_41', 'read_trades', BLOTTER),
-                                              ('toolu_synthetic_42', 'read_schedules', {'view': 'tou_products'}),
-                                              ('toolu_synthetic_43', 'read_schedules', {'view': 'power_hours'}),
-                                              ('toolu_synthetic_44', 'read_trade_parties', {'kind': 'legal_entity'}),
-                                              ('toolu_synthetic_45', 'read_current_page', {}),
-                                              ('toolu_synthetic_46', 'read_market_data', CURVES),
-                                              ('toolu_synthetic_47', 'navigate', {'page': 'curves', 'target': None})])),
-                 stream(recording(model_name, text='Historical.')))
+    fake.respond(
+        stream(
+            tool_use(
+                model_name,
+                [
+                    ("toolu_synthetic_41", "read_trades", BLOTTER),
+                    ("toolu_synthetic_42", "read_schedules", {"view": "tou_products"}),
+                    ("toolu_synthetic_43", "read_schedules", {"view": "power_hours"}),
+                    ("toolu_synthetic_44", "read_trade_parties", {"kind": "legal_entity"}),
+                    ("toolu_synthetic_45", "read_current_page", {"panelId": None}),
+                    ("toolu_synthetic_46", "read_market_data", CURVES),
+                    ("toolu_synthetic_47", "navigate", {"page": "curves", "target": None}),
+                ],
+            )
+        ),
+        stream(recording(model_name, text="Historical.")),
+    )
     before = len(issued(grant_id))
     since = len(fake.received)
-    historical, events = settled(ask(report={'page': 'users_access', 'selection': {}},
-                                     knowledge={'mode': 'retained', 'contextId': selected['contextId'], 'frameId': None})['turn'])
+    historical, events = settled(ask(report=panel("users_access", {}), knowledge={"mode": "retained", "contextId": selected["contextId"], "frameId": None})["turn"])
     trader.call('market/current', {})
     looked = steps(historical)
     historical_reads = issued(grant_id)[before:]
@@ -607,7 +650,7 @@ def run_checks(url, query, psql, manifest, environment, log, fake, trap, admin, 
     view=f"assistant/turns/{historical['id']}/view"
     again = trader.call(view, {'selection': 'latest_correction'})
     fake.respond(stream(recording(model_name, text='Pinned again.')))
-    pinned, _ = settled(ask(report={'page': 'users_access', 'selection': {}}, knowledge={'mode': 'retained', 'contextId': selected['contextId'], 'frameId': None})['turn'])
+    pinned, _ = settled(ask(report=panel("users_access", {}), knowledge={"mode": "retained", "contextId": selected["contextId"], "frameId": None})["turn"])
     check('reopening a recorded question selects its original coordinates; a text-only ask owns those inputs without reading financial data',
           again['context'] == selected and trader.call('workspace/navigation')['context'] == selected
           and (pinned['state'], pinned['context']['contextId']) == ('completed', selected['contextId'])
@@ -761,15 +804,33 @@ def run_checks(url, query, psql, manifest, environment, log, fake, trap, admin, 
           (orphaned['state'], orphaned_steps, orphaned_calls) == ('interrupted', [], 1) and settled(ask()['turn'])[0]['state'] == 'completed',
           (orphaned, orphaned_steps))
 
-    # Page reports (§8): ask refuses an invalid one before admission, writing and sending nothing.
-    since, asked = len(fake.received), query('SELECT count(*) FROM assistant.turns;')
-    for invalid in ({'page': 'curves'}, {'page': 'pricing', 'selection': {}}, {'page': 'curves', 'selection': {'view': 'contract_definitions', 'curve': None}},
-                    {'page': 'jobs', 'selection': CURVES}, {'page': 'curves', 'selection': {'view': 'curve'}},
-                    {'page': 'curves', 'selection': {'view': 'curves'}}):
+    # Page reports (§8, D562): ask refuses an invalid or legacy flat report before admission, writing and sending nothing.
+    since, asked = len(fake.received), query("SELECT count(*) FROM assistant.turns;")
+    for invalid in (
+        {"page": "curves"},
+        {"page": "curves", "selection": {"view": "curves", "curve": None}},
+        {"panels": [], "focusedPanelId": "main"},
+        {"panels": [{"panelId": "main", "kind": "curves", "selection": CURVES}], "focusedPanelId": "other"},
+        {
+            "panels": [
+                {"panelId": "dup", "kind": "curves", "selection": CURVES},
+                {"panelId": "dup", "kind": "schedules", "selection": {"view": "library"}},
+            ],
+            "focusedPanelId": "dup",
+        },
+        panel("pricing", {}),
+        panel("curves", {"view": "contract_definitions", "curve": None}),
+        panel("jobs", CURVES),
+        panel("curves", {"view": "curve"}),
+        panel("curves", {"view": "curves"}),
+    ):
         refusal = ask(report=invalid, expected=422)
-        assert refusal['code'] == 'page_report_invalid', (invalid, refusal)
-    check('ask refuses a page report outside the closed set, or with a selection its page does not read, page_report_invalid, writing '
-          'and sending nothing', query('SELECT count(*) FROM assistant.turns;') == asked and len(fake.received) == since)
+        assert refusal["code"] == "page_report_invalid", (invalid, refusal)
+    check(
+        "ask refuses a page report outside the closed set, a legacy flat report, or a selection its panel does not read, page_report_invalid, writing "
+        "and sending nothing",
+        query("SELECT count(*) FROM assistant.turns;") == asked and len(fake.received) == since,
+    )
 
     # A revocation while the call is held before its tool stop (§7.1): the read is denied, its step is not published and the
     # turn fails access_changed without another call. The administrator's session asks as a persona of its own.
@@ -815,7 +876,7 @@ def run_checks(url, query, psql, manifest, environment, log, fake, trap, admin, 
     fake.respond(stream(tool_use(model_name, [('toolu_curve_1', 'read_custom_curves', {}), ('toolu_curve_2', 'prepare_custom_curve', proposal_input)])),
                  stream(tool_use(model_name, [('toolu_curve_3', 'navigate', {'page': None, 'target': 'n2'})])),
                  stream(recording(model_name, text='Review the proposed draft.')))
-    prepared, events = settled(ask(agent_state=curve_agent, report={'page': 'custom_curves', 'selection': {'curve': None, 'unsaved': False}})['turn'])
+    prepared, events = settled(ask(agent_state=curve_agent, report=panel("custom_curves", {"curve": None, "unsaved": False}))["turn"])
     recorded = steps(prepared)
     result = answers(requests(since)[-1])['toolu_curve_2']
     catalog = answers(requests(since)[-1])['toolu_curve_1'][0]['result']
@@ -890,7 +951,7 @@ def check_curve_drafts(check, query, fake, admin, trader, agent, grant, ask, set
         before = query("SELECT count(*) FROM market_data.custom_curve_generation_savers WHERE saved_by='assistant';")
         fake.respond(stream(tool_use(model_name, [('toolu_draft_1', 'prepare_custom_curve', curve), ('toolu_draft_2', 'save_custom_curve_draft', {**curve, 'curveId': None})])),
                      stream(recording(model_name, text='The draft requires separate authorization.')))
-        builder = {'page': 'custom_curves', 'selection': {'curve': None, 'unsaved': False}}
+        builder = panel("custom_curves", {"curve": None, "unsaved": False})
         working = {'mode': 'current', 'contextId': None, 'frameId': initial_frame(admin.call('workspace/navigation'), '2020-12-18')['id']}
         saved, events = settled(ask(admin, drafter, builder, working)['turn'], admin)
         recorded = steps(saved)
@@ -948,16 +1009,26 @@ def check_job_reads(check, query, fake, trader, admin, agent, grant, ask, settle
           granted['permissions'] == ['ReadJobs'], granted)
     check('the agent reader role holds ReadJobs and none of the permissions that change jobs or infrastructure',
           query("SELECT string_agg(permission,',' ORDER BY permission) FROM security.role_permissions WHERE role_id="
-                "(SELECT id FROM security.roles WHERE code='agent_reader');") == 'ReadJobs,ReadMarketData,ReadTradeParties,ReadTrades,UseAssistantWorkspace')
+                "(SELECT id FROM security.roles WHERE code='agent_reader');") == 'ReadJobs,ReadMarketData,ReadTradeParties,ReadTrades,SubmitIssueReports,UseAssistantWorkspace')
 
-    fake.respond(stream(tool_use(model_name, [('toolu_jobs_1', 'read_current_page', {}), ('toolu_jobs_2', 'read_jobs', history(mine['id'])),
-                                              ('toolu_jobs_3', 'read_jobs', history(theirs['id'])),
-                                              ('toolu_jobs_4', 'read_jobs', {**JOBS, 'job': mine['id']}),
-                                              ('toolu_jobs_5', 'navigate', {'page': 'jobs', 'target': None}),
-                                              ('toolu_jobs_6', 'read_jobs', {**JOBS, 'page': 1})])),
-                 stream(recording(model_name, text='Your readiness job is paused.')))
+    fake.respond(
+        stream(
+            tool_use(
+                model_name,
+                [
+                    ("toolu_jobs_1", "read_current_page", {"panelId": None}),
+                    ("toolu_jobs_2", "read_jobs", history(mine["id"])),
+                    ("toolu_jobs_3", "read_jobs", history(theirs["id"])),
+                    ("toolu_jobs_4", "read_jobs", {**JOBS, "job": mine["id"]}),
+                    ("toolu_jobs_5", "navigate", {"page": "jobs", "target": None}),
+                    ("toolu_jobs_6", "read_jobs", {**JOBS, "page": 1}),
+                ],
+            )
+        ),
+        stream(recording(model_name, text="Your readiness job is paused.")),
+    )
     since = len(fake.received)
-    turn, events = settled(ask(agent_state=jobs_agent, report={'page': 'jobs', 'selection': JOBS})['turn'])
+    turn, events = settled(ask(agent_state=jobs_agent, report=panel("jobs", JOBS))["turn"])
     recorded, results = steps(turn), answers(requests(since)[-1])
     listed, own = results['toolu_jobs_1'][0], results['toolu_jobs_2'][0]
     owned = set(query("SELECT coalesce(string_agg(j.id::text,','),'') FROM automation.jobs j JOIN security.agent_delegations d "
@@ -999,8 +1070,8 @@ def check_job_reads(check, query, fake, trader, admin, agent, grant, ask, settle
     selected = trader.call('market/context', {'effectiveOn': '2020-12-18', 'mode': 'current', 'selection': 'latest_correction'})['context']
     fake.respond(stream(tool_use(model_name, [('toolu_jobs_7', 'read_jobs', JOBS), ('toolu_jobs_8', 'navigate', {'page': 'jobs', 'target': None})])),
                  stream(recording(model_name, text='Historical.')))
-    historical, _ = settled(ask(agent_state=jobs_agent, report={'page': 'jobs', 'selection': JOBS},
-                                knowledge={'mode': 'retained', 'contextId': selected['contextId'], 'frameId': None})['turn'])
+    historical, _ = settled(ask(agent_state=jobs_agent, report=panel("jobs", JOBS),
+                                knowledge={"mode": "retained", "contextId": selected["contextId"], "frameId": None})["turn"])
     trader.call('market/current', {})
     check('under a historical view Read jobs and a move to Jobs & Infrastructure are refused jobs_current_only before reading',
           [(s['code'], s['access']) for s in steps(historical)] == [('jobs_current_only', [])] * 2, steps(historical))
@@ -1044,13 +1115,23 @@ def check_ppa_reads(check, query, fake, trader, agent, grant, ask, settled, step
     Navigate opens."""
     ppa_agent = agent('ppa', tools=('read_current_page', 'read_trades', 'navigate'))
     grant(trader, ppa_agent)
-    fake.respond(stream(tool_use(model_name, [('toolu_ppa_1', 'read_current_page', {}), ('toolu_ppa_2', 'read_trades', ppa_book([book, str(uuid4())])),
-                                              ('toolu_ppa_3', 'navigate', {'page': 'ppa', 'target': None})])),
-                 stream(tool_use(model_name, [('toolu_ppa_4', 'navigate', {'page': None, 'target': 'n1'})])),
-                 stream(recording(model_name, text='No PPA trades are booked in this book.')))
+    fake.respond(
+        stream(
+            tool_use(
+                model_name,
+                [
+                    ("toolu_ppa_1", "read_current_page", {"panelId": None}),
+                    ("toolu_ppa_2", "read_trades", ppa_book([book, str(uuid4())])),
+                    ("toolu_ppa_3", "navigate", {"page": "ppa", "target": None}),
+                ],
+            )
+        ),
+        stream(tool_use(model_name, [("toolu_ppa_4", "navigate", {"page": None, "target": "n1"})])),
+        stream(recording(model_name, text="No PPA trades are booked in this book.")),
+    )
     captures = query(INPUTS)
     since = len(fake.received)
-    turn, events = settled(ask(agent_state=ppa_agent, report={'page': 'ppa', 'selection': ppa_book([book])})['turn'])
+    turn, events = settled(ask(agent_state=ppa_agent, report=panel("ppa", ppa_book([book])))["turn"])
     recorded, results = steps(turn), answers(requests(since)[-1])
     listed = results['toolu_ppa_1'][0]
     check('Read current page on PPA bookings reads the listed book\'s PPA trades through Read trades at the pinned context, cutoff and frame, '
@@ -1068,12 +1149,12 @@ def check_ppa_reads(check, query, fake, trader, agent, grant, ask, settled, step
           and recorded[0]['access'] == trades and all(s['access'] == [] for s in recorded[1:])
           and not [e for e in events if e['kind'] == 'navigation'], recorded)
 
-    fake.respond(stream(tool_use(model_name, [('toolu_ppa_5', 'read_current_page', {})])), stream(recording(model_name, text='Unavailable.')))
+    fake.respond(stream(tool_use(model_name, [("toolu_ppa_5", "read_current_page", {"panelId": None})])), stream(recording(model_name, text="Unavailable.")))
     inspected = {'view': 'trade', **NO_BLOTTER, 'tradeId': str(uuid4()), 'instrumentType': 'ppa', 'revision': 1}
-    missing, _ = settled(ask(agent_state=ppa_agent, report={'page': 'ppa', 'selection': inspected})['turn'])
+    missing, _ = settled(ask(agent_state=ppa_agent, report=panel("ppa", inspected))["turn"])
     check('an inspected PPA is read as the Blotter\'s trade view of it under its accesses, and one the pinned knowledge does not show is '
           'refused access_denied, as the database refuses a PPA it does not show',
           [(s['operation'], s['code'], s['access'] == trades) for s in steps(missing)] == [('trades.trade_v1', 'access_denied', True)], steps(missing))
-    unlisted = ask(agent_state=ppa_agent, report={'page': 'ppa', 'selection': ppa_book([])}, expected=422)
+    unlisted = ask(agent_state=ppa_agent, report=panel("ppa", ppa_book([])), expected=422)
     check('ask refuses PPA bookings before it lists a book page_report_invalid', unlisted['code'] == 'page_report_invalid', unlisted)
 

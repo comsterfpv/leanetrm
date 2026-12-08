@@ -32,7 +32,15 @@ public sealed record MarginEvaluateRequest(
     string? InitialToMaintenanceRatio = null,
     string? Direction = null,
     string? CommodityAddOnRate = null,
-    string? NetToGrossRatio = null);
+    string? NetToGrossRatio = null,
+    string? IsoMarketCode = null,
+    Guid? IsoAccountId = null,
+    string? ParameterSetVersion = null,
+    string? MinimumPerMwhFloor = null,
+    string? UndiversifiedAdderPerMwh = null,
+    string? ForwardAuctionExposureMultiplier = null,
+    string? NegativeObligationBufferMultiplier = null,
+    string? PostedCreditLimit = null);
 
 public sealed record MarginBookChoice(Guid Id, string Name, Guid PortfolioId, string PortfolioName, int FuturesCount);
 
@@ -144,7 +152,7 @@ internal sealed class MarginAnalyticsStore(PreviewDatabase database, FuturesStor
     private const string ProvenanceNoticeText =
         "Internal analytical estimate computed from your booked futures positions. Not an official exchange or clearing-house margin call.";
 
-    private static readonly ImmutableArray<MarginMethodologyDescriptorView> SupportedMethodologies =
+    internal static readonly ImmutableArray<MarginMethodologyDescriptorView> SupportedMethodologies =
     [
         new(
             "NativeScenarioScan",
@@ -169,7 +177,23 @@ internal sealed class MarginAnalyticsStore(PreviewDatabase database, FuturesStor
             StandardizedScheduleMarginAdapter.MethodVersion,
             MarginResultKind.InternalEstimate.ToString(),
             false,
-            "Computes directional Gross Initial Margin and Net-to-Gross adjusted Net Initial Margin (40% Gross + 60% × NGR × Gross) from exact booked contract notionals.")
+            "Computes directional Gross Initial Margin and Net-to-Gross adjusted Net Initial Margin (40% Gross + 60% × NGR × Gross) from exact booked contract notionals."),
+        new(
+            "IsoPjmFtrCredit",
+            "ISO PJM FTR Credit (Clean-Room)",
+            MarginMethodFamily.IsoPjmFtrCredit.ToString(),
+            OpenEtrm.MarketData.Iso.Ftr.PjmFtrCreditMethodology.Id,
+            MarginResultKind.InternalEstimate.ToString(),
+            false,
+            "Internal analytical PJM FTR credit estimate combining per-path mark-to-auction/historical exposure, explicit minimum per-MWh floor, and undiversified per-MWh adder across booked PJM FTR obligations and options."),
+        new(
+            "IsoErcotCrrCredit",
+            "ISO ERCOT CRR Credit (Clean-Room)",
+            MarginMethodFamily.IsoErcotCrrCredit.ToString(),
+            OpenEtrm.MarketData.Iso.Ftr.ErcotCrrCreditMethodology.Id,
+            MarginResultKind.InternalEstimate.ToString(),
+            false,
+            "Internal analytical ERCOT CRR credit estimate combining forward auction exposure, negative-value obligation credit buffer (zero negative buffer on long options), and explicit per-MWh floor across booked ERCOT CRRs.")
     ];
 
     internal async Task<MarginCatalogResponse> Catalog(
@@ -235,6 +259,28 @@ internal sealed class MarginAnalyticsStore(PreviewDatabase database, FuturesStor
             throw new MarketDataException("margin_request", "Select an explicit margin methodology.");
 
         var exactContext = PinnedContext.Exact(knowledgeContext);
+        if (request.Methodology is "IsoPjmFtrCredit" or "IsoErcotCrrCredit")
+        {
+            return await new IsoFtrSlice3Store(database).EvaluateIsoFtrCredit(
+                connection,
+                frame,
+                exactContext,
+                new EvaluateIsoFtrCreditRequest(
+                    request.Context,
+                    request.Methodology,
+                    request.IsoMarketCode,
+                    request.BookIds,
+                    request.PortfolioIds,
+                    request.IsoAccountId,
+                    request.ParameterSetVersion,
+                    request.MinimumPerMwhFloor,
+                    request.UndiversifiedAdderPerMwh,
+                    request.ForwardAuctionExposureMultiplier,
+                    request.NegativeObligationBufferMultiplier,
+                    request.PostedCreditLimit),
+                ct);
+        }
+
         var snap = await futuresStore.ReadValuedPositions(
             connection, data, frame,
             request.BookIds ?? [],

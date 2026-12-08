@@ -209,9 +209,18 @@ def check_agent_catalog(url, query, manifest, fake):
                                  + [(call, 'futures_option_catalog', body) for call, body in {**reads, **refusals}.items()])),
                  stream(recording(model_name, text='These are the listed options.')))
     since = len(fake.received)
-    turn = c.call('assistant/turns/ask', {'operationId': str(uuid4()), 'conversationId': None, 'agentId': agent['id'], 'version': 1,
-        'question': 'Which options can I book?', 'pageReport': {'page': 'curves', 'selection': {'view': 'curves', 'curve': None}},
-        'knowledge': {'mode': 'current', 'contextId': None, 'frameId': frame['id']}})['turn']
+    turn = c.call(
+        "assistant/turns/ask",
+        {
+            "operationId": str(uuid4()),
+            "conversationId": None,
+            "agentId": agent["id"],
+            "version": 1,
+            "question": "Which options can I book?",
+            "pageReport": {"panels": [{"panelId": "main", "kind": "curves", "selection": {"view": "curves", "curve": None}}], "focusedPanelId": "main"},
+            "knowledge": {"mode": "current", "contextId": None, "frameId": frame["id"]},
+        },
+    )["turn"]
     deadline = time.monotonic() + 60
     while (current := next(t for t in c.call(f"assistant/conversations/{turn['conversationId']}?after=0")['turns'] if t['id'] == turn['id']))['state'] not in (
             'completed', 'failed', 'cancelled', 'interrupted'):
@@ -274,9 +283,18 @@ def check_agent_catalog(url, query, manifest, fake):
         fake.respond(stream(tool_use(model_name,[('toolu_full_options','read_page_operation',operation)])),
                      stream(recording(model_name,text='The full catalog is outlined because it exceeds the inline bound.')))
         since=len(fake.received)
-        full=c.call('assistant/turns/ask',{'operationId':str(uuid4()),'conversationId':None,'agentId':agent['id'],'version':1,
-            'question':'Read the option page catalog.', 'pageReport':{'page':'blotter_new_option','selection':{}},
-            'knowledge':{'mode':'retained','contextId':pin,'frameId':historical['id']}})['turn']
+        full = c.call(
+            "assistant/turns/ask",
+            {
+                "operationId": str(uuid4()),
+                "conversationId": None,
+                "agentId": agent["id"],
+                "version": 1,
+                "question": "Read the option page catalog.",
+                "pageReport": {"panels": [{"panelId": "main", "kind": "blotter_new_option", "selection": {}}], "focusedPanelId": "main"},
+                "knowledge": {"mode": "retained", "contextId": pin, "frameId": historical["id"]},
+            },
+        )["turn"]
         deadline=time.monotonic()+60
         while (finished:=next(t for t in c.call(f"assistant/conversations/{full['conversationId']}?after=0")['turns'] if t['id']==full['id']))['state'] not in ('completed','failed','cancelled','interrupted'):
             assert time.monotonic()<deadline,finished

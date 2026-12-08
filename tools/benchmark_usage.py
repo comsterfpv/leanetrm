@@ -67,8 +67,8 @@ CREATE TEMPORARY TABLE bench_turns ON COMMIT DROP AS SELECT gen_random_uuid() AS
  CASE WHEN t={TURNS_PER_USER - 1} THEN 'running' WHEN t%100<5 THEN 'failed' WHEN t%100<7 THEN 'cancelled' WHEN t%100=7 THEN 'interrupted' ELSE 'completed' END AS state
  FROM bench_users b CROSS JOIN generate_series(0,{TURNS_PER_USER - 1}) t;
 INSERT INTO assistant.turns SELECT x.id,x.conversation,'{tenant}','{workspace}',x.t+1,x.principal,gen_random_uuid(),a.agent,1,false,x.delegation,
- 'Synthetic benchmark question','{{"page":"curves"}}','{manifest['catalogId']}','current',NULL,NULL,'{pinned}','{cutoff}',NULL,x.asked,ARRAY[]::uuid[],
- 'turns_v1',x.state,CASE WHEN x.state='failed' THEN 'model_provider_overloaded' END,NULL,CASE WHEN x.state='completed' THEN 'Synthetic benchmark answer' ELSE '' END,
+ 'Synthetic benchmark question','{{"panels":[{{"panelId":"main","kind":"curves","selection":{{}}}}],"focusedPanelId":"main"}}','{manifest['catalogId']}','current',NULL,NULL,'{pinned}','{cutoff}',NULL,x.asked,ARRAY[]::uuid[],
+ 'turns_v24',x.state,CASE WHEN x.state='failed' THEN 'model_provider_overloaded' END,NULL,CASE WHEN x.state='completed' THEN 'Synthetic benchmark answer' ELSE '' END,
  false,{generation},'{'0' * 64}','{'0' * 64}','Synthetic benchmark',x.asked+interval '30 minutes',x.asked,x.asked,
  CASE WHEN x.state='cancelled' THEN x.asked+interval '1 second' END,NULL,CASE WHEN x.state<>'running' THEN x.asked+interval '2 minutes' END
  FROM bench_turns x JOIN bench_agents a ON a.slot=x.u%3;

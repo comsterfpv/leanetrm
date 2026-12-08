@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Npgsql;
+using OpenEtrm.Api.Connectors;
 using OpenEtrm.MarketData;
 using OpenEtrm.MarketData.Power;
 
@@ -18,6 +19,9 @@ public sealed record IntervalSeriesSegmentInput([property:JsonRequired]string St
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record IntervalSeriesReviseRequest([property:JsonRequired]Guid RequestId,[property:JsonRequired]Guid SeriesId,[property:JsonRequired]int ExpectedRevision,
     [property:JsonRequired]string Reason,[property:JsonRequired]IntervalSeriesSegmentInput[] Segments);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record RegionalPowerIntervalImportRequest([property:JsonRequired]Guid RequestId,[property:JsonRequired]Guid SeriesId,[property:JsonRequired]int ExpectedRevision,
+    [property:JsonRequired]string Format,[property:JsonRequired]string Reason,[property:JsonRequired]string Content);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record IntervalSeriesLatestRequest([property:JsonRequired]Guid SeriesId,[property:JsonRequired]string KnownAt);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -151,6 +155,58 @@ public sealed partial class IntervalSeriesStore(PreviewDatabase database)
             request.SeriesId,request.RequestId,Digest(request),request.ExpectedRevision,request.Reason,
             intervals.Select(i=>i.Start).ToArray(),intervals.Select(i=>i.End).ToArray(),intervals.Select(i=>i.Value?.ToString()).ToArray());
         return Receipt(await command.ExecuteScalarAsync(ct));
+    }
+
+    public async Task<object> ImportRegionalPower(NpgsqlConnection connection,RegionalPowerIntervalImportRequest request,CancellationToken ct)
+    {
+        RequireRequest(request.RequestId);
+        if(string.IsNullOrWhiteSpace(request.Reason)||request.Reason.Length>500)
+            throw new MarketDataException("interval_series_reason","Give a reason of 1 to 500 characters.");
+        await using var meta=ScheduleStore.Command(connection,"""
+            SELECT row_to_json(k)::text,s.interval_minutes,row_to_json(c)::text,s.kind,
+             cu.code,cu.display_code,u.code,u.symbol,q.multiplier::text
+            FROM market_data.interval_series s
+            JOIN ref_data.clock_rules k ON(k.catalog_id,k.revision_id,k.code)=(s.reference_catalog_id,s.reference_revision_id,s.clock_code)
+            LEFT JOIN ref_data.clock_captures c ON(c.catalog_id,c.revision_id,c.clock_code)=(k.catalog_id,k.revision_id,k.code)
+            LEFT JOIN ref_data.quote_specifications q ON(q.catalog_id,q.revision_id,q.code)=(s.reference_catalog_id,s.reference_revision_id,s.quote_code)
+            LEFT JOIN ref_data.currencies cu ON(cu.catalog_id,cu.revision_id,cu.code)=(q.catalog_id,q.revision_id,q.currency_code)
+            LEFT JOIN ref_data.quantity_specifications n ON(n.catalog_id,n.revision_id,n.code)=(q.catalog_id,q.revision_id,q.quantity_code)
+            LEFT JOIN ref_data.units u ON(u.catalog_id,u.revision_id,u.code)=(n.catalog_id,n.revision_id,n.unit_code)
+            WHERE s.id=$1 AND s.catalog_id=$2
+            """,request.SeriesId,database.Manifest.CatalogId);
+        PowerClock clock;
+        int minutes;
+        string ccyCode,ccyDisplay,unitCode,unitSymbol;
+        ExactDecimal quoteMultiplier;
+        await using(var reader=await meta.ExecuteReaderAsync(ct))
+        {
+            if(!await reader.ReadAsync(ct))throw new PreviewDeniedException();
+            if(reader.IsDBNull(2))throw new MarketDataException("clock_reference","The selected series requires its exact published clock capture before generating revisions.");
+            if(reader.GetString(3)!="additive_price_shape"||reader.IsDBNull(4)||reader.IsDBNull(6)||reader.IsDBNull(8))
+                throw new MarketDataException("regional_power_series","Regional power interval import requires an explicit price interval series with quote currency, unit and multiplier.");
+            var rule=ReferenceClockJson.Read(JsonSerializer.Deserialize<JsonElement>(reader.GetString(0)));
+            clock=PublishedClocks.Resolve([JsonSerializer.Deserialize<JsonElement>(reader.GetString(2))],rule);
+            minutes=reader.GetInt32(1);
+            ccyCode=reader.GetString(4);
+            ccyDisplay=reader.GetString(5);
+            unitCode=reader.GetString(6);
+            unitSymbol=reader.GetString(7);
+            quoteMultiplier=ExactDecimal.Parse(reader.GetString(8));
+        }
+        if(string.IsNullOrWhiteSpace(request.Format))
+            throw new MarketDataException("regional_power_file","Choose 'csv' or 'json' as the regional power import format.");
+        if(string.IsNullOrEmpty(request.Content))
+            throw new MarketDataException("regional_power_file","Upload a non-empty UTF-8 CSV or JSON payload.");
+        var parsed=RegionalMarketIntakeParsers.ParseRegionalPowerIntervalFile(
+            request.Format.Trim().ToLowerInvariant(),request.Content,clock,minutes,
+            ccyCode,ccyDisplay,unitCode,unitSymbol,quoteMultiplier);
+        var segments=parsed.Segments.Select(s=>new IntervalSeriesSegment(ParseInstant(s.Start),[..s.Values])).ToArray();
+        var intervals=IntervalSeriesGrid.Expand(clock,minutes,segments);
+        await using var command=ScheduleStore.Command(connection,"SELECT market_data.append_interval_series_revision($1,$2,$3,$4,$5,$6,$7,$8)::text",
+            request.SeriesId,request.RequestId,Digest(request),request.ExpectedRevision,request.Reason,
+            intervals.Select(i=>i.Start).ToArray(),intervals.Select(i=>i.End).ToArray(),intervals.Select(i=>i.Value?.ToString()).ToArray());
+        var receipt=Receipt(await command.ExecuteScalarAsync(ct));
+        return new{receipt,documentSha256=parsed.DocumentSha256,daySummaries=parsed.DaySummaries};
     }
 
     // A trailing 24-hour browsing window ends at the last non-withdrawn interval.

@@ -9,11 +9,15 @@ public static partial class RiskEngine
     private sealed record PortfolioRiskMeasurement(ImmutableArray<ExactRiskBookTotal> Totals,
         ImmutableArray<ExactRiskPositionResult> Positions,int UpPricerCalls,int DownPricerCalls,
         int QuantityApplications=0,int SideCalculations=0,
-        IntervalValuationSession? UpInterval=null,IntervalValuationSession? DownInterval=null);
+        IntervalValuationSession? UpInterval=null,IntervalValuationSession? DownInterval=null,
+        int UpSkippedCancellations=0,int DownSkippedCancellations=0,
+        int UpIndexedSideHits=0,int DownIndexedSideHits=0);
     private sealed record PortfolioVolatilityMeasurement(ImmutableArray<ExactVolatilityRiskBookTotal> Totals,
         ImmutableArray<ExactVolatilityRiskPositionResult> Positions,int UpPricerCalls,int DownPricerCalls,
         int QuantityApplications=0,int SideCalculations=0,
-        IntervalValuationSession? UpInterval=null,IntervalValuationSession? DownInterval=null);
+        IntervalValuationSession? UpInterval=null,IntervalValuationSession? DownInterval=null,
+        int UpSkippedCancellations=0,int DownSkippedCancellations=0,
+        int UpIndexedSideHits=0,int DownIndexedSideHits=0);
 
     // One execution path values declared instruments, applies external quantities
     // and measures finite differences. Coordinate adapters supply immutable
@@ -24,11 +28,14 @@ public static partial class RiskEngine
         private readonly ImmutableArray<ValuationPortfolio> portfolios;
         private readonly ImmutableArray<ImmutableArray<UnitPricingContract>> contracts;
         private readonly RiskDetail detail;
+        private readonly bool enableCancellationSkipping;
         private readonly ValuationPortfolio.PortfolioRiskIndex?[] indices;
         private readonly ValuationPortfolio.ScopeFilterScratch?[] scratches;
         internal PortfolioValue[] Bases{get;}
         internal int[] Calls{get;}
         internal int[] Applications{get;}
+        internal int[] SkippedCancellations{get;}
+        internal int[] IndexedSideHits{get;}
         internal IntervalWorkCount[] IntervalWork{get;}
         internal sealed class IntervalWorkCount
         {
@@ -44,12 +51,16 @@ public static partial class RiskEngine
             }
         }
         internal PortfolioRiskCalculation(PreparedValuationEnvironment market,ImmutableArray<ValuationPortfolio> portfolios,
-            ImmutableArray<ImmutableArray<UnitPricingContract>> contracts,RiskDetail detail,CancellationToken cancellation)
+            ImmutableArray<ImmutableArray<UnitPricingContract>> contracts,RiskDetail detail,CancellationToken cancellation,
+            bool enableCancellationSkipping=true)
         {
             this.market=market;this.portfolios=portfolios;this.contracts=contracts;this.detail=detail;
+            this.enableCancellationSkipping=enableCancellationSkipping;
             Bases=portfolios.Select((portfolio,n)=>portfolio.PV(market,contracts[n],ct:cancellation,detail:detail)).ToArray();
             Calls=Bases.Select(value=>value.UnitValuations).ToArray();
             Applications=Bases.Select(value=>value.QuantityApplications).ToArray();
+            SkippedCancellations=new int[portfolios.Length];
+            IndexedSideHits=new int[portfolios.Length];
             IntervalWork=Bases.Select(value=>{var work=new IntervalWorkCount();work.Add(value.IntervalSession);work.Sides+=value.SideCalculations;return work;}).ToArray();
             indices=new ValuationPortfolio.PortfolioRiskIndex?[portfolios.Length];
             scratches=new ValuationPortfolio.ScopeFilterScratch?[portfolios.Length];
@@ -59,7 +70,7 @@ public static partial class RiskEngine
                 if(idx is not null)
                 {
                     indices[n]=idx;
-                    scratches[n]=new(portfolios[n].Scopes.Length);
+                    scratches[n]=idx.CreateScratch();
                 }
             }
         }
@@ -67,7 +78,7 @@ public static partial class RiskEngine
         {
             var result=new ValuationPortfolio.ScopeFilterScratch?[portfolios.Length];
             for(var n=0;n<portfolios.Length;n++)
-                if(indices[n] is not null)result[n]=new(portfolios[n].Scopes.Length);
+                if(indices[n] is {} idx)result[n]=idx.CreateScratch();
             return result;
         }
         internal void Accumulate(PortfolioRiskMeasurement[] measured)
@@ -77,6 +88,8 @@ public static partial class RiskEngine
                 var m=measured[group];
                 Calls[group]+=m.UpPricerCalls+m.DownPricerCalls;
                 Applications[group]+=m.QuantityApplications;
+                SkippedCancellations[group]+=m.UpSkippedCancellations+m.DownSkippedCancellations;
+                IndexedSideHits[group]+=m.UpIndexedSideHits+m.DownIndexedSideHits;
                 IntervalWork[group].Add(m.UpInterval);
                 IntervalWork[group].Add(m.DownInterval);
                 IntervalWork[group].Sides+=m.SideCalculations;
@@ -89,6 +102,8 @@ public static partial class RiskEngine
                 var m=measured[group];
                 Calls[group]+=m.UpPricerCalls+m.DownPricerCalls;
                 Applications[group]+=m.QuantityApplications;
+                SkippedCancellations[group]+=m.UpSkippedCancellations+m.DownSkippedCancellations;
+                IndexedSideHits[group]+=m.UpIndexedSideHits+m.DownIndexedSideHits;
                 IntervalWork[group].Add(m.UpInterval);
                 IntervalWork[group].Add(m.DownInterval);
                 IntervalWork[group].Sides+=m.SideCalculations;
@@ -115,7 +130,8 @@ public static partial class RiskEngine
                     var basis=Bases[group];var up=upBooks[group];var down=downBooks[group];
                     measured[group]=new(MeasureBookTotals(basis.Totals,up.Totals,down.Totals,size,unit,cancellation),[],
                         up.UnitValuations,down.UnitValuations,up.QuantityApplications+down.QuantityApplications,
-                        up.SideCalculations+down.SideCalculations,up.IntervalSession,down.IntervalSession);
+                        up.SideCalculations+down.SideCalculations,up.IntervalSession,down.IntervalSession,
+                        up.SkippedCancellations,down.SkippedCancellations,up.IndexedSideHits,down.IndexedSideHits);
                 }
                 cancellation.ThrowIfCancellationRequested();
                 return measured;
@@ -130,7 +146,8 @@ public static partial class RiskEngine
                 var values=MeasurePortfolio(portfolio,basis,up,down,size,unit,detail,cancellation);
                 measured[group]=new(values.Totals,values.Positions,up.UnitValuations,down.UnitValuations,
                     up.QuantityApplications+down.QuantityApplications,up.SideCalculations+down.SideCalculations,
-                    up.IntervalSession,down.IntervalSession);
+                    up.IntervalSession,down.IntervalSession,
+                    up.SkippedCancellations,down.SkippedCancellations,up.IndexedSideHits,down.IndexedSideHits);
             }
             cancellation.ThrowIfCancellationRequested();
             return measured;
@@ -156,7 +173,8 @@ public static partial class RiskEngine
                     var basis=Bases[group];var up=upBooks[group];var down=downBooks[group];
                     measured[group]=new(MeasureVolatilityBookTotals(basis.Totals,up.Totals,down.Totals,bump,cancellation),[],
                         up.UnitValuations,down.UnitValuations,up.QuantityApplications+down.QuantityApplications,
-                        up.SideCalculations+down.SideCalculations,up.IntervalSession,down.IntervalSession);
+                        up.SideCalculations+down.SideCalculations,up.IntervalSession,down.IntervalSession,
+                        up.SkippedCancellations,down.SkippedCancellations,up.IndexedSideHits,down.IndexedSideHits);
                 }
                 cancellation.ThrowIfCancellationRequested();
                 return measured;
@@ -171,7 +189,8 @@ public static partial class RiskEngine
                 var values=MeasureVolatilityPortfolio(portfolio,basis,up,down,bump,detail,cancellation);
                 measured[group]=new(values.Totals,values.Positions,up.UnitValuations,down.UnitValuations,
                     up.QuantityApplications+down.QuantityApplications,up.SideCalculations+down.SideCalculations,
-                    up.IntervalSession,down.IntervalSession);
+                    up.IntervalSession,down.IntervalSession,
+                    up.SkippedCancellations,down.SkippedCancellations,up.IndexedSideHits,down.IndexedSideHits);
             }
             cancellation.ThrowIfCancellationRequested();
             return measured;
@@ -185,11 +204,11 @@ public static partial class RiskEngine
                 cancellation.ThrowIfCancellationRequested();
                 ValuationPortfolio.SparseBookValuation value;
                 if(indices[group] is {} idx&&workerScratches[group] is {} scratch)
-                    value=portfolios[group].PVSparseBooks(scenario,contracts[group],market,Bases[group],idx,scratch,cancellation);
+                    value=portfolios[group].PVSparseBooks(scenario,contracts[group],market,Bases[group],idx,scratch,cancellation,enableCancellationSkipping);
                 else
                 {
                     var full=portfolios[group].PV(scenario,contracts[group],market,Bases[group],cancellation,RiskDetail.Books);
-                    value=new(full.Totals,full.UnitValuations,full.QuantityApplications,full.SideCalculations,full.IntervalSession);
+                    value=new(full.Totals,full.UnitValuations,full.QuantityApplications,full.SideCalculations,full.IntervalSession,full.SkippedCancellations,full.IndexedSideHits);
                 }
                 values[group]=value;
             }
@@ -203,6 +222,7 @@ public static partial class RiskEngine
                 var value=values[group];
                 IntervalWork[group].Add(value.IntervalSession);IntervalWork[group].Sides+=value.SideCalculations;
                 Calls[group]+=value.UnitValuations;Applications[group]+=value.QuantityApplications;
+                SkippedCancellations[group]+=value.SkippedCancellations;IndexedSideHits[group]+=value.IndexedSideHits;
             }
             return values;
         }
@@ -213,7 +233,7 @@ public static partial class RiskEngine
             for(var group=0;group<portfolios.Length;group++)
             {
                 cancellation.ThrowIfCancellationRequested();
-                values[group]=portfolios[group].PV(scenario,contracts[group],market,Bases[group],cancellation,detail,indices[group],workerScratches[group]);
+                values[group]=portfolios[group].PV(scenario,contracts[group],market,Bases[group],cancellation,detail,indices[group],workerScratches[group],enableCancellationSkipping);
             }
             cancellation.ThrowIfCancellationRequested();return values;
         }
@@ -225,6 +245,7 @@ public static partial class RiskEngine
                 var value=values[group];
                 IntervalWork[group].Add(value.IntervalSession);IntervalWork[group].Sides+=value.SideCalculations;
                 Calls[group]+=value.UnitValuations;Applications[group]+=value.QuantityApplications;
+                SkippedCancellations[group]+=value.SkippedCancellations;IndexedSideHits[group]+=value.IndexedSideHits;
             }
             return values;
         }
