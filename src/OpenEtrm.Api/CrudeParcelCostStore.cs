@@ -112,6 +112,7 @@ public sealed class CrudeParcelCostStore(PreviewDatabase database)
         var source = await LifecycleNative.Read(c, "SELECT security.read_crude_cost_assessment($1,$2)::text", ct, Catalog, request.ParcelId);
         return CrudeParcelCostSources.Bounded(new { context = scope.Context, input = source.GetProperty("input"), sourceVersion = source.GetProperty("sourceVersion"),
             headId = source.GetProperty("headId"), current = source.GetProperty("current"), accepted = source.GetProperty("accepted"),
+            freightClaims = source.GetProperty("freightClaims"),
             assessment = CrudeParcelCostSources.Assess(source.GetProperty("input")) });
     }
     public async Task<object> Statement(NpgsqlConnection c, CrudeParcelCostStatementRequest request, ScheduleContext? selected, CancellationToken ct)
@@ -197,6 +198,14 @@ public sealed class CrudeParcelCostStore(PreviewDatabase database)
         var input = await SourcePreview(c, "SELECT security.preview_crude_cost($1,$2,$3::jsonb,$4,$5)::text", ct,
             Catalog, request.OperationId, command.GetRawText(), at, scope.Context.ContextId!);
         var result = CrudeParcelCostSources.Assess(input);
+        if (command.Text("kind") == "revise_freight")
+        {
+            var adjustment = CrudeParcelCostSources.CorrectFreight(input);
+            if (preview) return new { input, assessment = result, freightAdjustment = adjustment };
+            var payload = JsonSerializer.SerializeToElement(new { assessment = result, freightAdjustment = adjustment });
+            return await LifecycleNative.Read(c, "SELECT security.record_crude_cost($1,$2,$3::jsonb,$4::jsonb,$5,$6)::text", ct,
+                Catalog, request.OperationId, command.GetRawText(), payload.GetRawText(), at, scope.Context.ContextId!);
+        }
         if (preview) return new { input, assessment = result };
         return await LifecycleNative.Read(c, "SELECT security.record_crude_cost($1,$2,$3::jsonb,$4::jsonb,$5,$6)::text", ct,
             Catalog, request.OperationId, command.GetRawText(), result.GetRawText(), at, scope.Context.ContextId!);

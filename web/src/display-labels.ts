@@ -40,6 +40,8 @@ export const marginMethodFamilyLabels:Readonly<Record<string,string>>={
  CmeSpan2:'CME SPAN 2',
  IceIrm:'ICE IRM',
  BilateralStandardizedSchedule:'BCBS–IOSCO standardized schedule',
+ IsoPjmFtrCredit:'PJM FTR credit (clean-room)',
+ IsoErcotCrrCredit:'ERCOT CRR credit (clean-room)',
 };
 export const positionReconciliationLabels:Readonly<Record<string,string>>={
  Matched:'Matched',
@@ -92,6 +94,9 @@ export const intakeKindLabels:Readonly<Record<string,string>>={
 export const connectorLabels:Readonly<Record<string,string>>={
  cme_settlement_prices:'CME settlement prices',
  ice_settlement_prices:'ICE settlement prices',
+ ngx_synth_settlements:'NGX (AECO) synthetic settlements',
+ ice_eu_synth_settlements:'ICE Europe (NBP / TTF) synthetic settlements',
+ eex_synth_settlements:'EEX power synthetic settlements',
  cme_clearing_statements:'CME clearing statements',
  ice_clearing_statements:'ICE clearing statements',
  cme_stp_fixml:'CME STP (FIXML)',
@@ -290,6 +295,72 @@ const isoProvenanceLabels:Record<string,string>={
  OperatorRetainedFile:'Operator-retained file',
  SyntheticFixture:'Synthetic test fixture',
 };
+const isoFtrValuationPolicyLabels:Record<string,string>={
+ nodal_congestion_curve_v1:'Nodal congestion curves',
+ path_spread_curve_v1:'Path spread curve',
+ mark_to_auction_nodal_v1:'Mark-to-auction (nodal)',
+};
+const isoFtrAcquisitionKindLabels:Record<string,string>={
+ primary_auction:'Primary auction award',
+ arr_self_schedule_zero_cost:'ARR self-schedule (zero cost)',
+ secondary_transfer:'Secondary transfer',
+};
+const isoFtrEntitlementBasisLabels:Record<string,string>={
+ gross_target_allocation_v1:'Gross target allocation',
+ iso_funded_passthrough_v1:'ISO-funded passthrough',
+};
+const isoFtrBillingPolicyLabels:Record<string,string>={
+ upfront_auction_invoice_v1:'Upfront auction invoice',
+ pro_rata_monthly_installment_v1:'Pro-rata monthly installments',
+ pro_rata_daily_installment_v1:'Pro-rata daily installments',
+ secondary_bilateral_v1:'Secondary bilateral settlement',
+};
+const isoFtrExcessKindLabels:Record<string,string>={
+ monthly_excess_allocation:'Monthly excess allocation',
+ annual_surplus_true_up:'Annual surplus true-up',
+ crr_balancing_account_distribution:'CRR balancing account distribution',
+};
+const isoFtrFundingAttributionLabels:Record<string,string>={
+ pro_rata_positive_targets_v1:'Pro-rata to positive targets',
+};
+const isoAccountRoleLabels:Record<string,string>={
+ ftr_participant:'FTR / CRR participant',
+ virtual_trader:'Virtual trader',
+ generator:'Generator',
+ lse:'Load-serving entity (LSE)',
+ qse:'Qualified scheduling entity (QSE)',
+ scheduling_coordinator:'Scheduling coordinator',
+};
+
+const isoFtrOptionSettlementLabels:Record<string,string>={
+ standard_da_spread_option_v1:'Standard DA spread option',
+ ercot_crr_option_hub_lz_v1:'ERCOT Hub / Load Zone PTP option',
+ ercot_rn_ptp_option_derated_v1:'ERCOT §7.9.1.2 Resource-Node PTP option (derated)',
+};
+const isoFtrOptionValuationLabels:Record<string,string>={
+ bachelier_hourly_spread_option_v1:'Bachelier hourly spread option',
+ mark_to_auction_option_v1:'Mark-to-auction (option)',
+ path_option_mark_v1:'Path option forward mark',
+};
+const isoFtrVolatilityModeLabels:Record<string,string>={
+ path_normal_spread_vol_v1:'Path normal spread volatility',
+ nodal_normal_vol_with_correlation_v1:'Nodal normal volatilities & correlation',
+};
+const isoBidStatusLabels:Record<string,string>={
+ ClearedFull:'Cleared (full)',
+ ClearedPartial:'Cleared (partial)',
+ Rejected:'Rejected',
+ UnmatchedAward:'Unmatched award',
+};
+const isoCreditGroupLabels:Record<string,string>={
+ pjm_path_exposure:'PJM path exposure',
+ pjm_floor_and_adder:'PJM minimum floor & undiversified adder',
+ pjm_total_credit:'PJM total credit requirement',
+ ercot_auction_exposure:'ERCOT forward auction exposure',
+ ercot_neg_obligation_buf:'ERCOT negative obligation buffer',
+ ercot_min_credit_floor:'ERCOT minimum credit floor',
+ ercot_total_credit:'ERCOT total credit requirement',
+};
 
 export const isoLmpStructureLabel=(code:string|null|undefined)=>lookup(isoLmpStructureLabels,code);
 export const isoVirtualRtBasisLabel=(code:string|null|undefined)=>lookup(isoVirtualRtBasisLabels,code);
@@ -306,4 +377,38 @@ export const isoRightTypeLabel=(code:string|null|undefined)=>lookup(isoRightType
 export const isoPriceUnitBasisLabel=(code:string|null|undefined)=>lookup(isoPriceUnitBasisLabels,code);
 export const isoAuctionStatusLabel=(code:string|null|undefined)=>lookup(isoAuctionStatusLabels,code);
 export const isoProvenanceLabel=(code:string|null|undefined)=>lookup(isoProvenanceLabels,code);
+export const isoFtrValuationPolicyLabel=(code:string|null|undefined)=>lookup(isoFtrValuationPolicyLabels,code);
+export const isoFtrAcquisitionKindLabel=(code:string|null|undefined)=>lookup(isoFtrAcquisitionKindLabels,code);
+export const isoFtrEntitlementBasisLabel=(code:string|null|undefined)=>lookup(isoFtrEntitlementBasisLabels,code);
+export const isoFtrBillingPolicyLabel=(code:string|null|undefined)=>lookup(isoFtrBillingPolicyLabels,code);
+export const isoFtrExcessKindLabel=(code:string|null|undefined)=>lookup(isoFtrExcessKindLabels,code);
+export const isoFtrFundingAttributionLabel=(code:string|null|undefined)=>lookup(isoFtrFundingAttributionLabels,code);
+export const isoAccountRoleLabel=(code:string|null|undefined)=>lookup(isoAccountRoleLabels,code);
+export const isoFtrOptionSettlementLabel=(code:string|null|undefined)=>lookup(isoFtrOptionSettlementLabels,code);
+export const isoFtrOptionValuationLabel=(code:string|null|undefined)=>lookup(isoFtrOptionValuationLabels,code);
+export const isoFtrVolatilityModeLabel=(code:string|null|undefined)=>lookup(isoFtrVolatilityModeLabels,code);
+export const isoBidStatusLabel=(code:string|null|undefined)=>lookup(isoBidStatusLabels,code);
+export const isoCreditGroupLabel=(code:string|null|undefined)=>isoCreditGroupLabels[code??'']??null;
+
+export const fxInstrumentKindLabels:Readonly<Record<string,string>>={
+ fx_forward:'FX forward',
+ fx_swap:'FX swap',
+};
+export const fxValuationPolicyLabels:Readonly<Record<string,string>>={
+ fx_two_curve_spot_pv_v1:'Two-curve spot PV',
+ fx_observed_forward_pv_v1:'Observed forward PV',
+};
+export const fxMeasureLabels:Readonly<Record<string,string>>={
+ fx_forward_present_value:'FX forward PV',
+ fx_swap_present_value:'FX swap PV',
+};
+export const fxBumpConventionLabels:Readonly<Record<string,string>>={
+ symmetric_absolute_fx_rate_bump_v1:'Absolute FX rate bump',
+ symmetric_relative_fx_rate_bump_v1:'Relative FX rate bump',
+};
+export const fxInstrumentKindLabel=(code:string|null|undefined)=>lookup(fxInstrumentKindLabels,code);
+export const fxValuationPolicyLabel=(code:string|null|undefined)=>lookup(fxValuationPolicyLabels,code);
+export const fxMeasureLabel=(code:string|null|undefined)=>lookup(fxMeasureLabels,code);
+export const fxBumpConventionLabel=(code:string|null|undefined)=>lookup(fxBumpConventionLabels,code);
+
 

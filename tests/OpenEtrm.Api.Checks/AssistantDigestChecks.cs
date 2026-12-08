@@ -8,9 +8,9 @@ static class AssistantDigestChecks
 {
     public static void Run()
     {
-        var call=AgentTools.Parse("read_page_digest",JsonSerializer.SerializeToElement(new{mode="overview"}));
-        AgentTools.Parse("read_page_digest",JsonSerializer.SerializeToElement(new{mode="controls"}));
-        foreach(var mode in new[]{"{}","{\"mode\":\"guess\"}","{\"mode\":\"controls\",\"page\":\"blotter\"}"})
+        var call=AgentTools.Parse("read_page_digest",JsonSerializer.SerializeToElement(new{mode="overview",panelId=(string?)null}));
+        AgentTools.Parse("read_page_digest",JsonSerializer.SerializeToElement(new{mode="controls",panelId=(string?)null}));
+        foreach(var mode in new[]{"{}","{\"mode\":\"overview\"}","{\"mode\":\"guess\",\"panelId\":null}","{\"mode\":\"controls\",\"panelId\":null,\"page\":\"blotter\"}"})
         {
             try{AgentTools.Parse("read_page_digest",JsonDocument.Parse(mode).RootElement);throw new Exception("Digest mode was defaulted or the admitted page replaced.");}
             catch(ToolRefusal e) when(e.Code=="tool_arguments_invalid"){}
@@ -20,8 +20,8 @@ static class AssistantDigestChecks
             throw new Exception("A page digest is an explicitly enabled workspace read.");
         try{AgentTools.Parse("read_page_digest",JsonSerializer.SerializeToElement(new{page="blotter"}));throw new Exception("A model replaced the admitted page report.");}
         catch(ToolRefusal e) when(e.Code=="tool_arguments_invalid"){}
-        var inconsistent=JsonSerializer.SerializeToElement(new{page="blotter",selection=new{view="blotter",mode="trades",bookIds=Array.Empty<Guid>(),portfolioIds=Array.Empty<Guid>(),groupBy=Array.Empty<string>(),measures=Array.Empty<string>(),tradeId=(Guid?)null,instrumentType=(string?)null,revision=(int?)null},
-            view=new{mode="pivot",bookIds=Array.Empty<Guid>(),portfolioIds=Array.Empty<Guid>(),groupBy=new[]{"book"},measures=new[]{"executionPnl"},primaryMeasure="executionPnl"}});
+        var inconsistent=JsonSerializer.SerializeToElement(new{panels=new[]{new{panelId="main",kind="blotter",selection=new{view="blotter",mode="trades",bookIds=Array.Empty<Guid>(),portfolioIds=Array.Empty<Guid>(),groupBy=Array.Empty<string>(),measures=Array.Empty<string>(),tradeId=(Guid?)null,instrumentType=(string?)null,revision=(int?)null},
+            view=new{mode="pivot",bookIds=Array.Empty<Guid>(),portfolioIds=Array.Empty<Guid>(),groupBy=new[]{"book"},measures=new[]{"executionPnl"},primaryMeasure="executionPnl"}}},focusedPanelId="main"});
         try{PageReports.Require(inconsistent);throw new Exception("Digest and current-page reads accepted conflicting views.");}
         catch(OpenEtrm.MarketData.MarketDataException e) when(e.Code=="page_report_invalid"){}
         try{BlotterDigestView.Parse(JsonSerializer.SerializeToElement(new{mode="pivot",bookIds=Array.Empty<Guid>(),portfolioIds=Array.Empty<Guid>(),groupBy=new[]{"book"},measures=new[]{"lots"},primaryMeasure="lots"}));throw new Exception("Digest accepted a lots pivot the page refuses.");}

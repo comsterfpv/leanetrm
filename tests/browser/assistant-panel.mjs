@@ -121,13 +121,13 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   await check('asking without a covering grant shows the consent naming the agent, provider, model, its reads and the date the grant would end',
     `${q('#assistant-consent-text')}.textContent===${JSON.stringify(`Allow ${guide}, which sends your questions and the data it reads to Anthropic (Browser panel model) through the vendor account your administrators configured, whose owner may be able to see them, to read trades and market data on your behalf until ${until}?`)}`
     +`&&${q('#assistant-question')}.value==='What does this page show?'`,`${q('#assistant-consent-text')}.textContent`);
-  await script({text:'Reading the page. ',tools:[['toolu_panel_01','read_current_page',{}]]},{tools:[['toolu_panel_02','navigate',{page:'schedules',target:null}]]},
+  await script({text:'Reading the page. ',tools:[['toolu_panel_01','read_current_page',{panelId:null}]]},{tools:[['toolu_panel_02','navigate',{page:'schedules',target:null}]]},
     {text:'The page lists **curves**:\n- Synthetic one\n- Synthetic two\n\nSee `curve` and [the blotter](https://example.invalid/x) <b>here</b>.'});
   await click('#assistant-allow');await wait(`${finished}&&${q('#page-title')}.textContent==='Date schedules'&&${idle}&&${buttons}==='Back'`);
   await check('Allow grants that version alone and sends the same question under a new request identity, reporting exactly what Looking at showed',
     `(()=>{const a=${asks},g=window.__requests.filter(r=>r.path==='/api/assistant/grants/grant');return a.length===2&&g.length===1&&Object.keys(g[0].body).sort().join()==='agentId,operationId,version'`
     +`&&g[0].body.agentId===${JSON.stringify(guided.id)}&&g[0].body.version===1&&a[0].body.operationId!==a[1].body.operationId&&a.every(r=>r.body.question==='What does this page show?'&&r.body.conversationId===null`
-    +`&&JSON.stringify(r.body.pageReport)===JSON.stringify({page:'curves',selection:{view:'curves',curve:null}})&&JSON.stringify(r.body.knowledge)===JSON.stringify({mode:'current',contextId:null,frameId:${JSON.stringify(first)}}));})()`,asks);
+    +`&&JSON.stringify(r.body.pageReport)===JSON.stringify({panels:[{panelId:'main',kind:'curves',selection:{view:'curves',curve:null}}],focusedPanelId:'main'})&&JSON.stringify(r.body.knowledge)===JSON.stringify({mode:'current',contextId:null,frameId:${JSON.stringify(first)}}));})()`,asks);
   await check('a live target that keeps the context and leaves nothing unsaved moves the page, with its notice and Back',
     `${notice}.textContent.startsWith('Took you to Schedules')&&${buttons}==='Back'`,`${notice}?.textContent`);
   await check('step lines name each tool in plain words, collapsed until opened',
@@ -170,7 +170,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   await ask('Take me to the schedules.');await wait(finished);
   await check('a live target that would leave unsaved booking edits does not move the page: its notice says so and offers Go anyway',
     `${q('#page-title')}.textContent==='New future'&&${shown('#futures-new-trade')}&&${notice}.textContent.includes('Go would leave unsaved changes on this page.')&&${buttons}==='Go anyway'`
-    +`&&(()=>{const r=${asks}.at(-1).body.pageReport;return r.page==='blotter_new_future'&&JSON.stringify(r.selection)==='{}'&&r.layout.pane.details&&JSON.stringify(r.layout)===${drawnLayout};})()`,
+    +`&&(()=>{const r=${asks}.at(-1).body.pageReport,p=r.panels[0];return r.focusedPanelId==='main'&&p.kind==='blotter_new_future'&&JSON.stringify(p.selection)==='{}'&&p.layout.pane.details&&JSON.stringify(p.layout)===${drawnLayout};})()`,
     `[${notice}?.textContent,JSON.stringify(${asks}.at(-1).body.pageReport),${drawnLayout}]`);
   // The page report names the new trade on New trade's page, and its product: the assistant is told what the page shows, and reads no unsent entry.
   await check('Looking at names the new future being entered, and says the assistant does not read it',`JSON.stringify(${looking}.slice(0,2))===${JSON.stringify(JSON.stringify(['New trade','A new future is being entered. The assistant can inspect available terms, preview explicit drafts and prepare changes for your authorization.']))}`,looking);
@@ -203,10 +203,10 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   await script({text:'That trade is open in the panel. '});
   await ask('What is this trade?');await wait(finished);
   await check('the assistant is asked while the trade is open, and the ask reports it: its page report names the trade, its kind and its revision',
-    `(()=>{const r=${asks}.at(-1).body.pageReport,s=r.selection;return r.page==='blotter'&&s.view==='trade'&&typeof s.tradeId==='string'&&['future','financial_swap'].includes(s.instrumentType)&&s.revision===${revision}&&s.mode===null&&s.groupBy===null;})()`,`JSON.stringify(${asks}.at(-1).body.pageReport)`);
+    `(()=>{const r=${asks}.at(-1).body.pageReport,p=r.panels[0],s=p.selection;return r.focusedPanelId==='main'&&p.kind==='blotter'&&s.view==='trade'&&typeof s.tradeId==='string'&&['future','financial_swap'].includes(s.instrumentType)&&s.revision===${revision}&&s.mode===null&&s.groupBy===null;})()`,`JSON.stringify(${asks}.at(-1).body.pageReport)`);
   await check('and its layout: the details open on the trade, the charts open as drawn, and the Blotter in the main window, not popped out',
-    `(()=>{const l=${asks}.at(-1).body.pageReport.layout;return Object.keys(l).join()==='pane,poppedOut'&&Object.keys(l.pane).join()==='details,charts'&&l.pane.details===true&&l.poppedOut===false&&JSON.stringify(l)===${drawnLayout};})()`,
-    `[JSON.stringify(${asks}.at(-1).body.pageReport.layout),${drawnLayout}]`);
+    `(()=>{const l=${asks}.at(-1).body.pageReport.panels[0].layout;return Object.keys(l).join()==='pane,poppedOut'&&Object.keys(l.pane).join()==='details,charts'&&l.pane.details===true&&l.poppedOut===false&&JSON.stringify(l)===${drawnLayout};})()`,
+    `[JSON.stringify(${asks}.at(-1).body.pageReport.panels[0].layout),${drawnLayout}]`);
   await check('Looking at shows the layout the ask sends: the details open on the trade, the charts as drawn, the main window',
     `!${layoutLine}.hidden&&${layoutLine}.textContent===${drawnLine}&&${layoutLine}.textContent.startsWith('Details open · ')`,`[${layoutLine}.textContent,${drawnLine}]`);
   // On this page, narrowed by the assistant, every pane shares one group: showing another tab closes the details, and Looking at says so at
@@ -219,8 +219,8 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   await script({text:'The positions are shown. '});
   await ask('What is shown?');await wait(finished);
   await check('and the ask that follows goes through, sending the layout Looking at shows',
-    `${q('#assistant-error')}.hidden&&JSON.stringify(${asks}.at(-1).body.pageReport.layout)===${drawnLayout}&&${asks}.at(-1).body.pageReport.layout.pane.details===false`,
-    `[${q('#assistant-error')}.textContent,JSON.stringify(${asks}.at(-1).body.pageReport.layout)]`);
+    `${q('#assistant-error')}.hidden&&JSON.stringify(${asks}.at(-1).body.pageReport.panels[0].layout)===${drawnLayout}&&${asks}.at(-1).body.pageReport.panels[0].layout.pane.details===false`,
+    `[${q('#assistant-error')}.textContent,JSON.stringify(${asks}.at(-1).body.pageReport.panels[0].layout)]`);
   await click('#blotter-dock-details');await wait(shown('#blotter-pane-details'));
   await click('#details-collapse');
   await check('closing the details changes what Looking at shows of the layout at once, so the next ask sends what it says',
@@ -238,8 +238,8 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   await script({text:'The charts are back. '});
   await ask('Are the charts shown?');await wait(finished);
   await check('and the ask that follows goes through, sending the layout Looking at shows',
-    `${q('#assistant-error')}.hidden&&JSON.stringify(${asks}.at(-1).body.pageReport.layout)===${drawnLayout}&&${asks}.at(-1).body.pageReport.layout.pane.charts===true`,
-    `[${q('#assistant-error')}.textContent,JSON.stringify(${asks}.at(-1).body.pageReport.layout)]`);
+    `${q('#assistant-error')}.hidden&&JSON.stringify(${asks}.at(-1).body.pageReport.panels[0].layout)===${drawnLayout}&&${asks}.at(-1).body.pageReport.panels[0].layout.pane.charts===true`,
+    `[${q('#assistant-error')}.textContent,JSON.stringify(${asks}.at(-1).body.pageReport.panels[0].layout)]`);
   await command('Emulation.setDeviceMetricsOverride',{width:1440,height:1050,deviceScaleFactor:1,mobile:false});
   await wait("document.querySelector('main').clientWidth<960");
   await check('closing the panel returns Looking at to the Blotter\'s rows',`${looking}[1].startsWith('Trade rows · ')&&(${q('#position-details')}?.hidden!==false)`,looking);
@@ -251,7 +251,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   await script({tools:[['toolu_panel_05b','navigate',{page:'schedules',target:null}]]},{text:'Here are the schedules.'});
   await ask('Take me to the schedules.');await wait(finished);
   await check('a live target that would leave an amendment with unsaved edits does not move the page: its notice says so and offers Go anyway',
-    `${q('#page-title')}.textContent==='Blotter'&&${q('#position-details')}?.hidden===false&&!${q('#trade-editing')}.hidden&&${notice}.textContent.includes('Go would leave unsaved changes on this page.')&&${buttons}==='Go anyway'&&${asks}.at(-1).body.pageReport.selection.view==='trade'`,`${notice}?.textContent`);
+    `${q('#page-title')}.textContent==='Blotter'&&${q('#position-details')}?.hidden===false&&!${q('#trade-editing')}.hidden&&${notice}.textContent.includes('Go would leave unsaved changes on this page.')&&${buttons}==='Go anyway'&&${asks}.at(-1).body.pageReport.panels[0].selection.view==='trade'`,`${notice}?.textContent`);
   await press('Go anyway');await wait(`${q('#page-title')}.textContent==='Date schedules'&&${idle}`);
   // The edits were given up on the person's word, so the form holds nothing to return to, and the browser is asked nothing when the page is left.
   await check('once the page has gone on the person\'s word, the form holds nothing and the browser is asked nothing when the page is left',
@@ -273,13 +273,13 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
     `JSON.stringify(${looking}.slice(0,2))===${JSON.stringify(JSON.stringify(['Blotter',`Trade ${trade}, revision 2 · 1 selected position`]))}&&${q('#position-details-head .side-panel-meta')}.textContent.startsWith('Revision 2')`,looking);
   await script({text:'It shows revision 2. '});
   await ask('Which revision is this?');await wait(finished);
-  await check('and so does the page report an ask sends',`${asks}.at(-1).body.pageReport.selection.revision===2&&${asks}.at(-1).body.pageReport.selection.view==='trade'&&JSON.stringify(${asks}.at(-1).body.pageReport.focus)===JSON.stringify({tradeIds:[${asks}.at(-1).body.pageReport.selection.tradeId],pivotCell:null})`,`JSON.stringify(${asks}.at(-1).body.pageReport)`);
+  await check('and so does the page report an ask sends',`(()=>{const p=${asks}.at(-1).body.pageReport.panels[0];return p.selection.revision===2&&p.selection.view==='trade'&&JSON.stringify(p.focus)===JSON.stringify({tradeIds:[p.selection.tradeId],pivotCell:null});})()`,`JSON.stringify(${asks}.at(-1).body.pageReport)`);
   await click('#trade-reload');
   await check('which is the Blotter\'s again once the form reloads the latest',`JSON.stringify(${looking}.slice(0,2))===${JSON.stringify(JSON.stringify(['Blotter',`Trade ${trade}, revision 2 · 1 selected position`]))}`,looking);
   await click('#details-collapse');
   // A trade the assistant names opens from the Blotter's trade rows. A pivot's rows are totals, so the move is refused in words that name the
   // view it needs: the person's view stays as it is, and nothing says the trade was shown.
-  const tradeId=await evaluate(`${asks}.filter(r=>r.body.pageReport.selection?.view==='trade').at(-1).body.pageReport.selection.tradeId`);
+  const tradeId=await evaluate(`${asks}.filter(r=>r.body.pageReport.panels[0].selection?.view==='trade').at(-1).body.pageReport.panels[0].selection.tradeId`);
   await click('#blotter-pivot>summary');await set('#blotter-mode','pivot');await click('#blotter-dimensions input[value="book"]');await click('#blotter-measures input[value="tradeCount"]');await click('#blotter-apply');
   await wait(`${q('#blotter-table-title')}.textContent==='Pivot summary'&&${idle}`);
   await script({tools:[['toolu_panel_13','read_trades',{view:'trade',mode:null,bookIds:null,portfolioIds:null,groupBy:null,measures:null,tradeId,instrumentType:'future',revision:null}]]},{tools:[['toolu_panel_14','navigate',{page:null,target:'n1'}]]},{text:'That is the trade.'});
@@ -316,35 +316,35 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   await click('#nav-delivery');
   await check('Looking at describes authorized assistance on Delivery prices',
     `JSON.stringify(${looking}.slice(0,2))===${JSON.stringify(JSON.stringify(['Delivery prices','Authorized page operations, reads and previews. Changes require your authorization.']))}`,looking);
-  await script({tools:[['toolu_panel_06','read_current_page',{}]]},{text:'I do not read this page.'});
+  await script({tools:[['toolu_panel_06','read_current_page',{panelId:null}]]},{text:'I do not read this page.'});
   await ask('What is on this page?');await wait(finished);
   await check('the legacy agent needs the explicit workspace tool set to read this page',
     `[...${latest}.querySelectorAll('.assistant-steps li')].map(l=>l.textContent).join()==='Read the page · this agent does not read the page you asked from'`
-    +`&&JSON.stringify(${asks}.at(-1).body.pageReport)===JSON.stringify({page:'delivery_prices',selection:{}})`);
+    +`&&JSON.stringify(${asks}.at(-1).body.pageReport)===JSON.stringify({panels:[{panelId:'main',kind:'delivery_prices',selection:{}}],focusedPanelId:'main'})`);
   // Entry is on New trade's page; the assistant never reads unsaved PPA terms.
   await openPpaBookings({click,wait,evaluate});
   await set('#assistant-question','Which PPAs are in this book?');
   await check('Looking at recognizes PPA entry while keeping its unsaved terms unreadable',
     `${looking}[0]==='New trade'&&${looking}[1]==='A new PPA is being entered. The assistant does not read a trade being entered.'`,looking);
-  await script({tools:[['toolu_ppa_panel_unsent','read_current_page',{}]]},{text:'I do not read unsaved trade entry.'});
+  await script({tools:[['toolu_ppa_panel_unsent','read_current_page',{panelId:null}]]},{text:'I do not read unsaved trade entry.'});
   await ask('Which PPAs are in this book?');await wait(finished);
-  // The report carries view/selection pointers alongside page/layout, never a term of the PPA being entered.
+  // The report carries view/selection pointers alongside panel identity/layout, never a term of the PPA being entered.
   await check('reading unsaved PPA entry is refused without including any draft terms',
     `${latest}.querySelector('.assistant-question')?.textContent==='Which PPAs are in this book?'&&[...${latest}.querySelectorAll('.assistant-steps li')].map(l=>l.textContent).join()==='Read the page · the assistant does not read the page you asked from'`
-    +`&&(()=>{const r=${asks}.at(-1).body.pageReport,v=r.view;return Object.keys(r).sort().join()==='focus,layout,page,selection,view'&&r.page==='blotter_new_ppa'&&JSON.stringify(r.selection)==='{}'&&JSON.stringify(r.layout)===${drawnLayout}&&JSON.stringify(r.focus)===JSON.stringify({tradeIds:[],pivotCell:null})&&Object.keys(v).sort().join()==='bookIds,groupBy,measures,mode,portfolioIds,primaryMeasure'&&v.mode==='trades'&&[...v.bookIds,...v.portfolioIds].every(id=>/^[0-9a-f-]{36}$/.test(id))&&v.groupBy.length===0&&v.measures.every(key=>['tradeCount','lots','quantity','executionPnl','presentValue'].includes(key))&&(v.primaryMeasure===null||v.measures.includes(v.primaryMeasure));})()`,
+    +`&&(()=>{const r=${asks}.at(-1).body.pageReport,p=r.panels[0],v=p.view;return r.focusedPanelId==='main'&&Object.keys(p).sort().join()==='focus,kind,layout,panelId,selection,view'&&p.kind==='blotter_new_ppa'&&JSON.stringify(p.selection)==='{}'&&JSON.stringify(p.layout)===${drawnLayout}&&JSON.stringify(p.focus)===JSON.stringify({tradeIds:[],pivotCell:null})&&Object.keys(v).sort().join()==='bookIds,groupBy,measures,mode,portfolioIds,primaryMeasure'&&v.mode==='trades'&&[...v.bookIds,...v.portfolioIds].every(id=>/^[0-9a-f-]{36}$/.test(id))&&v.groupBy.length===0&&v.measures.every(key=>['tradeCount','lots','quantity','executionPnl','presentValue'].includes(key))&&(v.primaryMeasure===null||v.measures.includes(v.primaryMeasure));})()`,
     `JSON.stringify(${asks}.at(-1).body.pageReport)`);
   await closeNewTrade({click,evaluate,wait});
-  await script({tools:[['toolu_ppa_panel_01','read_current_page',{}]]},{text:'These are the trades in the Blotter.'});
+  await script({tools:[['toolu_ppa_panel_01','read_current_page',{panelId:null}]]},{text:'These are the trades in the Blotter.'});
   await ask('Which trades are in this view?');await wait(finished);
   await check('closing entry returns assistant reads to the common Blotter',
     `${latest}.querySelector('.assistant-question')?.textContent==='Which trades are in this view?'&&${looking}[0]==='Blotter'&&${looking}[1].startsWith('Trade rows')&&${q('#assistant-error')}.hidden`
     +`&&[...${latest}.querySelectorAll('.assistant-steps li')].map(l=>l.textContent).join()==='Read the page'`
-    +`&&${asks}.at(-1).body.pageReport.page==='blotter'&&${asks}.at(-1).body.pageReport.selection.view==='blotter'`,looking);
+    +`&&${asks}.at(-1).body.pageReport.panels[0].kind==='blotter'&&${asks}.at(-1).body.pageReport.panels[0].selection.view==='blotter'`,looking);
 
   await check('closing PPA entry releases its browser page-leave warning',`(()=>{const event=new Event('beforeunload',{cancelable:true});window.dispatchEvent(event);return !event.defaultPrevented;})()`);
 
   // Send becomes Stop answering during a turn (§10.1).
-  await script({hold:'stop',text:'Partial answer. ',tools:[['toolu_panel_07','read_current_page',{}]]});
+  await script({hold:'stop',text:'Partial answer. ',tools:[['toolu_panel_07','read_current_page',{panelId:null}]]});
   await ask('Keep going.');await wait(`${answer}.startsWith('Partial answer.')&&${q('#assistant-send')}.textContent==='Stop answering'`);
   await check('during a turn Send becomes Stop answering and the agent and conversation are fixed',
     `!${q('#assistant-send')}.disabled&&${q('#assistant-agent')}.disabled&&${q('#assistant-new')}.disabled`);
@@ -380,7 +380,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
 
   // Reloading mid-turn reads the turn and resumes it, without duplicates or gaps (§10.1).
   await set('#snapshot',first);await wait(idle);
-  await script({hold:'reload',text:'Before the reload. ',tools:[['toolu_panel_08','read_current_page',{}]]},{text:'After the reload.'});
+  await script({hold:'reload',text:'Before the reload. ',tools:[['toolu_panel_08','read_current_page',{panelId:null}]]},{text:'After the reload.'});
   await ask('Answer across a reload.');await wait(`${answer}==='Before the reload. '`);
   const seen=(await stored()).events.at(-1).sequence;
   await reload(`${shown('#assistant-panel')}&&${answer}==='Before the reload. '&&window.__streams.length===1`);
@@ -392,7 +392,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
 
   // Closing mid-turn keeps the stream; an answer finishing while closed lights the launcher and stays unread (§10.1).
   await set('#snapshot',first);await wait(idle);
-  await script({hold:'closed',text:'Finishing while closed. ',tools:[['toolu_panel_09','read_current_page',{}]]},{text:'Done.'});
+  await script({hold:'closed',text:'Finishing while closed. ',tools:[['toolu_panel_09','read_current_page',{panelId:null}]]},{text:'Done.'});
   await ask('Finish while the panel is closed.');await wait(`${answer}==='Finishing while closed. '`);
   await click('#assistant-close');
   await check('closing the panel mid-turn keeps the tab\'s stream',`${q('#assistant-panel')}.hidden&&window.__streams.at(-1).readyState===EventSource.OPEN`);
@@ -430,7 +430,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
 
   // Six tabs with one unfinished turn: only the asking tab holds a stream; idle panels hold none (§8).
   await set('#snapshot',first);await wait(idle);
-  await script({hold:'six',text:'Six tabs. ',tools:[['toolu_panel_11','read_current_page',{}]]},{text:'One stream each turn.'});
+  await script({hold:'six',text:'Six tabs. ',tools:[['toolu_panel_11','read_current_page',{panelId:null}]]},{text:'One stream each turn.'});
   await ask('Count the streams.');await wait(`${answer}==='Six tabs. '`);
   const tabs=[other];
   for(let i=0;i<4;i++){const added=await tab();await added.command('Page.addScriptToEvaluateOnNewDocument',{source:recorder});await added.command('Page.navigate',{url:url+'/'});await added.wait(launchable);tabs.push(added);}
@@ -547,7 +547,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
     {text:'The draft is awaiting your authorization.'});
   await click('#assistant-allow');await wait(`${finished}&&[...${latest}.querySelectorAll('button')].some(b=>b.textContent==='Review proposed change')`);
   await check('a proposed save reports the current selection and offers a separate review',
-    `(()=>{const r=${asks}.at(-1).body.pageReport;return r.page==='custom_curves'&&Object.keys(r.selection).join()==='curve,unsaved'&&typeof r.selection.curve==='string'&&r.selection.unsaved===false;})()`
+    `(()=>{const r=${asks}.at(-1).body.pageReport,p=r.panels[0];return r.focusedPanelId==='main'&&p.kind==='custom_curves'&&Object.keys(p.selection).join()==='curve,unsaved'&&typeof p.selection.curve==='string'&&p.selection.unsaved===false;})()`
     +`&&${q('#custom-curves-code')}.value==='browser_agent_proposal'&&[...${latest}.querySelectorAll('.assistant-steps li')].map(l=>l.textContent).join('|')==='Prepare proposed curve|Prepare change for authorization'`);
   if((await evaluate("window.workspaceFetch('/api/custom-curves').then(r=>r.json())")).recipes.some(r=>r.definition.code===drafted.code))throw Error('A proposal saved before authorization.');
   await evaluate(`[...${latest}.querySelectorAll('button')].find(b=>b.textContent==='Review proposed change').click()`);
@@ -595,7 +595,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
   await ask('Take me to the curves, then I will come back.');await wait(shown('#assistant-consent'));
   await script({tools:[['toolu_risk_panel_01','navigate',{page:'curves',target:null}]]},{text:'Here are the curves.'});
   await click('#assistant-allow');await wait(`${finished}&&${idle}&&${buttons}==='Back'`);
-  await check('an ask from VaR / ES sends Risk with that view',`JSON.stringify(${asks}.at(-1).body.pageReport)===JSON.stringify({page:'risk_jobs',selection:{view:'var_es'}})`,
+  await check('an ask from VaR / ES sends Risk with that view',`JSON.stringify(${asks}.at(-1).body.pageReport)===JSON.stringify({panels:[{panelId:'main',kind:'risk_jobs',selection:{view:'var_es'}}],focusedPanelId:'main'})`,
    `JSON.stringify(${asks}.at(-1).body.pageReport)`);
   await press('Back');await wait(`${shown('#risk-page')}&&${idle}`);
   await check('Back reopens the Risk view the move left',

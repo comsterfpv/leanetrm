@@ -101,7 +101,14 @@ def temporal_target_regression(f, source, route):
 def checks(query, manifest):
     prepared=source_setup(query,manifest)
     f = prepared['f']
-    assert query("SELECT assistant.is_prompt_page('delivery_workbench_gas') AND assistant.is_prompt_page('delivery_workbench_crude') AND NOT assistant.is_prompt_page('synthetic_uninstalled_delivery');") == 't', 'Displayed delivery page identities must be admitted for prompts without enabling financial operations.'
+    assert (
+        query(
+            "SELECT EXISTS (SELECT 1 FROM assistant.prompt_panel_scopes WHERE panel_kind='delivery_workbench_gas')"
+            " AND EXISTS (SELECT 1 FROM assistant.prompt_panel_scopes WHERE panel_kind='delivery_workbench_crude')"
+            " AND NOT EXISTS (SELECT 1 FROM assistant.prompt_panel_scopes WHERE panel_kind='synthetic_uninstalled_delivery');"
+        )
+        == "t"
+    ), "Displayed delivery page identities must be admitted for prompts without enabling financial operations."
     assert query('SELECT count(*) FROM trading.delivery_route_allocation_plans;') == '0'
     assert f.route_read(prepared['route']['routeId'], context=prepared['retained'])['plans'] == prepared['route_facts']['plans']
     source = prepared['source']

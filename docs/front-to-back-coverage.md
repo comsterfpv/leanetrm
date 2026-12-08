@@ -4,7 +4,7 @@ Product scope: an open source ETRM spanning power, gas, crude, LNG and NGLs,
 with multiple currencies, from trade capture through physical operations, risk,
 settlements and accounting. This is the intended product scope, not a claim
 that every workflow is implemented. Coverage below was reviewed against this
-source tree and its [feature inventory](../README.md#feature-inventory) on 2026-11-30.
+source tree and its [feature inventory](../README.md#feature-inventory) on 2026-12-07.
 
 **Implemented** means a bounded executable consumer exists; its owning guide
 defines qualification and deployment limits. **Partial** means some stages work.
@@ -22,13 +22,13 @@ For a visual front-to-back overview across **Built Today**, **In Flight**,
 
 | Desk responsibility | Current coverage | Remaining front-to-back work |
 | --- | --- | --- |
-| Trade capture and commercial control | Supported products, agreements, confirmations, credit clearance, amendments and retained terms | Broader product coverage, general novation/termination and legal netting eligibility |
-| Pricing and market risk | Curves, currency-specific discounting, scenario repricing, Greeks, volatility analytics, covariance, VaR/ES and retained jobs | FX-linked products, complete P&L explain, broader lifecycle continuation and stochastic operating flexibility |
+| Trade capture and commercial control | Supported commodity products, FX Forward and FX Swap hedges (D565, local branch `fx-phase4-worker-regional-hedges`), agreements, confirmations, credit clearance, amendments and retained terms | Broader product coverage, FX maturity cash-settlement lifecycle, general novation/termination and legal netting eligibility |
+| Pricing and market risk | Curves, currency-specific discounting, user-supplied FX tables, connected `fx_convert` conversion, reporting-currency translation and FX Delta/Gamma (D552, merged), durable worker FX table pinning (D563, local branch), cross-currency FX hedge pricing and Base/Quote Rate Rho (D565, local branch), scenario repricing, Greeks, volatility analytics, covariance, VaR/ES and retained jobs | Cross-currency commodity settlement, quanto/compo/cross-currency HRCO payoffs (Phase 4A), complete P&L explain, broader lifecycle continuation and stochastic operating flexibility |
 | Physical scheduling and quantity accounting | Gas nominations/allocations, facilities, crude receipt lots/dispatch, LNG certificates and REC ownership within their contracts | External operator interfaces, parcel/voyage/terminal accounting, NGL processing and richer movement reconciliation |
 | Settlement operations | Gas final billing; crude purchase/sales cash; certified LNG cash; native futures VM and swap cash; cross-trade swap payment netting | Numbered counterparty invoices and cash application ([designed](superpowers/specs/2026-12-02-counterparty-statements-design.md); the gas [statement read and its screens](settlement-statements.md) are merged under D515 and [issued gas invoices and net statements](settlement-documents.md) are merged under D523), one cross-product view of determined obligations and recorded cash ([designed, not built](plan.md#settlements-view-d507)), full physical statement/shadow reconciliation, PPA accepted cash, ISO charge-code processing and wider cross-trade netting |
 | Credit, margin and collateral | Booking credit checks and native futures variation-margin lifecycle | Portfolio IM methodologies, bilateral calls, collateral eligibility/custody, broker/clearing statements and cross-margin programs |
 | Inventory and cost accounting | Physical quantity ownership and commercial cash are retained separately for supported consumers | WACOG and other selected inventory-cost methods, landed cost, COGS, in-transit cost and cost-based realised margins |
-| Financial accounting and treasury | Economic value/cash evidence and proposed accounting-policy boundary | Journals, subledger-to-GL reconciliation, AP/AR close, functional-currency FX, hedge accounting, period control and qualified financial reporting |
+| Financial accounting and treasury | Economic value/cash evidence and proposed accounting-policy boundary | Journals, subledger-to-GL reconciliation, AP/AR close, functional-currency FX journals, hedge accounting, period control and qualified financial reporting |
 
 Trade date, delivery/service period, custody transfer, title transfer, pricing
 fixing, document date, payment due date, bank value date and accounting period
@@ -40,7 +40,7 @@ A final quantity does not make a price final; a bill does not prove payment.
 | Commodity | Implemented foundations | Practitioner workflows still to deliver |
 | --- | --- | --- |
 | Gas | Fixed/indexed purchases and sales; nominations, confirmations, scheduled/allocated quantities; imbalance statements/cash-out; transport capacity/routes, park-and-loan, custody, storage and owned gas | Operator statement matching, WACOG, inventory/imbalance cost reconciliation, complete shadow P&L, pipeline connectivity and broader storage/transport financial close |
-| Power | Physical/virtual PPAs, capacity agreements, shaped energy, captured DA/RT prices, thermal/battery/solar rights, heat-rate calls and REC quantities; plus Slice 1 7-ISO market contracts, versioned pricing nodes, exact-rational node remaps, multi-component LMP validation/spreads and unit-basis-aware auction clearing normalization in this revision (D548; deployment qualification remains separate; see [ISO topology and LMPs](iso-topology-and-lmp.md)) | ISO schedules and dispatch, DA/RT deviations, ancillary-service and uplift settlements, transmission/admin charges, resettlements/disputes, FTR/ARR and other congestion product booking/valuation/risk (Slices 2–3), INC/DEC and virtual bids (Slice 4), capacity/ancillary products (Slice 6) |
+| Power | Physical/virtual PPAs, capacity agreements, shaped energy, captured DA/RT prices, thermal/battery/solar rights, heat-rate calls and REC quantities; Slice 1 7-ISO market contracts, versioned pricing nodes, exact-rational node remaps, multi-component LMP validation/spreads and unit-basis-aware auction clearing normalization in this revision (D548; deployment qualification remains separate; see [ISO topology and LMPs](iso-topology-and-lmp.md)); plus Slice 2 FTR/CRR/TCR/TCC obligation booking, D417/D516 nodal/path-spread/MTA valuation, generic scenario risk, acquisition billing/payments, CSV/JSON award intake and participant-account operating-hour funding on pending PR #542 (branch `iso-slice-2-ftr-obligations`, D561, migration `0527`, pending review/merge; see [ISO FTR obligations](iso-ftr-obligations.md)) | FTR/CRR options, ARRs, bid staging and ISO credit (Slice 3), INC/DEC and virtual bids (Slice 4), ISO settlement statements, transmission/admin/uplift charge codes and resettlements/disputes (Slice 5), capacity/ancillary products (Slice 6), and DA/RT physical schedules/dispatch/IBTs (Slice 7) |
 | Crude | Certified standard-volume receipts, title, owned receipt lots, reservations/dispatch to sales, fixed cash and assessment-indexed provisional/final purchase cash (`master`); plus Slice 1 independent marine/landborne parcels, monotonic scheduling stages, parent-to-child splits, API MPMS Ch. 11.1-2004 Ad2 observed-to-60°F custody measurement, discrepancy tracking, governing quantity bases and many-to-many trade/owned-inventory allocations in this revision (D533; see [crude parcels and measurement](crude-parcels-and-measurement.md)) | Parcel combinations, full tank and in-transit inventory accounting, pipeline carrier cycles/apportionment/linefill/tolls, commingling/blending, quality differentials, landed cost/COGS, voyages/charters, laytime/demurrage and cost-based realised margins |
 | LNG | Forecast cargo terms, separate load/discharge certificates, explicit energy conversion, fixed certified cash, freight/handling, documents and allocated payments | Cargo/parcel splits, heel and boil-off accounting, gas-up/cool-down, ship/shore and energy reconciliation, terminal inventory, send-out/regasification, diversion/reload, voyage costs and cargo cost/P&L |
 | NGLs | Non-executable publication placeholder and proposed physical-lifecycle extension points | Qualified Y-grade/purity-product booking, component measurement, processing/fractionation yields, residue gas/fuel/shrinkage allocation, storage/movements, settlement and inventory accounting |
@@ -94,7 +94,12 @@ determinants, formulas, versions and source rights differ by market and method.
   `FuturesStore.Book` are merged in PR #477 (D529). Hosted-safe retained-file
   import (`OperatorRetainedFile`) and live `InternalBooks` clearing-statement
   reconciliation (`0484_exchange_contract_mappings_read.sql`) are implemented
-  in this revision (D532). STP booking for
+  in this revision (D532). Local branch `fx-phase4-worker-regional-hedges`
+  (D564, migration `0530`, pending review/merge) adds positive `quote_multiplier`
+  staging/promotion/STP parity, exact `therm_ec` and `therm_us` (refusing bare
+  `"therm"`), regional settlement CSV/JSON parsers and synthetic loopback proxies
+  for AECO/NBP/TTF/EEX, and `POST /api/interval-series/import/regional-power`
+  for EPEX SPOT 60m/15m 23h/24h/25h DST power intervals. STP booking for
   options/swaps and live exchange qualification remain planned.
 - [ISO settlement modules](iso-settlement-charges.md): statements, charge codes,
   billing determinants, supported estimates, resettlement, disputes and cash
@@ -127,10 +132,20 @@ and idempotent writes apply equally to native and externally integrated methods.
 ## Multi-currency and accounting close
 
 Separate transaction/quote, settlement, collateral, functional and reporting
-currencies. Currency-specific curves and separate native totals are implemented;
-FX translation, cross-currency settlement, quanto/compo products and functional-
-currency journals are not. Multi-currency pricing is therefore partial coverage
-of the intended multi-currency front-to-back workflow.
+currencies. Merged on `master` (PR #531, D552–D553), currency-specific yield
+curves, separate native totals, user-supplied FX spot/forward tables, explicit
+direct/triangulated conversion, connected `fx_convert` curves, symmetric FX
+Delta/Gamma, Blotter/P&L/Risk reporting-currency translation, **Markets → FX
+markets**, positive sub-unit quote multipliers (such as NBP pence/`therm_ec`)
+and captured IANA DST gas-day clocks are implemented. Local branch
+`fx-phase4-worker-regional-hedges` (D563–D565, pending review/merge) adds
+durable `risk-worker` FX table pinning, persisted `fx_convert` custom curve
+nodes, regional settlement/DST power intake and bookable FX Forward / FX Swap
+hedges with cross-currency `SidedInstrument` legs. Cross-currency commodity
+settlement, quanto/compo/cross-currency HRCO products (Phase 4A), FX maturity
+cash-settlement lifecycle and functional-currency accounting journals remain
+unimplemented, so multi-currency coverage is still partial relative to the
+complete intended front-to-back close.
 
 Financial close still needs selected recognition and measurement policies,
 applicable inventory/COGS, unbilled receivables, goods-received-not-invoiced

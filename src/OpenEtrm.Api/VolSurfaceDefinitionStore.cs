@@ -13,7 +13,7 @@ public sealed record VolSurfaceProductRef(
     [property: JsonRequired] Guid ReferenceRevisionId,
     [property: JsonRequired] string Code);
 
-/// <summary>Immutable whole-term settings of a volatility surface definition version (D512, Increment 1; D522 optional transport wing rule).</summary>
+/// <summary>Immutable whole-term settings of a volatility surface definition version (D512, Increment 1; D522 transport wing rule; D559 arbitrage policy).</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record VolSurfaceDefinitionTerms(
     [property: JsonRequired] string Code,
@@ -21,7 +21,8 @@ public sealed record VolSurfaceDefinitionTerms(
     [property: JsonRequired] VolSurfaceProductRef Product,
     [property: JsonRequired] string Model,
     [property: JsonRequired] string SolverPolicy,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TransportWingRule = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TransportWingRule = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ArbitragePolicy = null);
 
 /// <summary>Request to save a new draft (version 1), edit an existing draft, or branch a new draft from a published version.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -91,14 +92,17 @@ internal sealed class VolSurfaceDefinitionStore(PreviewDatabase database)
             OptionNumericalPolicies.Black76 => FuturesOptionTerms.European,
             _ => throw new MarketDataException("vol_surface_definition", "Select a supported option solver policy for the product's exercise style.")
         };
-        var validated = VolSurfaceDefinitions.Validate(new VolSurfaceDefinitionDraft(code, name, productCode, model.Id, terms.SolverPolicy, terms.TransportWingRule), exerciseStyle);
+        var validated = VolSurfaceDefinitions.Validate(
+            new VolSurfaceDefinitionDraft(code, name, productCode, model.Id, terms.SolverPolicy, terms.TransportWingRule, terms.ArbitragePolicy),
+            exerciseStyle);
         return body with
         {
             Definition = new VolSurfaceDefinitionTerms(
                 validated.Code!, validated.Name!,
                 terms.Product with { Code = validated.ProductCode! },
                 validated.ModelId!, validated.SolverPolicy!,
-                validated.TransportWingRule)
+                validated.TransportWingRule,
+                validated.ArbitragePolicy)
         };
     }
 
@@ -152,6 +156,8 @@ internal sealed class VolSurfaceDefinitionStore(PreviewDatabase database)
         "vol_surface_definition_ambiguous" => "Multiple volatility surfaces exist for this product at this close. Select an explicit surface definition.",
         "vol_surface_definition_source" => "Select a published volatility surface definition that is visible and known at the selected context.",
         "vol_surface_definition_mismatch" => "The selected volatility surface definition does not match this product, model and solver policy.",
+        "vol_arbitrage_policy_required" => "Select an explicit arbitrage check policy ('report' or 'refuse') for Raw SVI volatility surface definitions.",
+        "vol_surface_arbitrage_refused" => "The fitted volatility surface failed static-arbitrage checks under its definition's refuse policy.",
         _ => "Supply a valid code, name, exact listed option product, volatility model and matching solver policy."
     };
 }

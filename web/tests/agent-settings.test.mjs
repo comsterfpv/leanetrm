@@ -159,7 +159,8 @@ test("a request the server cannot read, or one larger than it accepts, wrote not
 });
 
 test('new workspace tools can be reviewed and explicitly enabled in agent settings',()=>{
-  const rows=versionRows(version({tools:['read_page_digest','present_walkthrough']}),directory,instant);
+  const rows=versionRows(version({tools:['read_page_digest','present_walkthrough','submit_issue_report']}),directory,instant);
   assert.ok(JSON.stringify(rows).includes('Read page digest'));
   assert.ok(JSON.stringify(rows).includes('Present walkthrough'));
+  assert.ok(JSON.stringify(rows).includes('Submit issue report'));
 });

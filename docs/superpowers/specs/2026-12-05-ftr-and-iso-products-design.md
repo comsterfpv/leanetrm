@@ -2,7 +2,7 @@
 
 Date: 2026-12-05
 
-Status: **Design approved and merged in PR #500.** Slice 1 (**D548**, migration `0505_iso_topology_and_lmp_components.sql`) is implemented in this revision (deployment qualification remains separate; see [docs/iso-topology-and-lmp.md](../../iso-topology-and-lmp.md)). Slices 2–7 remain proposed and unimplemented. This document does not claim qualification for unimplemented slices.
+Status: **Design approved and merged in PR #500.** Slice 1 (**D548**, migration `0505_iso_topology_and_lmp_components.sql`) is implemented in this revision (deployment qualification remains separate; see [docs/iso-topology-and-lmp.md](../../iso-topology-and-lmp.md)). Slice 2 (**D561**, migration `0527_iso_ftr_obligations.sql`) is implemented on pending PR #542 (branch `iso-slice-2-ftr-obligations`, pending review, merge and deployment; see [docs/iso-ftr-obligations.md](../../iso-ftr-obligations.md)). Slices 3–7 remain proposed and unimplemented. This document does not claim qualification for unimplemented slices.
 
 ## 1. Purpose, Scope, and Relationship to Existing Foundations
 
@@ -11,7 +11,7 @@ OpenETRM already provides core power-market building blocks: DST-safe native hal
 As recorded in [power-curve-composition.md](../../power-curve-composition.md#iso-product-boundary), [front-to-back-coverage.md](../../front-to-back-coverage.md), and [iso-settlement-charges.md](../../iso-settlement-charges.md), organized ISO/RTO trading products remain outside implemented power scope today. This specification defines an end-to-end, seven-slice architecture covering all seven North American ISO/RTO product families across all seven major North American ISOs (**PJM, ERCOT, MISO, CAISO, NYISO, ISO-NE, SPP**), anchored first by executable **PJM** and **ERCOT** acceptance suites:
 
 1. **ISO Market Topology, Versioned Pnode Registry, and Multi-Component LMPs / Auction Clearing Prices** (Slice 1 — **implemented in this revision, D548, migration `0505`; deployment qualification remains separate**)
-2. **FTRs / CRRs / TCRs / TCCs — Obligations** (Slice 2)
+2. **FTRs / CRRs / TCRs / TCCs — Obligations** (Slice 2 — **implemented on branch `iso-slice-2-ftr-obligations`, D561, migration `0527`, pending review/merge**)
 3. **FTR / CRR Options, Auction Revenue Rights (ARRs), Bid Staging, and ISO Credit Assessment** (Slice 3)
 4. **Virtuals and Convergence Bids (INCs, DECs, PJM Up-to-Congestion, ERCOT DAM PTP)** (Slice 4)
 5. **ISO Settlement Statements, Charge-Code Reconciliation, Resettlements, and Disputes** (Slice 5, realizing [iso-settlement-charges.md](../../iso-settlement-charges.md))

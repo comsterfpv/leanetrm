@@ -23,6 +23,11 @@ public sealed record CrudeParcelCostAssessment(bool Complete, ImmutableArray<str
     ImmutableArray<CrudeParcelComponentAllocation> Components, ImmutableArray<CrudeParcelDispatchCost> Dispatches);
 public sealed record CrudeParcelFreightCorrection(Guid ComponentId, Guid PreviousRevisionId, Guid RevisionId,
     Money Total, Money RemainingCost, ImmutableArray<CrudeParcelDispatchCost> Dispatches);
+public sealed record CrudeParcelFreightDispatchAdjustment(Guid DispatchId, Guid SaleTradeId, int SaleRevision,
+    int Ordinal, Money PreviousCost, Money ReplacementCost, Money Delta);
+public sealed record CrudeParcelFreightCorrectionBridge(Guid ComponentId, Guid PreviousRevisionId, Guid RevisionId,
+    Money PreviousAmount, Money ReplacementAmount, Money Total, Money PreviousRemainingCost, Money ReplacementRemainingCost,
+    Money RemainingCostDelta, ImmutableArray<CrudeParcelFreightDispatchAdjustment> Dispatches);
 
 // Calculation over an explicitly selected manifest. Callers own source admission,
 // authority, temporal selection and persistence. No price/FX/source is inferred here.
@@ -74,6 +79,14 @@ public static class CrudeParcelCosts
     public static CrudeParcelFreightCorrection CorrectFreight(CrudeParcelCostPolicy policy,
         CrudeParcelCostManifest manifest, CrudeParcelCostComponent previous, CrudeParcelCostComponent replacement)
     {
+        var bridge = ExplainFreightCorrection(policy, manifest, previous, replacement);
+        return new(bridge.ComponentId, bridge.PreviousRevisionId, bridge.RevisionId, bridge.Total, bridge.RemainingCostDelta,
+            bridge.Dispatches.Select(d => new CrudeParcelDispatchCost(d.DispatchId, d.SaleTradeId, d.SaleRevision, d.Ordinal, d.Delta)).ToImmutableArray());
+    }
+
+    public static CrudeParcelFreightCorrectionBridge ExplainFreightCorrection(CrudeParcelCostPolicy policy,
+        CrudeParcelCostManifest manifest, CrudeParcelCostComponent previous, CrudeParcelCostComponent replacement)
+    {
         RequirePolicy(policy);
         var ordered = RequireManifest(policy, manifest, 2);
         RequireComponent(policy, previous);
@@ -86,9 +99,10 @@ public static class CrudeParcelCosts
         var before = Allocate(policy, manifest.ReceiptQuantity, ordered, previous);
         var after = Allocate(policy, manifest.ReceiptQuantity, ordered, replacement);
         return new(previous.ComponentId, previous.RevisionId, replacement.RevisionId,
-            replacement.Amount.Subtract(previous.Amount), after.RemainingCost!.Subtract(before.RemainingCost!),
-            ordered.Select((d, i) => new CrudeParcelDispatchCost(d.DispatchId, d.SaleTradeId, d.SaleRevision,
-                d.Ordinal, after.DispatchCosts[i].Subtract(before.DispatchCosts[i]))).ToImmutableArray());
+            previous.Amount, replacement.Amount, replacement.Amount.Subtract(previous.Amount),
+            before.RemainingCost!, after.RemainingCost!, after.RemainingCost!.Subtract(before.RemainingCost!),
+            ordered.Select((d, i) => new CrudeParcelFreightDispatchAdjustment(d.DispatchId, d.SaleTradeId, d.SaleRevision,
+                d.Ordinal, before.DispatchCosts[i], after.DispatchCosts[i], after.DispatchCosts[i].Subtract(before.DispatchCosts[i]))).ToImmutableArray());
     }
 
     private static CrudeParcelComponentAllocation Allocate(CrudeParcelCostPolicy policy, Quantity receipt,

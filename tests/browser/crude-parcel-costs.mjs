@@ -219,8 +219,11 @@ async function run(a) {
   assert.notEqual(zeroRepair.acquisitionEvidenceId,zeroConfirmed.acquisitionEvidenceId);
   await writeFile(f.reportPath,JSON.stringify({parcel,purchase,sales,receipt,planId:plan.id,coverageId:coverage,invoice,replacement,
     acquisitionEvidenceId:repaired.acquisitionEvidenceId,determinationId:repaired.determinationId,statementId:s1.statementId,s1:saved.assessment,
-    preEnrollmentReceipt,preEnrollmentVoided,preEnrollmentInvoice,earlyParcel}));
+    preEnrollmentReceipt,preEnrollmentVoided,preEnrollmentInvoice,earlyParcel,
+    parties:f.parties,bookId:f.bookId,physicalCalendar:f.physicalCalendar,cashCalendar:f.cashCalendar,
+    currency:{catalogId:point.catalogId,revisionId:point.revisionId,code:'usd'}}));
   execFileSync(f.python,['tools/crude_parcel_cost_source_races.py',url,f.reportPath],{stdio:'inherit',timeout:180000});
-  console.log('PASS F3 reviewed source adoption, pending movement, immutable statements and equal invoice confirmation');
+  execFileSync(f.python,['tools/crude_parcel_cost_freight_live.py',url,f.reportPath],{stdio:'inherit',timeout:360000});
+  console.log('PASS F3-F4 reviewed source adoption, pending movement, immutable statements, invoice confirmation and late freight corrections');
 }
 await withOwnedBrowser(process.argv[2],process.argv[3],run);

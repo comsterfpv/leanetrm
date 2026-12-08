@@ -28,7 +28,7 @@ type Api=<T>(path:string,body?:unknown)=>Promise<T>;
 export type ExchangeTargetSeriesChoice={
  definitionRevisionId:string;seriesId:string;seriesCode:string;contractKind:string|null;futuresSeriesCode:string|null;
  curveCode:string|null;curveName:string|null;quoteCode:string;currencyCode:string;currencyDisplayCode:string;
- unitCode:string;unitSymbol:string;clearingIncrement:string;deliveryFrom:string|null;deliveryTo:string|null;label:string;
+ unitCode:string;unitSymbol:string;quoteMultiplier?:string;priceUnitLabel?:string;clearingIncrement:string;deliveryFrom:string|null;deliveryTo:string|null;label:string;
 };
 export type ExchangeTargetSourceChoice={code:string;kind:string;locator:string};
 export type ExchangeIntakeSummary={
@@ -44,7 +44,7 @@ export type ExchangeStagedSettlementView={
  productCode:string;contractCode:string;maturityPeriod:string;instrumentKind:string;optionRight:string|null;
  strikePrice:string|null;businessDate:string;observedAtUtc:string|null;role:string;publicationState:string;
  revisionNumber:number;price:string;previousRevisionPrice:string|null;priceDelta:string|null;currencyCode:string;
- quoteUnitCode:string;volume:string|null;openInterest:string|null;documentSha256:string;publicationOrder:number;
+ quoteUnitCode:string;quoteMultiplier?:string;priceUnitLabel?:string|null;volume:string|null;openInterest:string|null;documentSha256:string;publicationOrder:number;
  promotion:ExchangeSettlementPromotionView|null;matchingMappingIds:string[];
 };
 export type ExchangeContractMappingView={
@@ -93,7 +93,7 @@ export type ExchangeStagedExecutionView={
  executionId:string;revisionNumber:number;supersedesExecutionId:string|null;highestVisibleRevision:number;
  tradeDate:string;executedAtUtc:string;instrumentKind:string;productCode:string;contractCode:string;maturityPeriod:string;
  optionRight:string|null;strikePrice:string|null;side:string;quantityLots:string;executionPrice:string;currencyCode:string;
- priceUnitCode:string;positionEffect:string|null;accountCode:string;clearingFirmCode:string;
+ priceUnitCode:string;quoteMultiplier?:string;priceUnitLabel?:string|null;positionEffect:string|null;accountCode:string;clearingFirmCode:string;
  executingBrokerCode:string|null;counterpartyCode:string|null;status:string;documentSha256:string;dedupKey:string;
  economicPayloadSha256:string;publicationOrder:number;streamBooked:boolean;booking:ExchangeExecutionBookingView|null;
  matchingAccountMappingIds:string[];followUp:'Amendment'|'Cancellation'|null;amendment:ExchangeExecutionAmendmentView|null;
@@ -142,7 +142,7 @@ export type ExchangeClearingReconciliationResult={
 
 type TabName='settlements'|'mappings'|'executions'|'account-mappings'|'statements'|'batches';
 type TableName='settlements'|'mappings'|'executions'|'follow-ups'|'account-mappings'|'statements'|'batches'|'statement-positions'|'statement-requirements'|'reconcile-positions'|'reconcile-margins';
-type RetainedImportKind='settlements'|'clearing-statements'|'executions:CmeFixml'|'executions:IceFix44'|'executions:BrokerDropCopyJson';
+type RetainedImportKind='settlements'|'settlements-csv'|'clearing-statements'|'executions:CmeFixml'|'executions:IceFix44'|'executions:BrokerDropCopyJson';
 
 const node=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string,css?:string)=>{
  const n=document.createElement(tag);
@@ -175,6 +175,7 @@ const newRequestId=()=>{
 const MAX_RETAINED_BYTES=1024*1024;
 const retainedImportOptions:readonly {kind:RetainedImportKind;label:string;defaultProvider:string;providerLocked?:boolean;defaultFile:string;accept:string}[]=[
  {kind:'settlements',label:'Settlements (JSON feed)',defaultProvider:'CME',defaultFile:'settlements.json',accept:'.json,.txt'},
+ {kind:'settlements-csv',label:'Settlements (CSV · AECO / NBP / TTF / EEX)',defaultProvider:'REGIONAL',defaultFile:'regional-settlements.csv',accept:'.csv,.txt'},
  {kind:'clearing-statements',label:'Clearing statements (JSON)',defaultProvider:'CME',defaultFile:'clearing-statement.json',accept:'.json,.txt'},
  {kind:'executions:CmeFixml',label:'STP executions · CME FIXML XML',defaultProvider:'CME',providerLocked:true,defaultFile:'cme-stp-executions.xml',accept:'.xml,.txt'},
  {kind:'executions:IceFix44',label:'STP executions · ICE FIX 4.4 (35=AE)',defaultProvider:'ICE',providerLocked:true,defaultFile:'ice-stp-executions.fix',accept:'.fix,.txt'},
@@ -212,9 +213,22 @@ function buildImportTemplate(kind:RetainedImportKind,businessDate:string,observe
     settlements:[{
      exchangeCode:'NYMEX',productCode:'SYN_NG',contractCode:`SYN_NG_${next.compact}`,maturityPeriod:next.period,
      instrumentKind:'Future',businessDate:biz,observedAtUtc:obs,role:'DailySettlement',publicationState:'Final',
-     revisionNumber:1,price:'3.275',currencyCode:'USD',quoteUnitCode:'MMBtu',volume:'1400',openInterest:'12500'
+     revisionNumber:1,price:'3.275',currencyCode:'USD',quoteUnitCode:'MMBtu',quoteMultiplier:'1',volume:'1400',openInterest:'12500'
     }]
    },null,2)
+  };
+ }
+ if(kind==='settlements-csv'){
+  return {
+   fileName:`regional-settlements-${biz}.csv`,
+   providerCode:'REGIONAL',
+   payload:[
+    'exchange_code,product_code,contract_code,maturity_period,instrument_kind,business_date,role,publication_state,revision_number,price,currency_code,quote_unit_code,quote_multiplier,volume,open_interest',
+    `NGX_SYNTH,SYN_AECO,SYN_AECO_${next.compact},${next.period},Future,${biz},DailySettlement,Final,1,2.85,CAD,GJ,1,1850,24000`,
+    `ICE_EU_SYNTH,SYN_NBP,SYN_NBP_${next.compact},${next.period},Future,${biz},DailySettlement,Final,1,82.50,GBp,therm_ec,0.01,3200,45000`,
+    `ICE_EU_SYNTH,SYN_TTF,SYN_TTF_${next.compact},${next.period},Future,${biz},DailySettlement,Final,1,34.75,EUR,MWh,1,5100,88000`,
+    `EEX_SYNTH,SYN_DE_BASE,SYN_DE_BASE_${next.compact},${next.period},Future,${biz},DailySettlement,Final,1,78.40,EUR,MWh,1,2400,41000`,
+   ].join('\n')
   };
  }
  if(kind==='clearing-statements'){
@@ -267,7 +281,7 @@ function buildImportTemplate(kind:RetainedImportKind,businessDate:string,observe
     executionId:`OP-BRK-${compactDate}-01`,revisionNumber:1,tradeDate:biz,executedAtUtc:`${biz}T16:00:00Z`,
     exchangeCode:'SYNTH_EEX',clearingHouseCode:'SYNTH_ECC',instrumentKind:'Future',productCode:'SYN_DE_BASE',
     contractCode:`SYN_DE_BASE_${next.compact}`,maturityPeriod:next.period,side:'Buy',quantityLots:'2',
-    executionPrice:'74.50',currencyCode:'EUR',priceUnitCode:'MWh',positionEffect:'Open',
+    executionPrice:'74.50',currencyCode:'EUR',priceUnitCode:'MWh',quoteMultiplier:'1',positionEffect:'Open',
     accountCode:'ACCT-EU-01',clearingFirmCode:'FCM-09',executingBrokerCode:'BRK-EU-01',status:'New'
    }]
   },null,2)
@@ -423,7 +437,7 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
   fileInput.className='exchange-dropzone-input';
   const dropText=node('div',undefined,'exchange-dropzone-copy');
   const dropPrimary=node('strong','Drop an exchange file here or choose from disk');
-  const dropMeta=node('span',importFileNote||'Accepts JSON, FIXML, or FIX 4.4 files (max 1 MB).','exchange-dropzone-meta');
+  const dropMeta=node('span',importFileNote||'Accepts JSON, CSV, FIXML, or FIX 4.4 files (max 1 MB).','exchange-dropzone-meta');
   dropMeta.dataset.exchange='import-file-meta';
   dropText.append(dropPrimary,dropMeta);
   dropzone.append(dropText,fileInput);
@@ -436,7 +450,7 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
   payloadHead.append(templateBtn);
   const payloadArea=node('textarea');payloadArea.rows=6;payloadArea.spellcheck=false;
   payloadArea.dataset.exchange='import-payload';
-  payloadArea.placeholder='Drop a file above, paste a JSON / FIXML / FIX 4.4 document, or click "Insert sample template" to see the expected format.';
+  payloadArea.placeholder='Drop a file above, paste a JSON / CSV / FIXML / FIX 4.4 document, or click "Insert sample template" to see the expected format.';
   payloadArea.value=importPayload;
   payloadArea.oninput=()=>{importPayload=payloadArea.value;};
   payloadWrap.append(payloadHead,payloadArea);
@@ -513,7 +527,7 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
    if(isDisabled())return;
    importFileName='';importPayload='';importFileNote='';
    fileNameInput.value='';payloadArea.value='';fileInput.value='';
-   dropMeta.textContent='Accepts JSON, FIXML, or FIX 4.4 files (max 1 MB).';
+   dropMeta.textContent='Accepts JSON, CSV, FIXML, or FIX 4.4 files (max 1 MB).';
   };
 
   form.onsubmit=event=>{
@@ -533,7 +547,9 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
     let endpoint='exchange-intake/import/settlements';
     let bodyPayload:Record<string,unknown>={requestId,providerCode,fileName,rawPayload};
     let targetTab:TabName='settlements';
-    if(kind==='clearing-statements'){
+    if(kind==='settlements-csv'){
+     bodyPayload={requestId,providerCode,fileName,rawPayload,format:'csv'};
+    }else if(kind==='clearing-statements'){
      endpoint='exchange-intake/import/clearing-statements';
      targetTab='statements';
     }else if(kind.startsWith('executions:')){
@@ -622,6 +638,21 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
      requestId:newRequestId(),snapshotId:o.snapshotId(),venue:'ICE',businessDate:currentDate(),role:'FinalContractSettlement',revisionNumber:2});
     return `ICE Rev 2 correction imported (${res.insertedCount} new, ${res.duplicateCount} unchanged).`;
    })),
+   mkBtn('Import AECO (CAD/GJ)','import-ngx-1',()=>runAction('Importing test AECO settlements (Rev 1)…',async()=>{
+    const res=await o.api<{insertedCount:number;duplicateCount:number;replayed:boolean}>('exchange-intake/synthetic/settlements',{
+     requestId:newRequestId(),snapshotId:o.snapshotId(),venue:'NGX_SYNTH',businessDate:currentDate(),role:'DailySettlement',revisionNumber:1});
+    return `AECO settlements imported (${res.insertedCount} new, ${res.duplicateCount} unchanged).`;
+   })),
+   mkBtn('Import NBP / TTF','import-ice-eu-1',()=>runAction('Importing test UK NBP & Dutch TTF settlements (Rev 1)…',async()=>{
+    const res=await o.api<{insertedCount:number;duplicateCount:number;replayed:boolean}>('exchange-intake/synthetic/settlements',{
+     requestId:newRequestId(),snapshotId:o.snapshotId(),venue:'ICE_EU_SYNTH',businessDate:currentDate(),role:'DailySettlement',revisionNumber:1});
+    return `UK NBP / TTF settlements imported (${res.insertedCount} new, ${res.duplicateCount} unchanged).`;
+   })),
+   mkBtn('Import EEX Power','import-eex-1',()=>runAction('Importing test EEX power settlements (Rev 1)…',async()=>{
+    const res=await o.api<{insertedCount:number;duplicateCount:number;replayed:boolean}>('exchange-intake/synthetic/settlements',{
+     requestId:newRequestId(),snapshotId:o.snapshotId(),venue:'EEX_SYNTH',businessDate:currentDate(),role:'DailySettlement',revisionNumber:1});
+    return `EEX power settlements imported (${res.insertedCount} new, ${res.duplicateCount} unchanged).`;
+   })),
    mkBtn('Import CME clearing statement','import-stmt-cme',()=>runAction('Importing test CME clearing statement…',async()=>{
     const res=await o.api<{insertedCount:number;duplicateCount:number}>('exchange-intake/synthetic/clearing-statements',{
      requestId:newRequestId(),snapshotId:o.snapshotId(),venue:'CME',businessDate:currentDate(),revisionNumber:1,clearingFirmCode:'FCM-01',accountCode:'ACCT-01'});
@@ -668,6 +699,9 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
   else renderBatchesTab();
  }
 
+ const settlementUnit=(s:ExchangeStagedSettlementView)=>s.priceUnitLabel||`${s.currencyCode} / ${s.quoteUnitCode}`;
+ const executionUnit=(e:ExchangeStagedExecutionView)=>e.priceUnitLabel||`${e.currencyCode} / ${e.priceUnitCode}`;
+
  function renderSettlementsTab(){
   const list=workspace!.settlements;
   const detailHost=node('section',undefined,'exchange-intake-detail');detailHost.dataset.exchange='settlement-detail';
@@ -678,18 +712,18 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
   const rows=list.map(s=>[
    s.providerCode,s.exchangeCode,s.productCode,s.contractCode,s.maturityPeriod,s.businessDate,
    settlementRoleLabel(s.role),String(s.revisionNumber),s.price,rawNum(s.previousRevisionPrice),rawNum(s.priceDelta),
-   s.currencyCode,provenanceLabel(s.provenanceKind),
+   settlementUnit(s),provenanceLabel(s.provenanceKind),
    s.promotion?'Promoted':'Staged'
   ]);
   const displayRows=list.map(s=>[
    s.providerCode,s.exchangeCode,s.productCode,s.contractCode,s.maturityPeriod,s.businessDate,
    settlementRoleLabel(s.role),String(s.revisionNumber),s.price,s.previousRevisionPrice??'—',s.priceDelta??'—',
-   s.currencyCode,provenanceLabel(s.provenanceKind),
+   settlementUnit(s),provenanceLabel(s.provenanceKind),
    s.promotion?'Promoted':'Staged'
   ]);
   drawTable('settlements',body,'Staged settlement revisions',
-   ['Provider','Exchange','Product','Contract','Maturity','Business date','Role','Rev','Price','Prev price','Delta','Currency','Provenance','Status'],
-   ['provider','exchange','product','contract','maturity','date','role','rev','price','prev','delta','currency','provenance','status'],
+   ['Provider','Exchange','Product','Contract','Maturity','Business date','Role','Rev','Price','Prev price','Delta','Price unit','Provenance','Status'],
+   ['provider','exchange','product','contract','maturity','date','role','rev','price','prev','delta','unit','provenance','status'],
    rows,list.map(s=>s.id),[7,8,9,10],index=>{
     selectedSettlementId=list[index].id;renderSettlementDetail(detailHost,list[index]);return true;
    },displayRows);
@@ -705,7 +739,8 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
   const facts=node('dl',undefined,'exchange-intake-facts');
   appendFact(facts,'Business date',s.businessDate);
   appendFact(facts,'Role / state',`${settlementRoleLabel(s.role)} · ${publicationStateLabel(s.publicationState)}`);
-  appendFact(facts,'Price',`${s.price} ${s.currencyCode}/${s.quoteUnitCode}`);
+  appendFact(facts,'Price',`${s.price} ${settlementUnit(s)}`);
+  if(s.quoteMultiplier&&s.quoteMultiplier!=='1')appendFact(facts,'Quote multiplier',s.quoteMultiplier);
   if(s.observedAtUtc)appendFact(facts,'Feed cut time',userTime(s.observedAtUtc,o.zone()));
   if(s.optionRight&&s.strikePrice)appendFact(facts,'Option',`${s.optionRight} · strike ${s.strikePrice}`);
   if(s.previousRevisionPrice!==null)appendFact(facts,'Previous revision',`${s.previousRevisionPrice} (Δ ${s.priceDelta})`);
@@ -1177,11 +1212,11 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
    e.providerCode,e.exchangeCode,e.executionId,String(e.revisionNumber),executionStatusLabel(e.status),
    e.optionRight&&e.strikePrice?`${instrumentKindLabel(e.instrumentKind)} (${e.optionRight} ${e.strikePrice})`:instrumentKindLabel(e.instrumentKind),
    e.productCode,e.contractCode,e.maturityPeriod,e.side,rawNum(e.quantityLots),rawNum(e.executionPrice),
-   e.currencyCode,e.accountCode,e.clearingFirmCode,executionBookingStatus(e)
+   executionUnit(e),e.accountCode,e.clearingFirmCode,executionBookingStatus(e)
   ]);
   drawTable('executions',body,'Staged STP trade-capture executions',
-   ['Provider','Exchange','Exec ID','Rev','Status','Kind','Product','Contract','Maturity','Side','Lots','Price','Currency','Account','Firm','Booking'],
-   ['provider','exchange','execId','rev','status','kind','product','contract','maturity','side','lots','price','currency','account','firm','booking'],
+   ['Provider','Exchange','Exec ID','Rev','Status','Kind','Product','Contract','Maturity','Side','Lots','Price','Price unit','Account','Firm','Booking'],
+   ['provider','exchange','execId','rev','status','kind','product','contract','maturity','side','lots','price','unit','account','firm','booking'],
    rows,list.map(e=>e.id),[3,10,11],index=>{
     selectedExecutionId=list[index].id;renderExecutionDetail(detailHost,list[index]);return true;
    });
@@ -1199,7 +1234,8 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
   appendFact(facts,'Execution time',userTime(e.executedAtUtc,o.zone()));
   appendFact(facts,'Status / Revision',`${executionStatusLabel(e.status)} · Rev ${e.revisionNumber} of ${e.highestVisibleRevision}${e.supersedesExecutionId?` (supersedes ${e.supersedesExecutionId})`:''}`);
   appendFact(facts,'Instrument',`${instrumentKindLabel(e.instrumentKind)} · ${e.productCode} · ${e.contractCode} (${e.maturityPeriod})${e.optionRight&&e.strikePrice?` · ${e.optionRight} ${e.strikePrice}`:''}`);
-  appendFact(facts,'Economics',`${e.side} ${e.quantityLots} lots @ ${e.executionPrice} ${e.currencyCode}/${e.priceUnitCode}${e.positionEffect?` · ${executionPositionEffectLabel(e.positionEffect)}`:''}`);
+  appendFact(facts,'Economics',`${e.side} ${e.quantityLots} lots @ ${e.executionPrice} ${executionUnit(e)}${e.positionEffect?` · ${executionPositionEffectLabel(e.positionEffect)}`:''}`);
+  if(e.quoteMultiplier&&e.quoteMultiplier!=='1')appendFact(facts,'Quote multiplier',e.quoteMultiplier);
   appendFact(facts,'Clearing / Account',`${e.clearingHouseCode} · ${e.clearingFirmCode} · ${e.accountCode}`);
   if(e.executingBrokerCode||e.counterpartyCode)appendFact(facts,'External broker / Counterparty',`${e.executingBrokerCode??'—'} / ${e.counterpartyCode??'—'}`);
   appendFact(facts,'Source',`${provenanceLabel(e.provenanceKind)} · ${connectorLabel(e.connectorId)}`);
@@ -1360,7 +1396,7 @@ export function setupExchangeIntake(root:HTMLElement,o:{api:Api;snapshotId:()=>s
   appendFact(facts,'Trade version',String(applied?.tradeRevision??booked.tradeRevision));
   appendFact(facts,'Signed lots / Price',`${applied?.signedLots??booked.signedLots} lots @ ${applied?.executionPrice??booked.executionPrice}`);
   appendFact(facts,'Contract',contract?contract.label:'Not in the current contract directory');
-  appendFact(facts,'This revision',`${e.side} ${e.quantityLots} lots @ ${e.executionPrice} ${e.currencyCode}/${e.priceUnitCode}`);
+  appendFact(facts,'This revision',`${e.side} ${e.quantityLots} lots @ ${e.executionPrice} ${executionUnit(e)}`);
   box.append(facts);host.append(box);
   if(!canAmend()){
    host.append(node('p',workspace!.working?'Read-only account: trade-amendment permission is required to apply this change.':'Historical view is read-only. Return to working data to apply this change.','exchange-intake-note'));

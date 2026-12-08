@@ -918,13 +918,38 @@ internal sealed class IsoTopologyStore(PreviewDatabase database)
                 SELECT r.reference_catalog_id, r.reference_revision_id
                 FROM market_data.revisions r
                 WHERE r.catalog_id = $1 AND r.state = 'sealed'
-                ORDER BY r.generation DESC, r.id DESC
+                ORDER BY EXISTS (
+                    SELECT 1 FROM ref_data.iso_markets m
+                    WHERE m.catalog_id = r.reference_catalog_id
+                      AND m.revision_id = r.reference_revision_id
+                ) DESC, r.generation DESC, r.id DESC
                 LIMIT 1
                 """, connection);
             revCmd.Parameters.AddWithValue(database.Manifest.CatalogId);
             await using var revReader = await revCmd.ExecuteReaderAsync(ct);
             if (await revReader.ReadAsync(ct))
                 return (revReader.GetGuid(0), revReader.GetGuid(1));
+        }
+        await using (var isoRevCmd = new NpgsqlCommand("""
+            SELECT r.reference_catalog_id, r.reference_revision_id
+            FROM market_data.revisions r
+            WHERE r.catalog_id = $1
+              AND r.state = 'sealed'
+              AND EXISTS (
+                  SELECT 1 FROM ref_data.iso_markets m
+                  WHERE m.catalog_id = r.reference_catalog_id
+                    AND m.revision_id = r.reference_revision_id
+              )
+            ORDER BY r.generation DESC, (r.reference_catalog_id = $2 AND r.reference_revision_id = $3) DESC, r.id DESC
+            LIMIT 1
+            """, connection))
+        {
+            isoRevCmd.Parameters.AddWithValue(database.Manifest.CatalogId);
+            isoRevCmd.Parameters.AddWithValue(database.Manifest.ReferenceCatalogId);
+            isoRevCmd.Parameters.AddWithValue(database.Manifest.ReferenceRevisionId);
+            await using var isoReader = await isoRevCmd.ExecuteReaderAsync(ct);
+            if (await isoReader.ReadAsync(ct))
+                return (isoReader.GetGuid(0), isoReader.GetGuid(1));
         }
         return (database.Manifest.ReferenceCatalogId, database.Manifest.ReferenceRevisionId);
     }
@@ -954,7 +979,7 @@ internal sealed class IsoTopologyStore(PreviewDatabase database)
         return (meta, contract, clock, holidays);
     }
 
-    private async Task<(IsoMarketContract Contract, PowerClock Clock, DateOnly[] Holidays)> LoadContractAndCalendar(
+    internal async Task<(IsoMarketContract Contract, PowerClock Clock, DateOnly[] Holidays)> LoadContractAndCalendar(
         NpgsqlConnection connection,
         Guid refCatalogId,
         Guid refRevisionId,

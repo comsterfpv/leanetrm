@@ -2,6 +2,7 @@
 import json
 import time
 import threading
+from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 from assistant_context import Contexts, holding, waiting
@@ -63,19 +64,25 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
     tools = ['present_walkthrough', 'read_page_digest', 'read_current_page', 'read_workspace_page', 'discover_page_operations', 'read_page_operation', 'propose_page_action', 'navigate']
     agent = fixture.publish(fixture.save(fixture.create('workspace operations'), model, tools=tools, roles=['trader'], toolSteps=12))
     owner.call('assistant/grants/grant', {'operationId': str(uuid4()), 'agentId': agent['id'], 'version': 1})
+    def panel(kind: str, selection: Mapping[str, object] | None = None, **extra: object) -> dict[str, object]:
+        return {
+            "panels": [{"panelId": "main", "kind": kind, "selection": {} if selection is None else selection, **extra}],
+            "focusedPanelId": "main",
+        }
+
     # Consent for the new tool is tied to an administrator-selected version; an earlier workspace grant cannot widen.
     legacy = fixture.publish(fixture.save(fixture.create('digest consent'), model, tools=['read_workspace_page'], roles=['trader']))
     owner.call('assistant/grants/grant', {'operationId': str(uuid4()), 'agentId': legacy['id'], 'version': legacy['publishedVersion']})
     upgraded = fixture.publish(fixture.save(legacy, model, tools=['read_workspace_page', 'read_page_digest'], roles=['trader']))
     denied = owner.call('assistant/turns/ask', {'operationId': str(uuid4()), 'conversationId': None, 'agentId': upgraded['id'], 'version': upgraded['publishedVersion'],
-                       'question': 'Read this synthetic page.', 'pageReport': {'page': 'users_access', 'selection': {}},
+                       'question': 'Read this synthetic page.', 'pageReport': panel('users_access'),
                        'knowledge': {'mode': 'current', 'contextId': None, 'frameId': None}}, expected=403)
     check('adding the digest tool never silently widens an existing workspace grant', denied['code'] == 'grant_required')
     frame = initial_frame(owner.call('workspace/navigation'), '2020-12-18')
 
     fake.respond(stream(recording(identifier, text='Synthetic conceptual answer.')))
     conceptual = owner.call('assistant/turns/ask', {'operationId': str(uuid4()), 'conversationId': None, 'agentId': agent['id'], 'version': 1,
-        'question': 'Explain a synthetic concept without reading business data.', 'pageReport': {'page': 'users_access', 'selection': {}},
+        'question': 'Explain a synthetic concept without reading business data.', 'pageReport': panel('users_access'),
         'knowledge': {'mode': 'current', 'contextId': None, 'frameId': frame['id']}})['turn']
     deadline = time.monotonic() + 20
     while query(f"SELECT state FROM assistant.turns WHERE id='{conceptual['id']}';") not in ('completed', 'failed', 'cancelled', 'interrupted'):
@@ -93,7 +100,7 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
         fake.respond(stream(recording(identifier, text=answer)))
         turn = session.call('assistant/turns/ask', {'operationId': str(uuid4()), 'conversationId': None, 'agentId': state['id'], 'version': 1,
                          'question': question or 'Inspect the selected page and prepare only the explicitly requested synthetic change.',
-                         'pageReport': report or {'page': page, 'selection': {}}, 'knowledge': knowledge or {'mode': 'current', 'contextId': None, 'frameId': None if operational else frame_id or frame['id']}})['turn']
+                         'pageReport': report or panel(page), 'knowledge': knowledge or {'mode': 'current', 'contextId': None, 'frameId': None if operational else frame_id or frame['id']}})['turn']
         deadline = time.monotonic() + timeout
         while True:
             conversation = session.call(f"assistant/conversations/{turn['conversationId']}?after=0")
@@ -107,20 +114,37 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
         results = [json.loads(part['content']) for part in calls[-1]['messages'][-1]['content'] if part['type'] == 'tool_result'] if requests else []
         return current, results, calls
 
-    park_report = {'page': 'blotter', 'selection': {'view': 'trade', 'mode': None, 'bookIds': None, 'portfolioIds': None,
-        'groupBy': None, 'measures': None, 'tradeId': str(uuid4()), 'instrumentType': 'physical_gas_park_loan', 'revision': 1},
-        'layout': {'pane': {'details': True, 'charts': False}, 'poppedOut': False},
-        'view': {'mode': 'trades', 'bookIds': [], 'portfolioIds': [], 'groupBy': [], 'measures': [], 'primaryMeasure': None},
-        'focus': {'tradeIds': [], 'pivotCell': None}}
-    park_turn, park_results, _ = ask([('read_current_page', {})], report=park_report)
+    park_report = panel(
+        "blotter",
+        {
+            "view": "trade",
+            "mode": None,
+            "bookIds": None,
+            "portfolioIds": None,
+            "groupBy": None,
+            "measures": None,
+            "tradeId": str(uuid4()),
+            "instrumentType": "physical_gas_park_loan",
+            "revision": 1,
+        },
+        layout={"pane": {"details": True, "charts": False}, "poppedOut": False},
+        view={"mode": "trades", "bookIds": [], "portfolioIds": [], "groupBy": [], "measures": [], "primaryMeasure": None},
+        focus={"tradeIds": [], "pivotCell": None},
+    )
+    park_turn, park_results, _ = ask([("read_current_page", {"panelId": None})], report=park_report)
     check('a selected Park and Loan admits questions and refuses its unqualified read without financial acquisition',
           park_results[0]['code'] == 'page_not_supported'
           and query(f"SELECT pins IS NULL AND context_id IS NULL AND recorded_at IS NULL FROM assistant.turns WHERE id='{park_turn['id']}';") == 't')
 
-    turn, results, calls = ask([('read_current_page', {}), ('discover_page_operations', {'page': 'users_access', 'operation': 'admin.update_v1'})])
+    turn, results, calls = ask(
+        [
+            ("read_current_page", {"panelId": None}),
+            ("discover_page_operations", {"page": "users_access", "panelId": None, "operation": "admin.update_v1"}),
+        ]
+    )
     check('an administrator page is read through its ordinary authorized directory', 'directory' in results[0] and 'data' in results[0]['directory'])
     check('operation discovery returns the actual handler request contract', results[1]['operations'][0]['input']['body']['contract'] == 'AdminUpdate')
-    _, discovery_results, _ = ask([('discover_page_operations', {'page': 'all', 'operation': None})])
+    _, discovery_results, _ = ask([("discover_page_operations", {"page": "all", "panelId": None, "operation": None})])
     discovery = {operation['id']: operation for operation in discovery_results[0]['operations']}
     check('full authorized discovery completes with exact identities and human-approved command effects',
           {'swaps.catalog_v1', 'swaps.price_v1', 'swaps.book_v1', 'admin.update_v1'} <= discovery.keys()
@@ -131,7 +155,7 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
         [
             (
                 "discover_page_operations",
-                {"page": "blotter", "operation": "trading.workspace_v1"},
+                {"page": "blotter", "panelId": None, "operation": "trading.workspace_v1"},
             )
         ]
     )
@@ -150,21 +174,40 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
           {t['name']: t['description'] for t in calls[0]['tools']} == {name: tool_guide if name == 'discover_page_operations' else '' for name in tools})
     check('a pure administrative read and broad discovery do not acquire market context',
           query(f"SELECT context_id IS NULL AND pins IS NULL FROM assistant.turns WHERE id='{turn['id']}';") == 't')
-    check('application and tool guidance pins include explicit absence',
-          query(f"SELECT count(*) FROM assistant.turn_instruction_pins WHERE turn_id='{turn['id']}';") == str(len(tools)+1)
-          and query(f"SELECT version IS NULL FROM assistant.turn_instruction_pins WHERE turn_id='{turn['id']}' AND scope='tool:navigate';") == 't')
-    check('the turn pins the exact page prompt version', query(f"SELECT version FROM assistant.turn_prompt_pins WHERE turn_id='{turn['id']}';") == '1')
+    check(
+        "application, tool and panel guidance pins live in turn_instruction_pins including explicit absence",
+        query(f"SELECT count(*) FROM assistant.turn_instruction_pins WHERE turn_id='{turn['id']}';") == str(len(tools) + 2)
+        and query(f"SELECT version IS NULL FROM assistant.turn_instruction_pins WHERE turn_id='{turn['id']}' AND scope='tool:navigate';") == "t",
+    )
+    check(
+        "the turn pins the exact panel prompt version",
+        query(f"SELECT version FROM assistant.turn_instruction_pins WHERE turn_id='{turn['id']}' AND scope='users_access';") == "1",
+    )
     admin.call(prompt_path + '/save', {**prompt, 'operationId': str(uuid4()), 'expectedVersion': 1, 'instructions': 'Synthetic next guidance.'})
-    check('later prompt edits do not alter an admitted turn', query(f"SELECT version FROM assistant.turn_prompt_pins WHERE turn_id='{turn['id']}';") == '1')
+    check(
+        "later prompt edits do not alter an admitted turn",
+        query(f"SELECT version FROM assistant.turn_instruction_pins WHERE turn_id='{turn['id']}' AND scope='users_access';") == "1",
+    )
 
     # Edits during a provider wait affect the next question, including guidance that was absent at admission.
     release = threading.Event()
     before = len(fake.received)
-    fake.respond(stream('', release, tool_use(identifier, [('pinned_prompt_read', 'discover_page_operations', {'page': 'users_access', 'operation': None})])),
-                 stream(recording(identifier, text='Synthetic unchanged prompt answer.')))
-    pending = owner.call('assistant/turns/ask', {'operationId': str(uuid4()), 'conversationId': None, 'agentId': agent['id'], 'version': 1,
-        'question': 'Inspect synthetic operation metadata.', 'pageReport': {'page': 'users_access', 'selection': {}},
-        'knowledge': {'mode': 'current', 'contextId': None, 'frameId': None}})['turn']
+    fake.respond(
+        stream("", release, tool_use(identifier, [("pinned_prompt_read", "discover_page_operations", {"page": "users_access", "panelId": None, "operation": None})])),
+        stream(recording(identifier, text="Synthetic unchanged prompt answer.")),
+    )
+    pending = owner.call(
+        "assistant/turns/ask",
+        {
+            "operationId": str(uuid4()),
+            "conversationId": None,
+            "agentId": agent["id"],
+            "version": 1,
+            "question": "Inspect synthetic operation metadata.",
+            "pageReport": panel("users_access"),
+            "knowledge": {"mode": "current", "contextId": None, "frameId": None},
+        },
+    )["turn"]
     try:
         deadline = time.monotonic() + 20
         while len(fake.received) == before:
@@ -207,9 +250,13 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
     admin.call(settings_path + '/save', {'operationId': str(uuid4()), 'scope': 'application', 'expectedVersion': 0, 'settings': {'page': 'deny'}})
     admin.call(settings_path + '/save', {'operationId': str(uuid4()), 'scope': 'users_access', 'expectedVersion': 1,
                                          'settings': {**denial['settings'], 'page': 'allow'}})
-    narrowed, narrowed_results, narrowed_calls = ask([('discover_page_operations', {'page': 'users_access', 'operation': None}),
-        ('propose_page_action', {'operation': 'admin.update_v1', 'inputJson': '{"body":{},"parameters":{}}'}),
-        ('read_workspace_page', {'page': 'risk_jobs'})])
+    narrowed, narrowed_results, narrowed_calls = ask(
+        [
+            ("discover_page_operations", {"page": "users_access", "panelId": None, "operation": None}),
+            ("propose_page_action", {"operation": "admin.update_v1", "inputJson": '{"body":{},"parameters":{}}'}),
+            ("read_workspace_page", {"page": "risk_jobs"}),
+        ]
+    )
     offered = {o['id'] for o in narrowed_results[0]['operations']}
     check('a page denial, a page operation denial and a page tool denial narrow the turn asked from that page',
           'admin.create_v1' in offered and 'admin.update_v1' not in offered
@@ -219,25 +266,36 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
           query(f"SELECT string_agg(scope||':'||version,',' ORDER BY scope) FROM assistant.turn_page_setting_pins WHERE turn_id='{narrowed['id']}';") == 'application:1,users_access:2')
     admin.call(settings_path + '/save', {'operationId': str(uuid4()), 'scope': 'application', 'expectedVersion': 1, 'settings': {}})
     admin.call(settings_path + '/save', {'operationId': str(uuid4()), 'scope': 'users_access', 'expectedVersion': 2, 'settings': {}})
-    cleared, cleared_results, cleared_calls = ask([('discover_page_operations', {'page': 'users_access', 'operation': None})])
+    _, cleared_results, cleared_calls = ask(
+        [("discover_page_operations", {"page": "users_access", "panelId": None, "operation": None})]
+    )
     check('cleared settings inherit again: the agent and permissions alone bound the next turn',
           'admin.update_v1' in {o['id'] for o in cleared_results[0]['operations']} and 'navigate' in {t['name'] for t in cleared_calls[0]['tools']}
           and query(f"SELECT string_agg(scope||':'||version,',' ORDER BY scope) FROM assistant.turn_page_setting_pins WHERE turn_id='{narrowed['id']}';") == 'application:1,users_access:2')
 
     for page in ('dashboard', 'rec_inventory', 'facility_outlook', 'facility_trades', 'curve_definitions'):
         admin.call(prompt_path + '/save', {'operationId': str(uuid4()), 'page': page, 'expectedVersion': 0, 'instructions': 'Synthetic identity-only guidance.'})
-        identity_turn, identity_results, _ = ask([('read_page_digest', {'mode': 'overview'}), ('read_current_page', {})], page=page)
-        check(page + ' admits an empty report and pins guidance without inventing widget values',
-              query(f"SELECT page||':'||version FROM assistant.turn_prompt_pins WHERE turn_id='{identity_turn['id']}';") == page + ':1'
-              and identity_results[0]['result']['text'].startswith('Page: ' + page + ' |')
-              and identity_results[0]['result']['text'].endswith('Selection: {}')
-              and identity_results[0]['result']['pageStateSource'] == 'question'
-              and identity_results[0]['result']['coverage'] == 'identity_and_selection'
-              and identity_results[0]['result']['targets'] == [] and identity_results[1]['code'] == 'page_not_supported')
+        identity_turn, identity_results, _ = ask([("read_page_digest", {"mode": "overview", "panelId": None}), ("read_current_page", {"panelId": None})], page=page)
+        check(
+            page + " admits an empty report and pins guidance without inventing widget values",
+            query(f"SELECT scope||':'||version FROM assistant.turn_instruction_pins WHERE turn_id='{identity_turn['id']}' AND scope='{page}';") == page + ":1"
+            and identity_results[0]["result"]["text"].startswith("Page: " + page + " |")
+            and identity_results[0]["result"]["text"].endswith("Selection: {}")
+            and identity_results[0]["result"]["pageStateSource"] == "question"
+            and identity_results[0]["result"]["coverage"] == "identity_and_selection"
+            and identity_results[0]["result"]["targets"] == []
+            and identity_results[1]["code"] == "page_not_supported",
+        )
     # Vol surfaces and Options are read and opened; Surface definitions is read where it is shown; their commands are proposals (D550).
-    _, surface_results, _ = ask([('read_workspace_page', {'page': 'vol_surfaces'}), ('read_workspace_page', {'page': 'vol_surface_definitions'}),
-                                 ('discover_page_operations', {'page': 'options', 'operation': None}), ('navigate', {'page': 'options', 'target': None})],
-                                page='vol_surfaces')
+    _, surface_results, _ = ask(
+        [
+            ("read_workspace_page", {"page": "vol_surfaces"}),
+            ("read_workspace_page", {"page": "vol_surface_definitions"}),
+            ("discover_page_operations", {"page": "options", "panelId": None, "operation": None}),
+            ("navigate", {"page": "options", "target": None}),
+        ],
+        page="vol_surfaces",
+    )
     surface_ids = {o['id']: o['effect'] for o in surface_results[0]['operations']}
     option_ids = {o['id']: o['effect'] for o in surface_results[2]['operations']}
     check('Vol surfaces is read with its own operations and a target, and a fit is a proposal',
@@ -251,45 +309,72 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
           and not any('options.' + name + '_v1' in option_ids for name in ('exercise', 'assignment', 'instruction', 'expiry'))
           and option_ids.get('options.positions_v1') == 'read_or_preview' and surface_results[3].get('target', {}).get('page') == 'options')
     admin.call(settings_path + '/save', {'operationId': str(uuid4()), 'scope': 'options', 'expectedVersion': 0, 'settings': {'proposals': 'deny'}})
-    _, closed_results, _ = ask([('discover_page_operations', {'page': 'options', 'operation': None})], page='vol_surfaces')
+    _, closed_results, _ = ask([("discover_page_operations", {"page": "options", "panelId": None, "operation": None})], page="vol_surfaces")
     check("an installation closes a page's proposals and keeps its reads",
           not any(o['effect'] == 'requires_user_approval' for o in closed_results[0]['operations'])
           and 'options.positions_v1' in {o['id'] for o in closed_results[0]['operations']})
     admin.call(settings_path + '/save', {'operationId': str(uuid4()), 'scope': 'options', 'expectedVersion': 1, 'settings': {}})
 
     # Risk names the view it shows (D392): a report naming none is refused before admission, and the page read and digest name it.
-    unnamed = owner.call('assistant/turns/ask', {'operationId': str(uuid4()), 'conversationId': None, 'agentId': agent['id'], 'version': 1,
-                                                 'question': 'Which Risk view is this?', 'pageReport': {'page': 'risk_jobs', 'selection': {}},
-                                                 'knowledge': {'mode': 'current', 'contextId': None, 'frameId': None}}, expected=422)
+    unnamed = owner.call(
+        "assistant/turns/ask",
+        {
+            "operationId": str(uuid4()),
+            "conversationId": None,
+            "agentId": agent["id"],
+            "version": 1,
+            "question": "Which Risk view is this?",
+            "pageReport": panel("risk_jobs"),
+            "knowledge": {"mode": "current", "contextId": None, "frameId": None},
+        },
+        expected=422,
+    )
     check('a Risk report naming no view is refused before admission', unnamed['code'] == 'page_report_invalid')
-    _, risk_results, _ = ask([('read_workspace_page', {'page': 'risk_jobs'}), ('read_page_digest', {'mode': 'overview'})],
-                             report={'page': 'risk_jobs', 'selection': {'view': 'var_es'}}, operational=True)
+    _, risk_results, _ = ask(
+        [("read_workspace_page", {"page": "risk_jobs"}), ("read_page_digest", {"mode": "overview", "panelId": None})],
+        report=panel("risk_jobs", {"view": "var_es"}),
+        operational=True,
+    )
     check('the Risk page read and digest name the view the question was asked from',
           risk_results[0].get('selection') == {'view': 'var_es'} and '\nView: VaR / ES\n' in risk_results[1]['result']['text']
           and risk_results[1]['result']['coverage'] == 'data' and risk_results[1]['result']['pageStateSource'] == 'question')
-    _, other_page_results, _ = ask([('read_workspace_page', {'page': 'blotter_new_swap'}),
-                                    ('read_workspace_page', {'page': 'risk_jobs'})],
-                                   report={'page': 'risk_jobs', 'selection': {'view': 'var_es'}}, operational=True)
+    _, other_page_results, _ = ask(
+        [("read_workspace_page", {"page": "blotter_new_swap"}), ("read_workspace_page", {"page": "risk_jobs"})],
+        report=panel("risk_jobs", {"view": "var_es"}),
+        operational=True,
+    )
     check('reading another page never attributes the asking page selection to that destination',
           other_page_results[0]['page'] == 'blotter_new_swap' and other_page_results[0]['selection'] == {}
           and other_page_results[0]['pageStateSource'] == 'unobserved'
           and other_page_results[1]['page'] == 'risk_jobs' and other_page_results[1]['selection'] == {'view': 'var_es'}
           and other_page_results[1]['pageStateSource'] == 'question')
-    _, physical_results, _ = ask([('read_current_page', {})],
-                                report={'page': 'physical_operations', 'selection': {'desk': 'crude'}}, operational=True)
+    _, physical_results, _ = ask(
+        [("read_current_page", {"panelId": None})],
+        report=panel("physical_operations", {"desk": "crude"}),
+        operational=True,
+    )
     check('physical page reads retain the scheduling desk without inventing a selected trade',
           physical_results[0]['page'] == 'physical_operations' and physical_results[0]['selection'] == {'desk': 'crude'}
           and 'selectedView' not in physical_results[0])
     admin.call(prompt_path + '/save', {'operationId': str(uuid4()), 'page': 'crude_setup', 'expectedVersion': 0,
                                       'instructions': 'Synthetic delivery guidance: use native contextual field definitions.'})
-    _, setup_results, _ = ask([('read_current_page', {})], page='crude_setup')
+    _, setup_results, _ = ask([("read_current_page", {"panelId": None})], page="crude_setup")
     setup = setup_results[0]['directory']['data']
     check('crude setup now reads contextual native definitions instead of an identity-only refusal',
           bool(setup['fieldDescriptions']) and setup['versions'] == [] and setup['proposals'] == [])
-    missing_date = owner.call('assistant/turns/ask', {'operationId': str(uuid4()), 'conversationId': None,
-        'agentId': agent['id'], 'version': 1, 'question': 'Inspect this facility.',
-        'pageReport': {'page': 'facility_quantities', 'selection': {}},
-        'knowledge': {'mode': 'current', 'contextId': None, 'frameId': frame['id']}}, expected=422)
+    missing_date = owner.call(
+        "assistant/turns/ask",
+        {
+            "operationId": str(uuid4()),
+            "conversationId": None,
+            "agentId": agent["id"],
+            "version": 1,
+            "question": "Inspect this facility.",
+            "pageReport": panel("facility_quantities"),
+            "knowledge": {"mode": "current", "contextId": None, "frameId": frame["id"]},
+        },
+        expected=422,
+    )
     check('facility questions require their operating date rather than borrowing a financial frame', missing_date['code'] == 'snapshot_missing')
     listed = admin.call(prompt_path)['pages']
     check('the entire API page catalog is accepted by SQL prompt admission', all(query(f"SELECT assistant.is_prompt_scope('{p['id']}');") == 't' for p in listed))
@@ -393,10 +478,16 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
     # Digest values come from the ordinary page valuation, and an admitted retained ask never reads later corrections.
     digest_selection = {'view': 'blotter', 'mode': 'trades', 'bookIds': [offer['books'][0]['id']], 'portfolioIds': [],
                         'groupBy': [], 'measures': [], 'tradeId': None, 'instrumentType': None, 'revision': None}
-    digest_report = {'page': 'blotter', 'selection': digest_selection,
-                     'view': {**{k: digest_selection[k] for k in ('mode', 'bookIds', 'portfolioIds', 'groupBy')},
-                              'measures': ['executionPnl'], 'primaryMeasure': 'executionPnl'}}
-    controls_turn, controls_results, _ = ask([('read_page_digest', {'mode': 'controls'})], report=digest_report)
+    digest_report = panel(
+        "blotter",
+        digest_selection,
+        view={
+            **{k: digest_selection[k] for k in ("mode", "bookIds", "portfolioIds", "groupBy")},
+            "measures": ["executionPnl"],
+            "primaryMeasure": "executionPnl",
+        },
+    )
+    _, controls_results, _ = ask([("read_page_digest", {"mode": "controls", "panelId": None})], report=digest_report)
     controls = controls_results[0]['result']
     check('controls digest returns authorized native entry handles without portfolio values or record evidence',
           controls['text'].endswith('Screen controls only. Financial values were not read.')
@@ -406,23 +497,23 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
           and all('tradeId' not in json.dumps(t) for t in controls['targets'])
           and len(controls['screens']) == 5)
     controls_plan = [{'kind': 'go', 'target': 'n4'}, {'kind': 'pause', 'page': 'blotter_new_swap'}]
-    _, controls_presented, _ = ask([('read_page_digest', {'mode': 'controls'}), ('present_walkthrough', {'planJson': json.dumps(controls_plan)})], report=digest_report)
+    _, controls_presented, _ = ask([("read_page_digest", {"mode": "controls", "panelId": None}), ("present_walkthrough", {"planJson": json.dumps(controls_plan)})], report=digest_report)
     check('controls metadata alone can open the native entry page without redundant discovery', controls_presented[1].get('status') == 'presented')
-    _, control_selection, _ = ask([('read_page_digest', {'mode': 'controls'}), ('present_walkthrough', {'planJson': json.dumps([{'kind': 'select', 'page': 'blotter', 'focus': {'tradeIds': [booked['tradeId']], 'pivotCell': None}}])})], report=digest_report)
+    _, control_selection, _ = ask([("read_page_digest", {"mode": "controls", "panelId": None}), ("present_walkthrough", {"planJson": json.dumps([{"kind": "select", "page": "blotter", "focus": {"tradeIds": [booked["tradeId"]], "pivotCell": None}}])})], report=digest_report)
     check('controls metadata cannot certify a selected trade as server-read evidence', control_selection[1].get('code') == 'walkthrough_plan_invalid')
-    digest_turn, digest_results, _ = ask([('read_page_digest', {'mode': 'overview'})], report=digest_report)
+    digest_turn, digest_results, _ = ask([("read_page_digest", {"mode": "overview", "panelId": None})], report=digest_report)
     digest = digest_results[0]
     check('the Blotter digest has ordered server counts, totals, extrema and issued targets',
           digest['operation'] == 'workspace.digest_v1' and 'Positions: future=1' in digest['result']['text']
           and digest['result']['text'].index('Book:') < digest['result']['text'].index('Largest:') < digest['result']['text'].index('Smallest:')
           and len(digest['result']['targets']) == 2 and len(digest['result']['text'].encode()) <= 4096)
-    _, numbered, _ = ask([('read_workspace_page', {'page': 'blotter_new_swap'}), ('read_page_digest', {'mode': 'overview'}), ('read_workspace_page', {'page': 'blotter_new_future'})], report=digest_report)
+    _, numbered, _ = ask([("read_workspace_page", {"page": "blotter_new_swap"}), ("read_page_digest", {"mode": "overview", "panelId": None}), ("read_workspace_page", {"page": "blotter_new_future"})], report=digest_report)
     check('workspace and digest reads share one turn-local target sequence', numbered[0]['target'] == 'n1'
           and [t['handle'] for t in numbered[1]['result']['targets']] == ['n2', 'n3'] and numbered[2]['target'] == 'n4')
     plan = [{'kind': 'sort', 'page': 'blotter', 'column': 'presentValue', 'direction': 'desc'},
             {'kind': 'select', 'page': 'blotter', 'focus': {'tradeIds': [booked['tradeId']], 'pivotCell': None}},
             {'kind': 'say', 'page': 'blotter', 'message': 'review'}, {'kind': 'pause', 'page': 'blotter'}]
-    shown, shown_results, _ = ask([('read_page_digest', {'mode': 'overview'}), ('present_walkthrough', {'planJson': json.dumps(plan)})], report=digest_report)
+    shown, shown_results, _ = ask([("read_page_digest", {"mode": "overview", "panelId": None}), ("present_walkthrough", {"planJson": json.dumps(plan)})], report=digest_report)
     stored = owner.call(f"assistant/conversations/{shown['conversationId']}?after=0")
     events = stored['events'];event = next(e for e in events if e['kind'] == 'walkthrough')
     check('a validated walkthrough is stored immediately after its tool step with no business effect',
@@ -432,16 +523,16 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
                            ('unknown navigation handle',[{'kind':'go','target':'n99'}]),
                            ('unread page',[{'kind':'pause','page':'jobs'}]),
                            ('oversized plan',[{'kind':'pause','page':'blotter'}]*13)]:
-        invalid_turn, invalid_results, _ = ask([('read_page_digest', {'mode': 'overview'}), ('present_walkthrough', {'planJson':json.dumps(invalid)})], report=digest_report)
+        invalid_turn, invalid_results, _ = ask([("read_page_digest", {"mode": "overview", "panelId": None}), ("present_walkthrough", {"planJson": json.dumps(invalid)})], report=digest_report)
         denied_events=owner.call(f"assistant/conversations/{invalid_turn['conversationId']}?after=0")['events']
         check('walkthrough refuses '+label+' without publishing a partial plan', 'code' in invalid_results[1] and not any(e['kind']=='walkthrough' for e in denied_events))
     retained_context = query(f"SELECT context_id FROM assistant.turns WHERE id='{digest_turn['id']}';")
     pinned_lines = digest['result']['text'].split('Status:', 1)[1]
-    _, curve_digest, _ = ask([('read_page_digest', {'mode': 'overview'})], report={'page': 'curves', 'selection': {'view': 'curves', 'curve': None}})
+    _, curve_digest, _ = ask([("read_page_digest", {"mode": "overview", "panelId": None})], report=panel("curves", {"view": "curves", "curve": None}))
     check('curve digest reuses the authorized curve directory', 'Curves: ' in curve_digest[0]['result']['text'])
 
     # Legacy publication-prefix contexts and binder aliases cannot escape the question's exact certificate.
-    _, discovery, _ = ask([('discover_page_operations', {'page': 'schedules', 'operation': 'date-schedules.catalog_v1'})])
+    _, discovery, _ = ask([("discover_page_operations", {"page": "schedules", "panelId": None, "operation": "date-schedules.catalog_v1"})])
     certificate = discovery[0]['context']
     bad_context = {'operation': 'date-schedules.catalog_v1', 'inputJson': json.dumps({'body': {'context': {**certificate, 'contextId': None, 'effectiveOn': '2021-01-01'}}, 'parameters': {}})}
     _, refused, _ = ask([('read_page_operation', bad_context)])
@@ -462,7 +553,7 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
     owner.call(f"assistant/turns/{digest_turn['id']}/view", {'selection': 'latest_correction'})
     try:
         retained_frame = initial_frame(owner.call('workspace/navigation'), '2020-12-18')
-        _, retained_digest, _ = ask([('read_page_digest', {'mode': 'overview'})], report=digest_report,
+        _, retained_digest, _ = ask([("read_page_digest", {"mode": "overview", "panelId": None})], report=digest_report,
             knowledge={'mode': 'retained', 'contextId': retained_context, 'frameId': retained_frame['id']})
         check('a retained-context digest keeps the pre-correction server values',
               retained_digest[0]['result']['text'].split('Status:', 1)[1] == pinned_lines)
@@ -488,13 +579,16 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
                               page='blotter_new_option',knowledge=option_knowledge)
             check('option catalog refuses changed '+key+' instead of escaping the pinned context',
                   wrong[0].get('code')=='operation_context_mismatch')
-        _, refusal_digest, _ = ask([('read_page_digest', {'mode': 'overview'})], report={'page': 'jobs', 'selection': {'view': 'jobs', 'job': None, 'page': 0, 'before': None}},
-            knowledge={'mode': 'retained', 'contextId': retained_context, 'frameId': None})
+        _, refusal_digest, _ = ask(
+            [("read_page_digest", {"mode": "overview", "panelId": None})],
+            report=panel("jobs", {"view": "jobs", "job": None, "page": 0, "before": None}),
+            knowledge={"mode": "retained", "contextId": retained_context, "frameId": None},
+        )
         check('digest retains the underlying current-only job refusal', refusal_digest[0]['code'] == 'jobs_current_only')
     finally:
         owner.call('market/current', {})
         frame = initial_frame(owner.call('workspace/navigation'), '2020-12-18')
-    _, current_digest, _ = ask([('read_page_digest', {'mode': 'overview'})], report=digest_report)
+    _, current_digest, _ = ask([("read_page_digest", {"mode": "overview", "panelId": None})], report=digest_report)
     check('working digest includes later business facts while the retained digest keeps the original values',
           'Positions: future=2' in current_digest[0]['result']['text'] and current_digest[0]['result']['text'].split('Status:', 1)[1] != pinned_lines)
     # Each selected report is a separate tool operation. A long turn must not
@@ -516,7 +610,7 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
     assert len({job['context']['contextId'] for job in risk_jobs})==9
     report_turn,report_results,_=ask([('read_page_operation',{'operation':'portfolio.risk.jobs.id_v1',
         'inputJson':json.dumps({'body':None,'parameters':{'id':job['id']}})}) for job in risk_jobs],
-        state=risk_agent,report={'page':'risk_jobs','selection':{'view':'reports'}},operational=True,timeout=90)
+        state=risk_agent,report=panel("risk_jobs", {"view": "reports"}),operational=True,timeout=90)
     check('one assistant turn reads nine independent selected report inputs without inheriting browser transport state',
           [result.get('data',{}).get('id') for result in report_results]==[job['id'] for job in risk_jobs]
           and query(f"SELECT context_id IS NULL AND pins IS NULL FROM assistant.turns WHERE id='{report_turn['id']}';")=='t')
@@ -524,7 +618,7 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
     # proposal that names a part are refused. On P&L explain the saved report directory is read; a report not held is refused.
     listed={'operation':'portfolio.risk.jobs_v1'}
     def part(value):return {**listed,'inputJson':json.dumps({'body':None,'parameters':{},**({} if value is None else {'part':value})})}
-    _,part_results,_=ask([('read_page_operation',part(None))],state=risk_agent,report={'page':'risk_jobs','selection':{'view':'reports'}},operational=True,timeout=90)
+    _,part_results,_=ask([('read_page_operation',part(None))],state=risk_agent,report=panel("risk_jobs", {"view": "reports"}),operational=True,timeout=90)
     whole=part_results[0]['data'];rows_at=[] if isinstance(whole,list) else [next(key for key,value in whole.items() if isinstance(value,list) and len(value)>=2)]
     rows=whole if isinstance(whole,list) else whole[rows_at[0]];assert len(rows)>=2,whole
     _,part_results,_=ask([('read_page_operation',part({'path':rows_at,'offset':1,'limit':1})),('read_page_operation',part({'path':[*rows_at,0]})),
@@ -533,7 +627,7 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
         ('read_page_operation',{'operation':'portfolio.pnl.saved_v1','inputJson':json.dumps({'body':None,'parameters':{}})}),
         ('read_page_operation',{'operation':'portfolio.pnl.saved.id_v1','inputJson':json.dumps({'body':None,'parameters':{'id':str(uuid4())}})}),
         ('read_page_operation',{'operation':'portfolio.pnl.saved.id.summary_v1','inputJson':json.dumps({'body':None,'parameters':{'id':str(uuid4())}})})],
-        state=risk_agent,report={'page':'risk_jobs','selection':{'view':'pnl_explain'}},operational=True,timeout=90)
+        state=risk_agent,report=panel("risk_jobs", {"view": "pnl_explain"}),operational=True,timeout=90)
     check('a read returns the named window of a list and the named row exactly as the whole result holds them',
           part_results[0].get('data')==rows[1:2] and part_results[0].get('part')=={'path':rows_at,'offset':1,'rows':1,'count':len(rows)} and part_results[0].get('resultReadAt')
           and part_results[1].get('data')==rows[0] and part_results[1].get('part')=={'path':[*rows_at,0]})
@@ -547,7 +641,7 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
         'values':{**policy['values'],'toolResultBytes':max(1024,len(json.dumps(whole,separators=(',',':'))))}})
     try:
         _,small_results,_=ask([('read_page_operation',part(None)),('read_page_operation',part({'path':[*rows_at,1,'id']})),('read_page_operation',part({'path':rows_at,'offset':0,'limit':len(rows)}))],
-            state=risk_agent,report={'page':'risk_jobs','selection':{'view':'reports'}},operational=True,timeout=90)
+            state=risk_agent,report=panel("risk_jobs", {"view": "reports"}),operational=True,timeout=90)
     finally:
         owner.call('settings/operating-policies',{'operationId':str(uuid4()),'kind':'assistant','expectedVersion':reduced['version'],'values':policy['values']})
     assert small_results[0].get('outline'),(small_results[0],len(json.dumps(whole)))
@@ -597,7 +691,7 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
 
     principal = query(f"SELECT principal_id FROM security.identity_bindings WHERE subject='{owner_login}';")
     query(f"INSERT INTO automation.installation_operators VALUES('{principal}','ManageAllJobs',clock_timestamp()+interval '1 hour');")
-    operator_turn, _, _ = ask([('read_current_page', {}), ('present_walkthrough', {'planJson': json.dumps([{'kind':'say','page':'users_access','message':'look_here'}])})])
+    operator_turn, _, _ = ask([("read_current_page", {"panelId": None}), ("present_walkthrough", {"planJson": json.dumps([{"kind": "say", "page": "users_access", "message": "look_here"}])})])
     query(f"UPDATE automation.installation_operators SET expires_at=clock_timestamp()-interval '1 second' WHERE principal_id='{principal}';")
     hidden_read = owner.call(f"assistant/conversations/{operator_turn['conversationId']}?after=0")
     hidden = hidden_read['turns'][0]
@@ -608,7 +702,7 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
     admin_agent = fixture.publish(fixture.save(fixture.create('administration only'), model, tools=tools, roles=['access_administrator'], toolSteps=12))
     admin.call('assistant/grants/grant', {'operationId': str(uuid4()), 'agentId': admin_agent['id'], 'version': 1})
     admin.call('workspace/navigation', expected=403)
-    admin_turn, results, _ = ask([('read_current_page', {}), ('navigate', {'page': 'settings_ai', 'target': None})], session=admin, state=admin_agent, operational=True)
+    admin_turn, results, _ = ask([("read_current_page", {"panelId": None}), ("navigate", {"page": "settings_ai", "target": None})], session=admin, state=admin_agent, operational=True)
     check('an administrator without financial rights can read and navigate administrative pages', 'directory' in results[0] and results[1]['target']['page'] == 'settings_ai')
     check('operational questions retain no invented market context or snapshot', query(f"SELECT knowledge_mode||':'||(context_id IS NULL)::text||':'||(pins IS NULL)::text FROM assistant.turns WHERE id='{admin_turn['id']}';") == 'operational:true:true')
     admin_proposal, _, _ = ask([('propose_page_action', expiring_command)], session=admin, state=admin_agent, operational=True)
@@ -618,15 +712,15 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
     admin.call('workspace/navigation', expected=403)
 
     # Discovery itself is scoped; no secret replacement or arbitrary request primitive enters a model contract.
-    _, results, _ = ask([('discover_page_operations', {'page': 'settings_ai', 'operation': 'settings.ai.providers.key_v1'})])
+    _, results, _ = ask([("discover_page_operations", {"page": "settings_ai", "panelId": None, "operation": "settings.ai.providers.key_v1"})])
     check('provider credential replacement is absent from the assistant catalog', results[0]['operations'] == [])
     # Exact close input sets are referenced, including a selected historical alias.
     from close_session_fixture import record as record_close
     source = next(f for f in owner.call('workspace')['frames'] if f['id'] == frame['id'])
     close = record_close(client('approver'), source, 'Synthetic assistant close')
     owner.call('workspace/navigation')
-    close_report = {'page': 'curves', 'selection': {'view': 'curves', 'curve': None}}
-    close_turn, close_results, _ = ask([('read_page_digest', {'mode': 'overview'})], report=close_report, frame_id=close['id'])
+    close_report = panel("curves", {"view": "curves", "curve": None})
+    close_turn, close_results, _ = ask([("read_page_digest", {"mode": "overview", "panelId": None})], report=close_report, frame_id=close['id'])
     check('requested close reads retain an exact foreign key and no duplicated source matrix',
           'Curves: ' in close_results[0]['result']['text']
           and json.loads(query(f"SELECT pins::text FROM assistant.turns WHERE id='{close_turn['id']}';")) == {'frameId': close['id'], 'closeId': close['id']}
@@ -641,9 +735,19 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
         {'id': 'sample', 'kind': 'sample', 'parameters': {}, 'inputs': {'selection': 'select', 'dates': 'dates'}},
         {'id': 'out', 'kind': 'output', 'parameters': {}, 'inputs': {'values': 'sample'}}]}
     formula = owner.call('custom-curves/format', {'definition': definition})['formula']
-    prepared, prepared_results, _ = ask([('read_custom_curves', {}), ('prepare_custom_curve', {
-        'code': definition['code'], 'name': definition['name'], 'engine': 'custom_curve_recipe_v2', 'formula': formula})],
-        page='custom_curves', report={'page': 'custom_curves', 'selection': {'curve': None, 'unsaved': False}}, state=curve_agent, frame_id=close['id'])
+    prepared, prepared_results, _ = ask(
+        [
+            ("read_custom_curves", {}),
+            (
+                "prepare_custom_curve",
+                {"code": definition["code"], "name": definition["name"], "engine": "custom_curve_recipe_v2", "formula": formula},
+            ),
+        ],
+        page="custom_curves",
+        report=panel("custom_curves", {"curve": None, "unsaved": False}),
+        state=curve_agent,
+        frame_id=close["id"],
+    )
     check('a recorded close supports requested curve preparation', prepared_results[1].get('result', {}).get('status') == 'proposed_draft')
     opened = owner.call('assistant/curve-proposal', {'turnId': prepared['id'], 'step': 2})
     check('reopening a recorded-close proposal binds its exact context once and returns the original unpriced draft',
@@ -652,7 +756,7 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
     try:
         owner.call(f"assistant/turns/{close_turn['id']}/view", {'selection': 'latest_correction'})
         historical = next(f for f in owner.call('workspace')['frames'] if f.get('originCloseId') == close['id'])
-        retained_turn, _, _ = ask([('read_page_digest', {'mode': 'overview'})], report=close_report,
+        retained_turn, _, _ = ask([("read_page_digest", {"mode": "overview", "panelId": None})], report=close_report,
             knowledge={'mode': 'retained', 'contextId': close_turn['context']['contextId'], 'frameId': historical['id']})
         check('a historical close alias stays compact and uses the exact selected context',
               historical['id'] != close['id'] and retained_turn['context']['contextId'] == close_turn['context']['contextId']
@@ -660,9 +764,190 @@ def run_checks(url, query, manifest, fake, trap, psql, environment, tracker):
     finally:
         owner.call('market/current', {})
 
+    # Phase 2A (D562): multi-panel composite report pins distinct panel prompts focused-first, enforces per-panel targeting
+    # and PageSettings isolation, supports discover_page_operations(page="mounted"), and enforces the 18,000-char prompt budget.
+    def prompt_version(scope: str) -> int:
+        return next((p["version"] for p in admin.call(prompt_path)["configuration"]["prompts"] if p["page"] == scope), 0)
+
+    def setting_version(scope: str) -> int:
+        return next((s["version"] for s in admin.call(settings_path)["configuration"]["settings"] if s["scope"] == scope), 0)
+
+    curves_guide = "Synthetic curves panel prompt."
+    blotter_guide = "Synthetic blotter panel prompt."
+    schedules_guide = "Synthetic schedules panel prompt."
+    for scope, text in (("curves", curves_guide), ("blotter", blotter_guide), ("schedules", schedules_guide)):
+        admin.call(prompt_path + "/save", {"operationId": str(uuid4()), "page": scope, "expectedVersion": prompt_version(scope), "instructions": text})
+    admin.call(
+        settings_path + "/save",
+        {
+            "operationId": str(uuid4()),
+            "scope": "schedules",
+            "expectedVersion": setting_version("schedules"),
+            "settings": {"tools": {"read_current_page": "deny", "discover_page_operations": "deny"}},
+        },
+    )
+    try:
+        multi_dock = {
+            "panels": [
+                {"panelId": "p_curves", "kind": "curves", "selection": {"view": "curves", "curve": None}},
+                {"panelId": "p_blotter", "kind": "blotter", "selection": digest_selection},
+                {"panelId": "p_schedules", "kind": "schedules", "selection": {"view": "library"}},
+                {"panelId": "p_curves_dup", "kind": "curves", "selection": {"view": "curve", "curve": "future"}},
+            ],
+            "focusedPanelId": "p_blotter",
+        }
+        multi_turn, multi_results, multi_calls = ask(
+            [
+                ("read_current_page", {"panelId": "p_curves"}),
+                ("read_current_page", {"panelId": "p_schedules"}),
+                ("read_page_digest", {"mode": "overview", "panelId": "p_curves"}),
+                ("discover_page_operations", {"page": "mounted", "panelId": None, "operation": None}),
+                ("discover_page_operations", {"page": "all", "panelId": None, "operation": None}),
+            ],
+            report=multi_dock,
+        )
+        system_prompt = multi_calls[0]["system"][0]["text"]
+        pinned_panels = query(
+            f"SELECT string_agg(scope,',' ORDER BY scope) FROM assistant.turn_instruction_pins "
+            f"WHERE turn_id='{multi_turn['id']}' AND scope IN ('curves','blotter','schedules');"
+        )
+        check(
+            "a multi-panel dock pins every distinct mounted panel scope and orders panel prompts focused-first then mount order without duplication",
+            pinned_panels == "blotter,curves,schedules"
+            and system_prompt.index(blotter_guide) < system_prompt.index(curves_guide) < system_prompt.index(schedules_guide)
+            and system_prompt.count(curves_guide) == 1,
+        )
+        check(
+            "per-panel tool targeting reads an unfocused mounted panel, denies a tool-denied panel independently, and mounted/all discovery exclude denied panels",
+            (multi_results[0].get("operation") == "workspace.page_v1" or multi_results[0].get("page") == "curves")
+            and multi_results[1].get("code") == "page_setting_denied"
+            and "Curves: " in multi_results[2]["result"]["text"]
+            and set(multi_results[3].get("mountedPanels", [])) == {"blotter", "curves"}
+            and "schedules" not in multi_results[3].get("mountedPanels", [])
+            and all(op.get("page") != "schedules" for op in multi_results[4].get("operations", [])),
+        )
+    finally:
+        admin.call(
+            settings_path + "/save",
+            {"operationId": str(uuid4()), "scope": "schedules", "expectedVersion": setting_version("schedules"), "settings": {}},
+        )
+
+    # Mixed operating-date + frameId and undated facility_quantities + dated physical_operations refuse before admission.
+    for bad_dock, bad_frame in (
+        (
+            {
+                "panels": [
+                    {"panelId": "p1", "kind": "physical_operations", "selection": {}, "businessDate": "2020-12-18"},
+                    {"panelId": "p2", "kind": "curves", "selection": {"view": "curves", "curve": None}},
+                ],
+                "focusedPanelId": "p1",
+            },
+            frame["id"],
+        ),
+        (
+            {
+                "panels": [
+                    {"panelId": "p1", "kind": "facility_quantities", "selection": {}},
+                    {"panelId": "p2", "kind": "physical_operations", "selection": {}, "businessDate": "2020-12-18"},
+                ],
+                "focusedPanelId": "p1",
+            },
+            None,
+        ),
+    ):
+        refused_mixed = owner.call(
+            "assistant/turns/ask",
+            {
+                "operationId": str(uuid4()),
+                "conversationId": None,
+                "agentId": agent["id"],
+                "version": 1,
+                "question": "Check operating date exclusivity.",
+                "pageReport": bad_dock,
+                "knowledge": {"mode": "current", "contextId": None, "frameId": bad_frame},
+            },
+            expected=422,
+        )
+        assert refused_mixed["code"] == "snapshot_missing", refused_mixed
+    check("mixed operating-date/frame and undated facility docks refuse snapshot_missing before admission", True)
+
+    budget_scopes = ("iso_markets", "iso_auctions", "physical_power", "rec_inventory")
+    saved_originals = {
+        scope: next((p["instructions"] for p in admin.call(prompt_path)["configuration"]["prompts"] if p["page"] == scope), "")
+        for scope in budget_scopes
+    }
+    try:
+        for scope in budget_scopes:
+            admin.call(
+                prompt_path + "/save",
+                {"operationId": str(uuid4()), "page": scope, "expectedVersion": prompt_version(scope), "instructions": "P" * 5000},
+            )
+        before_turns = query("SELECT count(*) FROM assistant.turns;")
+        over_budget = owner.call(
+            "assistant/turns/ask",
+            {
+                "operationId": str(uuid4()),
+                "conversationId": None,
+                "agentId": agent["id"],
+                "version": 1,
+                "question": "Check combined panel prompt budget.",
+                "pageReport": {
+                    "panels": [{"panelId": f"p_{i}", "kind": scope, "selection": {}} for i, scope in enumerate(budget_scopes)],
+                    "focusedPanelId": "p_0",
+                },
+                "knowledge": {"mode": "current", "contextId": None, "frameId": frame["id"]},
+            },
+            expected=409,
+        )
+        check(
+            "combining panel prompts above 18,000 characters refuses panel_prompt_budget_exceeded atomically with zero turn written",
+            over_budget["code"] == "panel_prompt_budget_exceeded" and query("SELECT count(*) FROM assistant.turns;") == before_turns,
+        )
+        # Closing one 5,000-char panel via PageSettings excludes its prompt from pinning, budget (15,000 <= 18,000), and provider payload.
+        admin.call(
+            settings_path + "/save",
+            {
+                "operationId": str(uuid4()),
+                "scope": "rec_inventory",
+                "expectedVersion": setting_version("rec_inventory"),
+                "settings": {"page": "deny"},
+            },
+        )
+        try:
+            closed_turn, _, closed_calls = ask(
+                [],
+                report={
+                    "panels": [{"panelId": f"p_{i}", "kind": scope, "selection": {}} for i, scope in enumerate(budget_scopes)],
+                    "focusedPanelId": "p_0",
+                },
+            )
+            closed_pinned = query(
+                f"SELECT count(*) FROM assistant.turn_instruction_pins WHERE turn_id='{closed_turn['id']}' AND scope='rec_inventory';"
+            )
+            check(
+                "closing a mounted panel via PageSettings excludes its prompt from pinning, the 18,000-character budget, and the model request",
+                closed_pinned == "0" and closed_calls[0]["system"][0]["text"].count("P" * 5000) == 3,
+            )
+        finally:
+            admin.call(
+                settings_path + "/save",
+                {
+                    "operationId": str(uuid4()),
+                    "scope": "rec_inventory",
+                    "expectedVersion": setting_version("rec_inventory"),
+                    "settings": {},
+                },
+            )
+    finally:
+        for scope, original in saved_originals.items():
+            admin.call(
+                prompt_path + "/save",
+                {"operationId": str(uuid4()), "page": scope, "expectedVersion": prompt_version(scope), "instructions": original},
+            )
+
     from check_assistant_history import run_checks as history_checks
     history_checks(ask, check, owner, trader, agent, query, stamp)
     from check_issue_report_assistant import run_checks as issue_report_checks
-    issue_report_checks(ask, check, admin, owner, trader, tracker)
+    issue_report_checks(ask, check, admin, owner, trader, tracker, fixture, model, query)
     check('no model request reaches configured proxy traps', trap.connections == 0)
     print(f'PASS {passed} assistant workspace integration checks', flush=True)

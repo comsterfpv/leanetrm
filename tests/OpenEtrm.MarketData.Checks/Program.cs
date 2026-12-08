@@ -14,9 +14,12 @@ if(args is ["--vol-surface-shocks"]){VolSurfaceShockChecks.Run();return;}
 if(args is ["--vol-surface-sticky-moneyness"]){VolSurfaceStickyMoneynessChecks.Run();return;}
 if(args is ["--vol-surface-model-slice-vegas"]){VolSurfaceModelSliceChecks.Run();return;}
 if(args is ["--curve-vol-term-structures"]){VolSurfaceCurveTermStructureChecks.Run();return;}
+if(args is ["--vol-surface-svi-arbitrage"]){VolSurfaceSviArbitrageChecks.Run();return;}
 if(args is ["--interval-parallel"]){IntervalParallelChecks.Run();return;}
 if(args is ["--phase0-performance"]){Phase0PerformanceChecks.Run();return;}
 if(args is ["--p48c-csr-dispatch"]){InvertedCsrRiskDispatchChecks.Run();return;}
+if(args is ["--p48c-checks"]){P48cLowRankAndSideCsrChecks.Run();return;}
+if(args is ["--p48c-bench"]){P48cLowRankAndSideCsrChecks.RunBenchmark();return;}
 if(args is ["--curves-graph-opt"]){CurvesAndGraphOptimizationChecks.Run();return;}
 if(args is ["--p48a-numerics"]){ExactDecimalInt128Checks.Run();DeterministicBinary64Checks.Run();return;}
 if(args is ["--p48b-slab-codec"]){CurveGridSlabCodecChecks.Run();return;}
@@ -29,6 +32,8 @@ if(args is ["--petroleum-measurement"]){PetroleumMeasurementChecks.Run();return;
 if(args is ["--crude-parcel-costs"]){CrudeParcelCostChecks.Run();return;}
 if(args is ["--crude-parcels"]){CrudeParcelChecks.Run();return;}
 if(args is ["--iso-topology"]){IsoTopologyChecks.Run();return;}
+if(args is ["--iso-ftr"]){IsoFtrObligationChecks.Run();return;}
+if(args is ["--iso-ftr-slice3"]){IsoFtrSlice3Checks.Run();return;}
 if(args is ["--instrument-schedule"]){InstrumentScheduleChecks.Run();return;}
 if(args is ["--gas-composition-pricing"]){GasCompositionPricingChecks.Run();return;}
 if(args is ["--gas-instrument-schedule"]){GasInstrumentScheduleChecks.Run();return;}
@@ -790,11 +795,13 @@ passed += TemporalBindingChecks.Run();
 passed += BasisRiskChecks.Run();
 passed += Phase0PerformanceChecks.Run();
 passed += InvertedCsrRiskDispatchChecks.Run();
+passed += P48cLowRankAndSideCsrChecks.Run();
 passed += CurvesAndGraphOptimizationChecks.Run();
 passed += ExactDecimalInt128Checks.Run();
 passed += DeterministicBinary64Checks.Run();
 passed += CurveGridSlabCodecChecks.Run();
 passed += FtrSoaKernelChecks.Run();
+passed += IsoFtrSlice3Checks.Run();
 RegionalFoundationsChecks.Run();passed++;
 Console.WriteLine($"{passed} managed core checks passed.");
 

@@ -71,13 +71,18 @@ an exact published graph before evaluation. Native logical binding persistence
 remains work.
 
 Supported calculated relationships are explicit uniform means, weighted means,
-signed weighted baskets/spreads, rolling contract selections and resolved
-schedule occurrence mappings. Weights are dimensionless and required; weighted
-means require nonnegative weights with a positive sum. Inputs must share the
-same exact currency, quantity and quote multiplier. No conversion, interpolation
-or weighting policy is inferred. Rolling selections use the existing managed
-contract selector and retain the dated contracts selected for that context.
-Price shocks do not roll those contracts.
+signed weighted baskets/spreads, rolling contract selections, resolved
+schedule occurrence mappings and explicit `fx_convert` currency/unit conversions
+(`ConnectedFxConvert`, D552 merged on `master`; persisted `fx_convert` recipe
+nodes under D563 on local branch `fx-phase4-worker-regional-hedges`). Weights
+are dimensionless and required; weighted means require nonnegative weights with
+a positive sum. Non-conversion combinations require inputs with the same exact
+currency, quantity and quote multiplier; `fx_convert` requires an explicit
+target currency, declared user-supplied FX source table/path (for cross-currency
+legs) and optional exact unit conversion (`consistent_exact_unit_ratios_v1`). No
+conversion, interpolation or weighting policy is ever inferred. Rolling
+selections use the existing managed contract selector and retain the dated
+contracts selected for that context. Price shocks do not roll those contracts.
 
 Live source points retain their exact input, observation, quote and contract
 bindings. Frozen facts remain explicit. Derived nodes retain references to
@@ -93,10 +98,13 @@ removed; unsupported nodes and engine versions reject.
 ## Scenarios
 
 `ConnectedScenario.Base(plan)` creates one scenario. `WithShifts` creates a
-child, leaving the parent and siblings available. Each shift specifies a signed
-absolute amount, exact price unit and `absolute_curve_coordinate_parent_additive_v1`.
+child for curve coordinates, and `WithFxShifts` (`HasFxShifts`, backed by
+`GraphSession<T>.WithOverlay`) creates an immutable child with explicit FX rate
+perturbations (`FxShift`, D552 merged; D563/D565 local branch), leaving the
+parent and siblings available. Each curve shift specifies a signed absolute
+amount, exact price unit and `absolute_curve_coordinate_parent_additive_v1`.
 
-Two coordinates are supported:
+Two curve coordinates are supported alongside typed FX rate shifts:
 
 - `MarketQuote` moves a live primitive quote and rebuilds affected consumers.
   The effective price must remain in its declared quote domain. A shared input
@@ -106,6 +114,11 @@ Two coordinates are supported:
   upstream dependencies remain connected and fixed unless independently
   shocked. All downstream consumers see the shifted output. An inherited
   output offset survives a later upstream shock.
+- `FxShift` perturbs declared rates in a user-supplied FX table across
+  `ConnectedFxConvert` curves, reporting-currency overlays and cross-currency
+  `FxRateInput` consumers (such as `FxForwardInstrument` and `FxSwapInstrument`)
+  through the same immutable scenario/PV boundary without leaking into
+  unshifted commodity quotes or inferring upstream interest-rate exposure.
 
 Targets select all retained points of an exact curve, explicit point identities,
 an exact futures/forward contract, or a half-open delivery bucket. The supported
@@ -115,11 +128,12 @@ prepared dependency closure; result receipts enumerate the resolved coordinates.
 Different requests in one layer cannot overlap the same resolved node. Nested
 layers can shift it again. Node ancestry is bounded to 64 layers.
 
-Percentage shocks, interpolation changes, volatility surfaces and correlations
-remain work. Volatility needs explicit absolute-volatility versus relative
-conventions, surface coordinates and model rebuilding rules. Correlation needs
-an explicit parameterization and matrix validity policy. Unsupported families
-must fail rather than inherit commodity price semantics.
+Percentage curve shocks, interpolation changes and cross-currency correlation
+shocks (`CorrelationShift`, Phase 4A) remain work; volatility surfaces and
+curve-volatility term-structure shocks are handled through their dedicated typed
+surface/curve-vol scenario contracts ([volatility surfaces](vol-surfaces.md)).
+Correlation needs an explicit parameterization and matrix validity policy.
+Unsupported families must fail rather than inherit commodity price semantics.
 
 ## Pricing boundary
 

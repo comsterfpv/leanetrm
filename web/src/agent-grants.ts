@@ -19,8 +19,9 @@ const inconsistent=()=>Error('The agent grants are inconsistent. Refresh them.')
 // may let it write, saving curve drafts under the person's own market-definition authoring (D260).
 const reads:[string,string][]=[['ReadTrades','trades'],['ReadTradeParties','trade parties'],['ReadMarketData','market data'],['ReadJobs','your jobs']];
 const draftsPermission='WriteMarketDefinitions',drafts='prepare curve drafts for approval',saves='prepares curve drafts for approval';
+const issueReportsPermission='SubmitIssueReports';
 function writesDrafts(permissions:string[]){
-  if(new Set(permissions).size!==permissions.length||!permissions.every(p=>p===draftsPermission||p==='UseAssistantWorkspace'||reads.some(([code])=>code===p)))throw inconsistent();
+  if(new Set(permissions).size!==permissions.length||!permissions.every(p=>p===draftsPermission||p===issueReportsPermission||p==='UseAssistantWorkspace'||reads.some(([code])=>code===p)))throw inconsistent();
   return permissions.includes(draftsPermission);
 }
 export function readsPhrase(permissions:string[]){
@@ -31,11 +32,11 @@ export function readsPhrase(permissions:string[]){
 }
 // Everything a grant lets its agent do, as the consent asks it: "read market data and save curve drafts you could save yourself".
 export function grantPhrase(permissions:string[]){
-  return `read ${readsPhrase(permissions)}${permissions.includes('UseAssistantWorkspace')?', run previews and prepare changes that require your separate approval before saving':''}${writesDrafts(permissions)?` and prepare curve drafts for approval`:''}`;
+  return `read ${readsPhrase(permissions)}${permissions.includes('UseAssistantWorkspace')?', run previews and prepare changes that require your separate approval before saving':''}${writesDrafts(permissions)?` and ${drafts}`:''}${permissions.includes(issueReportsPermission)?' and submit issue reports when workspace policy allows':''}`;
 }
-// What a grant allows, as its rows show it: its reads, then any drafts it saves.
+// What a grant allows, as its rows show it: its reads, then any drafts or issue reports.
 function allowsPhrase(permissions:string[],separator:string){
-  return `${readsPhrase(permissions)}${permissions.includes('UseAssistantWorkspace')?`${separator}previews; changes require separate user approval`:''}${writesDrafts(permissions)?`${separator}${saves}`:''}`;
+  return `${readsPhrase(permissions)}${permissions.includes('UseAssistantWorkspace')?`${separator}previews; changes require separate user approval`:''}${writesDrafts(permissions)?`${separator}${saves}`:''}${permissions.includes(issueReportsPermission)?`${separator}submits issue reports when policy allows`:''}`;
 }
 const outcomes:Record<string,string>={granted:'Granted',replaced:'Replaced by a newer grant',revoked:'Revoked',retired:'Ended by Retire'};
 export function grantOutcome(outcome:string){if(!Object.hasOwn(outcomes,outcome))throw inconsistent();return outcomes[outcome];}

@@ -7,7 +7,7 @@ export type JointViewState={metric:JointMetric;kind:'bar'|'heatmap';selected?:st
 export const newJointView=():JointViewState=>({metric:'loss',kind:'bar',bookPage:0});
 const amount=(exact:string,display:string)=>{const value=node('span',display);value.dataset.exact=exact;if(exact!==display){const receipt=node('small','Exact: '+exact);receipt.className='risk-exact-value';value.append(receipt);}return value;};
 const formulas={delta:'central_first_difference_v1',gamma:'central_diagonal_second_difference_v1',mixedGamma:'central_mixed_second_difference_v1'};
-const MODEL_PARAM_FALLBACK:Record<string,string>={a:'Level (a)',b:'Skew (b)',c:'Curvature (c)'};
+const MODEL_PARAM_FALLBACK:Record<string,string>={a:'Level (a)',b:'Skew (b)',c:'Curvature (c)',rho:'Skew rotation (rho)',m:'Horizontal shift (m)',sigma:'Smoothness (sigma)'};
 function surfaceVolRow(shift:JointSurfaceVolatilityShift):[string,string,string,string]{
  const t=shift.target;
  const fallbackTarget=t.kind==='curve_vol'
