@@ -29,7 +29,8 @@ public sealed record VolSurfaceBindingRecordRequest(ScheduleContext Context, Dat
 public sealed record VolSurfaceBindingStatusRequest(Guid RequestId);
 
 public sealed record VolSurfaceBindingDefinitionSummary(Guid Id, int Version, string Code, string Name, string Model, string SolverPolicy,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TransportWingRule = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TransportWingRule = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ArbitragePolicy = null);
 
 public sealed record VolSurfaceBindingRevision(Guid Id, VolSurfaceProductRef Product, int Revision, Guid? PreviousId,
     VolSurfaceBindingDefinitionSummary Definition, DateTimeOffset? EffectiveAt, DateTimeOffset KnownAt, string Reason);
@@ -67,7 +68,8 @@ public sealed record WorkerBoundVolSurface(
     bool InputsRevised,
     ImmutableArray<Guid> Inputs,
     JsonNode Content,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TransportWingRule = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TransportWingRule = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ArbitragePolicy = null)
 {
     internal RetainedVolSurfaceBinding Retained => new(DefinitionRevisionId, Product, BindingId, BindingRevision,
         DefinitionId, DefinitionVersion, SurfaceRevisionId, Model, SolverPolicy);
@@ -196,8 +198,14 @@ internal sealed class VolSurfaceBindingStore(PreviewDatabase database)
                     $"Option product '{normalizedProduct.Code}': the pinned volatility surface revision is stale for this close.");
             var decoded = VolSurfaceStore.DecodeContent(ws.Content);
             var anchor = new VolSurfaceAnchorRef(ws.BindingId, ws.DefinitionId, ws.DefinitionVersion, ws.SurfaceRevisionId);
-            return (new BoundVolSurface(anchor, normalizedProduct.Code, ws.Model, ws.SolverPolicy, ws.ValuationAt, decoded,
-                ws.Inputs.ToImmutableHashSet(), ws.InputsRevised) { TransportWingRule = ws.TransportWingRule }, ws.Retained);
+            var bound = new BoundVolSurface(anchor, normalizedProduct.Code, ws.Model, ws.SolverPolicy, ws.ValuationAt, decoded,
+                ws.Inputs.ToImmutableHashSet(), ws.InputsRevised)
+            {
+                TransportWingRule = ws.TransportWingRule,
+                ArbitragePolicy = ws.ArbitragePolicy
+            };
+            VolSurfaceArbitrage.RequirePricingPolicy(bound);
+            return (bound, ws.Retained);
         }
 
         var contextId = snapshot.Knowledge?.ContextId
@@ -211,12 +219,20 @@ internal sealed class VolSurfaceBindingStore(PreviewDatabase database)
             throw new MarketDataException("vol_surface_solver_policy",
                 $"Option product '{normalizedProduct.Code}': bound surface definition '{binding.Definition.Code}' v{binding.Definition.Version} uses solver policy '{binding.Definition.SolverPolicy}', which does not match valuation policy '{requiredSolver.Id}'.");
 
-        await using var read = ScheduleStore.Command(c,
-            "SELECT security.read_bound_vol_surface($1,$2,$3::jsonb,$4,$5::uuid,$6,$7,$8::uuid,$9::integer)::text",
-            catalog, data.DefinitionRevision.RevisionId, Body(normalizedProduct), businessDate,
-            (object?)frame.OriginCloseId ?? DBNull.Value, snapshot.ValuationAt, frame.ObservationIds.ToArray(),
-            binding.Definition.Id, binding.Definition.Version);
-        var rawSurface = await read.ExecuteScalarAsync(ct) as string;
+        string? rawSurface;
+        try
+        {
+            await using var read = ScheduleStore.Command(c,
+                "SELECT security.read_bound_vol_surface($1,$2,$3::jsonb,$4,$5::uuid,$6,$7,$8::uuid,$9::integer)::text",
+                catalog, data.DefinitionRevision.RevisionId, Body(normalizedProduct), businessDate,
+                (object?)frame.OriginCloseId ?? DBNull.Value, snapshot.ValuationAt, frame.ObservationIds.ToArray(),
+                binding.Definition.Id, binding.Definition.Version);
+            rawSurface = await read.ExecuteScalarAsync(ct) as string;
+        }
+        catch (PostgresException p) when (p.SqlState == "P0001" && RefusalCode(p.MessageText))
+        {
+            throw new MarketDataException(p.MessageText, Refusal(p.MessageText), p);
+        }
         if (rawSurface is null)
             throw new MarketDataException("vol_surface_missing",
                 $"Option product '{normalizedProduct.Code}' has no fitted volatility surface for bound definition '{binding.Definition.Code}' v{binding.Definition.Version} at this close.");
@@ -237,12 +253,19 @@ internal sealed class VolSurfaceBindingStore(PreviewDatabase database)
         var inputIds = node["inputs"]!.AsArray().Select(n => n!.GetValue<Guid>()).ToImmutableHashSet();
         var transportWingRule = node["transportWingRule"] is JsonValue wingValue && wingValue.TryGetValue<string>(out var wingRule)
             ? wingRule : binding.Definition.TransportWingRule;
+        var arbitragePolicy = node["arbitragePolicy"] is JsonValue arbValue && arbValue.TryGetValue<string>(out var arbPol)
+            ? arbPol : binding.Definition.ArbitragePolicy;
         var result = VolSurfaceStore.DecodeContent(node["content"]!);
         var anchorRef = new VolSurfaceAnchorRef(binding.Id, binding.Definition.Id, binding.Definition.Version, surfaceRevisionId);
         var pin = new RetainedVolSurfaceBinding(data.DefinitionRevision.RevisionId, normalizedProduct, binding.Id, binding.Revision,
             binding.Definition.Id, binding.Definition.Version, surfaceRevisionId, modelId, solverPolicy);
-        return (new BoundVolSurface(anchorRef, normalizedProduct.Code, modelId, solverPolicy, valuationAt, result, inputIds, inputsRevised)
-        { TransportWingRule = transportWingRule }, pin);
+        var liveBound = new BoundVolSurface(anchorRef, normalizedProduct.Code, modelId, solverPolicy, valuationAt, result, inputIds, inputsRevised)
+        {
+            TransportWingRule = transportWingRule,
+            ArbitragePolicy = arbitragePolicy
+        };
+        VolSurfaceArbitrage.RequirePricingPolicy(liveBound);
+        return (liveBound, pin);
     }
 
     private async Task<DateTimeOffset> Deadline(NpgsqlConnection c, bool writing, CancellationToken ct)
@@ -342,7 +365,8 @@ internal sealed class VolSurfaceBindingStore(PreviewDatabase database)
     internal static bool RefusalCode(string code) => code.StartsWith("vol_surface_binding", StringComparison.Ordinal)
         || code.StartsWith("vol_dynamics", StringComparison.Ordinal)
         || code is "vol_surface_missing" or "vol_surface_solver_policy" or "vol_surface_stale" or "vol_surface_shock_policy"
-            or "vol_surface_shock_collinear" or "vol_model_param" or "vol_model_param_unfitted";
+            or "vol_surface_shock_collinear" or "vol_model_param" or "vol_model_param_unfitted"
+            or "vol_arbitrage_policy_required" or "vol_surface_arbitrage_refused";
 
     internal static string Refusal(string code) => code switch
     {
@@ -361,6 +385,8 @@ internal sealed class VolSurfaceBindingStore(PreviewDatabase database)
         "vol_surface_shock_collinear" => "A model parameter collinear with a parallel absolute shift (such as quadratic level 'a') cannot be combined with a parallel absolute shock on the same surface scope.",
         "vol_model_param" => "Select a shockable parameter declared by the bound volatility surface model.",
         "vol_model_param_unfitted" => "Model-parameter volatility shocks require every targeted option expiry slice on the bound volatility surface to be fitted (gap expiries are refused).",
+        "vol_arbitrage_policy_required" => "Select an explicit arbitrage check policy ('report' or 'refuse') for Raw SVI volatility surface definitions.",
+        "vol_surface_arbitrage_refused" => "The bound volatility surface failed static-arbitrage checks under its definition's refuse policy.",
         "vol_dynamics" => "Choose the option volatility dynamics: sticky strike or sticky moneyness.",
         "vol_dynamics_policy" => "Option volatility dynamics do not apply to this calculation; leave the choice out.",
         "vol_dynamics_wing_rule_missing" => "Sticky-moneyness dynamics require an explicit transport wing rule on the bound volatility surface definition.",

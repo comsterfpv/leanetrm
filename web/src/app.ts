@@ -46,6 +46,7 @@ import {setupTransportTicket} from './transport-trade-view.js';
 import {optionConvention,setupOptionTicket} from './futures-option-view.js';
 import {setupHeatRateCallTicket} from './heat-rate-call-ticket.js';
 import {setupGasStorageTicket} from './gas-storage-ticket.js';
+import {setupFtrObligationTicket} from './ftr-obligation-view.js';
 import {setupVolSurfaces} from './vol-surface-view.js';
 import {setupOptions} from './options-view.js';
 import {refreshContextPanels} from './context-view.js';
@@ -1721,6 +1722,7 @@ const facilityActivity={
  },'page'),
 };
 const storageTicket=setupGasStorageTicket({api,facilityActivity,source:()=>({snapshotId:frame().id}),historical:()=>contextDirty||!!historicalContext(),actor:()=>administrationScope+':'+currentProfile,onBooked:ticketBooked});
+const ftrTicket=setupFtrObligationTicket({api,source:()=>({snapshotId:frame().id}),historical:()=>contextDirty||!!historicalContext(),actor:()=>administrationScope+':'+currentProfile,zone:()=>prefs.timeZone,onBooked:ticketBooked});
 const tollTicket=setupHeatRateCallTicket({api,facilityActivity,source:()=>({snapshotId:frame().id}),historical:()=>contextDirty||!!historicalContext(),actor:()=>administrationScope+':'+currentProfile,onBooked:ticketBooked});
 const optionTicket=setupOptionTicket({api,source:()=>({snapshotId:frame().id}),historical:()=>contextDirty||!!historicalContext(),actor:()=>administrationScope+':'+currentProfile,instant,zone:()=>prefs.timeZone,onBooked:ticketBooked,surface:openVolSurface,unsavedChanged:()=>syncUnloadQuestion()});
 const ppa=setupPpa({api,act,busy:()=>busy,zone:()=>prefs.timeZone,actor:()=>administrationScope+':'+currentProfile,can,historical:()=>contextDirty||!!historicalContext(),onBooked:ppaBooked});
@@ -1783,6 +1785,7 @@ const knowledgeView=()=>navigation?.live?'live' as const:historicalContext()?'hi
 const recForward=recInventory.forward!;
 const tickets=productTickets({
  rec:{root:recForward.root,begin:()=>recForward.begin(frame().id),inspect:async(id,selection)=>{if(!selection)throw Error('Select the exact REC trade revision.');await recForward.inspect(frame().id,id,selection.revision);},reset:recForward.reset,unsaved:recForward.unsaved,pending:recForward.unconfirmed,sync:recForward.sync},
+ ftr:ftrTicket,
  lng:{root:$('lng-page'),begin:lng.load,inspect:lng.inspect,reset:lng.reset,unsaved:lng.unsaved,pending:lng.pending,sync:lng.sync},
  crude:{root:$('crude-page'),begin:crude.load,inspect:crude.inspect,reset:crude.reset,unsaved:crude.unsaved,pending:crude.pending,sync:crude.sync},
  ppa:{root:$('ppa-page'),begin:()=>ppa.begin(frame().at),inspect:id=>ppa.inspect(frame().at,id),reset:ppa.reset,unsaved:ppa.unsaved,pending:ppa.pending,sync:ppa.sync},

@@ -10,6 +10,8 @@ if(args is ["--assistant-panels"]){AssistantPanelScopeChecks.Run();return;}
 if(args is ["--programmatic-api"]){ProgrammaticApiChecks.Run();return;}
 if(args is ["--p48b-slab-store"]){CurveGridSlabStoreChecks.Run();return;}
 if(args is ["--p48b-slab-store-live",var p48bFixture]){await CurveGridSlabStoreChecks.RunLive(p48bFixture);return;}
+if(args is ["--p48ab-api"]){P48AbApiChecks.Run();return;}
+if(args is ["--p48ab-cache-live",var p48abCacheFixture]){await P48AbApiChecks.RunLiveCache(p48abCacheFixture);return;}
 if(args is ["--lng-certified-commands"]){LngCashCommandChecks.Run();return;}
 if(args is ["--exchange-connectors"]){await ExchangeConnectorAdapterChecks.Run();return;}
 if(args is ["--margin-proxies"]){await MarginProxyAdapterChecks.Run();return;}
@@ -29,6 +31,7 @@ if(args is ["--delivery-nomination-batch"]){DeliveryNominationBatchChecks.Run();
 if(args is ["--delivery-workbench"]){DeliveryWorkbenchChecks.Run();return;}
 if(args is ["--crude-parcels"]){CrudeParcelApiChecks.Run();return;}
 if(args is ["--iso-topology"]){IsoTopologyApiChecks.Run();return;}
+if(args is ["--iso-ftr"]){IsoFtrApiChecks.Run();return;}
 if(args is ["--gas-transport-financial-commands"]){GasTransportFinancialCommandChecks.Run();return;}
 if(args is ["--gas-transport-financial-source"]){GasTransportFinancialSourceChecks.Run();return;}
 if(args is ["--instrument-side-presentation"]){InstrumentSidePresentationChecks.Run();return;}
@@ -80,6 +83,7 @@ if(args is ["--vol-surface-close-sweeps"]){VolSurfaceCloseSweepApiChecks.Run();r
 if(args is ["--vol-surface-sticky-moneyness"]){VolSurfaceStickyMoneynessApiChecks.Run();return;}
 if(args is ["--vol-surface-model-slice-vegas"]){VolSurfaceModelSliceApiChecks.Run();return;}
 if(args is ["--curve-vol-term-structures"]){CurveVolTermStructureApiChecks.Run();return;}
+if(args is ["--vol-surface-svi-arbitrage"]){VolSurfaceSviArbitrageApiChecks.Run();return;}
 if(args is ["--option-position-analytics"]){OptionPositionAnalyticsChecks.Run();return;}
 if(args is ["--option-strategy-request"]){OptionStrategyRequestChecks.Run();return;}
 if(args is ["--cash-option-value",var cashOptionPath]){await CashOptionValueChecks.Run(cashOptionPath);return;}

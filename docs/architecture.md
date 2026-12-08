@@ -59,10 +59,24 @@ versioned network models and pricing nodes, exact-rational acyclic node remaps,
 multi-component LMP storage alongside untouched `power_data.prices` (with
 atomic 4-component identity validation including NYISO `-1` congestion sign and
 ERCOT single SPP), unit-basis-aware auction clearing normalization, and two
-presentation-only screens (**ISO markets & nodes** and **ISO LMPs & auctions**).
-FTR/CRR/TCR/TCC booking, valuation, risk, virtuals, charge-code settlements,
-capacity/ancillary services and DA/RT physical schedules remain Slices 2–7; see
-[ISO market topology and LMPs](iso-topology-and-lmp.md).
+presentation-only screens (**ISO markets & nodes** and **ISO LMPs & auctions**);
+see [ISO market topology and LMPs](iso-topology-and-lmp.md).
+
+D561, implemented on pending PR #542 (branch `iso-slice-2-ftr-obligations`,
+migration `0527_iso_ftr_obligations.sql`, pending review, merge and deployment), implements
+Slice 2: FTR/CRR/TCR/TCC obligation trades (`IsoTransmissionRightInstrument`
+composing reusable `IsoNodeCongestionSide` / `IsoPathCongestionSide` and
+`IsoFtrAcquisitionSide` under D417/D516), nodal/path-spread/mark-to-auction
+valuation, generic scenario-shock risk (including durable async risk worker
+parity), upfront and TOU-weighted pro-rata acquisition billing with atomic SQL
+payment conservation, reviewed CSV/JSON auction award intake, native
+participant-account operating-hour congestion funding computed strictly from
+certified DA hourly LMP actuals, and presentation-only Blotter, New trade,
+Award intake and Account funding workflows. FTR/CRR options, ARRs, bid staging
+and credit (Slice 3), virtuals (Slice 4), charge-code settlements (Slice 5),
+capacity/ancillary services (Slice 6) and DA/RT physical schedules/IBTs
+(Slice 7) remain future work; see
+[ISO FTR / CRR / TCR / TCC obligations](iso-ftr-obligations.md).
 
 ## FX tables, reporting translation and regional foundations (D552–D553)
 
@@ -197,6 +211,20 @@ refusals, expected heads and idempotent recovery with identical authorization.
 These are shared product requirements, not crude-only interface conventions.
 
 ## Decision and contract record
+
+D560 (**implemented on PR branch `fix/bounded-trading-visibility-lifecycle-auth`**;
+migration `0526_bounded_trading_visibility_and_lifecycle_auth.sql`; merge, full
+CI and deployment qualification remain separate) hoists single-cut catalog and
+close-sweep visibility checks across `security.visible_trading_publications()`,
+`visible_reference_revisions()`, `visible_market_revisions()`,
+`visible_curve_grid_slabs()`, `security.ppa_visible_at(...)` and
+`automation.close_sweep_candidates(...)`, evaluates lifecycle worker permission
+sets in a single set-based pass via internal owner-only `security.grants_until`
+and `automation.lifecycle_grants_until` (preserving `authorized_pre_pilot`
+parity on non-current `checked_at` checks), and deduplicates
+`settlement_data.read_futures_margin_state` to once per distinct matched trade
+in `FuturesLifecycleActions.Discover` under the unchanged 5-second worker
+command budget. See [D560](decisions.md#d560--bounded-trading-and-reference-visibility-single-pass-lifecycle-authorization-and-per-trade-futures-margin-discovery).
 
 D533 corrections developed in PR #485 and merged through PR #490 add exact
 native receipt/reservation fulfillment,
@@ -4027,3 +4055,18 @@ distinct from primitive inputs. Yield scenarios add the same decimal annual rate
 to every tenor of an exact declared curve before ordinary Instrument/Side PV.
 Rate conventions and original observation evidence remain intact; dependency
 declarations select affected work rather than assigning exposure.
+
+
+### Raw SVI smile model and static-arbitrage policy boundary (D559)
+
+Implemented on branch `vol-surface-svi-arbitrage` (pending review, merge and
+deployment), [volatility surfaces](vol-surfaces.md#raw-svi-volatility-smile-model-and-static-arbitrage-checks-d558)
+extend `IVolModel` with the Gatheral Raw SVI total-variance smile
+(`smile_svi_raw_v1`, pure `LatticeDecimal` calibration and five shockable model
+parameters `a`, `b`, `rho`, `m`, `sigma`) and add explicit nullable
+`arbitrage_policy` (`report` or `refuse`, required on Raw SVI, zero backfill on
+pre-0525 quadratic definitions). Discrete listed-strike monotonicity/convexity,
+European OTM put-call-parity and continuous Gatheral `g(k)` / Roger Lee wing
+checks (never applied to American CRR), and strictly same-underlying calendar
+monotonicity (preserving seasonal futures curves) execute in the managed
+backend and are enforced through SQL admission, pricing reads and worker replay.

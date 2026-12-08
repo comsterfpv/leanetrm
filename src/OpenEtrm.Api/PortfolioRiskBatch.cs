@@ -13,6 +13,9 @@ public sealed partial class PortfolioRiskPreview
     internal async Task<ImmutableArray<Prepared>> PrepareParts(NpgsqlConnection connection,PreviewData data,InputFrame frame,
         PortfolioRiskRequest request,CancellationToken ct)
     {
+        if(IsBinary64(request.NumericalPolicy))
+            throw new MarketDataException("unsupported_numerical_policy",
+                $"Policy '{DeterministicBinary64.PolicyId}' does not support multipart holdings batches; use '{RiskEngine.ExactNumericalPolicy}'.");
         if(request.PriceSettings is null||request.Joint is not null||request.Parametric is not null||request.Historical is not null||
             request.MonteCarlo is not null||request.Economic is not null||request.VolatilityBumps is {IsEmpty:false}||request.Bumps.IsDefaultOrEmpty)
             throw new MarketDataException("risk_settings_admission","A configured multipart run selects its complete price-factor universe in one admission.");

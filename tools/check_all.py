@@ -21,6 +21,7 @@ CHECK_PROJECTS = (
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--vol-surface-shocks',)),
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--vol-surface-sticky-moneyness',)),
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--vol-surface-model-slice-vegas',)),
+    ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--vol-surface-svi-arbitrage',)),
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--curve-vol-term-structures',)),
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--calendar-policy',)),
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--payment-date-policy',)),
@@ -65,6 +66,7 @@ CHECK_PROJECTS = (
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--vol-surface-close-sweeps',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--vol-surface-sticky-moneyness',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--vol-surface-model-slice-vegas',)),
+    ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--vol-surface-svi-arbitrage',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--curve-vol-term-structures',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--programmatic-api',)),
     (
@@ -75,9 +77,18 @@ CHECK_PROJECTS = (
         "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
         ("--p48b-slab-store",),
     ),
+    (
+        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+        ("--p48ab-api",),
+    ),
     ('tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj', ('--iso-topology',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--iso-topology',)),
     ('tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj', ('--perspectives',)),
+    (
+        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+        ("--iso-ftr",),
+    ),
+    ("tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj", ("--iso-ftr",)),
 )
 
 
@@ -196,6 +207,16 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
         ],
         suite="database",
     )
+    check(
+        "native Raw SVI and static-arbitrage policies (0525)",
+        [
+            sys.executable,
+            "tools/check_vol_surface_svi_arbitrage.py",
+            "--pg-bin",
+            str(pg_bin),
+        ],
+        suite="database",
+    )
     check('single-pass permission dispatch (0475)',[sys.executable,'tools/check_permission_dispatch.py','--pg-bin',str(pg_bin)], suite='database')
     check(
         "official trade ledger boundary over booked futures (0490)",
@@ -207,6 +228,19 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
         [
             sys.executable,
             "tools/check_curve_grid_slabs.py",
+            "--pg-bin",
+            str(pg_bin),
+            "--dotnet",
+            str(dotnet),
+            "--no-build",
+        ],
+        suite="database",
+    )
+    check(
+        "binary64 risk receipts, sealed curve-model cache and curve-grid slab routes (0523)",
+        [
+            sys.executable,
+            "tools/check_binary64_receipts_and_slabs.py",
             "--pg-bin",
             str(pg_bin),
             "--dotnet",
@@ -230,7 +264,29 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
         ],
         suite="database",
     )
-    check('bounded close visibility and headers (0482)',[sys.executable,'tools/check_close_visibility_scale.py','--pg-bin',str(pg_bin)], suite='database')
+    check(
+        "bounded close visibility and headers (0482)",
+        [
+            sys.executable,
+            "tools/check_close_visibility_scale.py",
+            "--pg-bin",
+            str(pg_bin),
+        ],
+        suite="database",
+    )
+    check(
+        "bounded trading visibility and lifecycle authorization (0526)",
+        [
+            sys.executable,
+            "tools/check_trading_visibility_and_lifecycle_auth.py",
+            "--pg-bin",
+            str(pg_bin),
+            "--dotnet",
+            str(dotnet),
+            "--no-build",
+        ],
+        suite="database",
+    )
     check(
         "programmatic API v1 (0483)",
         [
@@ -248,6 +304,11 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
     check(
         "ISO market topology, LMP components and auction clearing upgrade (0505)",
         [sys.executable, "tools/check_iso_topology.py", "--pg-bin", str(pg_bin)],
+        suite="database",
+    )
+    check(
+        "ISO FTR/CRR/TCR/TCC obligations migration upgrade (0527)",
+        [sys.executable, "tools/check_iso_ftr.py", "--pg-bin", str(pg_bin)],
         suite="database",
     )
     check('owned reference metadata database',[sys.executable,'tools/check_reference_editing.py','--pg-bin',str(pg_bin)], suite='database')
@@ -570,6 +631,11 @@ def run_checks(pg_bin, dotnet, browser, *, group='all', run=subprocess.run):
     preview_check(
         "ISO market topology, multi-component LMPs and auction clearing marks",
         [*preview, "--iso-topology-check"],
+        suite="ppa",
+    )
+    preview_check(
+        "ISO FTR/CRR/TCR/TCC obligations, D516 reuse, nodal RiskEngine shocks, award intake, funding and browser",
+        [*preview, "--iso-ftr-check", "--browser-check", "--browser", str(browser)],
         suite="ppa",
     )
     preview_check('isolated nested risk and durable workers', [*preview, '--risk-jobs-check', '--browser-check', '--browser', str(browser)], suite='risk')

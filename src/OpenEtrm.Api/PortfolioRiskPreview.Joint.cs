@@ -29,6 +29,10 @@ public sealed partial class PortfolioRiskPreview
             "relative_annualized_volatility"=>"relative vol",
             "annualized_decimal_volatility_per_log_moneyness"=>"vol / ln(K/F)",
             "annualized_decimal_volatility_per_log_moneyness_sq"=>"vol / (ln(K/F))²",
+            "total_variance"=>"total variance",
+            "total_variance_per_log_moneyness"=>"total var / ln(K/F)",
+            "dimensionless_skew_rotation"=>"skew rotation (rho)",
+            "log_moneyness"=>"ln(K/F)",
             _=>unit.Dimension
         };
 

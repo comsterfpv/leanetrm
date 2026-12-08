@@ -149,6 +149,7 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
     public PreviewManifest Manifest { get; }
     internal Func<AssistantInvocation?>? AssistantRequest {get;set;}
     public OpenEtrm.MarketData.Calculation.ConnectedCalculationCache Calculations {get;}=new(16,250_000);
+    public SealedCurveModelCache SealedCurveModels {get;}
     internal NpgsqlConnection CalculationListener()=>calculationRuntime?.CreateConnection()
         ??throw new InvalidOperationException("This database adapter has no calculation listener.");
     public const int ReferenceMaximumOffset=100000;
@@ -184,9 +185,9 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
 
     // The scheduler's application adapter receives an already-qualified runtime
     // source. It has no authenticator capability or HTTP host construction.
-    internal PreviewDatabase(PreviewManifest manifest,NpgsqlDataSource runtime)
+    internal PreviewDatabase(PreviewManifest manifest,NpgsqlDataSource runtime,SealedCurveModelCache? sealedCurveModels=null)
     {
-        Manifest=manifest;this.runtime=runtime;runtimeLogin="";ownsSources=false;
+        Manifest=manifest;this.runtime=runtime;runtimeLogin="";ownsSources=false;SealedCurveModels=sealedCurveModels??new();
     }
 
     // The administrator in-term load's adapter: the authenticator issues the named administrator's context to the
@@ -194,7 +195,7 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
     internal PreviewDatabase(PreviewManifest manifest,NpgsqlConnectionStringBuilder authenticatorLogin,NpgsqlConnectionStringBuilder loaderLogin)
     {
         Manifest=manifest;authenticator=NpgsqlDataSource.Create(authenticatorLogin.ConnectionString);
-        runtime=NpgsqlDataSource.Create(loaderLogin.ConnectionString);runtimeLogin=loaderLogin.Username!;
+        runtime=NpgsqlDataSource.Create(loaderLogin.ConnectionString);runtimeLogin=loaderLogin.Username!;SealedCurveModels=new();
     }
     internal async Task RequireLoaderBoundary(CancellationToken ct)
     {
@@ -204,6 +205,7 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
 
     public PreviewDatabase(string root,string manifestName="manifest.json", HostedConfiguration? hosted=null,Func<string>? hostedSession=null)
     {
+        SealedCurveModels=new();
         var processLimits=hosted?.Limits??ProcessLimits.Read(Path.Combine(root,"process-limits.json"));
         RecipePreviewBudget=processLimits.PreviewRecipeSampleReferences;
         if(manifestName is not ("manifest.json" or "exchange-manifest.json"))throw new InvalidOperationException("Choose a configured preview manifest.");
@@ -562,7 +564,7 @@ public sealed partial class PreviewDatabase : IAsyncDisposable
         Interlocked.Add(ref observationRowsRead,observations.Length);
         AsyncReadVisibility.Observations(selectedManifest.CatalogId,selectedManifest.RevisionId,observations);
         await RequireSharedReferenceAccess();
-        return new PreviewData(selectedManifest, definitions, references, observations,Calculations){CalendarDaysRead=includeCalendarDays};
+        return new PreviewData(selectedManifest, definitions, references, observations,Calculations,dependencyCurve is null?SealedCurveModels:null){CalendarDaysRead=includeCalendarDays};
     }
 
     private static async Task<IReadOnlyDictionary<string,ImmutableArray<JsonElement>>> ReadReferences(NpgsqlConnection connection,
@@ -1068,9 +1070,11 @@ public sealed class PreviewData
     private SeriesKey S(Guid id) => new(revision, id);
     public PreviewData(PreviewManifest manifest, IReadOnlyDictionary<string, ImmutableArray<JsonElement>> definitions,
         IReadOnlyDictionary<string, ImmutableArray<JsonElement>> references, ImmutableArray<JsonElement> observations,
-        OpenEtrm.MarketData.Calculation.ConnectedCalculationCache? calculations=null)
+        OpenEtrm.MarketData.Calculation.ConnectedCalculationCache? calculations=null,
+        SealedCurveModelCache? sealedCurveModels=null)
     {
-        RequireBundlePin(manifest,Single(definitions["revisions"]));
+        var revisionRow=Single(definitions["revisions"]);
+        RequireBundlePin(manifest,revisionRow);
         this.manifest=manifest; Definitions=definitions.ToImmutableDictionary(); References=references.ToImmutableDictionary(); ExecutionPolicies=new(References); Observations=observations;
         // Index only the rows captured by this authorized read. Grouping retains
         // duplicate keys so each consumer still applies its exact cardinality rule.
@@ -1101,34 +1105,42 @@ public sealed class PreviewData
             int.Parse(i.Text("minute"),System.Globalization.CultureInfo.InvariantCulture),int.Parse(i.Text("occurrence"),System.Globalization.CultureInfo.InvariantCulture)));
         var contracts=Contracts=definitions["contracts"].Select(c => ListedContract(c,intervals.GetValueOrDefault(c.Id("id")))).ToImmutableArray();
         contractRows=contracts.ToLookup(c=>c.Key.Id);
-        var mappings=definitions["constituent_mappings"].ToLookup(row=>(row.Text("curve_code"),row.Text("slot")));
-        var curves=definitions["curves"].Select(c =>
+        CurveModel BuildModel()
         {
-            var code=c.Text("code"); var members=DefinitionRows("curve_members","curve_code",code).OrderBy(m=>m.GetProperty("ordinal").GetInt32()).Select(m=>K(m.Id("contract_id"))).ToImmutableArray();
-            var target=Single(ReferenceRows("settlement_targets","code",c.Text("settlement_target_code")));
-            var inputs=DefinitionRows("curve_inputs","curve_code",code).ToImmutableArray();
-            var numeric=inputs.Where(i=>i.Text("slot")=="multiplier").ToImmutableArray();
-            NumericInput? multiplier=null;
-            if (numeric.Length!=0)
+            var mappings=definitions["constituent_mappings"].ToLookup(row=>(row.Text("curve_code"),row.Text("slot")));
+            var curves=definitions["curves"].Select(c =>
             {
-                var n=Single(numeric);
-                multiplier=new(n.OptionalId("source_series_id") is {} id ? S(id):null,
-                    n.OptionalText("value_specification_code") is {} spec ? R(spec):null,
-                    n.OptionalText("constant_value") is {} constant ? ExactDecimal.Parse(constant):null,
-                    n.OptionalText("numeric_role") is {} role ? ParseRole(role):null,
-                    n.OptionalText("numeric_source_code") is {} source ? R(source):null);
-            }
-            return new Curve(new(revision,code),R(c.Text("quote_code")),R(c.Text("location_code")),R(c.Text("profile_code")),
-                new(target.Text("kind") switch {"future_series"=>SettlementKind.FutureSeries,"index"=>SettlementKind.Index,"index_difference"=>SettlementKind.IndexDifference,_=>throw Unsupported()},target.OptionalText("index_a_code") is {} a?R(a):null,target.OptionalText("index_b_code") is {} b?R(b):null),
-                ParseRule(c.Text("rule")),members,
-                inputs.Where(i=>i.Text("slot")!="multiplier").Select(i=>new CurveInput(i.Text("slot") switch {"base"=>InputSlot.Base,"spread"=>InputSlot.Spread,_=>throw Unsupported()},new(revision,i.Text("source_curve_code")),i.Text("expiry_rule") switch {"require_live"=>SourceExpiryRule.RequireLive,"freeze_final_future"=>SourceExpiryRule.FreezeFinalFuture,_=>throw Unsupported()},
-                    mappings[(code,i.Text("slot"))].Select(m=>new ConstituentMapping(K(m.Id("target_contract_id")),K(m.Id("source_contract_id")))).ToImmutableArray())).ToImmutableArray(),
-                c.OptionalText("direct_role") is {} directRole?ParseRole(directRole):null,c.OptionalText("direct_source_code") is {} directSource?R(directSource):null,multiplier)
-            {ConstituentExpiry=Definitions["curve_expiry_rules"].Where(r=>r.Text("curve_code")==code).Select(r=>r.Text("rule_version")).SingleOrDefault() switch
-                {null=>ConstituentExpiryRule.RequireLive,"freeze_final_settlement_v1"=>ConstituentExpiryRule.FreezeFinalSettlement,_=>throw Unsupported()}};
-        }).ToImmutableArray();
+                var code=c.Text("code"); var members=DefinitionRows("curve_members","curve_code",code).OrderBy(m=>m.GetProperty("ordinal").GetInt32()).Select(m=>K(m.Id("contract_id"))).ToImmutableArray();
+                var target=Single(ReferenceRows("settlement_targets","code",c.Text("settlement_target_code")));
+                var inputs=DefinitionRows("curve_inputs","curve_code",code).ToImmutableArray();
+                var numeric=inputs.Where(i=>i.Text("slot")=="multiplier").ToImmutableArray();
+                NumericInput? multiplier=null;
+                if (numeric.Length!=0)
+                {
+                    var n=Single(numeric);
+                    multiplier=new(n.OptionalId("source_series_id") is {} id ? S(id):null,
+                        n.OptionalText("value_specification_code") is {} spec ? R(spec):null,
+                        n.OptionalText("constant_value") is {} constant ? ExactDecimal.Parse(constant):null,
+                        n.OptionalText("numeric_role") is {} role ? ParseRole(role):null,
+                        n.OptionalText("numeric_source_code") is {} source ? R(source):null);
+                }
+                return new Curve(new(revision,code),R(c.Text("quote_code")),R(c.Text("location_code")),R(c.Text("profile_code")),
+                    new(target.Text("kind") switch {"future_series"=>SettlementKind.FutureSeries,"index"=>SettlementKind.Index,"index_difference"=>SettlementKind.IndexDifference,_=>throw Unsupported()},target.OptionalText("index_a_code") is {} a?R(a):null,target.OptionalText("index_b_code") is {} b?R(b):null),
+                    ParseRule(c.Text("rule")),members,
+                    inputs.Where(i=>i.Text("slot")!="multiplier").Select(i=>new CurveInput(i.Text("slot") switch {"base"=>InputSlot.Base,"spread"=>InputSlot.Spread,_=>throw Unsupported()},new(revision,i.Text("source_curve_code")),i.Text("expiry_rule") switch {"require_live"=>SourceExpiryRule.RequireLive,"freeze_final_future"=>SourceExpiryRule.FreezeFinalFuture,_=>throw Unsupported()},
+                        mappings[(code,i.Text("slot"))].Select(m=>new ConstituentMapping(K(m.Id("target_contract_id")),K(m.Id("source_contract_id")))).ToImmutableArray())).ToImmutableArray(),
+                    c.OptionalText("direct_role") is {} directRole?ParseRole(directRole):null,c.OptionalText("direct_source_code") is {} directSource?R(directSource):null,multiplier)
+                {ConstituentExpiry=Definitions["curve_expiry_rules"].Where(r=>r.Text("curve_code")==code).Select(r=>r.Text("rule_version")).SingleOrDefault() switch
+                    {null=>ConstituentExpiryRule.RequireLive,"freeze_final_settlement_v1"=>ConstituentExpiryRule.FreezeFinalSettlement,_=>throw Unsupported()}};
+            }).ToImmutableArray();
+            var valueSpecs=references["value_specifications"].Select(v=>new ValueSpecification(R(v.Text("code")),v.Text("kind") switch {"quantity_ratio"=>NumericKind.QuantityRatio,"dimensionless"=>NumericKind.Dimensionless,_=>throw Unsupported()},v.OptionalText("numerator_quantity_code") is {} a?R(a):null,v.OptionalText("denominator_quantity_code") is {} b?R(b):null,v.Number("minimum"),v.Number("maximum"))).ToImmutableArray();
+            var seriesDefinitions=definitions["series"].Select(s=>new MarketSeries(S(s.Id("id")),s.OptionalId("contract_id") is {} id?K(id):null,s.OptionalText("quote_code") is {} q?R(q):null,s.OptionalText("value_specification_code") is {} v?R(v):null)).ToImmutableArray();
+            return new(revision,reference,quantities,quotes,contracts,curves,FuturesSeries,valueSpecs,seriesDefinitions,calculations,
+                definitions.GetValueOrDefault("fx_curves",[]).Select(f=>new OpenEtrm.MarketData.Fx.FxPairDefinition(new(revision,f.Text("code")),
+                    R(f.Text("base_currency_code")),R(f.Text("quote_currency_code")),S(f.Id("spot_series_id")),R(f.Text("source_code")),f.Text("basis_policy"))));
+        }
         var closes=new ConfiguredCloses(references);
-        var futures=FuturesSeries=contracts.Where(c=>c.Kind==ContractKind.Future).Select(c=>
+        FuturesSeries=contracts.Where(c=>c.Kind==ContractKind.Future).Select(c=>
         {
             var series=Single(ReferenceRows("futures_series","code",c.FuturesSeries!.Value.Code));
             var product=Single(ReferenceRows("futures_products","code",series.Text("product_code")));
@@ -1151,11 +1163,9 @@ public sealed class PreviewData
                 product.Text("lot_basis") switch {"fixed_total"=>LotBasis.FixedTotal,"per_delivery_day"=>LotBasis.PerDeliveryDay,"per_delivery_hour"=>LotBasis.PerDeliveryHour,_=>throw Unsupported()},first.OptionalText("event_at") is null?null:SchedulePreview.RequiredMilestoneInstant(first),product.Text("settlement_method"),resolved,basisSettlement);
         }).ToImmutableArray();
         FuturesOptionSeries=[..contracts.Where(c=>c.Kind==ContractKind.FutureOption).Select(c=>OptionSeries(c,closes))];
-        var valueSpecs=references["value_specifications"].Select(v=>new ValueSpecification(R(v.Text("code")),v.Text("kind") switch {"quantity_ratio"=>NumericKind.QuantityRatio,"dimensionless"=>NumericKind.Dimensionless,_=>throw Unsupported()},v.OptionalText("numerator_quantity_code") is {} a?R(a):null,v.OptionalText("denominator_quantity_code") is {} b?R(b):null,v.Number("minimum"),v.Number("maximum"))).ToImmutableArray();
-        var seriesDefinitions=definitions["series"].Select(s=>new MarketSeries(S(s.Id("id")),s.OptionalId("contract_id") is {} id?K(id):null,s.OptionalText("quote_code") is {} q?R(q):null,s.OptionalText("value_specification_code") is {} v?R(v):null)).ToImmutableArray();
-        Model=new(revision,reference,quantities,quotes,contracts,curves,futures,valueSpecs,seriesDefinitions,calculations,
-            definitions.GetValueOrDefault("fx_curves",[]).Select(f=>new OpenEtrm.MarketData.Fx.FxPairDefinition(new(revision,f.Text("code")),
-                R(f.Text("base_currency_code")),R(f.Text("quote_currency_code")),S(f.Id("spot_series_id")),R(f.Text("source_code")),f.Text("basis_policy"))));
+        Model=sealedCurveModels is not null&&SealedCurveModelCache.TryReadRevisionGeneration(revisionRow,out var generation)
+            ?sealedCurveModels.GetOrAdd(new(manifest.CatalogId,manifest.RevisionId,generation,reference.CatalogId,reference.RevisionId),revisionRow.Text("state"),BuildModel)
+            :BuildModel();
     }
     private static Dictionary<(string Table,string Field),ILookup<string,JsonElement>> IndexRows(
         ImmutableDictionary<string,ImmutableArray<JsonElement>> tables,(string Table,string Field)[] keys)
