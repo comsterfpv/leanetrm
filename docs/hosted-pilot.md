@@ -955,6 +955,8 @@ identities before patching and refuse atomically on schema drift:
   `trading.fx_trade_revisions`, `trading.fx_booking_requests`, seven narrow
   `SECURITY DEFINER` FX trade RPCs, and extends `risk.job_fx_tables` with
   `'instrument_fx_v1'` and `risk.retain_axes()` for FX-only sensitivity runs.
+  It also registers the FX entry and FX trade panels (`blotter_new_fx`,
+  `blotter_fx_trade`) in `assistant.prompt_panel_scopes` (D562).
 
 Rehearse against an isolated restored backup (or verify via
 `tools/check_fx_and_regional_upgrade.py` and `tools/check_trade_ledger.py`),
