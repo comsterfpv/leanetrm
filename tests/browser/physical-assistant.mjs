@@ -57,7 +57,7 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
  await set('#assistant-question','Explain this facility allocation.');await wait("!document.querySelector('#assistant-send').disabled");await submit('#assistant-composer');
  await wait("document.querySelector('#assistant-turns').textContent.includes('Synthetic facility quantities read at the operating context.')&&document.querySelector('#assistant-send').textContent==='Send'");
  await check('facility questions send the explicit date and ledger with no hidden pricing frame',
-  `(()=>{const ask=window.__physicalAsks.at(-1);return ask.pageReport.businessDate==='2021-01-15'&&ask.pageReport.selection.ledgerId===${JSON.stringify(fixture.ledgerId)}&&ask.knowledge.mode==='current'&&ask.knowledge.frameId===null;})()`);
+  `(()=>{const ask=window.__physicalAsks.at(-1),p=ask.pageReport.panels[0];return ask.pageReport.focusedPanelId==='main'&&p.businessDate==='2021-01-15'&&p.selection.ledgerId===${JSON.stringify(fixture.ledgerId)}&&ask.knowledge.mode==='current'&&ask.knowledge.frameId===null;})()`);
  await check('the native facility read finishes without a tool refusal',"!document.querySelector('#assistant-turns').textContent.includes('refused')&&document.querySelector('#error').hidden");
  await shot('physical-assistant-operating-context');
 
@@ -73,6 +73,6 @@ export async function run({command,evaluate,wait,click,set,submit,persona,check,
  await set('#assistant-question','What is scheduled for this gas day?');await wait("!document.querySelector('#assistant-send').disabled");await submit('#assistant-composer');
  await wait("document.querySelector('#assistant-turns').textContent.includes('Synthetic gas day read.')&&document.querySelector('#assistant-send').textContent==='Send'");
  await check('an ask from a selected gas day sends its trade, day, delivery side and stage',
-  `(()=>{const s=window.__physicalAsks.at(-1).pageReport.selection;return s.tradeId===${JSON.stringify(fixture.trades[0])}&&s.instrumentType==='physical_gas'&&s.tab==='delivery'&&s.day===${JSON.stringify(day)}&&!!s.obligationId&&s.stage===1;})()`,
+  `(()=>{const s=window.__physicalAsks.at(-1).pageReport.panels[0].selection;return s.tradeId===${JSON.stringify(fixture.trades[0])}&&s.instrumentType==='physical_gas'&&s.tab==='delivery'&&s.day===${JSON.stringify(day)}&&!!s.obligationId&&s.stage===1;})()`,
   "JSON.stringify(window.__physicalAsks.at(-1).pageReport)");
 }

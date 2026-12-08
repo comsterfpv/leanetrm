@@ -223,8 +223,26 @@ Deliver that increment in this order:
    nonparallel refusal, historical cuts, settings edits after admission and
    current-access revocation. Publish only after adversarial review.
 
-D552 implements observed-table and connected-conversion FX risk for interactive
-previews under explicit pair, path, quote-orientation and reporting-currency
-contracts. These scenarios use immutable base/up/down repricing; all-in FX marks
-have no inferred upstream rate or spot exposure. Durable `risk.jobs` FX overlays
-and broader cross-currency contracts remain open; see [FX reporting](fx-reporting-design.md).
+FX risk is delivered through the same immutable scenario/PV boundary and pinned
+worker admission in separate increments:
+
+- **Merged on `master` (PR #531, [D552](decisions.md#d552--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace), migration `0520`; deployment qualification remains separate):**
+  persisted user-supplied FX spot/forward tables with exact quote orientation,
+  explicit direct/inverse/triangulated paths, `ConnectedFxConvert` curve conversion,
+  symmetric base/up/down FX Delta and Gamma (`FxShift`), and explicit
+  reporting-currency translation across Blotter, Trading P&L and Portfolio Risk.
+  An all-in FX mark retains no inferred upstream rate or spot exposure.
+- **Local branch `fx-phase4-worker-regional-hedges` (pending review/merge;
+  [D563](decisions.md#d563--durable-fx-risk-job-table-pinning-and-persisted-fx_convert-custom-curve-nodes),
+  [D565](decisions.md#d565--cross-currency-sidedinstrument-legs-and-bookable-fx-forward-and-fx-swap-hedges),
+  migrations `0529` and `0531`):** durable `risk.job_fx_tables` worker pinning
+  (`reporting_fx_v1`, `custom_curve_fx_v1`, `instrument_fx_v1`) with lease-fenced
+  `risk.read_job_fx_tables()`, persisted `fx_convert` custom curve nodes, bookable
+  `FxForwardInstrument` and `FxSwapInstrument` hedges with independent Base and
+  Quote currency discounting (`MultiCurrencyDefaultDiscounting`), and FX-only
+  sensitivity runs (`bumps = []` with nonempty `fxBumps`).
+
+Cross-currency correlation shocks (`CorrelationShift`) and quanto/compo or
+cross-currency HRCO payoffs (Phase 4A) remain planned separate increments and
+are not enabled by the current price, rate or FX contracts. See
+[FX curves and reporting-currency P&L](fx-reporting-design.md).

@@ -1,21 +1,23 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {pageReport,focusedPanel,lookingAt,reportedPages,askKnowledge,changesContext,targetAction,NavigationHistory,stepLine,endingLine,startsOver,usageLine,consentText,grantExpiry,webPage,agentChoice,preselect,conversationChoice,panelMessage,keptAsk} from '../dist/assistant-pages.js';
+
+const panel=(kind,selection={},extra={})=>({panels:[{panelId:'main',kind,selection,...extra}],focusedPanelId:'main'});
+
 test('Transport capacity reports its own explicitly unsupported assistant page',()=>{
- assert.deepEqual(pageReport({page:'facilities',facilitySection:'transport',businessDate:'2032-03-14',facilityLedger:'unrelated-physical-ledger'}),{page:'transport_capacity',selection:{}});
+ assert.deepEqual(pageReport({page:'facilities',facilitySection:'transport',businessDate:'2032-03-14',facilityLedger:'unrelated-physical-ledger'}),panel('transport_capacity'));
 });
 test('Route plans report their own explicitly unsupported assistant page without a physical ledger',()=>{
- assert.deepEqual(pageReport({page:'facilities',facilitySection:'route',businessDate:'2032-03-14',facilityLedger:'unrelated-physical-ledger'}),{page:'transport_route_plans',selection:{}});
+ assert.deepEqual(pageReport({page:'facilities',facilitySection:'route',businessDate:'2032-03-14',facilityLedger:'unrelated-physical-ledger'}),panel('transport_route_plans'));
 });
-test('a proposed curve and a saved draft wait for explicit review on an idle unchanged page',async()=>{
- const {targetAction}=await import('../dist/assistant-pages.js');
+test('a proposed curve and a saved draft wait for explicit review on an idle unchanged page',()=>{
  assert.equal(targetAction({live:true,changesContext:false,unsaved:false,review:true}),'go');
 });
-import {pageReport,lookingAt,reportedPages,askKnowledge,changesContext,targetAction,NavigationHistory,stepLine,endingLine,startsOver,usageLine,consentText,grantExpiry,webPage,agentChoice,preselect,conversationChoice,panelMessage,keptAsk} from '../dist/assistant-pages.js';
 
 test('independent delivery and facility views retain their display-only report identities',()=>{
  for(const [facilitySection,page]of [['definitions','facility_definitions'],['activity','facility_activity'],['gas-delivery','delivery_workbench_gas'],['crude-delivery','delivery_workbench_crude'],['crude-parcels','crude_parcels']]){
   const report=pageReport({page:'facilities',facilitySection,businessDate:'2032-03-14',facilityLedger:'old-ledger'});
-  assert.deepEqual(report,{page,selection:{}});
+  assert.deepEqual(report,panel(page));
   assert.equal(lookingAt(report,{mode:'current',frameId:null,frameLabel:null},{curve:String,table:String}).supported,false);
   assert.match(lookingAt(report,{mode:'current',frameId:null,frameLabel:null},{curve:String,table:String}).shows,/does not read this page/);
  }
@@ -29,43 +31,43 @@ const blotter={mode:'trades',bookIds:[book],portfolioIds:[],groupBy:['contract']
 test('dashboard, setup and volatility reports retain their labels and supported read capabilities',()=>{
   for(const [page,label] of [['dashboard','Dashboard'],['gas-setup','Gas delivery setup'],['crude-setup','Crude delivery setup'],['vol-surfaces','Vol surfaces'],['options','Options']]){
     const report=pageReport({page}),seen=lookingAt(report,{mode:'current',frameId:frame,frameLabel:'Synthetic close'},{curve:String,table:String});
-    assert.deepEqual(report.selection,{});assert.equal(seen.page,label);assert.equal(seen.askable,true);assert.equal(seen.supported,page!=='dashboard');if(!seen.supported)assert.match(seen.shows,/does not read this page/);
+    assert.deepEqual(focusedPanel(report).selection,{});assert.equal(seen.page,label);assert.equal(seen.askable,true);assert.equal(seen.supported,page!=='dashboard');if(!seen.supported)assert.match(seen.shows,/does not read this page/);
   }
 });
 
 test('Curves & prices reports the directory with no curve, the curve on Prices and Dependencies, and its observations on Inputs',()=>{
-  assert.deepEqual(pageReport({page:'market',curve:null,tab:'prices'}),{page:'curves',selection:{view:'curves',curve:null}});
-  assert.deepEqual(pageReport({page:'market',curve:'future',tab:'prices'}),{page:'curves',selection:{view:'curve',curve:'future'}});
-  assert.deepEqual(pageReport({page:'market',curve:'future',tab:'dependencies'}),{page:'curves',selection:{view:'curve',curve:'future'}});
-  assert.deepEqual(pageReport({page:'market',curve:'future',tab:'inputs'}),{page:'curves',selection:{view:'observations',curve:'future'}});
+  assert.deepEqual(pageReport({page:'market',curve:null,tab:'prices'}),panel('curves',{view:'curves',curve:null}));
+  assert.deepEqual(pageReport({page:'market',curve:'future',tab:'prices'}),panel('curves',{view:'curve',curve:'future'}));
+  assert.deepEqual(pageReport({page:'market',curve:'future',tab:'dependencies'}),panel('curves',{view:'curve',curve:'future'}));
+  assert.deepEqual(pageReport({page:'market',curve:'future',tab:'inputs'}),panel('curves',{view:'observations',curve:'future'}));
 });
 
 test('Power TOUs reports power hours once an As of frame is chosen, and TOU products before',()=>{
-  assert.deepEqual(pageReport({page:'power',frame:true}),{page:'power_tous',selection:{view:'power_hours'}});
-  assert.deepEqual(pageReport({page:'power',frame:false}),{page:'power_tous',selection:{view:'tou_products'}});
+  assert.deepEqual(pageReport({page:'power',frame:true}),panel('power_tous',{view:'power_hours'}));
+  assert.deepEqual(pageReport({page:'power',frame:false}),panel('power_tous',{view:'tou_products'}));
 });
 
 test('every other page reports the view it shows in its read tool input form, and a page the assistant does not read an empty selection',()=>{
   assert.throws(()=>pageReport({page:'configuration'}),/page is inconsistent/,'Contract pricing and Publications have no assistant report contract');
-  assert.deepEqual(pageReport({page:'schedules'}),{page:'schedules',selection:{view:'library'}});
-  assert.deepEqual(pageReport({page:'reference',table:'units',search:'mega'}),{page:'reference_data',selection:{table:'units',search:'mega'}});
-  assert.deepEqual(pageReport({page:'parties',kind:'counterparty'}),{page:'parties',selection:{kind:'counterparty'}});
+  assert.deepEqual(pageReport({page:'schedules'}),panel('schedules',{view:'library'}));
+  assert.deepEqual(pageReport({page:'reference',table:'units',search:'mega'}),panel('reference_data',{table:'units',search:'mega'}));
+  assert.deepEqual(pageReport({page:'parties',kind:'counterparty'}),panel('parties',{kind:'counterparty'}));
   // Trade rows name no grouping; the Blotter keeps its pivot choices for when totals are shown again.
-  assert.deepEqual(pageReport({page:'futures',...open,risk:false,trade:null,entry:null,view:blotter}),{page:'blotter',layout,selection:{view:'blotter',mode:'trades',bookIds:[book],portfolioIds:[],
-    groupBy:[],measures:[],tradeId:null,instrumentType:null,revision:null}});
-  assert.deepEqual(pageReport({page:'futures',...open,risk:false,trade:null,entry:null,view:{...blotter,mode:'pivot',portfolioIds:[portfolio]}}).selection,{view:'blotter',mode:'pivot',
+  assert.deepEqual(pageReport({page:'futures',...open,risk:false,trade:null,entry:null,view:blotter}),panel('blotter',{view:'blotter',mode:'trades',bookIds:[book],portfolioIds:[],
+    groupBy:[],measures:[],tradeId:null,instrumentType:null,revision:null},{layout}));
+  assert.deepEqual(focusedPanel(pageReport({page:'futures',...open,risk:false,trade:null,entry:null,view:{...blotter,mode:'pivot',portfolioIds:[portfolio]}})).selection,{view:'blotter',mode:'pivot',
     bookIds:[book],portfolioIds:[portfolio],groupBy:['contract'],measures:['lots'],tradeId:null,instrumentType:null,revision:null});
   assert.deepEqual(pageReport({page:'futures',...open,risk:false,trade:{tradeId:trade,instrumentType:'future',revision:2,reference:'TR-000009'},entry:null,view:blotter}),
-    {page:'blotter',layout,selection:{view:'trade',mode:null,bookIds:null,portfolioIds:null,groupBy:null,measures:null,tradeId:trade,instrumentType:'future',revision:2}});
-  assert.deepEqual(pageReport({page:'futures',...open,risk:true,trade:null,entry:null,view:blotter}),{page:'blotter_risk',selection:{},layout});
+    panel('blotter',{view:'trade',mode:null,bookIds:null,portfolioIds:null,groupBy:null,measures:null,tradeId:trade,instrumentType:'future',revision:2},{layout}));
+  assert.deepEqual(pageReport({page:'futures',...open,risk:true,trade:null,entry:null,view:blotter}),panel('blotter_risk',{},{layout}));
   for(const [page,id] of [['facilities','facility_quantities'],['dashboard','dashboard'],['gas-setup','gas_setup'],['crude-setup','crude_setup'],['gas','physical_gas'],['crude','physical_crude'],['delivery','delivery_prices'],['interval-series','interval_series'],['interval-curves','interval_curves'],
-    ['admin','users_access'],['ai','settings_ai'],['vol-surfaces','vol_surfaces'],['options','options']])assert.deepEqual(pageReport({page}),{page:id,selection:{}});
+    ['admin','users_access'],['ai','settings_ai'],['vol-surfaces','vol_surfaces'],['options','options']])assert.deepEqual(pageReport({page}),panel(id));
 });
 
 test('Jobs reports the list of your jobs, or the history of the job whose details are open, as Read jobs takes them',()=>{
   const job='a7000000-0000-0000-0000-000000000003',working={mode:'current',frameId:frame,frameLabel:'18 Dec 2020 16:00'},names={curve:String,table:String};
-  assert.deepEqual(pageReport({page:'jobs',job:null}),{page:'jobs',selection:{view:'jobs',job:null,page:0,before:null}});
-  assert.deepEqual(pageReport({page:'jobs',job}),{page:'jobs',selection:{view:'history',job,page:null,before:null}});
+  assert.deepEqual(pageReport({page:'jobs',job:null}),panel('jobs',{view:'jobs',job:null,page:0,before:null}));
+  assert.deepEqual(pageReport({page:'jobs',job}),panel('jobs',{view:'history',job,page:null,before:null}));
   assert.deepEqual(lookingAt(pageReport({page:'jobs',job:null}),working,names),
     {page:'Jobs',shows:'Your jobs. Other people’s jobs are not sent.',context:'Working data · As of 18 Dec 2020 16:00',supported:true,askable:true});
   assert.equal(lookingAt(pageReport({page:'jobs',job}),working,names).shows,'The history of the job whose details are open');
@@ -77,9 +79,9 @@ test('Jobs reports the list of your jobs, or the history of the job whose detail
 
 test('custom curves describes the saved library as a supported page without sending unsaved edits',()=>{
  const report=pageReport({page:'custom-curves',curve:null,unsaved:false});
- assert.deepEqual(report,{page:'custom_curves',selection:{curve:null,unsaved:false}});
+ assert.deepEqual(report,panel('custom_curves',{curve:null,unsaved:false}));
  const open='c7000000-0000-4000-8000-000000000005';
- assert.deepEqual(pageReport({page:'custom-curves',curve:open,unsaved:true}),{page:'custom_curves',selection:{curve:open,unsaved:true}},
+ assert.deepEqual(pageReport({page:'custom-curves',curve:open,unsaved:true}),panel('custom_curves',{curve:open,unsaved:true}),
   'the report names the curve open and whether it holds unsaved edits, which the assistant will not save over (D260)');
  const view=lookingAt(report,{mode:'current',frameId:frame,frameLabel:'18 Dec 2020'}, {curve:String,table:String});
  assert.equal(view.supported,true);assert.equal(view.askable,true);
@@ -115,7 +117,7 @@ test('Looking at says what each read page shows in words, never with an identifi
   const shows=state=>lookingAt(pageReport(state),working,names).shows;
   assert.equal(shows({page:'market',curve:null,tab:'prices'}),'Curve directory');
   assert.equal(shows({page:'market',curve:'future',tab:'dependencies'}),'Prices of Synthetic future');
-  assert.equal(lookingAt({page:'contract_definitions',selection:{view:'contract_definitions',curve:null}},working,names).shows,'Contract date definitions');
+  assert.equal(lookingAt(panel('contract_definitions',{view:'contract_definitions',curve:null}),working,names).shows,'Contract date definitions');
   assert.equal(shows({page:'power',frame:false}),'TOU products');
   assert.equal(shows({page:'power',frame:true}),'TOU products and power hours');
   assert.equal(shows({page:'reference',table:'units',search:''}),'Units');
@@ -264,6 +266,7 @@ test('a conversation reopens with its agent: the version its last question used 
 test('the panel says why an ask, a grant or a read was refused in plain words, and leaves any other code to the page',()=>{
   assert.equal(panelMessage('turn_active'),'Wait for your current answer to finish, or stop it, before asking again.');
   assert.equal(panelMessage('snapshot_missing'),'Choose an As of date to ask about working data.');
+  assert.equal(panelMessage('panel_prompt_budget_exceeded'),'The combined assistant guidance for the open panels exceeds the limit. Shorten a panel prompt or open fewer panels.');
   assert.equal(panelMessage('model_disabled'),panelMessage('credential_unavailable'));
   assert.equal(panelMessage('session_ended'),'Your session changed. Reload the page to continue.');
   assert.equal(panelMessage('access_changed'),'This agent no longer has the access an earlier answer in this conversation used, so it cannot continue it. '
@@ -273,15 +276,22 @@ test('the panel says why an ask, a grant or a read was refused in plain words, a
 });
 
 test('a kept ask is read back from browser storage only in the exact form the panel stores, as a request whose outcome is unknown',()=>{
-  const body={conversationId:null,agentId:book,version:2,question:'What moved?',pageReport:{page:'curves',selection:{view:'curves',curve:null}},
+  const body={conversationId:null,agentId:book,version:2,question:'What moved?',pageReport:panel('curves',{view:'curves',curve:null}),
     knowledge:{mode:'current',contextId:null,frameId:frame}};
   const stored={operationId:trade,path:'assistant/turns/ask',body};
   assert.deepEqual(keptAsk(JSON.stringify(stored)),{...stored,uncertain:true});
   assert.deepEqual(keptAsk(JSON.stringify({...stored,body:{...body,conversationId:context}})).body.conversationId,context);
+  const six={panels:[1,2,3,4,5,6].map(n=>({panelId:`p${n}`,kind:'curves',selection:{view:'curves',curve:null}})),focusedPanelId:'p2'};
+  const seven={panels:[1,2,3,4,5,6,7].map(n=>({panelId:`p${n}`,kind:'curves',selection:{view:'curves',curve:null}})),focusedPanelId:'p1'};
+  assert.deepEqual(keptAsk(JSON.stringify({...stored,body:{...body,pageReport:six}})).body.pageReport,six);
   for(const bad of [null,'','not json','[]',JSON.stringify({...stored,path:'assistant/grants/grant'}),JSON.stringify({...stored,operationId:'x'}),
     JSON.stringify({...stored,extra:1}),JSON.stringify({...stored,body:{...body,question:''}}),JSON.stringify({...stored,body:{...body,version:0}}),
     JSON.stringify({...stored,body:{...body,agentId:'../../x'}}),JSON.stringify({...stored,body:{...body,conversationId:'../x'}}),
-    JSON.stringify({...stored,body:{...body,more:1}}),JSON.stringify({...stored,body:{...body,pageReport:{page:'curves'}}}),
+    JSON.stringify({...stored,body:{...body,more:1}}),JSON.stringify({...stored,body:{...body,pageReport:{page:'curves',selection:{view:'curves',curve:null}}}}),
+    JSON.stringify({...stored,body:{...body,pageReport:{panels:[],focusedPanelId:'main'}}}),
+    JSON.stringify({...stored,body:{...body,pageReport:seven}}),
+    JSON.stringify({...stored,body:{...body,pageReport:{panels:[{panelId:'p1',kind:'curves',selection:{}},{panelId:'p1',kind:'blotter',selection:{}}],focusedPanelId:'p1'}}}),
+    JSON.stringify({...stored,body:{...body,pageReport:{panels:[{panelId:'p1',kind:'curves',selection:{}}],focusedPanelId:'missing'}}}),
     // An ask names no history choice of its own; the saved preference decides at admission.
     JSON.stringify({...stored,body:{...body,searchHistory:true}}),JSON.stringify({...stored,body:{...body,searchHistory:false}})])
     assert.equal(keptAsk(bad),undefined,bad);
@@ -290,10 +300,10 @@ test('a kept ask is read back from browser storage only in the exact form the pa
 test('PPA bookings reports the inspected PPA or the listed book, which the assistant reads but does not open (D250)',()=>{
  const current={mode:'current',frameId:frame,frameLabel:'Synthetic frame'},names={curve:x=>x,table:x=>x};
  const none={view:'ppa_book',mode:null,portfolioIds:null,groupBy:null,measures:null,tradeId:null,instrumentType:null,revision:null};
- assert.deepEqual(pageReport({page:'ppa',trade:null,book:null}),{page:'ppa',selection:{...none,bookIds:[]}});
- assert.deepEqual(pageReport({page:'ppa',trade:null,book}),{page:'ppa',selection:{...none,bookIds:[book]}});
+ assert.deepEqual(pageReport({page:'ppa',trade:null,book:null}),panel('ppa',{...none,bookIds:[]}));
+ assert.deepEqual(pageReport({page:'ppa',trade:null,book}),panel('ppa',{...none,bookIds:[book]}));
  assert.deepEqual(pageReport({page:'ppa',trade:{tradeId:trade,revision:3},book}),
-  {page:'ppa',selection:{view:'trade',mode:null,bookIds:null,portfolioIds:null,groupBy:null,measures:null,tradeId:trade,instrumentType:'ppa',revision:3}});
+  panel('ppa',{view:'trade',mode:null,bookIds:null,portfolioIds:null,groupBy:null,measures:null,tradeId:trade,instrumentType:'ppa',revision:3}));
  const empty=lookingAt(pageReport({page:'ppa',trade:null,book:null}),current,names);
  assert.equal(empty.page,'PPA bookings');assert.equal(empty.supported,true);assert.equal(empty.askable,false);
  assert.match(empty.shows,/^No PPA trades are listed yet/);
@@ -306,34 +316,34 @@ test('PPA bookings reports the inspected PPA or the listed book, which the assis
 
 test('a new trade in the Blotter\'s panel is reported by its product, and no unsent entry is read',()=>{
   for(const [product,id] of [[null,'blotter_new_trade'],['futures','blotter_new_future'],['swaps','blotter_new_swap'],['ppa','blotter_new_ppa'],['gas','blotter_new_gas'],['transport','blotter_new_transport'],['park-loan','blotter_new_park_loan'],['crude','blotter_new_crude'],['lng','blotter_new_lng'],['options','blotter_new_option'],['toll','blotter_new_heat_rate_call'],['storage','blotter_new_gas_storage']])
-    assert.deepEqual(pageReport({page:'futures',...open,risk:false,trade:null,entry:{product},view:blotter}),{page:id,selection:{},layout});
+    assert.deepEqual(pageReport({page:'futures',...open,risk:false,trade:null,entry:{product},view:blotter}),panel(id,{},{layout}));
   const names={curve:String,table:String},current={mode:'current',frameId:frame,frameLabel:'18 Dec 2020'};
   for(const [id,shown] of [['blotter_new_trade','A new trade is being started: no product is chosen yet. The assistant does not read a trade being entered.'],
     ['blotter_new_future','A new future is being entered. The assistant does not read a trade being entered.'],['blotter_new_swap','A new swap is being entered. The assistant does not read a trade being entered.'],['blotter_new_ppa','A new PPA is being entered. The assistant does not read a trade being entered.'],['blotter_new_gas','A new physical gas trade is being entered. The assistant does not read a trade being entered.'],['blotter_new_transport','A new Transport agreement is being entered. The assistant does not read a trade being entered.'],['blotter_new_crude','A new physical crude trade is being entered. The assistant does not read a trade being entered.'],['blotter_new_lng','A new physical LNG cargo is being entered. The assistant does not read a trade being entered.'],['blotter_new_option','A new futures option is being entered. The assistant can read the listed series and fill the terms you state. Booking stays with you.'],['blotter_new_heat_rate_call','A new heat-rate call option is being entered. The assistant does not read a trade being entered.'],['blotter_new_gas_storage','A new gas storage contract is being entered. The assistant does not read a trade being entered.']]){
     const expected=shown.replace('The assistant does not read a trade being entered.', ['blotter_new_trade','blotter_new_future','blotter_new_swap'].includes(id)?'The assistant can inspect available terms, preview explicit drafts and prepare changes for your authorization.':'The assistant does not read a trade being entered.');
-    const view=lookingAt({page:id,selection:{}},current,names);
+    const view=lookingAt(panel(id),current,names);
     assert.deepEqual([view.page,view.shows,view.supported],['New trade',expected,['blotter_new_trade','blotter_new_future','blotter_new_swap','blotter_new_option'].includes(id)],id);
   }
 });
 
 test('risk results keep the page report they had, ahead of a trade entry, and a trade open in the panel is not an entry',()=>{
-  assert.deepEqual(pageReport({page:'futures',...open,risk:true,trade:null,entry:{product:'futures'},view:blotter}),{page:'blotter_risk',selection:{},layout});
+  assert.deepEqual(pageReport({page:'futures',...open,risk:true,trade:null,entry:{product:'futures'},view:blotter}),panel('blotter_risk',{},{layout}));
   const shown={tradeId:trade,instrumentType:'future',revision:2,reference:'TR-000009'};
-  assert.equal(pageReport({page:'futures',...open,risk:false,trade:shown,entry:null,view:blotter}).page,'blotter');
+  assert.equal(focusedPanel(pageReport({page:'futures',...open,risk:false,trade:shown,entry:null,view:blotter})).kind,'blotter');
 });
 
 test('the trade rows in the Risk lens are reported as the Blotter\'s risk results, which the assistant does not read, and the Values lens as the rows',()=>{
-  assert.deepEqual(pageReport({page:'futures',...open,risk:false,trade:null,entry:null,lens:'risk',view:blotter}),{page:'blotter_risk_lens',selection:{},layout});
+  assert.deepEqual(pageReport({page:'futures',...open,risk:false,trade:null,entry:null,lens:'risk',view:blotter}),panel('blotter_risk_lens',{},{layout}));
   assert.deepEqual(pageReport({page:'futures',...open,risk:false,trade:null,entry:null,lens:'values',view:blotter}),pageReport({page:'futures',...open,risk:false,trade:null,entry:null,view:blotter}));
   const names={curve:String,table:String},current={mode:'current',frameId:frame,frameLabel:'18 Dec 2020'};
-  assert.deepEqual(lookingAt({page:'blotter_risk_lens',selection:{}},current,names),
+  assert.deepEqual(lookingAt(panel('blotter_risk_lens'),current,names),
     {page:'Blotter',shows:'Risk operations for the trade rows under the pinned context.',context:'Working data · As of 18 Dec 2020',supported:true,askable:true});
 });
 
 test('what the panel holds is reported ahead of the lens: its risk report, a trade being entered, or the position it shows',()=>{
   const shown={tradeId:trade,instrumentType:'future',revision:2,reference:'TR-000009'};
-  assert.equal(pageReport({page:'futures',...open,risk:true,trade:null,entry:null,lens:'risk',view:blotter}).page,'blotter_risk');
-  assert.equal(pageReport({page:'futures',...open,risk:false,trade:null,entry:{product:'swaps'},lens:'risk',view:blotter}).page,'blotter_new_swap');
+  assert.equal(focusedPanel(pageReport({page:'futures',...open,risk:true,trade:null,entry:null,lens:'risk',view:blotter})).kind,'blotter_risk');
+  assert.equal(focusedPanel(pageReport({page:'futures',...open,risk:false,trade:null,entry:{product:'swaps'},lens:'risk',view:blotter})).kind,'blotter_new_swap');
   assert.deepEqual(pageReport({page:'futures',...open,risk:false,trade:shown,entry:null,lens:'risk',view:blotter}),pageReport({page:'futures',...open,risk:false,trade:shown,entry:null,lens:'values',view:blotter}));
 });
 
@@ -351,28 +361,28 @@ test('Risk reports the view it shows, the retained report open in Reports (D392)
   for(const [view,shown,name] of [['risk','reports','Reports'],['risk-pnl','pnl_explain','P&L explain'],['risk-scenarios','scenarios_greeks','Scenarios & Greeks'],
     ['risk-var','var_es','VaR / ES'],['risk-runs','run_history','Run history']]){
     const report=pageReport({page:'risk',view});
-    assert.deepEqual(report,{page:'risk_jobs',selection:{view:shown}});
+    assert.deepEqual(report,panel('risk_jobs',{view:shown}));
     const seen=lookingAt(report,working,names);
     assert.equal(seen.page,`Risk · ${name}`);assert.equal(seen.supported,true);assert.equal(seen.askable,true);
-    assert.deepEqual(pageReport({page:'risk',view,assistant:job}).selection,view==='risk'||view==='risk-pnl'?{view:shown,...job}:{view:shown});
+    assert.deepEqual(focusedPanel(pageReport({page:'risk',view,assistant:job})).selection,view==='risk'||view==='risk-pnl'?{view:shown,...job}:{view:shown});
   }
   const saved={operation:'portfolio.pnl.saved.id_v1',inputJson:JSON.stringify({body:null,parameters:{id:trade}})};
   assert.match(lookingAt(pageReport({page:'risk',view:'risk-pnl',assistant:saved}),working,names).shows,/^The saved P&L report open here · /);
   assert.match(lookingAt(pageReport({page:'risk',view:'risk',assistant:job}),working,names).shows,/^The retained report open here · /);
-  assert.throws(()=>lookingAt({page:'risk_jobs',selection:{}},working,names),/inconsistent/);
+  assert.throws(()=>lookingAt(panel('risk_jobs'),working,names),/inconsistent/);
 });
 
 test('the Blotter report carries its pane state and whether it is popped out, and names no identifier for them',()=>{
   const base={page:'futures',...open,risk:false,trade:null,entry:null,lens:'values',view:blotter};
   const closed=pageReport({...base,pane:{details:false,charts:false},poppedOut:false});
-  assert.deepEqual(closed.layout,{pane:{details:false,charts:false},poppedOut:false});
+  assert.deepEqual(focusedPanel(closed).layout,{pane:{details:false,charts:false},poppedOut:false});
   const out=pageReport({...base,pane:{details:true,charts:false},poppedOut:true});
-  assert.deepEqual(out.layout,{pane:{details:true,charts:false},poppedOut:true});
-  assert.deepEqual(out.selection,closed.selection);
-  assert.equal(out.page,'blotter');
+  assert.deepEqual(focusedPanel(out).layout,{pane:{details:true,charts:false},poppedOut:true});
+  assert.deepEqual(focusedPanel(out).selection,focusedPanel(closed).selection);
+  assert.equal(focusedPanel(out).kind,'blotter');
   for(const state of [{...base,risk:true},{...base,entry:{product:'swaps'}},{...base,lens:'risk'}])
-    assert.deepEqual(pageReport({...state,pane:{details:true,charts:true},poppedOut:true}).layout,{pane:{details:true,charts:true},poppedOut:true});
-  assert.equal(pageReport({page:'admin'}).layout,undefined);
+    assert.deepEqual(focusedPanel(pageReport({...state,pane:{details:true,charts:true},poppedOut:true})).layout,{pane:{details:true,charts:true},poppedOut:true});
+  assert.equal(focusedPanel(pageReport({page:'admin'})).layout,undefined);
 });
 test('Looking at shows the Blotter\'s layout, and what it saved is compared with it, so a pane opened or closed since refuses the ask as a page change',async()=>{
   const {lookingKey}=await import('../dist/assistant-pages.js');
@@ -399,7 +409,7 @@ test('an ask sends the Blotter report whole, its layout with it, and a kept ask 
 
 test('facility questions retain the selected operating date and ledger without borrowing a pricing frame',()=>{
  const report=pageReport({page:'facilities',businessDate:'2026-11-05',facilityLedger:trade});
- assert.deepEqual(report,{page:'facility_quantities',businessDate:'2026-11-05',selection:{ledgerId:trade}});
+ assert.deepEqual(report,panel('facility_quantities',{ledgerId:trade},{businessDate:'2026-11-05'}));
  assert.deepEqual(askKnowledge({mode:'current',businessDate:'2026-11-05',frameId:null,frameLabel:null}),{mode:'current',contextId:null,frameId:null});
  assert.deepEqual(askKnowledge({mode:'current',frameId:null,frameLabel:null}),{mode:'current',contextId:null,frameId:null});
  assert.equal(webPage('gas_setup'),'gas-setup');
@@ -409,31 +419,31 @@ test('facility questions retain the selected operating date and ledger without b
 test('facility subviews and curve definitions never impersonate a different data page',()=>{
  for(const [facilitySection,page] of [['outlook','facility_outlook'],['trades','facility_trades']]){
   const report=pageReport({page:'facilities',facilitySection,businessDate:'2026-11-05',facilityLedger:trade});
-  assert.deepEqual(report,{page,selection:{}});
+  assert.deepEqual(report,panel(page));
   assert.match(lookingAt(report,{mode:'current',frameId:null,frameLabel:null},{curve:String,table:String}).shows,/does not read this page/);
  }
- assert.deepEqual(pageReport({page:'curve-definitions'}),{page:'curve_definitions',selection:{}});
- assert.deepEqual(pageReport({page:'vol-surface-definitions'}),{page:'vol_surface_definitions',selection:{}});
+ assert.deepEqual(pageReport({page:'curve-definitions'}),panel('curve_definitions'));
+ assert.deepEqual(pageReport({page:'vol-surface-definitions'}),panel('vol_surface_definitions'));
 });
 
 test('Date rules uses its own reader while Date schedules reads the schedule library',()=>{
- assert.deepEqual(pageReport({page:'schedules',scheduleView:'contracts'}),{page:'contract_definitions',selection:{view:'contract_definitions',curve:null}});
- assert.deepEqual(pageReport({page:'schedules',scheduleView:'exchange'}),{page:'schedules',selection:{view:'library'}});
+ assert.deepEqual(pageReport({page:'schedules',scheduleView:'contracts'}),panel('contract_definitions',{view:'contract_definitions',curve:null}));
+ assert.deepEqual(pageReport({page:'schedules',scheduleView:'exchange'}),panel('schedules',{view:'library'}));
 });
 
 test('physical reports retain the scheduling desk with and without a selected instrument',()=>{
  const physical={tradeId:trade,bindingId:'b1000000-0000-4000-8000-000000000001',revision:2,instrumentType:'physical_gas',tab:'overview',day:null,obligationId:null,stage:null};
- for(const desk of ['gas','crude','lng'])assert.deepEqual(pageReport({page:'physical-operations',desk}),{page:'physical_operations',selection:{desk}});
+ for(const desk of ['gas','crude','lng'])assert.deepEqual(pageReport({page:'physical-operations',desk}),panel('physical_operations',{desk}));
  const report=pageReport({page:'physical-operations',desk:'gas',physical});
- assert.deepEqual(report,{page:'physical_operations',selection:{desk:'gas',...physical}});
+ assert.deepEqual(report,panel('physical_operations',{desk:'gas',...physical}));
  assert.match(lookingAt(report,{mode:'current',frameId:frame,frameLabel:'Synthetic close'},{curve:String,table:String}).shows,/Gas desk/);
 });
 
 test('physical operations reports the selected instrument, gas day, delivery side and stage, and nothing before an instrument is chosen',()=>{
  const binding='b1000000-0000-4000-8000-000000000001',obligation='0b100000-0000-4000-8000-000000000001';
  const physical={tradeId:trade,bindingId:binding,revision:2,instrumentType:'physical_gas',tab:'delivery',day:'2020-12-19',obligationId:obligation,stage:1};
- assert.deepEqual(pageReport({page:'physical-operations',physical}),{page:'physical_operations',selection:physical});
- assert.deepEqual(pageReport({page:'physical-operations'}),{page:'physical_operations',selection:{}});
+ assert.deepEqual(pageReport({page:'physical-operations',physical}),panel('physical_operations',physical));
+ assert.deepEqual(pageReport({page:'physical-operations'}),panel('physical_operations'));
 });
 
 test('Looking at says which physical instrument revision, tab, gas day and stage an ask reports',()=>{
@@ -446,7 +456,7 @@ test('Looking at says which physical instrument revision, tab, gas day and stage
 });
 
 test('operating facilities report a distinct page without unsaved browser terms',()=>{
- assert.deepEqual(pageReport({page:'physical-power'}),{page:'physical_power',selection:{}});
+ assert.deepEqual(pageReport({page:'physical-power'}),panel('physical_power'));
 });
 
 test('REC ticket and saved structured inspectors report identity with real Blotter layout while financial selections stay private',()=>{
@@ -454,21 +464,21 @@ test('REC ticket and saved structured inspectors report identity with real Blott
  const focus={tradeIds:[trade],pivotCell:null};
  for(const [instrumentType,page] of [['operating_right','blotter_operating_right'],['rec_forward','blotter_rec_forward'],['iso_ftr_obligation','blotter_iso_ftr']]){
   const report=pageReport({...base,focus,trade:{tradeId:trade,instrumentType,revision:2,reference:'TR-000009'},assistant:{operation:'unsupported.financial',inputJson:'{}'}});
-  assert.deepEqual(report,{page,selection:{},layout,focus});
+  assert.deepEqual(report,panel(page,{},{layout,focus}));
   const shown=lookingAt(report,{mode:'current',frameId:frame,frameLabel:'Synthetic close'},{curve:String,table:String});
   assert.equal(shown.page,'Blotter');assert.equal(shown.supported,false);assert.equal(shown.askable,true);assert.match(shown.shows,/does not read/);
  }
  const ticket=pageReport({...base,trade:null,entry:{product:'rec'},assistant:{operation:'rec/trades/book',inputJson:'private draft'}});
- assert.deepEqual(ticket,{page:'blotter_new_rec',selection:{},layout});
+ assert.deepEqual(ticket,panel('blotter_new_rec',{},{layout}));
  const ftrTicket=pageReport({...base,trade:null,entry:{product:'ftr'},assistant:{operation:'iso/ftr/book',inputJson:'private draft'}});
- assert.deepEqual(ftrTicket,{page:'blotter_new_ftr',selection:{},layout});
+ assert.deepEqual(ftrTicket,panel('blotter_new_ftr',{},{layout}));
 });
 
 test('a selected unqualified gas service permits questions and identifies its unavailable trade read',()=>{
   for(const kind of ['physical_gas_park_loan','physical_gas_park_custody','physical_gas_transport']){
   const report=pageReport({page:'futures',...open,risk:false,trade:{tradeId:trade,instrumentType:kind,revision:1,reference:'TR-000009'},entry:null,view:blotter});
-  assert.equal(report.page,'blotter');
-  assert.equal(report.selection.instrumentType,kind);
+  assert.equal(focusedPanel(report).kind,'blotter');
+  assert.equal(focusedPanel(report).selection.instrumentType,kind);
   const seen=lookingAt(report,{mode:'current',frameId:frame,frameLabel:'Synthetic close'},{curve:String,table:String},{trade:'TR-000009'});
   assert.equal(seen.askable,true);
   assert.equal(seen.supported,false);
@@ -477,8 +487,39 @@ test('a selected unqualified gas service permits questions and identifies its un
 });
 
 test('a trade being entered is named New trade, whichever instrument it is',()=>{
- const nameOf=page=>lookingAt({page,selection:{}},{mode:'current',frameId:null,frameLabel:null},{curve:code=>code,table:code=>code}).page;
+ const nameOf=page=>lookingAt(panel(page),{mode:'current',frameId:null,frameLabel:null},{curve:code=>code,table:code=>code}).page;
  const entered=reportedPages.filter(page=>page.startsWith('blotter_new_'));
- assert.equal(entered.length,14);
+ assert.equal(entered.length,15);
  for(const page of entered)assert.equal(nameOf(page),'New trade',page);
+});
+
+test('multi-panel composite reports resolve focusedPanel, track focus/mount changes in lookingKey, and surface focused layout',async()=>{
+ const {lookingKey}=await import('../dist/assistant-pages.js');
+ const working={mode:'current',frameId:frame,frameLabel:'18 Dec 2020 16:00'};
+ const names={curve:code=>code==='future'?'Synthetic future':code,table:String};
+ const dock={
+  panels:[
+   {panelId:'p_curves',kind:'curves',selection:{view:'curve',curve:'future'}},
+   {panelId:'p_blotter',kind:'blotter',selection:{view:'blotter',mode:'trades',bookIds:[book],portfolioIds:[],groupBy:[],measures:[],tradeId:null,instrumentType:null,revision:null},layout:{pane:{details:true,charts:false},poppedOut:false}},
+  ],
+  focusedPanelId:'p_curves',
+ };
+ assert.equal(focusedPanel(dock).kind,'curves');
+ assert.equal(lookingAt(dock,working,names).page,'Curves & prices');
+ assert.equal(lookingAt(dock,working,names).shows,'Prices of Synthetic future · 2 open panels');
+ const focusedBlotter={...dock,focusedPanelId:'p_blotter'};
+ assert.equal(focusedPanel(focusedBlotter).kind,'blotter');
+ assert.equal(lookingAt(focusedBlotter,working,names).page,'Blotter');
+ assert.equal(lookingAt(focusedBlotter,working,names).layout,'Details open · Charts closed · Main window');
+ assert.notEqual(lookingKey({report:dock,context:working}),lookingKey({report:focusedBlotter,context:working}));
+ assert.notEqual(lookingKey({report:dock,context:working}),lookingKey({report:{panels:[dock.panels[0]],focusedPanelId:'p_curves'},context:working}));
+ assert.throws(()=>focusedPanel({panels:dock.panels,focusedPanelId:'missing'}),/inconsistent/);
+ // An unfocused mounted panel with an uninitialized reference_data or ppa selection makes the composite ask unaskable.
+ const uninitializedRef={panels:[dock.panels[0],{panelId:'p_ref',kind:'reference_data',selection:{table:''}}],focusedPanelId:'p_curves'};
+ assert.equal(lookingAt(uninitializedRef,working,names).askable,false);
+ const uninitializedPpa={panels:[dock.panels[0],{panelId:'p_ppa',kind:'ppa',selection:{view:'ppa_book',bookIds:[]}}],focusedPanelId:'p_curves'};
+ assert.equal(lookingAt(uninitializedPpa,working,names).askable,false);
+ // page_setting_denied renders plain domain copy in stepLine.
+ const {stepLine}=await import('../dist/assistant-pages.js');
+ assert.equal(stepLine({ordinal:1,tool:'read_current_page',code:'page_setting_denied'}),'Read the page · workspace settings do not allow this on that panel');
 });

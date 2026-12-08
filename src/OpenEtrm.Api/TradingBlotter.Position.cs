@@ -84,6 +84,11 @@ public sealed partial class TradingBlotter
     var isoFtrRows=new List<JsonObject>();await foreach(var unit in isoFtr.Units(ct))isoFtrRows.AddRange(unit);
     rows=[..isoFtrRows];
     break;
+   case FxTradePositions.ForwardType or FxTradePositions.SwapType:
+    var fx=await FxTradeBlotter.Run(connection,database,data,frame,[],[],null,ct,selected);
+    var fxRows=new List<JsonObject>();await foreach(var unit in fx.Units(ct))fxRows.AddRange(unit);
+    rows=[..fxRows];
+    break;
    case IsoFtrOptionPositions.Type:
     var isoOpt=await IsoFtrOptionBlotter.Run(connection,database,frame,[],[],ct,selected);
     var isoOptRows=new List<JsonObject>();await foreach(var unit in isoOpt.Units(ct))isoOptRows.AddRange(unit);

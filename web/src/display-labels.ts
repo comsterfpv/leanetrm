@@ -94,6 +94,9 @@ export const intakeKindLabels:Readonly<Record<string,string>>={
 export const connectorLabels:Readonly<Record<string,string>>={
  cme_settlement_prices:'CME settlement prices',
  ice_settlement_prices:'ICE settlement prices',
+ ngx_synth_settlements:'NGX (AECO) synthetic settlements',
+ ice_eu_synth_settlements:'ICE Europe (NBP / TTF) synthetic settlements',
+ eex_synth_settlements:'EEX power synthetic settlements',
  cme_clearing_statements:'CME clearing statements',
  ice_clearing_statements:'ICE clearing statements',
  cme_stp_fixml:'CME STP (FIXML)',
@@ -386,4 +389,26 @@ export const isoFtrOptionValuationLabel=(code:string|null|undefined)=>lookup(iso
 export const isoFtrVolatilityModeLabel=(code:string|null|undefined)=>lookup(isoFtrVolatilityModeLabels,code);
 export const isoBidStatusLabel=(code:string|null|undefined)=>lookup(isoBidStatusLabels,code);
 export const isoCreditGroupLabel=(code:string|null|undefined)=>isoCreditGroupLabels[code??'']??null;
+
+export const fxInstrumentKindLabels:Readonly<Record<string,string>>={
+ fx_forward:'FX forward',
+ fx_swap:'FX swap',
+};
+export const fxValuationPolicyLabels:Readonly<Record<string,string>>={
+ fx_two_curve_spot_pv_v1:'Two-curve spot PV',
+ fx_observed_forward_pv_v1:'Observed forward PV',
+};
+export const fxMeasureLabels:Readonly<Record<string,string>>={
+ fx_forward_present_value:'FX forward PV',
+ fx_swap_present_value:'FX swap PV',
+};
+export const fxBumpConventionLabels:Readonly<Record<string,string>>={
+ symmetric_absolute_fx_rate_bump_v1:'Absolute FX rate bump',
+ symmetric_relative_fx_rate_bump_v1:'Relative FX rate bump',
+};
+export const fxInstrumentKindLabel=(code:string|null|undefined)=>lookup(fxInstrumentKindLabels,code);
+export const fxValuationPolicyLabel=(code:string|null|undefined)=>lookup(fxValuationPolicyLabels,code);
+export const fxMeasureLabel=(code:string|null|undefined)=>lookup(fxMeasureLabels,code);
+export const fxBumpConventionLabel=(code:string|null|undefined)=>lookup(fxBumpConventionLabels,code);
+
 

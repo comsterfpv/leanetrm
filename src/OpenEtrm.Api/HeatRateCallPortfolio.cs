@@ -27,7 +27,7 @@ internal static class HeatRateCallPortfolio
 {
     internal static bool Unpriced(MarketDataException error)=>error.Code is "heat_rate_call_marks" or "heat_rate_call_exercise" or "spread_option_inputs"
         or "vol_surface_binding_missing" or "vol_surface_missing" or "vol_surface_slice_missing" or "vol_surface_slice_ambiguous"
-        or "vol_surface_atm_unfitted" or "vol_surface_atm_nonpositive" or "vol_surface_stale";
+        or "vol_surface_atm_unfitted" or "vol_surface_atm_nonpositive" or "vol_surface_stale" or "vol_surface_arbitrage_refused";
     internal static async Task<ImmutableArray<HeatRateCallPortfolioInput>> Prepare(NpgsqlConnection connection,
         PreviewDatabase database,InputFrame frame,ImmutableArray<HeatRateCallPosition> positions,
         ImmutableArray<(PreviewData Data,InputFrame Frame)> supplied,bool requirePinnedSources,CancellationToken ct,

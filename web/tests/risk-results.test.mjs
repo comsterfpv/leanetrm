@@ -268,3 +268,17 @@ test('curve volatility whole-curve and monthly-bucket vegas render readable labe
   assert.ok(valuationReason(reason,'physical_gas').length>10);
  }
 });
+
+test('multi-part reports require matching reportingCurrencyRisk and propagate identical reporting-currency FX valuation',()=>{
+ const rcr={currencyCode:'eur',currencyLabel:'EUR',tableCode:'desk_fx_live',tableName:'Synthetic desk FX table',tableRevision:2,measures:[]};
+ const p1=report([factor('jan',[total()])],{reportingCurrencyRisk:rcr});
+ const p2=report([factor('feb',[total()])],{reportingCurrencyRisk:{...rcr}});
+ const combined=reportPresentation(run([p1,p2]),'delta');
+ assert.equal(combined.state,'complete');
+ assert.deepEqual(combined.reportingCurrencyRisk,rcr);
+ const mismatched=report([factor('feb',[total()])],{reportingCurrencyRisk:{...rcr,tableRevision:3}});
+ assert.throws(()=>reportPresentation(run([p1,mismatched]),'delta'),/reporting-currency FX valuation/i);
+ const missing=report([factor('feb',[total()])]);
+ assert.throws(()=>reportPresentation(run([p1,missing]),'delta'),/reporting-currency FX valuation/i);
+});
+

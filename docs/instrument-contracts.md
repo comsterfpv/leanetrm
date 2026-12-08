@@ -284,6 +284,42 @@ persisted forward discriminator, standalone forward ticket, physical forward
 settlement workflow or automatic reclassification of existing financial swaps.
 Saved instruments keep their economic identity versions.
 
+## Cross-currency sided instruments and FX hedges (D565)
+
+Implemented on local branch `fx-phase4-worker-regional-hedges` (pending review,
+merge and deployment; migration
+[0531_fx_instruments_and_cross_currency_sides.sql](../db/migrations/0531_fx_instruments_and_cross_currency_sides.sql)).
+
+`SidedInstrument` preserves its single-currency invariant by default
+(`AllowsCrossCurrencySides = false`), so every commodity instrument continues to
+reject mismatched Side currencies before valuation. An instrument whose contract
+explicitly spans multiple currencies opts in by overriding
+`AllowsCrossCurrencySides => true` and implementing
+`TranslateContribution(SideValuationContribution, SideValuationContext)` using
+declared `FxRateInput` dependencies—never inferring an exchange rate or currency
+pair.
+
+- **`CurrencyCashSide`**: a concrete `Side` subclass owning one immutable,
+  deterministic cash amount in its exact `CurrencyReference` and contractual
+  `UtcPaymentDay` value date, discounted by that currency's explicitly resolved
+  discount provider through `MultiCurrencyDefaultDiscounting`. Same-day cash
+  remains valued until `PaymentDatePolicy.OverdueBoundary(PaymentAt)`.
+- **`FxForwardInstrument`**: a scalable (`SupportsQuantityScaling = true`)
+  two-Side instrument composing a base `CurrencyCashSide` (+1 normalized base
+  unit) and a quote `CurrencyCashSide` (-agreed forward rate in quote currency)
+  on a single value date. Trade applies its signed base notional once.
+- **`FxSwapInstrument`**: a scalable (`SupportsQuantityScaling = true`)
+  four-Side instrument composing near base/quote `CurrencyCashSide` legs and far
+  base/quote `CurrencyCashSide` legs with exact `FarBaseRatio = farBase / nearBase`
+  (`FarBaseRatioNum` / `FarBaseRatioDen`), allowing uneven near/far notionals
+  while preserving linear unit scaling in the near base notional.
+- **Discounting and FX separation**: `MultiCurrencyDefaultDiscounting` supplies
+  independent Base and Quote currency discount curves (exposing Base Rate Rho
+  and Quote Rate Rho and retaining `discountInputs` evidence), while FX spot/forward
+  exposure flows exclusively through declared `FxRateInput` scenario shifts from
+  an explicitly selected user-supplied FX table. Cross-currency commodity
+  settlement and quanto/compo payoffs remain separate Phase 4A work.
+
 ## Economic equivalence and unit reuse (D516)
 
 Unit-level valuation and external quantity scaling (D11, D20–D21, D145–D147)
@@ -297,7 +333,7 @@ Every product family declares and enforces one of four explicit reuse classes:
 | Reuse class | Capability | Storage & lookup contract | Products |
 | --- | --- | --- | --- |
 | **Shared unit instrument (deterministic ID)** | `SupportsQuantityScaling = true` | Deterministic SHA-256-prefix UUID (`ContractIdentity` / SQL `security.*_id`) verified against the full exact reference key | `FuturesContract`, `FuturesOptionInstrument`, `CashPayment` (unpaid/pending) |
-| **Shared unit instrument (canonical key / digest)** | `SupportsQuantityScaling = true` | Atomic SQL lookup by economic candidate key or `sha256` digest + exact canonical equality under booking lock; separate per-trade `binding_id` | Financial swaps (single-period, scheduled, factor), PPAs, heat-rate call options (D516), REC forwards (D516), ISO FTR/CRR/TCR/TCC obligations (`IsoTransmissionRightInstrument`, with cross-path `IsoNodeCongestionSide` reuse; D561, pending PR #542), ISO FTR/CRR options (`IsoTransmissionRightInstrument.CreateOption` + `IsoPathCongestionOptionSide`) and LSE ARRs (`IsoArrInstrument` + `IsoArrSide`; D567, local branch) |
+| **Shared unit instrument (canonical key / digest)** | `SupportsQuantityScaling = true` | Atomic SQL lookup by economic candidate key or `sha256` digest + exact canonical equality under booking lock; separate per-trade `binding_id` | Financial swaps (single-period, scheduled, factor), PPAs, heat-rate call options (D516), REC forwards (D516), ISO FTR/CRR/TCR/TCC obligations (`IsoTransmissionRightInstrument`, with cross-path `IsoNodeCongestionSide` reuse; D561, pending PR #542), `FxForwardInstrument` and `FxSwapInstrument` (D565, local branch), ISO FTR/CRR options (`IsoTransmissionRightInstrument.CreateOption` + `IsoPathCongestionOptionSide`) and LSE ARRs (`IsoArrInstrument` + `IsoArrSide`; D567, local branch) |
 | **Shared economic Sides + trade-owned physical binding** | `SupportsQuantityScaling = true` (per binding) | Immutable economic `trading.sides` deduplicated by `economic_digest`; each booked physical trade binding owns its `instrument_id` and physical delivery/nomination schedule | Physical gas compositions, physical crude, physical LNG |
 | **Whole-position / fixed-unit contract** | `SupportsFixedUnitBinding` or `SupportsWholePosition` (`SupportsQuantityScaling = false`) | Exact single-holding identity; duplicate ownership or quantity scaling is explicitly refused | Operating rights (thermal/battery/solar), commercial gas storage, direct transport financial rights |
 

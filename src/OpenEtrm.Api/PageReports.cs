@@ -1,24 +1,40 @@
 using System.Collections.Immutable;
+using System.Globalization;
+using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using OpenEtrm.MarketData;
 
 namespace OpenEtrm.Api;
 
-// A page report's page, the read its selection names, once it parses, and the Blotter's layout where it states one.
-sealed record PageRead(string Page,ToolCall? Call,BlotterLayout? Layout,bool SupportsRead=true);
+// A panel's page kind, the read its selection names once parsed, any Blotter layout it states, and its mounted panelId.
+sealed record PageRead(string Page,ToolCall? Call,BlotterLayout? Layout,bool SupportsRead=true,string PanelId="main");
+
+// One mounted panel inside a canonical composite page report (D562).
+sealed record MountedPanel(string PanelId,string Kind,JsonElement Selection,JsonElement Raw,ToolCall? Call,BlotterLayout? Layout,DateOnly? BusinessDate,bool SupportsRead=true);
+
+// Canonical composite page report (D562): 1..6 mounted panels with distinct panelIds and an explicit focusedPanelId.
+sealed record CompositePageReport(ImmutableArray<MountedPanel> Panels,string FocusedPanelId)
+{
+    public MountedPanel Focused=>Panels.Single(p=>p.PanelId==FocusedPanelId);
+    public MountedPanel? Find(string? panelId)=>panelId is null?Focused:Panels.FirstOrDefault(p=>p.PanelId==panelId);
+    public ImmutableArray<string> Kinds=>[..Panels.Select(p=>p.Kind).Distinct(StringComparer.Ordinal)];
+    // Focused panel kind first, then remaining mounted panels in mount order, deduplicated.
+    public ImmutableArray<string> OrderedKinds=>[..new[]{Focused.Kind}.Concat(Panels.Select(p=>p.Kind)).Distinct(StringComparer.Ordinal)];
+}
 
 // What the Blotter showed of its panes and window when the question was asked (D271): whether its details and charts were
 // open, each the shown tab of its group in the panes as drawn and not put away, and whether it was in a window of its own.
 sealed record BlotterLayout(bool Details,bool Charts,bool PoppedOut);
 
-// The page a question was asked from (docs/ai-assistant.md §7.3, §8): exactly {"page","selection"}, the page one of a
-// closed set with one id per navigable view, and on a page the Blotter reports optionally its "layout". A supported page's
-// selection is an input of its read tool for one of the views the page shows; an unsupported page's selection is empty.
-// Ask refuses any other report before admission, and Read current page dispatches the stored report with the same parser.
-static class PageReports
+// The mounted panels a question was asked from (docs/ai-assistant.md §7.3, §8, D562): exactly {"panels","focusedPanelId"}
+// with 1..6 panels (standalone pages emit a 1-element array with panelId "main"), each carrying {"panelId","kind","selection"}
+// and optional Blotter/operating fields. Ask refuses any other report (including legacy flat reports) before admission,
+// and multi-panel tools dispatch the stored report with the same parser.
+static partial class PageReports
 {
-    // A page: the tool that reads it, the operations behind the views it shows and, for a page the assistant reads, the
-    // name navigation targets label it with and whether Navigate opens it (D250).
+    // A page/panel kind: the tool that reads it, the operations behind the views it shows and, for a kind the assistant reads,
+    // the name navigation targets label it with and whether Navigate opens it (D250).
     sealed record Page(string? Tool,ImmutableHashSet<string> Operations,string? Name,bool Navigable=true);
 
     static readonly ImmutableDictionary<string,Page> Pages=new Dictionary<string,Page>
@@ -35,7 +51,7 @@ static class PageReports
         // The inspected PPA is the Blotter's trade view of it; its target opens it in the Blotter.
         ["ppa"]=new("read_trades",["trades.trade_v1","trades.ppa_book_v1"],"PPA bookings",false),
         ["blotter_risk"]=Workspace("Blotter risk"),["blotter_risk_lens"]=Workspace("Blotter risk lens"),["blotter_new_trade"]=Workspace("New trade"),["blotter_new_future"]=Workspace("New futures trade"),["blotter_new_swap"]=Workspace("New swap"),["blotter_new_ppa"]=Unsupported("New PPA"),["blotter_new_gas"]=Unsupported("New physical gas trade"),["blotter_new_park_loan"]=Unsupported("New Park and Loan agreement"),["blotter_new_crude"]=Unsupported("New physical crude trade"),["blotter_new_lng"]=Unsupported("New physical LNG cargo"),["blotter_new_heat_rate_call"]=Unsupported("New heat-rate call option"),["blotter_new_gas_storage"]=Unsupported("New gas storage contract"),["blotter_new_ftr"]=Unsupported("New ISO FTR/CRR obligation"),["blotter_iso_ftr"]=Unsupported("Saved ISO FTR/CRR obligation"),["blotter_new_option"]=Workspace("New futures option trade"),
-        ["physical_power"]=Unsupported("Operating facilities"),["rec_inventory"]=Unsupported("REC inventory"),["blotter_new_rec"]=Unsupported("New REC forward"),["blotter_operating_right"]=Unsupported("Saved operating right"),["blotter_rec_forward"]=Unsupported("Saved REC forward"),["dashboard"]=Unsupported("Dashboard"),["vol_surfaces"]=Workspace("Vol surfaces"),["options"]=Workspace("Options"),
+        ["physical_power"]=Unsupported("Operating facilities"),["rec_inventory"]=Unsupported("REC inventory"),["blotter_new_rec"]=Unsupported("New REC forward"),["blotter_new_fx"]=Unsupported("New FX hedge"),["blotter_fx_trade"]=Unsupported("Saved FX hedge"),["blotter_operating_right"]=Unsupported("Saved operating right"),["blotter_rec_forward"]=Unsupported("Saved REC forward"),["dashboard"]=Unsupported("Dashboard"),["vol_surfaces"]=Workspace("Vol surfaces"),["options"]=Workspace("Options"),
         ["blotter_new_transport"]=Unsupported("New Transport agreement"),
         ["facility_definitions"]=Unsupported("Facility definitions"),["facility_activity"]=Unsupported("Physical facility activity"),["transport_capacity"]=Unsupported("Transport capacity"),["transport_route_plans"]=Unsupported("Transport route plans"),
         ["delivery_workbench_gas"]=Unsupported("Gas delivery workbench"),["delivery_workbench_crude"]=Unsupported("Crude delivery workbench"),["crude_parcels"]=Unsupported("Crude parcels and movements"),
@@ -46,13 +62,16 @@ static class PageReports
         ["interval_curves"]=Workspace("Hourly / sub-hourly curves"),["users_access"]=Workspace("Users & access"),["settings_ai"]=Workspace("AI settings")
     }.ToImmutableDictionary(StringComparer.Ordinal);
 
+    [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\z")] internal static partial Regex PanelIdPattern();
+
     static Page Unsupported(string name)=>new(null,[],name);
     static Page Workspace(string name)=>new("read_workspace_page",["workspace.page_v1"],name);
     internal static IEnumerable<string> All=>Pages.Keys.Order(StringComparer.Ordinal);
     internal static bool Operational(string page)=>page is "users_access" or "settings_ai" or "jobs" or "risk_jobs" or "delivery_prices" or "interval_series";
+    internal static bool Operational(JsonElement report)=>ParseComposite(report) is {} composite&&composite.Panels.All(p=>Operational(p.Kind));
 
     // The pages the Blotter reports, which alone may state its layout.
-    static readonly ImmutableHashSet<string> BlotterPages=["blotter_new_transport","blotter_new_rec","blotter_operating_right","blotter_rec_forward","blotter","blotter_risk","blotter_risk_lens","blotter_new_trade","blotter_new_future","blotter_new_swap","blotter_new_ppa","blotter_new_gas","blotter_new_park_loan","blotter_new_option","blotter_new_crude","blotter_new_lng","blotter_new_heat_rate_call","blotter_new_gas_storage","blotter_new_ftr","blotter_iso_ftr"];
+    static readonly ImmutableHashSet<string> BlotterPages=["blotter_new_transport","blotter_new_rec","blotter_new_fx","blotter_fx_trade","blotter_operating_right","blotter_rec_forward","blotter","blotter_risk","blotter_risk_lens","blotter_new_trade","blotter_new_future","blotter_new_swap","blotter_new_ppa","blotter_new_gas","blotter_new_park_loan","blotter_new_option","blotter_new_crude","blotter_new_lng","blotter_new_heat_rate_call","blotter_new_gas_storage","blotter_new_ftr","blotter_iso_ftr"];
 
     // The pages the assistant reads, those Navigate opens, and those it does not read.
     internal static IEnumerable<string> Supported=>Pages.Where(p=>p.Value.Tool is not null).Select(p=>p.Key);
@@ -75,46 +94,136 @@ static class PageReports
     // A report ask accepts, or page_report_invalid.
     public static void Require(JsonElement report)
     {
-        if(Read(report) is not {} read||read.SupportsRead&&read.Call is null&&Pages[read.Page].Tool is not null)
-            throw new MarketDataException("page_report_invalid","Name the page you asked from, from the supported set, with its selection in the documented form.");
+        if(ParseComposite(report) is not {} composite||composite.Panels.Any(p=>p.SupportsRead&&p.Call is null&&Pages[p.Kind].Tool is not null))
+            throw new MarketDataException("page_report_invalid","Name the open panels you asked from, from the supported set, with their selections in the documented form.");
     }
 
-    // The stored report's page and read: none for a page the assistant does not read, and no read for a selection that
-    // does not parse, which ask never stores.
-    public static PageRead? Dispatch(JsonElement report)=>Read(report) is {SupportsRead:true} read&&Pages[read.Page].Tool is not null?read:null;
+    internal static CompositePageReport Composite(JsonElement report)=>
+        ParseComposite(report)??throw new InvalidOperationException("The stored page report is invalid.");
 
-    internal static BlotterDigestView? DigestView(JsonElement report)
+    internal static MountedPanel Focused(JsonElement report)=>Composite(report).Focused;
+
+    internal static MountedPanel? Panel(JsonElement report,string? panelId=null)=>ParseComposite(report)?.Find(panelId);
+
+    internal static bool TryOrderedKinds(JsonElement report,out ImmutableArray<string> kinds)
     {
-        if(report.TryGetProperty("view",out var view))return BlotterDigestView.Parse(view);
-        if(Dispatch(report)?.Call?.Arguments is BlotterArguments blotter)
+        if(ParseComposite(report) is {} composite){kinds=composite.OrderedKinds;return true;}
+        if(report.ValueKind==JsonValueKind.Object&&report.TryGetProperty("panels",out var panels)&&panels.ValueKind==JsonValueKind.Array
+            &&report.TryGetProperty("focusedPanelId",out var focused)&&focused.ValueKind==JsonValueKind.String)
+        {
+            var focusedId=focused.GetString()!;
+            string? focusedKind=null;
+            var all=new List<string>();
+            foreach(var elem in panels.EnumerateArray())
+            {
+                if(elem.ValueKind!=JsonValueKind.Object||!elem.TryGetProperty("kind",out var kindEl)||kindEl.ValueKind!=JsonValueKind.String)continue;
+                var kind=kindEl.GetString()!;
+                all.Add(kind);
+                if(elem.TryGetProperty("panelId",out var idEl)&&idEl.ValueKind==JsonValueKind.String&&idEl.GetString()==focusedId)
+                    focusedKind=kind;
+            }
+            if(all.Count>0)
+            {
+                kinds=[..(focusedKind is not null?new[]{focusedKind}.Concat(all):all).Distinct(StringComparer.Ordinal)];
+                return true;
+            }
+        }
+        kinds=[];return false;
+    }
+
+    // The stored report's target panel read: none for an unsupported panel, and no Call for a selection that does not parse.
+    public static PageRead? Dispatch(JsonElement report,string? panelId=null)=>
+        Panel(report,panelId) is {SupportsRead:true} panel&&Pages[panel.Kind].Tool is not null
+            ?new(panel.Kind,panel.Call,panel.Layout,true,panel.PanelId):null;
+
+    internal static BlotterDigestView? DigestView(JsonElement report,string? panelId=null)
+    {
+        if(Panel(report,panelId) is not {} panel)return null;
+        if(panel.Raw.TryGetProperty("view",out var view))return BlotterDigestView.Parse(view);
+        if(panel.Call?.Arguments is BlotterArguments blotter)
             return new(blotter.View.Mode!,blotter.View.BookIds,blotter.View.PortfolioIds,blotter.View.GroupBy,blotter.View.Measures,null);
         return null;
     }
 
-    // Facility and physical cash pages have an operating date independent of a pricing frame. This immutable
-    // report member participates in ask retry equality before the knowledge context is captured.
+    // Facility and physical cash panels have an operating date independent of a pricing frame. All mounted panels that
+    // report a businessDate must agree on the same date; conflicting dates are refused.
     internal static DateOnly? BusinessDate(JsonElement report)
     {
-        if(!report.TryGetProperty("businessDate",out var date))return null;
-        if(report.GetProperty("page").GetString() is not ("facility_quantities" or "physical_operations")||date.ValueKind!=JsonValueKind.String||
-            !DateOnly.TryParseExact(date.GetString(),"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture,
-                System.Globalization.DateTimeStyles.None,out var day))throw ToolInput.Invalid();
+        if(report.ValueKind!=JsonValueKind.Object||!report.TryGetProperty("panels",out var panels)||panels.ValueKind!=JsonValueKind.Array)
+            throw ToolInput.Invalid();
+        DateOnly? common=null;
+        foreach(var elem in panels.EnumerateArray())
+        {
+            if(elem.ValueKind!=JsonValueKind.Object)throw ToolInput.Invalid();
+            if(PanelBusinessDate(elem) is not {} day)continue;
+            if(common is not null&&common.Value!=day)throw ToolInput.Invalid();
+            common=day;
+        }
+        return common;
+    }
+
+    static DateOnly? PanelBusinessDate(JsonElement panel)
+    {
+        if(!panel.TryGetProperty("businessDate",out var date))return null;
+        if(!panel.TryGetProperty("kind",out var kind)||kind.ValueKind!=JsonValueKind.String
+            ||kind.GetString() is not ("facility_quantities" or "physical_operations")
+            ||date.ValueKind!=JsonValueKind.String
+            ||!DateOnly.TryParseExact(date.GetString(),"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var day))
+            throw ToolInput.Invalid();
         return day;
     }
 
-    static PageRead? Read(JsonElement report)
+    static CompositePageReport? ParseComposite(JsonElement report)
     {
         if(report.ValueKind!=JsonValueKind.Object)return null;
+        var raw=report.GetRawText();
+        if(Encoding.UTF8.GetByteCount(raw)+raw.Count(c=>c is ',' or ':')>RuntimeSet.PageReportBytes)return null;
         var fields=report.EnumerateObject().Select(m=>m.Name).ToArray();
-        if(fields.Distinct().Count()!=fields.Length)return null;
-        var hasView=report.TryGetProperty("view",out var digestView);
-        var hasFocus=report.TryGetProperty("focus",out var focus);
+        if(fields.Distinct(StringComparer.Ordinal).Count()!=fields.Length)return null;
+        if(!fields.Order(StringComparer.Ordinal).SequenceEqual(["focusedPanelId","panels"]))return null;
+        var panelsEl=report.GetProperty("panels");
+        var focusedEl=report.GetProperty("focusedPanelId");
+        if(panelsEl.ValueKind!=JsonValueKind.Array||focusedEl.ValueKind!=JsonValueKind.String)return null;
+        var focusedId=focusedEl.GetString()!;
+        if(!PanelIdPattern().IsMatch(focusedId))return null;
+        var count=panelsEl.GetArrayLength();
+        if(count is <1 or >RuntimeSet.MaxMountedPanels)return null;
+        var seenIds=new HashSet<string>(StringComparer.Ordinal);
+        var builder=ImmutableArray.CreateBuilder<MountedPanel>(count);
+        DateOnly? sharedDate=null;
+        foreach(var elem in panelsEl.EnumerateArray())
+        {
+            var panel=ReadPanel(elem);
+            if(panel is null||!seenIds.Add(panel.PanelId))return null;
+            if(panel.BusinessDate is {} day)
+            {
+                if(sharedDate is not null&&sharedDate.Value!=day)return null;
+                sharedDate=day;
+            }
+            builder.Add(panel);
+        }
+        if(!seenIds.Contains(focusedId))return null;
+        return new(builder.MoveToImmutable(),focusedId);
+    }
+
+    static MountedPanel? ReadPanel(JsonElement panel)
+    {
+        if(panel.ValueKind!=JsonValueKind.Object)return null;
+        var fields=panel.EnumerateObject().Select(m=>m.Name).ToArray();
+        if(fields.Distinct(StringComparer.Ordinal).Count()!=fields.Length)return null;
+        var hasView=panel.TryGetProperty("view",out var digestView);
+        var hasFocus=panel.TryGetProperty("focus",out var focus);
         var members=fields.Where(f=>f is not("view" or "focus" or "businessDate")).Order(StringComparer.Ordinal).ToArray();
-        var laid=members.SequenceEqual(["layout","page","selection"]);
-        if(!laid&&!members.SequenceEqual(["page","selection"])||report.GetProperty("page") is not {ValueKind:JsonValueKind.String} named||!Pages.TryGetValue(named.GetString()!,out var page))
+        var laid=members.SequenceEqual(["kind","layout","panelId","selection"]);
+        if(!laid&&!members.SequenceEqual(["kind","panelId","selection"]))return null;
+        if(panel.GetProperty("panelId") is not {ValueKind:JsonValueKind.String} idEl||!PanelIdPattern().IsMatch(idEl.GetString()!))
             return null;
+        if(panel.GetProperty("kind") is not {ValueKind:JsonValueKind.String} named||!Pages.TryGetValue(named.GetString()!,out var page))
+            return null;
+        var panelId=idEl.GetString()!;
         var id=named.GetString()!;
-        try{_=BusinessDate(report);}catch(ToolRefusal){return null;}
+        DateOnly? businessDate;
+        try{businessDate=PanelBusinessDate(panel);}catch(ToolRefusal){return null;}
         if(hasFocus)
         {
             if(!BlotterPages.Contains(id))return null;
@@ -126,9 +235,11 @@ static class PageReports
             try{_=BlotterDigestView.Parse(digestView);}catch(Exception e) when(e is ToolRefusal or MarketDataException){return null;}
         }
         BlotterLayout? layout=null;
-        if(laid&&(!BlotterPages.Contains(id)||(layout=Layout(report.GetProperty("layout"))) is null))return null;
-        var selection=report.GetProperty("selection");
-        if(page.Tool is null)return selection.ValueKind==JsonValueKind.Object&&!selection.EnumerateObject().Any()?new(id,null,layout):null;
+        if(laid&&(!BlotterPages.Contains(id)||(layout=Layout(panel.GetProperty("layout"))) is null))return null;
+        var selection=panel.GetProperty("selection");
+        if(page.Tool is null)
+            return selection.ValueKind==JsonValueKind.Object&&!selection.EnumerateObject().Any()
+                ?new(panelId,id,selection,panel,null,layout,businessDate):null;
         try
         {
             // A retained gas-service trade can host a question before its trade reader is qualified.
@@ -141,7 +252,7 @@ static class PageReports
                 _=trade.Choice("view","trade");
                 trade.Null("mode","bookIds","portfolioIds","groupBy","measures");
                 _=trade.Id("tradeId");_=trade.Revision("revision");
-                return new(id,null,layout,SupportsRead:false);
+                return new(panelId,id,selection,panel,null,layout,businessDate,SupportsRead:false);
             }
             if(page.Tool=="read_workspace_page")
             {
@@ -154,10 +265,10 @@ static class PageReports
                     if(facility.Has("ledgerId"))_=facility.Id("ledgerId");
                 }
                 else if(selection.EnumerateObject().Any())Selected(id,selection);
-                return new(id,AgentTools.Parse(page.Tool,JsonSerializer.SerializeToElement(new{page=id})),layout);
+                return new(panelId,id,selection,panel,AgentTools.Parse(page.Tool,JsonSerializer.SerializeToElement(new{page=id})),layout,businessDate);
             }
             // Curve builder reports the curve it has open, if any, and whether it holds unsaved edits, and reads its catalog (D260).
-            if(id=="custom_curves"){_=OpenCurve(selection);return new(id,AgentTools.Parse(page.Tool,NoInput),layout);}
+            if(id=="custom_curves"){_=OpenCurve(selection);return new(panelId,id,selection,panel,AgentTools.Parse(page.Tool,NoInput),layout,businessDate);}
             var call=AgentTools.Parse(page.Tool,selection);
             if(hasView&&call.Arguments is BlotterArguments blotter)
             {
@@ -167,9 +278,9 @@ static class PageReports
                     view.Mode=="pivot"&&(!view.GroupBy.SequenceEqual(selected.GroupBy)||!view.Measures.SequenceEqual(selected.Measures)))
                     throw ToolInput.Invalid();
             }
-            return new(id,page.Operations.Contains(call.Operation.Id)&&Shows(id,call)?call:null,layout);
+            return new(panelId,id,selection,panel,page.Operations.Contains(call.Operation.Id)&&Shows(id,call)?call:null,layout,businessDate);
         }
-        catch(ToolRefusal){return new(id,null,layout);}
+        catch(ToolRefusal){return new(panelId,id,selection,panel,null,layout,businessDate);}
     }
 
     // A workspace page's selected read: one of the page's own reads, never a command (the Blotter's lens reads as its risk report).
@@ -228,8 +339,8 @@ static class PageReports
         var tab=input.Choice("tab",kind=="physical_gas"?["overview","delivery","cash"]:["overview","delivery"]);
         if(kind=="physical_gas"&&tab=="delivery"&&input.Has("day"))
         {
-            if(!DateOnly.TryParseExact(input.Text("day",10,10),"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture,
-                System.Globalization.DateTimeStyles.None,out _))throw ToolInput.Invalid();
+            if(!DateOnly.TryParseExact(input.Text("day",10,10),"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _))
+                throw ToolInput.Invalid();
             _=input.Id("obligationId");_=input.Whole("stage",0,3);
         }
         else input.Null("day","obligationId","stage");
@@ -259,9 +370,10 @@ static class PageReports
         return(members.Has("curve")?members.Id("curve"):null,members.Flag("unsaved"));
     }
 
-    // Whether a stored report shows this curve open in Curve builder with unsaved edits (D260).
+    // Whether any mounted Curve builder panel holds this curve open with unsaved edits (D260, D562).
     internal static bool HoldsUnsaved(JsonElement report,Guid curve)=>
-        Read(report) is {Page:"custom_curves",Call:not null}&&OpenCurve(report.GetProperty("selection")) is {Unsaved:true} open&&open.Curve==curve;
+        ParseComposite(report) is {} composite&&composite.Panels.Any(p=>p.Kind=="custom_curves"&&p.Call is not null
+            &&OpenCurve(p.Selection) is {Unsaved:true} open&&open.Curve==curve);
 
     // PPA bookings shows only PPAs, each at the revision it inspected.
     static bool Shows(string page,ToolCall call)=>page!="ppa"||call.Arguments is not TradeArguments{InstrumentType:not "ppa"} and not TradeArguments{Revision:null};

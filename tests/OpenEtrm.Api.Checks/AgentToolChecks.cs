@@ -41,10 +41,10 @@ static class AgentToolChecks
             instrumentType="future",bookId=Book,book="Synthetic book",unit="lots",currency="USD",deliveryFrom="2021-01-01",deliveryTo="2021-02-01",quantity="5",
             quantitySpecification=new{revision=new{catalogId=Catalog,revisionId=Catalog},code="synthetic_lots"},
             currencyReference=new{revision=new{catalogId=Catalog,revisionId=Catalog},code="usd"}}))}};
-        foreach(var page in new[]{"blotter_new_rec","blotter_operating_right","blotter_rec_forward","blotter_new_transport"})
+        foreach(var page in new[]{"blotter_new_rec","blotter_operating_right","blotter_rec_forward","blotter_new_fx","blotter_fx_trade","blotter_new_transport"})
         {
-            var report=JsonSerializer.SerializeToElement(new{page,selection=new{},
-                layout=new{pane=new{details=true,charts=false},poppedOut=true},focus=new{tradeIds=new[]{Trade},pivotCell=(object?)null}});
+            var report=JsonSerializer.SerializeToElement(new{panels=new[]{new{panelId="main",kind=page,selection=new{},
+                layout=new{pane=new{details=true,charts=false},poppedOut=true},focus=new{tradeIds=new[]{Trade},pivotCell=(object?)null}}},focusedPanelId="main"});
             PageReports.Require(report);
             Require(PageReports.Dispatch(report) is null&&PageReports.DigestView(report) is null&&
                 !PageReports.Supported.Contains(page)&&!PageReports.Navigable.Contains(page),
@@ -52,15 +52,15 @@ static class AgentToolChecks
             Require(Code(()=>PageReports.Require(Json(Report(page,"{\"tradeId\":\""+Trade+"\"}"))))=="page_report_invalid",
                 "Identity-only structured pages cannot smuggle financial selections into an assistant read.");
 
-            var withBackground=JsonSerializer.SerializeToElement(new{page,selection=new{},view=background,
-                layout=new{pane=new{details=true,charts=false},poppedOut=true},focus=new{tradeIds=new[]{Trade},pivotCell=(object?)null}});
+            var withBackground=JsonSerializer.SerializeToElement(new{panels=new[]{new{panelId="main",kind=page,selection=new{},view=background,
+                layout=new{pane=new{details=true,charts=false},poppedOut=true},focus=new{tradeIds=new[]{Trade},pivotCell=(object?)null}}},focusedPanelId="main"});
             PageReports.Require(withBackground);
             var turn=new TurnReads(TurnPin.Deferred("current",null,Working,null),new("agent",Guid.NewGuid()),withBackground,
                 ["read_current_page","read_page_digest","read_trades"],Guid.NewGuid(),TimeSpan.FromSeconds(15),new(500,65536));
-            Require(Code(()=>AgentTools.Requested(turn,new("synthetic_structured_current","read_current_page",Json("{}"))))=="page_not_supported"
+            Require(Code(()=>AgentTools.Requested(turn,new("synthetic_structured_current","read_current_page",Json("""{"panelId":null}"""))))== "page_not_supported"
                 &&!turn.Pin.Resolved&&turn.Pin.ContextId==Guid.Empty,
                 "A retained background view does not enable the unsupported selected-product read or acquire its financial context.");
-            var (call,dispatched)=AgentTools.Requested(turn,new("synthetic_structured_overview","read_page_digest",Json("{\"mode\":\"overview\"}")));
+            var (call,dispatched)=AgentTools.Requested(turn,new("synthetic_structured_overview","read_page_digest",Json("""{"mode":"overview","panelId":null}""")));
             var view=PageReports.DigestView(withBackground)!;
             var docked=PageReports.Dispatch(withBackground)?.Call?.Arguments as TradeArguments;
             Require(call is {Operation.Id:"workspace.digest_v1",Arguments:DigestArguments{Mode:"overview"}}&&dispatched is null&&docked is null
@@ -75,9 +75,9 @@ static class AgentToolChecks
         }
         var operation=AssistantOperations.RequireRead("trading.workspace_v1");
         Require(operation.NeedsFinancialContext&&!operation.CurrentOnly&&operation.Permissions.Order().SequenceEqual(new[]{"ReadMarketData","ReadTrades"})
-            &&AssistantOperations.Catalog.All(o=>o.Page is not("blotter_new_transport" or "physical_power" or "rec_inventory" or "blotter_new_rec" or "blotter_operating_right" or "blotter_rec_forward")),
+            &&AssistantOperations.Catalog.All(o=>o.Page is not("blotter_new_transport" or "physical_power" or "rec_inventory" or "blotter_new_rec" or "blotter_operating_right" or "blotter_rec_forward" or "blotter_new_fx" or "blotter_fx_trade")),
             "Background financial overview keeps the ordinary workspace authority and explicit-context requirement, without adding product operations.");
-        foreach(var kind in new[]{"operating_right","rec_forward"})
+        foreach(var kind in new[]{"operating_right","rec_forward","fx_forward","fx_swap"})
             Require(Code(()=>AgentTools.Parse("read_trades",Json($$"""{"view":"trade",{{NoBlotter}},"tradeId":"{{Trade}}","instrumentType":"{{kind}}","revision":1}""")))=="tool_arguments_invalid",
                 "Structured-product identity reporting does not create an unsupported financial read or a swap fallback.");
         Console.WriteLine("PASS structured-product assistant identity: unsupported product reads remain closed; explicit background Blotter overview retains ordinary scope and authority");
@@ -298,10 +298,10 @@ static class AgentToolChecks
             Require(stated.SequenceEqual(required)&&!new[]{"anyOf","oneOf","allOf","if","then","else","not"}.Any(k=>tool.InputSchema.TryGetProperty(k,out _)),
                 $"{tool.Name} requires every member it states, with no top-level composition");
         }
-        Require(RuntimeSet.Turns=="turns_v23"&&RuntimeSet.MaxReadSeconds==30&&PreviewDatabase.AgentCommandSeconds==RuntimeSet.MaxReadSeconds,
+        Require(RuntimeSet.Turns=="turns_v24"&&RuntimeSet.MaxReadSeconds==30&&PreviewDatabase.AgentCommandSeconds==RuntimeSet.MaxReadSeconds,
             "The operating-policy runtime preserves the existing versioned read deadline ceiling.");
         Console.WriteLine("PASS a version's switched-on tools are offered in the fixed order, Navigate after the read tools, with closed schemas that "+
-            "require every member they state, and their permissions; turns_v23 retains admitted operating limits and bounds reads by their version's time per read and their turn, and their results, and keeps workspace turns below the agent pools");
+            "require every member they state, and their permissions; turns_v24 retains admitted operating limits and bounds reads by their version's time per read and their turn, and their results, and keeps workspace turns below the agent pools");
     }
 
     const string Book="d1000000-0000-0000-0000-000000000001",Trade="71000000-0000-0000-0000-000000000009";
@@ -530,7 +530,7 @@ static class AgentToolChecks
             var tradeTurn=new TurnReads(Pin("current",Guid.NewGuid(),Working),new("agent",Guid.NewGuid()),tradeReport,
                 ["read_current_page","read_trades"],Guid.NewGuid(),TimeSpan.FromSeconds(15),new(500,65536));
             Require(PageReports.Dispatch(tradeReport) is null
-                &&Code(()=>AgentTools.Requested(tradeTurn,new("synthetic_unread_trade","read_current_page",Json("{}"))))=="page_not_supported"
+                &&Code(()=>AgentTools.Requested(tradeTurn,new("synthetic_unread_trade","read_current_page",Json("""{"panelId":null}"""))))== "page_not_supported"
                 &&Code(()=>AgentTools.Parse("read_trades",Json(tradeSelection)))=="tool_arguments_invalid",
                 "a selected unqualified gas service permits a question but cannot dispatch a swap or an unqualified trade read");
             foreach(var invalid in new[]{tradeSelection.Replace(Trade.ToString(),"invalid"),tradeSelection.Replace("\"revision\":1","\"revision\":0"),
@@ -540,15 +540,15 @@ static class AgentToolChecks
         }
         var blotter=Blotter;
         foreach(var (report,page,operation) in new[]{
-            ("""{"page":"curves","selection":{"view":"curves","curve":null}}""","curves","market_data.curves_v1"),
-            ("""{"page":"curves","selection":{"view":"curve","curve":"future"}}""","curves","market_data.curve_v1"),
-            ("""{"page":"curves","selection":{"view":"observations","curve":"future"}}""","curves","market_data.observations_v1"),
-            ("""{"page":"contract_definitions","selection":{"view":"contract_definitions","curve":null}}""","contract_definitions","market_data.contract_definitions_v1"),
-            ("""{"page":"schedules","selection":{"view":"library"}}""","schedules","schedules.library_v1"),
-            ("""{"page":"power_tous","selection":{"view":"tou_products"}}""","power_tous","schedules.tou_products_v1"),
-            ("""{"page":"power_tous","selection":{"view":"power_hours"}}""","power_tous","schedules.power_hours_v1"),
-            ("""{"page":"reference_data","selection":{"table":"units","search":"mega"}}""","reference_data","reference_data.table_v1"),
-            ("""{"page":"parties","selection":{"kind":"counterparty"}}""","parties","trade_parties.versions_v1"),
+            (Report("curves","""{"view":"curves","curve":null}"""),"curves","market_data.curves_v1"),
+            (Report("curves","""{"view":"curve","curve":"future"}"""),"curves","market_data.curve_v1"),
+            (Report("curves","""{"view":"observations","curve":"future"}"""),"curves","market_data.observations_v1"),
+            (Report("contract_definitions","""{"view":"contract_definitions","curve":null}"""),"contract_definitions","market_data.contract_definitions_v1"),
+            (Report("schedules","""{"view":"library"}"""),"schedules","schedules.library_v1"),
+            (Report("power_tous","""{"view":"tou_products"}"""),"power_tous","schedules.tou_products_v1"),
+            (Report("power_tous","""{"view":"power_hours"}"""),"power_tous","schedules.power_hours_v1"),
+            (Report("reference_data","""{"table":"units","search":"mega"}"""),"reference_data","reference_data.table_v1"),
+            (Report("parties","""{"kind":"counterparty"}"""),"parties","trade_parties.versions_v1"),
             (Report("blotter",blotter),"blotter","trades.blotter_v1"),
             (Report("blotter",$$"""{"view":"trade",{{NoBlotter}},"tradeId":"{{Trade}}","instrumentType":"future","revision":3}"""),"blotter","trades.trade_v1"),
             (Report("jobs",JobList),"jobs","jobs.list_v1"),(Report("jobs",JobHistory),"jobs","jobs.history_v1")})
@@ -556,7 +556,7 @@ static class AgentToolChecks
             PageReports.Require(Json(report));
             Require(PageReports.Dispatch(Json(report)) is {Call:{} dispatchedCall} read&&read.Page==page&&dispatchedCall.Operation.Id==operation,$"{report} dispatches {operation}");
         }
-        var unsupported=new[]{"physical_power","facility_definitions","facility_activity","facility_outlook","facility_trades","curve_definitions","transport_capacity","transport_route_plans","delivery_workbench_gas","delivery_workbench_crude","crude_parcels","iso_markets","iso_auctions","rec_inventory","blotter_new_rec","blotter_operating_right","blotter_rec_forward","blotter_new_ftr","blotter_iso_ftr","dashboard","blotter_new_lng","blotter_new_heat_rate_call","blotter_new_gas_storage","blotter_new_ppa","blotter_new_gas","blotter_new_park_loan","blotter_new_transport","blotter_new_crude","physical_gas","physical_crude"};
+        var unsupported=new[]{"physical_power","facility_definitions","facility_activity","facility_outlook","facility_trades","curve_definitions","transport_capacity","transport_route_plans","delivery_workbench_gas","delivery_workbench_crude","crude_parcels","iso_markets","iso_auctions","rec_inventory","blotter_new_rec","blotter_operating_right","blotter_rec_forward","blotter_new_ftr","blotter_iso_ftr","blotter_new_fx","blotter_fx_trade","dashboard","blotter_new_lng","blotter_new_heat_rate_call","blotter_new_gas_storage","blotter_new_ppa","blotter_new_gas","blotter_new_park_loan","blotter_new_transport","blotter_new_crude","physical_gas","physical_crude"};
         var workspace=new[]{"lifecycle","physical_operations","gas_setup","crude_setup","facility_quantities","vol_surfaces","vol_surface_definitions","options","risk_jobs","blotter_risk","blotter_risk_lens","blotter_new_trade","blotter_new_future","blotter_new_swap","blotter_new_option","delivery_prices","interval_series","interval_curves","users_access","settings_ai"};
         Require(PageReports.NotSupported.Order().SequenceEqual(unsupported.Order())&&PageReports.Supported.Order()
                 .SequenceEqual(new[]{"curves","contract_definitions","schedules","power_tous","reference_data","parties","blotter","custom_curves","jobs","ppa"}.Concat(workspace).Order()),
@@ -572,20 +572,24 @@ static class AgentToolChecks
         Console.WriteLine("PASS a page report names one page of the closed set, a supported page's selection in its read tool's input for a view it "+
             "shows and an unsupported page's none, and dispatches that read");
 
-        foreach(var report in new[]{"""{"page":"curves"}""","""{"page":"curves","selection":{"view":"curves","curve":null},"extra":1}""","""{"page":"pricing","selection":{}}""",
-            """{"page":1,"selection":{}}""","""{"page":"curves","selection":[]}""","""{"page":"curves","selection":{"view":"contract_definitions","curve":null}}""",
-            """{"page":"schedules","selection":{"view":"tou_products"}}""","""{"page":"jobs","selection":{"view":"curves","curve":null}}""",
-            """{"page":"curves","selection":{"view":"curve"}}""","""{"page":"curves","selection":{"view":"curves"}}""",
-            """{"page":"Curves","selection":{"view":"curves","curve":null}}""","[]","null","\"curves\""})
+        foreach(var report in new[]{"""{"page":"curves","selection":{"view":"curves","curve":null}}""",
+            """{"panels":[{"panelId":"main","kind":"curves"}],"focusedPanelId":"main"}""",
+            """{"panels":[{"panelId":"main","kind":"curves","selection":{"view":"curves","curve":null},"extra":1}],"focusedPanelId":"main"}""",
+            Report("pricing","{}"),
+            """{"panels":[{"panelId":"main","kind":1,"selection":{}}],"focusedPanelId":"main"}""",
+            Report("curves","[]"),Report("curves","""{"view":"contract_definitions","curve":null}"""),
+            Report("schedules","""{"view":"tou_products"}"""),Report("jobs","""{"view":"curves","curve":null}"""),
+            Report("curves","""{"view":"curve"}"""),Report("curves","""{"view":"curves"}"""),
+            Report("Curves","""{"view":"curves","curve":null}"""),"[]","null","\"curves\""})
             Require(Code(()=>PageReports.Require(Json(report)))=="page_report_invalid",$"ask refuses the page report {report}");
         Require(Code(()=>PageReports.Require(default))=="page_report_invalid","ask refuses a missing page report");
         Console.WriteLine("PASS ask refuses any other page report page_report_invalid, before admission");
 
-        // Read current page (§7.3): its own input is empty, then the stored report's page, then the version's tools.
+        // Read current page (§7.3, D562): panelId (or null for focusedPanelId), then the target panel, then the version's tools.
         var working=Pin("current",Guid.NewGuid(),Working);
         TurnReads Turn(string report,params string[] tools)=>new(working,new("agent",Guid.NewGuid()),Json(report),[..tools],Guid.NewGuid(),TimeSpan.FromSeconds(15),new(500,65536));
-        var curve="""{"page":"curves","selection":{"view":"curve","curve":"future"}}""";
-        ModelToolRequest Current(string input="{}")=>new("toolu_synthetic_01","read_current_page",Json(input));
+        var curve=Report("curves","""{"view":"curve","curve":"future"}""");
+        ModelToolRequest Current(string input="""{"panelId":null}""")=>new("toolu_synthetic_01","read_current_page",Json(input));
         foreach(var page in new[]{"delivery_workbench_gas","delivery_workbench_crude"})
         {
             Require(Code(()=>AgentTools.Requested(Turn(Report(page,"{}"),"read_current_page","read_trades"),Current()))=="page_not_supported"
@@ -599,12 +603,12 @@ static class AgentToolChecks
         Require(call.Operation.Id=="market_data.curve_v1"&&call.Arguments==new CurveArguments("future")&&dispatched is {Page:"curves"}&&own.Operation.Id=="market_data.curves_v1"&&ownDispatched is null,
             "Read current page dispatches the stored report's read with its selection; another tool reads its own input");
         Require(Code(()=>AgentTools.Requested(Turn(curve,"read_current_page"),Current()))=="tool_not_enabled"
-            &&Code(()=>AgentTools.Requested(Turn("""{"page":"users_access","selection":{}}""","read_current_page","read_market_data"),Current()))=="tool_not_enabled"
-            &&Code(()=>AgentTools.Requested(Turn("""{"page":"curves","selection":{"view":"curve"}}""","read_current_page","read_market_data"),Current()))=="page_selection_unavailable"
+            &&Code(()=>AgentTools.Requested(Turn(Report("users_access","{}"),"read_current_page","read_market_data"),Current()))=="tool_not_enabled"
+            &&Code(()=>AgentTools.Requested(Turn(Report("curves","""{"view":"curve"}"""),"read_current_page","read_market_data"),Current()))=="page_selection_unavailable"
             &&Code(()=>AgentTools.Requested(Turn(curve,"read_current_page","read_market_data"),Current("""{"page":"curves"}""")))=="tool_arguments_invalid",
-            "Read current page takes no input, refuses an unsupported page page_not_supported, a stored selection it cannot read page_selection_unavailable "+
+            "Read current page validates panelId, refuses an unsupported page page_not_supported, a stored selection it cannot read page_selection_unavailable "+
             "and a page whose tool is off tool_not_enabled");
-        Console.WriteLine("PASS Read current page takes no input and dispatches the stored report, refusing page_not_supported, tool_not_enabled and "+
+        Console.WriteLine("PASS Read current page validates panelId and dispatches the stored report, refusing page_not_supported, tool_not_enabled and "+
             "page_selection_unavailable");
 
         // The adapter fails a call requesting a tool it did not offer (§6.1), so this is defense in depth.
@@ -624,7 +628,7 @@ static class AgentToolChecks
     static void BlotterLayouts()
     {
         const string Layout=""" "layout":{"pane":{"details":true,"charts":false},"poppedOut":true}""";
-        string Laid(string page,string selection,string layout=Layout)=>$$"""{"page":"{{page}}","selection":{{selection}},{{layout}}}""";
+        string Laid(string page,string selection,string layout=Layout)=>$"{{\"panels\":[{{\"panelId\":\"main\",\"kind\":\"{page}\",\"selection\":{selection},{layout}}}],\"focusedPanelId\":\"main\"}}";
         var trade=$$"""{"view":"trade",{{NoBlotter}},"tradeId":"{{Trade}}","instrumentType":"future","revision":3}""";
         foreach(var (page,selection) in new[]{("blotter",Blotter),("blotter",trade),("blotter_risk","{}"),("blotter_risk_lens","{}"),("blotter_new_trade","{}"),
             ("blotter_new_future","{}"),("blotter_new_swap","{}"),("blotter_new_ppa","{}"),("blotter_new_gas","{}"),("blotter_new_option","{}")})
@@ -649,7 +653,7 @@ static class AgentToolChecks
         // Read current page names the layout with the read its report dispatches; a result of any other report or tool names none.
         var working=Pin("current",Guid.NewGuid(),Working);
         TurnReads Turn(string report)=>new(working,new("agent",Guid.NewGuid()),Json(report),["read_current_page","read_trades"],Guid.NewGuid(),TimeSpan.FromSeconds(15),new(500,65536));
-        var (call,dispatched)=AgentTools.Requested(Turn(Laid("blotter",Blotter)),new("toolu_synthetic_06","read_current_page",Json("{}")));
+        var (call,dispatched)=AgentTools.Requested(Turn(Laid("blotter",Blotter)),new("toolu_synthetic_06","read_current_page",Json("""{"panelId":null}""")));
         var (own,ownDispatched)=AgentTools.Requested(Turn(Laid("blotter",Blotter)),new("toolu_synthetic_07","read_trades",Json(Blotter)));
         Require(call.Operation.Id=="trades.blotter_v1"&&dispatched is {Layout:{Details:true,Charts:false,PoppedOut:true}}&&own.Operation.Id=="trades.blotter_v1"&&ownDispatched is null,
             "Read current page dispatches the Blotter's read with the layout its report states; Read trades reads its own input, which states none");
@@ -916,7 +920,7 @@ static class AgentToolChecks
         }
         foreach(var target in issued.Select(i=>i.Target))
         {
-            var report=Json(new JsonObject{["page"]=target.Page,["selection"]=target.Selection?.DeepClone()}.ToJsonString());
+            var report=Json(new JsonObject{["panels"]=new JsonArray(new JsonObject{["panelId"]="main",["kind"]=target.Page,["selection"]=target.Selection?.DeepClone()}),["focusedPanelId"]="main"}.ToJsonString());
             PageReports.Require(report);
             Require(PageReports.Dispatch(report) is {Call:not null} read&&read.Page==target.Page,$"the target {target.Label} is a page report its page reads");
         }
@@ -1013,7 +1017,7 @@ static class AgentToolChecks
     static JsonElement Null()=>Json("null");
     static Dictionary<string,DealAmountFormats.Selection> Formats(params (string Role,DealAmountFormat Format)[] saved)=>
         saved.ToDictionary(s=>s.Role,s=>new DealAmountFormats.Selection(s.Role,1,s.Format));
-    static string Report(string page,string selection)=>$"{{\"page\":\"{page}\",\"selection\":{selection}}}";
+    static string Report(string page,string selection)=>$"{{\"panels\":[{{\"panelId\":\"main\",\"kind\":\"{page}\",\"selection\":{selection}}}],\"focusedPanelId\":\"main\"}}";
     static JsonElement Json(string text)=>JsonDocument.Parse(text).RootElement.Clone();
 
     // Two frames read the same pins.

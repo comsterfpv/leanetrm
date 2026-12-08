@@ -169,7 +169,7 @@ internal static class CrudeParcelApiChecks
         // 4. PageReports admits crude_parcels as unsupported (no read/write tool)
         Require(PageReports.All.Contains("crude_parcels"), "crude_parcels in PageReports.All");
         Require(PageReports.NotSupported.Contains("crude_parcels"), "crude_parcels explicitly unsupported for assistant");
-        var report = Json(new { page = "crude_parcels", selection = new { } });
+        var report = Json(new { panels = new[] { new { panelId = "main", kind = "crude_parcels", selection = new { } } }, focusedPanelId = "main" });
         PageReports.Require(report);
         Require(PageReports.Dispatch(report) is null, "crude_parcels has no assistant read dispatch");
 

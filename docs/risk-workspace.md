@@ -206,3 +206,23 @@ matrices and work. A consented fallback is labelled full PV with its reasons.
 There is no inherited binomial interval or whole-tail accuracy guarantee.
 The common archive, retained reopen, Blotter and export preserve method and
 consent. See [the walkthrough and exact contract](pca-hybrid-risk.md#hybrid-monte-carlo-valuation-d311).
+
+## FX risk and reporting-currency views (D552, D563, D565)
+
+- **Reporting-currency translation and FX shocks (D552, merged on `master`, PR #531):**
+  **Scenarios & Greeks** and the Blotter risk editor accept an explicit
+  reporting currency and user-supplied FX table (`reportingFx`) plus explicit
+  FX rate bumps (`fxBumps`). Reports keep exact native-currency sensitivity
+  tables separate while showing translated reporting-currency risk
+  (`reportingCurrencyRisk`) and per-pair FX Delta/Gamma with full FX table and
+  path provenance.
+- **Durable worker FX pinning and native FX hedge risk (D563, D565, local branch `fx-phase4-worker-regional-hedges`):**
+  Queued runs pin `reportingFx`, `fx_convert` custom curve tables and
+  `fxValuation` tables in `risk.job_fx_tables` (`reporting_fx_v1`,
+  `custom_curve_fx_v1`, `instrument_fx_v1`), matching interactive results on
+  reopen and multipart download. Scopes with FX Forward or FX Swap hedges
+  require an explicit `fxValuation` table, support FX-only sensitivity runs
+  (`bumps = []` with nonempty `fxBumps`), render human-friendly native FX risk
+  tables (`fxRisk` in `web/src/risk-report.ts`) with exact decimal sensitivities
+  and Base/Quote discounting receipts, and include `fxRisk` in multipart export
+  completeness checks. See [FX curves and reporting-currency P&L](fx-reporting-design.md).
