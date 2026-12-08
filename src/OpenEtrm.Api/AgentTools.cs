@@ -526,7 +526,8 @@ public sealed partial class AgentTools(PreviewDatabase database,MarketReads mark
                 if(!turn.Settings.Opens(dispatched.Page)||!turn.Settings.Offers(dispatched.Page,"read_current_page"))
                     throw new ToolRefusal("page_setting_denied");
             }
-            else if(call.Arguments is not (WorkspaceArguments or NavigateArguments or DigestArguments or WalkthroughArguments or HistoryArguments or SaveCurveArguments))
+            // An issue report belongs to no page: its database request refuses a page setting that denies it (D568).
+            else if(call.Arguments is not (WorkspaceArguments or NavigateArguments or DigestArguments or WalkthroughArguments or HistoryArguments or SaveCurveArguments or IssueReportArguments))
             {
                 var targetPage=PageReports.PageOf(call.Operation.Id);
                 if(!turn.Settings.Opens(targetPage)||!turn.Settings.Offers(targetPage,call.Operation.Tool))
