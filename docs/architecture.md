@@ -194,8 +194,10 @@ cost allocation, accepted accounting-book coverage, enrollment and native dispat
 participation. PR #531 merged F3: source adoption, invoice/void participation,
 equal evidence repair and retained cost statements (deployment qualification
 remains separate). PR #554 merged F4: late freight revisions and adjustment
-bridges (D566, migration 0532). Shared financial UI, journals and close remain
-F5–F11 work. The named synthetic book, account map, authority and exception
+bridges (D566, migration 0532). F5 shared operational landed-cost workspace components and
+`crude_parcels` assistant parity (D573, migrations 0536–0537) are implemented on
+branch `crude-parcel-cost-f5`, pending integration. Cost-phase qualification,
+journals and close remain F6–F11 work. The named synthetic book, account map, authority and exception
 boundaries are approved design selections; production-book applicability and
 activation remain separate gates. PR #511 merged #499's F0 design, and PR #492
 integrated the earlier #493 design.
@@ -348,8 +350,16 @@ adjustment bridges over one current dispatch manifest, immutable cumulative
 statement adjustment history, 10,000 lifetime multi-claim revision bounds and
 pre-commit 16 MiB statement wire enforcement, without inventing F3 revision-1
 metadata or changing earlier retained statements.
+D573 (**implemented on branch `crude-parcel-cost-f5`, pending integration**;
+migrations `0536`–`0537`) adds the bounded, catalog-scoped
+`security.read_crude_cost_workspace` / `/api/crude/parcels/cost-scope/workspace`
+read, embeds the presentation-only operational landed-cost panel inside
+**Parcels & movements** with `ReadParcelCosts` visibility separation and reload
+recovery, and admits operating-date `crude_parcels` assistant page reports and
+explicit-permission operations.
 See the [F3 boundary](crude-parcel-cost.md#f3-source-adoption-and-statements-d554),
-[F4 boundary](crude-parcel-cost.md#f4-late-freight-revisions-and-adjustment-bridges-d566)
+[F4 boundary](crude-parcel-cost.md#f4-late-freight-revisions-and-adjustment-bridges-d566),
+[F5 boundary](crude-parcel-cost.md#f5-shared-workspace-components-and-assistant-parity-d573)
 and [remaining phases](crude-parcel-plan.md).
 
 D531 (**merged on master in PR #484**, with token-management and OpenAPI 3.1 UI

@@ -397,8 +397,11 @@ linked guide defines the supported contract and limits.
   and incurred freight adoption, sale/stock allocations, invoice-void evidence
   repair, [retained operational cost statements](docs/crude-parcel-cost.md),
   and reviewed replacement freight revisions with relational adjustment bridges
-  preserving earlier statements; financial UI, journals and close remain F5–F11
-  work.
+  preserving earlier statements; F5 on branch `crude-parcel-cost-f5` (pending integration, D573) embeds the
+  presentation-only operational cost panel inside **Parcels & movements**
+  (strictly hidden from native operators without `ReadParcelCosts`) and enables
+  operating-date `crude_parcels` assistant operations; cost-phase qualification,
+  financial journals and book close remain F6–F11 work.
 - **Physical LNG:** future cargo booking with separate loading/discharge terms,
   explicit discharge-energy quantity or retained mass-to-energy conversion,
   Incoterms and fixed consideration. Retained trading views and interactive/queued
@@ -929,10 +932,12 @@ measurement and many-to-many trade allocations
 ([D533](docs/crude-parcels-and-measurement.md)), and landed-cost stages F1–F4
 (cost calculator, accounting-book enrollment, reviewed acquisition/freight
 adoption, immutable operational cost statements and late freight replacement
-bridges; [D544, D554, D566](docs/crude-parcel-cost.md)) are merged on `master`.
+bridges; [D544, D554, D566](docs/crude-parcel-cost.md)) are merged on `master`;
+F5 shared workspace components and assistant parity (D573) are implemented on
+branch `crude-parcel-cost-f5`, pending integration.
 Parcel combinations, full in-transit/terminal inventory, pipeline apportionment
 and linefill, tank blending, shared finance UI, accruals/AP/AR/journals/COGS/close
-(F5–F11), voyage/charter charges, laytime/demurrage, LNG heel/boil-off and
+(F6–F11), voyage/charter charges, laytime/demurrage, LNG heel/boil-off and
 LNG cargo landed-cost/inventory allocation remain open. See
 [parcel and cargo accounting](docs/parcel-cargo-accounting.md) and the
 [crude parcel delivery plan](docs/crude-parcel-plan.md).
