@@ -3487,7 +3487,7 @@ header>div:first-child{flex:1 1 160px}
 .issue-report-status{font-weight:600;margin:0 0 12px}
 .workspace-issue-reports{margin-top:20px;padding-top:16px;border-top:1px solid var(--border)}
 .issue-report-detail-panel:empty{display:none}
-.issue-report-detail-panel{margin-top:16px;padding:16px;border:1px solid var(--border);border-radius:8px;background:var(--surface-alt,var(--surface))}
+.issue-report-detail-panel{margin-top:16px;padding:16px;border:1px solid var(--border);border-radius:8px;background:var(--surface)}
 .issue-report-body{white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;border:1px solid var(--border);border-radius:6px;background:var(--surface);font-family:inherit;margin:6px 0 14px}
 .issue-report-publish-box{margin:14px 0;padding:12px;border:1px solid var(--border);border-radius:6px;display:grid;gap:10px}
 

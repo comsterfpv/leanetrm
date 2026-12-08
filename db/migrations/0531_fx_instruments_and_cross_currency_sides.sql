@@ -1001,4 +1001,7 @@ BEGIN
  EXECUTE replace(body,needle,replacement);
 END$patch_guard_run$;
 
+-- 9. Register the FX entry and trade panels as prompt and setting scopes (D562 relational catalog).
+INSERT INTO assistant.prompt_panel_scopes(panel_kind,module_code) VALUES('blotter_new_fx','core'),('blotter_fx_trade','core');
+
 COMMIT;
