@@ -1,7 +1,7 @@
 # Market dashboard
 
 Status: the expanded widget catalog, pointer controls, docking and assistant
-widget commands are implemented on this PR branch (D569), pending merge and deployment.
+widget commands (D569) are merged on `master` (deployment qualification is separate).
 Phase 1 was implemented in the local mainline preview. The adversarial review
 AGENTS.md requires was done once for the whole phase; its findings are fixed
 here, and a focused re-review of the changed temporal paths (the context the

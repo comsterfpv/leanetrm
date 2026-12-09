@@ -30,8 +30,8 @@ in the merged text. This follow-up resolves those contracts before implementatio
 The synthetic F0 scope and 56 acceptance cases are retained with explicit edge
 cases. This design correction is merged and grants no live financial authority.
 D544 records merged F1–F2 (PR #518); D554 records merged F3 (PR #531,
-deployment qualification remains separate); D566 records F4 implemented on
-branch `crude-parcel-cost-f4`, pending integration. F5–F11 remain planned.
+deployment qualification remains separate); D566 records merged F4 (PR #554,
+migration `0532`; deployment qualification remains separate). F5–F11 remain planned.
 The older F0 record below remains history where this correction supersedes it.
 
 ## Parcel and shared accounting F0 — selections approved, 2026-12-05
@@ -607,7 +607,7 @@ remaining bounds are recorded with the executable consumers in the linked contra
 
 | D418 | Publish ordinary final point TraderMarks independently of trade adoption | Exact source/point, business and knowledge coordinates, explicit signed values and predecessor controls. Genuine observations and native receipts implement D238; optional input reconstruction cannot prevent or undo publication. [Contract](point-trader-marks.md). The combined facility, certificate and financial Transport baseline passes native, managed, populated-upgrade and actual browser checks. Subsequent Side alignment and release remain open. |
 | D541 | One current implementation, explicit upgrade paths and preserved business meaning | Owner requirement, 2026-12-05. `master` keeps one current implementation: a change removes what it replaces, in the same change by default or in a release it names, and an earlier financial contract version or implementation stays only as a listed supported version; earlier versions that predate D541 stay on the plan's list until a change of their own deals with them. Each breaking change ships its transition, or its release declares the transition unsupported and says what an installation does instead. A migration or one-time upgrade tool converts stored data where the old contract establishes the answer, preserving terms, identities, effective times and knowledge history, and otherwise refuses with a path to resolve it. Evidence stays as recorded. Supported transitions that affect stored business data are checked on populated disposable databases. Only the latest release receives fixes today, and a tag preserves source, not maintenance. Retained results stay unchanged. [Details](#d541--one-current-implementation-explicit-upgrade-paths-and-preserved-business-meaning) |
-| D570 | Structure products as compile-time modules behind one core contract, one schema and one release; enforce Stage 0 boundary guards | Owner direction, 2026-12-07; Stage 0 implemented on branch `feat/core-product-modules-stage0` (Stages 1–6 remain pending). Adopts Approach B of [core and product modules](superpowers/specs/2026-12-05-core-and-product-modules-design.md): four compile-time modules (`lng`, `crude`, `power` including RECs and ISO topology/LMP/auctions, `gas`) built into one host, one version, one schema and one release; two activation states only (an inactive module registers no readers and refuses startup if it holds booked trades); delivery order Stage 0 guard -> LNG pilot -> Crude (before F4–F11) -> Activation -> Power -> Gas -> Stage 6 project split only when an outside-repo module is needed. Stage 0 checks in `docs/module-ownership.json`, `tools/check_module_boundaries.py` and `tests/test_module_boundaries.py` enforce `OpenEtrm.Shared` isolation, migration `-- module:` headers (`> 0523`), SQL direction rules, and non-rising coupling baselines. [Details](#d570--core-and-product-modules-one-host-contract-one-schema-and-stage-0-boundary-guards) |
+| D570 | Structure products as compile-time modules behind one core contract, one schema and one release; enforce Stage 0 boundary guards | Owner direction, 2026-12-07; Stage 0 merged on `master` in PR #554 (Stages 1–6 remain pending). Adopts Approach B of [core and product modules](superpowers/specs/2026-12-05-core-and-product-modules-design.md): four compile-time modules (`lng`, `crude`, `power` including RECs and ISO topology/LMP/auctions, `gas`) built into one host, one version, one schema and one release; two activation states only (an inactive module registers no readers and refuses startup if it holds booked trades); delivery order Stage 0 guard -> LNG pilot -> Crude (before F4–F11) -> Activation -> Power -> Gas -> Stage 6 project split only when an outside-repo module is needed. Stage 0 checks in `docs/module-ownership.json`, `tools/check_module_boundaries.py` and `tests/test_module_boundaries.py` enforce `OpenEtrm.Shared` isolation, migration `-- module:` headers (`> 0523`), SQL direction rules, and non-rising coupling baselines. [Details](#d570--core-and-product-modules-one-host-contract-one-schema-and-stage-0-boundary-guards) |
 
 ### Nested custom-curve previews (D193 and D302)
 
@@ -688,7 +688,7 @@ through the evidence and acceptance criteria in the plan.
 | P45 | Improve page control and application knowledge | Scope narrowed 2026-11-28 to [page feedback and installed-release help](assistant-tools-design.md). D468 implements reporting corrections; live observations, typed action completion receipts, full physical reader composition and application-help retrieval remain proposed. Browser/Python-terminal execution is a separate in-progress workstream as of 2026-11-30; see the delivery status update above. D284's business approval, D407's configured guidance and O29's browser authority boundary remain in force. The proposal grants no runtime capability or installation enablement. |
 | P46 | Add counterparty settlement statements and documents above the native cash ledgers | [Counterparty statements design](superpowers/specs/2026-12-02-counterparty-statements-design.md), proposed 2026-12-02 and revised after independent review: effective-dated settlement terms keyed by agreement code; statements per agreement, delivery month and exact currency over existing native documents; numbered, gapless invoices, net statements and set-based adjustment documents; then a statement of account, cash application, received-invoice matching and further products. No second payable, no new rounding, no inferred netting, terms or due dates, and no FX. Gas is the first consumer. On 2026-12-02 the owner selected the maintainer's recommendation for all eight policies: all three procedures elected per agreement, due grouping by local date or instant, gapless chronological series per legal entity, a printable page with optional stored dispatch PDF, a single digest-bound reviewed issue, second-person approval of remittance changes, a full credit note with replacement, and gas first. Phase A (settlement terms, the statement read and its screens) is implemented under D515 and merged (PR #455), not deployed. Phase B's first slice (document series, billing details, issuing invoices and net statements, the Documents page) is implemented under D523 and merged (PR #463), not deployed; remittance instructions, the full credit note and dispatch remain |
 | P47 | Add one cross-product read of determined obligations and recorded cash to the Settlements group | Proposed implementation of D507 beside P46: [line contract, counting rules, source inventory, phases and acceptance cases](plan.md#settlements-view-d507). It shares P46 Phase C's typed product adapters and adds the sources that design does not list: futures variation margin, listed-option premium, commissions, owned gas and net-settlement cash. External cash and its gross applications are separate measures; superseding payment revisions count once at the knowledge cutoff; each response states its coverage. It adds no table, role or document store of its own. Validate with the plan's independent examples and a stated read workload before widening beyond the first sources |
-| P48 | Scale valuation, risk and market storage to FTR-grade nodal curve grids (20k–50k curves, 50k+ location spreads) | Proposed 2026-12-05 ([FTR-scale architecture design](ftr-scale-architecture-design.md)); Phase 0, managed P48A, Slice 1B storage (`0504_curve_grid_slabs_and_partitioning.sql`), and sparse graph/risk dispatch are merged on `master` via PR #531 (deployment qualification remains separate). The `.NET 10` P48D SoA curve DAG & FTR compute kernel is implemented on branch `perf/p48d-soa-ftr-kernel` (pending review and merge); the guide distinguishes the remaining proposed work. Four staged slices: P48A explicit `deterministic_binary64_v1` risk/option mode alongside an `Int128` exact-rational fast path; P48B packed `curve_grid_slabs` (`PARTITION BY RANGE (business_date)` + BRIN + LZ4 exact `i64e6` slabs with D282 set-based RLS, extending D258), monthly partitioned/BRIN `power_data.prices` and `interval_series_values`, statement-level triggers and typed binary reads; P48C inverted sparse CSR risk dispatch, first-class FTR obligation/option compositions with optional qualified sparse-linear/AAD accelerators validated against generic black-box repricing, and low-rank factor Monte Carlo; P48D runtime-agnostic SoA compute-kernel ABI. After Phase 0 measurement on 2026-12-05, the owner selected optimized `.NET 10` behind the P48D SoA boundary for Phase 1/2 first (keeping a lean Rust kernel as a drop-in Phase 2 option if multi-GB GC tail latency or cross-arch CORE-MATH becomes binding); persisted job-receipt wiring, persisted FTR `Side` booking, low-rank Monte Carlo, distributed sharding and arm64 CI remain planned |
+| P48 | Scale valuation, risk and market storage to FTR-grade nodal curve grids (20k–50k curves, 50k+ location spreads) | Proposed 2026-12-05 ([FTR-scale architecture design](ftr-scale-architecture-design.md)); Phase 0, managed P48A (`Int128` + opt-in `deterministic_binary64_v1`), Slice 1B storage (`0504_curve_grid_slabs_and_partitioning.sql`), and sparse graph/risk dispatch are merged on `master` via PR #531; the `.NET 10` P48D SoA curve DAG & FTR compute kernel (`FtrSoaEngine`, `CurveDagSoa`, `PortfolioSoa`, `MarketSlabView`) is merged via PR #536; P48C Side-level CSR, intra-hub cancellation skipping, `DeterministicCounterRng` and `LowRankFactorMonteCarlo` are merged via PR #537; persisted `deterministic_binary64_v1` risk receipts (`0524`), `SealedCurveModelCache` and `CurveGridSlabRoutes` are merged via PR #538; and persisted FTR obligation/option/ARR `Instrument`/`Side` booking and UI (D561, D567) are merged via PR #554 (deployment qualification remains separate). After Phase 0 measurement on 2026-12-05, the owner selected optimized `.NET 10` behind the P48D SoA boundary for Phase 1/2 first (keeping a lean Rust kernel as a drop-in Phase 2 option if multi-GB GC tail latency or cross-arch CORE-MATH becomes binding); wiring `RiskEngine.CalculateBinary64` and `FtrSoaEngine` to persisted FTR/FX trades and slabs, persisted P48C low-rank MC job storage/API wiring, reverse-mode AAD, distributed sharding and arm64 CI remain planned |
 
 ### Local proposal — structured power products
 
@@ -8787,7 +8787,7 @@ tracker; no real tracker or hosted installation is qualified by it.
 
 ## D468 — Page reports identify the displayed view and state their observation source
 
-2026-11-28. [Page identity and observation](assistant-workspace.md#page-identity-and-observation-d468)
+2026-11-28. [Page identity and observation](assistant-workspace.md#page-identity-and-observation-d468-d562)
 corrects the existing assistant reporting contract without changing financial
 policy or business authority. A workspace read echoes selection only when it
 belongs to the requested page; an unobserved destination has no selection.
@@ -10690,11 +10690,12 @@ calibration and cross-currency commodity settlement are separate consumers.
 Preserve D496's gross P&L and separate unpaid/paid commission reconciliation.
 Coverage must inventory every populated currency and index.
 
-The numerical, value-basis, fixing/bundle, carry and calendar policies are now
-selected separately in D511 below. The local implementation branch contains
-managed FX consumers and checks; persistence and public reporting integration
-remain unfinished. No deployed capability is established. The
-[FX design](fx-reporting-design.md) records contracts and acceptance cases.
+The numerical, value-basis, fixing/bundle, carry and calendar policies are
+selected separately in D511 below. Managed FX consumers, persistence (`0520`,
+D552), durable worker pinning and persisted `fx_convert` nodes (`0529`, D563),
+regional intake (`0530`, D564) and bookable FX Forward/Swap hedges (`0531`,
+D565) are now merged on `master` (deployment qualification remains separate).
+The [FX design](fx-reporting-design.md) records contracts and acceptance cases.
 
 ## D510 — Original and restated native P&L contexts
 
@@ -10703,7 +10704,7 @@ with separately retained knowledge cutoffs, and a restated view with both
 endpoints resolved under one explicit later cutoff. Saved originals remain
 unchanged. This is native P&L scope, independent of the FX implementation.
 
-Implemented on the local branch: the public request/ingress and UI select
+Merged on `master`: the public request/ingress and UI select
 `original_endpoints_v1` or `restated_v1`. A recorded endpoint resolves the close
 in force for its session/business day at its own cutoff, retaining that close's
 exact source pins. Legacy shared-cutoff requests retain their restated meaning.
@@ -10744,28 +10745,28 @@ the [Increment 2 plan](superpowers/plans/2026-12-02-vol-surface-valuation.md),
 the [Increment 4 plan](superpowers/plans/2026-12-03-vol-surface-shocks.md),
 the [Phase B close-sweep plan](superpowers/plans/2026-12-03-vol-surface-close-sweep.md)
 and the [Increment 3 sticky-moneyness plan](superpowers/plans/2026-12-03-vol-surface-sticky-moneyness.md).
-Increment 1 (surface definitions, dated absolute default shocks and D408 option
-analytics consumption,
-[D513](#d513--volatility-surface-definitions-and-dated-absolute-default-shocks))
-and Increment 2 (certified per-product surface bindings and opt-in
-surface-backed option valuation,
-[D514](#d514--certified-per-product-volatility-surface-bindings-and-opt-in-surface-backed-option-valuation))
-are **merged on `master`** (PR #441, with PR #448 integrated). Increment 4
-(parallel `absolute`/`relative` portfolio volatility surface shocks, `relative`
-default shocks, dual `vega`/`relativeVega` analytics and volatility-layered
-`PriceSteps` refresh) is **merged on `master`** (PR #461,
-[D518](#d518--parallel-volatility-surface-shocks-relative-defaults-dual-vega-analytics-and-volatility-layered-price-steps);
-not yet deployed). Scheduled close-triggered fitting (Phase B) is pending review
-in PR #462 on branch `vol-surface-close-sweep` under
-[D521](#d521--scheduled-close-triggered-volatility-surface-fitting-sweeps)
-(not yet merged or deployed). Increment 3 (smooth-model sticky-moneyness
-dynamics, explicit transport wing rules, dynamics-named Greeks and explicit
-fixed-strike versus fixed-moneyness option volatility P&L attribution) is
-**implemented locally on branch `vol-surface-sticky-moneyness`** under
-[D522](#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution)
-(not yet merged or deployed). `option_implied_volatility_held_v1`
-(`base`) remains the default shipped pricing policy; Increments
-5–8 remain planned work.
+Increments 1–6 and Increment 8 Slice 8A are **merged on `master`** (deployment
+qualification remains separate): Increment 1
+([D513](#d513--volatility-surface-definitions-and-dated-absolute-default-shocks),
+PR #441), Increment 2
+([D514](#d514--certified-per-product-volatility-surface-bindings-and-opt-in-surface-backed-option-valuation),
+PR #441/#448), Increment 4
+([D518](#d518--parallel-volatility-surface-shocks-relative-defaults-dual-vega-analytics-and-volatility-layered-price-steps),
+PR #461), Phase B close-triggered fitting
+([D521](#d521--scheduled-close-triggered-volatility-surface-fitting-sweeps),
+PR #466), Increment 3 sticky-moneyness dynamics & option volatility P&L
+([D522](#d522--sticky-moneyness-volatility-dynamics-transport-wing-rules-dynamics-named-greeks-and-pl-option-volatility-attribution),
+PR #466, amended by `0503`), Increment 5 model-parameter and per-slice vegas
+([D528](#d528--model-parameter-and-per-slice-volatility-surface-vegas)),
+Increment 8 Slice 8A curve volatility term structures, ATM surface bindings and
+joint volatility risk
+([D537](#d537--curve-volatility-term-structures-opt-in-atm-surface-bindings-hrco-unified-curve-marks-and-joint-volatility-risk-increment-8-slice-8a)),
+and Increment 6 Gatheral Raw SVI and static-arbitrage enforcement
+([D559](#d559--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6),
+PR #554). `option_implied_volatility_held_v1` (`base`) remains the default
+shipped pricing policy; Increment 7 (OTC off-anchor interpolation) and
+Increment 8 Slices 8B–8C (extrinsic gas storage and thermal tolling) remain
+planned work.
 
 A volatility surface becomes a versioned market object for one exact futures option
 product at one close, in the same sense as a price curve:
@@ -10821,18 +10822,18 @@ product at one close, in the same sense as a price curve:
   `inputsRevised` staleness refusal — merged on `master`, D514) → Increment 4
   (parallel absolute and relative surface shocks, portfolio vega/relative vega,
   D408 relative default and `PriceSteps` refresh — merged on `master`, PR #461, D518) → scheduled close-triggered fitting (reusing the D493
-  close-sweep pattern — pending in PR #462 on branch `vol-surface-close-sweep`, D521,
+  close-sweep pattern — merged on `master`, PR #466, D521,
   before books adopt surface-backed valuation by default) →
   Increment 3 (sticky moneyness, explicit transport wing rules, dynamics-named
-  Greeks and explicit option volatility P&L attribution — implemented locally on
-  branch `vol-surface-sticky-moneyness`, D522) → Increment 5 (model-parameter and
-  per-slice vegas) → Increment 6 (SVI and arbitrage checks) → Increment 7 (OTC
-  coordinates and same-underlying time interpolation) → Increment 8 (curve
-  volatility marks and explicit structured-transaction extrinsic bindings—gas
-  exercise/swing, heat-rate calls, storage and toll extrinsic—sharing
-  `PricingInputs.Volatility` so structured extrinsic positions and listed-option
-  hedges reprice together under one surface shock; inter-month correlations and
-  mean-reversion parameters remain separate explicit inputs).
+  Greeks and explicit option volatility P&L attribution — merged on `master`,
+  PR #466, D522) → Increment 5 (model-parameter and per-slice vegas — merged on
+  `master`, D528) → Increment 6 (Raw SVI and explicit static-arbitrage checks —
+  merged on `master`, PR #554, D559) → Increment 7 (OTC coordinates and
+  same-underlying time interpolation — planned) → Increment 8 (Slice 8A curve
+  volatility term structures, ATM surface bindings and joint volatility risk —
+  merged on `master`, D537; Slices 8B–8C stochastic extrinsic gas storage and
+  thermal tolling — planned; inter-month correlations and mean-reversion
+  parameters remain separate explicit inputs).
 
 Rejected. Baking the default shock into the immutable surface definition version
 (changing a bump would break definition identity for consumers, matching D502's
@@ -12077,9 +12078,8 @@ surface/slice/parameter awareness into `FuturesOptionInstrument`.
 
 ## D529 — Persisted trade-capture (STP) intake, external account-to-book mappings and reviewed atomic native futures booking
 
-Date: 2026-12-04. Status: implemented on branch `exchange-stp-intake` (merged
-with `master` `144db4a`, including PR #468 / D519, PR #471 / D527 and PR #478 /
-D528).
+Date: 2026-12-04. Status: merged on `master` (PR #477; deployment qualification
+remains separate).
 
 Context. D519 implemented clean-room trade-capture STP wire adapters (CME STP
 FIXML, ICE Trade Capture FIX 4.4 and generic broker drop-copy JSON) and D527
@@ -12302,6 +12302,8 @@ context modes, limits, null arrays or expiry timestamps; or relying on in-memory
 
 ## D532 — Hosted-safe retained-file exchange importer, live internal-book clearing reconciliation and Risk → Margin analytics workbench
 
+Status: merged on `master` (PR #490; deployment qualification remains separate).
+
 Context. In hosted deployments (`hosted-pilot`), all synthetic loopback intake
 routes (`/api/exchange-intake/synthetic/*` and `SyntheticMarginProxy`
 reconciliation) are intentionally disabled (`403 exchange_synthetic_forbidden`)
@@ -12395,8 +12397,8 @@ retained files as complete; or computing margin formulas in TypeScript.
 
 ## D533 · Physical crude and liquids parcels, API MPMS 11.1 custody measurement, splits and many-to-many trade allocations
 
-Status: implemented in this revision
-(migration `0485_crude_parcels_and_measurement.sql`, deployment qualification is separate).
+Status: merged on `master` (PR #490,
+migration `0485_crude_parcels_and_measurement.sql`; deployment qualification is separate).
 
 Context. Physical crude trades previously supported per-trade receipt lots,
 title acceptance, reservations, dispatch to sales, and fixed/indexed cash
@@ -12615,8 +12617,8 @@ ticket and so takes no option fill.
 
 ## D536 — Assistant reads large results by outline and parts
 
-Date: 2026-12-05. Status: the bounded saved P&L summary merged through PR #498
-at `d21031f9`; the general outline/part extension is implemented in this revision.
+Date: 2026-12-05. Status: merged on `master` (bounded saved P&L summary in PR
+#498 at `d21031f9`; general outline/part extension merged subsequently).
 Deployment qualification remains separate.
 
 Context. P&L explain is a Risk view the assistant is asked from but could not
@@ -12723,10 +12725,10 @@ Consequences and limits.
 
 ## D537 — Curve volatility term structures, opt-in ATM surface bindings, HRCO unified curve marks and joint volatility risk (Increment 8, Slice 8A)
 
-Status: under review on the integration branch
-(pending qualification, merge, and deployment; Slice 8A of
-[D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects)
-Increment 8). Increment 5 (`D528`) is merged on `master` (not yet deployed).
+Status: merged on `master` (deployment qualification remains separate; Slice 8A
+of [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects)
+Increment 8). Increment 5 (`D528`) and Increment 6 (`D559`) are also merged on
+`master`.
 
 Context. Promoting monthly curve volatility marks into first-class risk-engine
 market objects—and allowing structured energy books to opt into certified listed
@@ -12821,8 +12823,8 @@ Decision (Slice 8A):
   Joint Risk Vanna/Volga/Cross-volga and `surfaceVolatility` scenarios with plain
   human domain labels and zero client business math.
 
-Deferred roadmap (Slices 8B & 8C — recorded for planning only; not implemented
-on this branch):
+Deferred roadmap (Slices 8B & 8C — recorded for planning only; not yet
+implemented):
 
 - **Slice 8B — Extrinsic Commercial Gas Storage (`GasStorageInstrument`):**
   three explicit versioned stochastic models selectable per contract/valuation
@@ -13224,7 +13226,8 @@ with them (see [below](#earlier-versions-and-compatibility-paths-that-predate-d5
 
 ### Each change ships its transition
 
-- A release is the `deploy-<commit>` tag published from a `master` push. A change
+- Continuous hosted deployments publish a `deploy-<commit>` tag from a `master`
+  push (alongside monthly semantic `vX.Y.Z` releases under [D572](#d572--versioned-releases-frozen-released-migrations-and-upgrade-reconciliation)). A change
   names a later release by the migration or decision that release first carries.
 - A breaking change, one that changes stored data or the meaning the application
   gives to it, an interface that installations or integrations use, or
@@ -13298,7 +13301,9 @@ with them (see [below](#earlier-versions-and-compatibility-paths-that-predate-d5
 ### Release support at this stage
 
 - `master` advances while installations stay on tagged releases. Every published
-  release keeps its `deploy-<commit>` tag and GitHub release. A tag preserves the
+  continuous deployment keeps its `deploy-<commit>` tag and GitHub release, and
+  [D572](#d572--versioned-releases-frozen-released-migrations-and-upgrade-reconciliation)
+  adds monthly semantic `vX.Y.Z` release tags alongside them. A tag preserves the
   source; it does not promise maintenance.
 - Today only the latest release receives fixes, security fixes included
   ([security policy](../SECURITY.md#supported-versions)). D455 and D456 are
@@ -13604,9 +13609,9 @@ contracts and no live accounting policy.
 
 ## D548 — ISO market topology, versioned pricing nodes, multi-component LMPs and auction clearing prices
 
-Implemented in this revision (migration
-`0505_iso_topology_and_lmp_components.sql`); deployment qualification remains
-separate. Realizes Slice 1 of the owner-approved seven-slice
+Merged on `master` (PR #531, migration
+`0505_iso_topology_and_lmp_components.sql`; deployment qualification remains
+separate). Realizes Slice 1 of the owner-approved seven-slice
 [FTR and ISO products design](superpowers/specs/2026-12-05-ftr-and-iso-products-design.md)
 (PR #500, merged on `master`). Owning contract:
 [ISO market topology and LMPs](iso-topology-and-lmp.md).
@@ -13684,16 +13689,17 @@ ISO network model update); modifying existing `power_data.prices` for existing
 PPA consumers; inferring congestion from total LMP or defaulting
 `provider_revision`, `currency_code`, `price_unit_basis`, or `congestion_payoff_sign`.
 
-Remaining limitations. Slice 1 does not implement FTR/CRR/TCR/TCC booking,
-valuation, risk or funding proration (Slices 2–3), virtual/convergence bids
-(Slice 4), ISO settlement statements/charge codes/disputes (Slice 5), capacity
-or ancillary-service products (Slice 6), DA/RT physical energy schedules/IBTs
-(Slice 7), live hosted ISO portal scraping, or AI assistant tools for the two
-new screens.
+Remaining limitations. Slices 2–3 (FTR/CRR/TCR/TCC obligations, options, ARRs,
+bid staging and ISO credit assessment) subsequently merged under D561/D567
+(migrations `0527`/`0533`). Virtual/convergence bids (Slice 4), ISO settlement
+statements/charge codes/disputes (Slice 5), capacity or ancillary-service
+products (Slice 6), DA/RT physical energy schedules/IBTs (Slice 7), live hosted
+ISO portal scraping, and AI assistant tools for the ISO screens remain future
+work.
 
 ## D549 — The installation decides what the assistant may do, for all pages and page by page
 
-Date: 2026-12-06. Status: implemented in this revision (deployment qualification remains separate).
+Date: 2026-12-06. Status: merged on `master` (deployment qualification remains separate).
 
 Context. The owner has directed that the repository stays a blank slate an
 installation shapes for itself, prompts included, with nothing hard-coded for
@@ -13756,7 +13762,7 @@ page they read. The runtime set version is unchanged.
 
 ## D550 — Vol surfaces, Surface definitions and Options are open to the assistant
 
-Date: 2026-12-06. Status: implemented in this revision (deployment qualification remains separate).
+Date: 2026-12-06. Status: merged on `master` (deployment qualification remains separate).
 
 Context. The three pages were identity-only: a question could be asked from
 them, but the assistant read nothing there, so the volatility film could not be
@@ -13827,15 +13833,15 @@ common change across exact tenor series is attributed; nonparallel changes stay
 in residual with a diagnostic. IR delta interfaces, curve-owned rate defaults and
 projection-rate consumers remain planned in
 [the delivery plan](curve-risk-settings.md#interest-rate-and-fx-delivery-plan).
-D552 implements interactive FX preview risk under its own explicit contract;
-durable FX job overlays remain open.
+D552 implements interactive FX preview risk under its own explicit contract,
+and D563/D565 subsequently merged durable FX job overlays and bookable FX hedges on `master`.
 
 Implementation and qualification status are recorded in [the plan](plan.md#curve-owned-shock-defaults-d502).
 
 
 ## D552 — First-class user-supplied FX tables, connected FX conversion, symmetric FX risk and the FX Markets workspace
 
-Date: 2026-12-06. Status: implemented in this revision; deployment qualification remains separate.
+Date: 2026-12-06. Status: merged on `master` (deployment qualification remains separate).
 
 Context. D509 and D511 established managed zero-basis covered-interest-parity
 (CIP) FX curves, dated-cash translation and reporting-currency P&L, but no
@@ -13912,17 +13918,19 @@ instead of repricing under `FxShift`; silently swallowing reverts under D238
 duplicate-fact matching; adding new `xid8` columns outside
 `trading.publications`.
 
-Remaining limitations. Cross-currency `SidedInstrument` legs, cross-currency
-correlation marks, `CorrelationShift`, and Black-76 quanto/compo/cross-currency
-heat-rate call options remain unimplemented future work. Durable background
-risk jobs (`risk.jobs`) do not yet carry `reportingFx` / `fxBumps` overlays
-(currently supported on live `POST /api/portfolio/risk` preview). Hosted
-deployment remains a separate gate.
+Remaining limitations. Durable background risk-job FX overlays and persisted
+`fx_convert` custom-curve nodes (D563, migration `0529`) and cross-currency
+`SidedInstrument` legs / bookable FX Forward and FX Swap hedges (D565,
+migration `0531`) subsequently merged on `master` (PR #554). Cross-currency
+correlation marks, `CorrelationShift`, Black-76 quanto/compo options,
+cross-currency heat-rate call options (Phase 4A) and FX maturity cash-settlement
+lifecycle remain unimplemented future work. Hosted deployment remains a separate
+gate.
 
 
 ## D553 — Positive quote multipliers across regional commodity modules, captured IANA DST gas-day clocks and multi-currency display hygiene
 
-Date: 2026-12-06. Status: implemented in this revision; deployment qualification remains separate.
+Date: 2026-12-06. Status: merged on `master` (deployment qualification remains separate).
 
 Context. Several commodity modules previously required `quote.multiplier = 1`
 (blocking sub-unit regional quotes such as UK NBP pence/therm with
@@ -13996,10 +14004,10 @@ calculation; relaxing `GasTransportDirectRightsValuation` lump-sum package
 multipliers; loosening US PJM/ERCOT `power_data.sources` collector invariants;
 combining different currencies on one clearing margin chart axis.
 
-Remaining limitations. Dedicated market-data feed collectors for European power
-exchanges (EPEX/EEX) or Canadian/European gas hubs (AECO/NBP/TTF), cross-currency
-instrument payoffs (quanto/compo) and production holiday calendars remain
-separate future work.
+Remaining limitations. Regional CSV/JSON settlement intake and EPEX SPOT DST
+power interval import subsequently merged under D564 (migration `0530`); live
+licensed exchange/vendor feed collectors, cross-currency instrument payoffs
+(quanto/compo) and production holiday calendars remain separate future work.
 
 ## D554 — Reviewed parcel cost sources and immutable operational statements
 
@@ -14038,9 +14046,10 @@ production-accounting qualification.
 
 ## D545 — Desk perspectives (Phase 1)
 
-Status: decided by the owner (2026-12-06); Phase 1 implemented in this revision;
-deployment qualification remains separate. Phases 2–3
-remain proposed in
+Status: decided by the owner (2026-12-06); Phase 1 merged on `master` (PR #532;
+deployment qualification remains separate). Phase 2A subsequently merged under
+[D562](#d562--panel-scoped-assistant-prompt-governance-and-canonical-composite-page-report-turns_v24);
+Phases 2B–3 remain proposed in
 [desk perspectives and skins](superpowers/specs/2026-12-06-desk-perspectives-and-skins-design.md).
 
 ### Why
@@ -14056,7 +14065,7 @@ multi-commodity Blotter/Risk/VaR runs and shared counterparty settlements.
 
 ### The decision
 
-- **Strictly presentation within one `security.workspace`.** The UI labels this
+- **Strictly presentation within one workspace (`security.workspaces`).** The UI labels this
   layer **Perspectives**, distinct from `security.workspaces`. All commodities
   stay in one shared ledger, curve graph, risk engine and authorization boundary.
   A perspective curates sidebar groups, pinned saved Blotter views, optional
@@ -14112,18 +14121,19 @@ multi-commodity Blotter/Risk/VaR runs and shared counterparty settlements.
   relative to `All`, missing Blotter views or unauthorized pages) rendered in
   the review dialog with raw JSON inside `Audit & technical details`.
 
-### Remaining scope (Phases 2–3)
+### Remaining scope (Phases 2B–3)
 
-Panel- and capability-scoped assistant prompt cutover (retiring
+Phase 2A (panel- and capability-scoped assistant prompt cutover, retiring
 `assistant.is_prompt_page(text)` and single-row `assistant.turn_prompt_pins` in
 favor of `assistant.prompt_panel_scopes`, multi-panel
-`assistant.turn_instruction_pins` and canonical composite `page_report`),
-composed multi-pane docks with typed selection channels, and optional
-workspace-shared read-only templates remain proposed and unimplemented.
+`assistant.turn_instruction_pins` and canonical composite `page_report`)
+subsequently merged under [D562](#d562--panel-scoped-assistant-prompt-governance-and-canonical-composite-page-report-turns_v24)
+(migration `0528`). Composed multi-pane docks with typed selection channels and
+optional workspace-shared read-only templates remain proposed and unimplemented.
 
 ## D555 — Bounded optional `/_landing/scripts/` route for installation-owned static scripts
 
-Status: proposed on PR branch (2026-12-07) for review alongside the graphical
+Status: merged on `master` (2026-12-07) alongside the graphical
 capability and roadmap map (`docs/roadmap-data.json`, `docs/roadmap.md`,
 `docs/images/capability-roadmap.svg`).
 
@@ -14156,7 +14166,7 @@ self-hosted static `.js` asset.
 
 ## D556 — Market-data vendor names where they help practitioners
 
-Status: proposed on PR branch (2026-12-07) at the product owner's request, with
+Status: merged on `master` (2026-12-07) at the product owner's request, with
 the practitioner items in the [roadmap](roadmap.md).
 
 ### Why
@@ -14184,7 +14194,7 @@ market-operator names and, under D150, model-provider names.
 
 ## D557 — Practitioner items on the roadmap
 
-Status: proposed on PR branch (2026-12-07) at the product owner's request.
+Status: merged on `master` (2026-12-07) at the product owner's request.
 
 ### Why
 
@@ -14224,8 +14234,9 @@ markets. Use factual captions and preserve elapsed time, saved outcomes and
 source identity. Keep generated media out of Git. Video supplements required
 tests and never proves deployment or financial qualification on its own.
 
-The first implementation on this branch, pending merge, records party name
-revisions and retained history. Each flow has its own recording script; the
+Merged on `master` (PR #554); the initial recordings cover party name revisions
+and retained history, dashboard widgets and issue reports. Each flow has its own
+recording script; the
 Feature video workflow records the flows a pull request adds or edits, and
 every flow when the GUI under `web/src/` or the recorder changes, and keeps an
 unzipped copy of each video. Recording stays supplemental, not a required
@@ -14241,10 +14252,10 @@ See [the operational contract](feature-evidence.md).
 
 ## D559 — Raw SVI volatility smile model and explicit static-arbitrage check policies (Increment 6)
 
-Implemented on branch `vol-surface-svi-arbitrage` (Increment 6 of
+Merged on `master` (PR #554, Increment 6 of
 [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects),
-migration `0525_vol_surface_svi_and_arbitrage.sql`; pending review, merge and
-deployment). Adds the Gatheral Raw SVI volatility smile parameterization
+migration `0525_vol_surface_svi_and_arbitrage.sql`; deployment qualification
+remains separate). Adds the Gatheral Raw SVI volatility smile parameterization
 (`smile_svi_raw_v1`) and explicit, opt-in static-arbitrage check policies
 (`report` or `refuse`) across surface definitions, fitting, bound option
 valuation, curve-to-surface ATM (`k = 0`) bindings, portfolio Risk, worker
@@ -14353,10 +14364,9 @@ hosted production deployment remain separate work.
 
 ## D560 — Bounded trading and reference visibility, single-pass lifecycle authorization and per-trade futures margin discovery
 
-Status: implemented and locally verified on PR branch
-`fix/bounded-trading-visibility-lifecycle-auth` (migration
-`0526_bounded_trading_visibility_and_lifecycle_auth.sql`); merge, updated full
-CI and deployment qualification remain separate gates.
+Status: merged on `master` (PR #554, migration
+`0526_bounded_trading_visibility_and_lifecycle_auth.sql`; deployment qualification
+remains separate).
 
 Multi-month catalogs with over a hundred trading publications hit the unchanged
 5-second `OpenEtrm.Worker` SQL command budget (`Command Timeout=5`,
@@ -14457,13 +14467,12 @@ and [verification](verification.md#bounded-trading-visibility-and-lifecycle-auth
 
 ## D561 — ISO FTR / CRR / TCR / TCC obligations (Slice 2)
 
-Implemented on pending PR #542 (branch `iso-slice-2-ftr-obligations`, migration
-`0527_iso_ftr_obligations.sql`, pending review, merge and deployment). Implements
-Slice 2 of the seven-slice
+Merged on `master` (PR #554, migration `0527_iso_ftr_obligations.sql`;
+deployment qualification remains separate). Implements Slice 2 of the seven-slice
 [FTR and ISO products design](superpowers/specs/2026-12-05-ftr-and-iso-products-design.md)
 on top of merged Slice 1 ([ISO market topology and LMPs](iso-topology-and-lmp.md),
 D548, PR #531). See [ISO FTR / CRR / TCR / TCC obligations](iso-ftr-obligations.md)
-and the [pilot operations upgrade record](hosted-pilot.md#iso-ftr--crr--tcr--tcc-obligations-d561-migration-0527-pending-pr-542).
+and the [pilot operations upgrade record](hosted-pilot.md#iso-ftr--crr--tcr--tcc-obligations-d561-migration-0527).
 
 Decision.
 - **Mandatory `Instrument`/`Side` composition (D417) and unit/Side reuse (D516).**
@@ -14522,7 +14531,8 @@ Decision.
   (`ImportObservations` / `WriteMarketDefinitions` without `ReadTrades`) stages
   awards and records funding factors without trade or legal-entity leakage while
   `viewer` receives `403`. `trading_ledger.trades` (`D542`) remains untouched.
-  `blotter_new_ftr` and `blotter_iso_ftr` are registered in `assistant.prompt_pages`
+  `blotter_new_ftr` and `blotter_iso_ftr` were registered in `assistant.prompt_pages`
+  in `0527` (and migrated to `assistant.prompt_panel_scopes` by D562 / `0528`)
   and `PageReports.NotSupported` without AI tools or write grants.
 - **Upgrade path (D541).** Migration `0527_iso_ftr_obligations.sql` upgrades
   directly from `0526` with no conversion of existing trades, positions, cash or
@@ -14535,16 +14545,17 @@ auction or ARR trades; per-trade funding proration instead of participant-accoun
 operating-hour netting; ISO-specific shock paths outside `RiskEngine`; or
 client-side pricing/TOU/funding math in TypeScript.
 
-Remaining limitations. FTR/CRR options (Bachelier model, ERCOT RN derating), ARR
-financial revenue streams, bid staging and ISO credit assessment remain Slice 3;
-virtuals remain Slice 4; ISO settlement statements and charge codes remain
-Slice 5; capacity and ancillary services remain Slice 6; DA/RT physical schedules
-and IBTs remain Slice 7; downstream bilateral secondary-entitlement invoicing,
-live ISO portal scraping and AI assistant FTR tools remain future work.
+Remaining limitations. Slice 3 (FTR/CRR options, ARRs, bid staging and ISO
+credit assessment) subsequently merged under D567 (migration `0533`). Virtuals
+remain Slice 4; ISO settlement statements and charge codes remain Slice 5;
+capacity and ancillary services remain Slice 6; DA/RT physical schedules and
+IBTs remain Slice 7; downstream bilateral secondary-entitlement invoicing, live
+ISO portal scraping and AI assistant FTR tools remain future work.
 
 ## D562 — Panel-scoped assistant prompt governance and canonical composite page report (`turns_v24`)
 
-Status: proposed on PR branch (2026-12-07), implementing Phase 2A of
+Status: merged on `master` (PR #554, 2026-12-07; deployment qualification remains
+separate), implementing Phase 2A of
 [desk perspectives and skins](superpowers/specs/2026-12-06-desk-perspectives-and-skins-design.md#72-panel--and-capability-scoped-prompts-and-composite-page_report)
 under D541 and D549.
 
@@ -14624,8 +14635,8 @@ an explicit upgrade transition.
 
 ## D563 — Durable FX risk-job table pinning and persisted `fx_convert` custom curve nodes
 
-Implemented on local branch `fx-phase4-worker-regional-hedges` (pending review;
-not merged or deployed). Extends merged [D552](#d552--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace)
+Merged on `master` (PR #554, migration `0529_fx_risk_jobs_and_custom_curve_nodes.sql`;
+deployment qualification remains separate). Extends merged [D552](#d552--first-class-user-supplied-fx-tables-connected-fx-conversion-symmetric-fx-risk-and-the-fx-markets-workspace)
 so reporting-currency FX overlays, FX sensitivity bumps and `fx_convert` custom
 curves execute durably in `risk.jobs` / `risk-worker` with bit-for-bit parity
 against interactive previews.
@@ -14672,8 +14683,8 @@ job-level pin; allowing silent FX table inference for cross-currency
 
 ## D564 — Regional exchange intake quote multipliers, exact therms and DST power interval import
 
-Implemented on local branch `fx-phase4-worker-regional-hedges` (pending review;
-not merged or deployed). Extends merged [D553](#d553--positive-quote-multipliers-across-regional-commodity-modules-captured-iana-dst-gas-day-clocks-and-multi-currency-display-hygiene)
+Merged on `master` (PR #554, migration `0530_regional_exchange_intake_multipliers.sql`;
+deployment qualification remains separate). Extends merged [D553](#d553--positive-quote-multipliers-across-regional-commodity-modules-captured-iana-dst-gas-day-clocks-and-multi-currency-display-hygiene)
 and [D527](#d527--persisted-exchange-settlement-and-clearing-statement-intake-reviewed-native-observation-promotion-and-shared-table-workspace)
 for Canadian (AECO) and European (UK NBP, TTF, EEX, EPEX SPOT) market intake.
 
@@ -14724,8 +14735,8 @@ installation/future work.
 
 ## D565 — Cross-currency `SidedInstrument` legs and bookable FX Forward and FX Swap hedges
 
-Implemented on local branch `fx-phase4-worker-regional-hedges` (pending review;
-not merged or deployed). Introduces bookable cross-currency FX hedge instruments
+Merged on `master` (PR #554, migration `0531_fx_instruments_and_cross_currency_sides.sql`;
+deployment qualification remains separate). Introduces bookable cross-currency FX hedge instruments
 under the mandatory `Instrument`/`Side` boundary, D417/D516 canonical cross-book
 unit reuse, D542 official trade-ledger isolation and durable `risk-worker`
 execution.
@@ -14806,8 +14817,8 @@ work.
 
 ## D566 — Late freight revisions, adjustment bridges and lifetime revision bounds
 
-Date: 2026-12-07. Status: implemented on branch `crude-parcel-cost-f4`, pending
-integration (migration `0532_crude_parcel_freight_corrections.sql`).
+Date: 2026-12-07. Status: merged on `master` (PR #554, migration
+`0532_crude_parcel_freight_corrections.sql`; deployment qualification remains separate).
 
 Context. F3 (D554) admitted initial incurred freight claims and retained cost
 statements, leaving replacement freight totals and adjustment explanations to F4.
@@ -14880,9 +14891,8 @@ close remain F7–F10. F4 establishes no production-accounting qualification.
 
 ## D567 — ISO FTR / CRR options, ARRs, auction bid staging, and ISO credit assessment (Slice 3)
 
-Implemented locally on branch `iso-slice-3-options-arrs-credit` (migration
-`0533_iso_ftr_options_arrs_bids_credit.sql`, stacked on Slice 2 pending PR #542 /
-D561; pending review, merge and deployment). Implements Slice 3 of the
+Merged on `master` (PR #554, migration `0533_iso_ftr_options_arrs_bids_credit.sql`;
+deployment qualification remains separate). Implements Slice 3 of the
 seven-slice
 [FTR and ISO products design](superpowers/specs/2026-12-05-ftr-and-iso-products-design.md)
 on top of merged Slice 1 ([ISO market topology and LMPs](iso-topology-and-lmp.md),
@@ -14975,8 +14985,8 @@ credit runs, and live ISO portal scraping remain future work.
 
 ## D568 — Assistant bug reporting, local workspace storage and administrator publication
 
-Status: implemented locally on branch (2026-12-07) at the product owner's request;
-not yet merged or deployed. Extends [D467](#d467--people-send-issue-reports-to-the-installations-tracker)
+Status: merged on `master` (PR #554, 2026-12-07; deployment qualification remains
+separate) at the product owner's request. Extends [D467](#d467--people-send-issue-reports-to-the-installations-tracker)
 via migration `0534_assistant_issue_reports.sql`. [Issue reports](issue-reports.md)
 is the contract.
 
@@ -15088,13 +15098,12 @@ edits. A single-widget command preserves unrelated widgets and dock groups and
 fits the bounded assistant input. The renderer accepts registered configurations,
 not model-authored code, arbitrary URLs, SQL or financial values. Arbitrary
 custom renderers and headline collection remain future work. See
-[the contract and verification](market-dashboard.md). Implemented on this PR branch on
-2026-12-07; pending merge and deployment.
+[the contract and verification](market-dashboard.md). Merged on `master` (PR #554,
+2026-12-07); deployment qualification remains separate.
 
 ## D570 — Core and product modules: one host contract, one schema and Stage 0 boundary guards
 
-Status: owner direction, 2026-12-07; Stage 0 implemented on branch
-`feat/core-product-modules-stage0`; Stages 1–6 remain pending and unimplemented.
+Status: owner direction, 2026-12-07; Stage 0 merged on `master` (PR #554); Stages 1–6 remain pending and unimplemented.
 Supersedes the non-goal of separate assemblies at Stage 6 in
 [product scope and desks](superpowers/specs/2026-11-27-product-scope-and-desks-design.md).
 
@@ -15139,9 +15148,9 @@ Adopts Approach B of
   foreign keys from shared tables to module tables, and no new product branches
   in shared SQL functions, may be added; existing pre-Stage-0 exceptions remain
   frozen in `docs/module-ownership.json`.
-- **Delivery order.** Stage 0 (Record and guard, implemented on this branch) ->
-  Stage 1 (`lng` pilot) -> Stage 2 (`crude`, ahead of remaining F4–F11
-  landed-cost work; F1–F3 already landed in migrations `0492` and `0522`) ->
+- **Delivery order.** Stage 0 (Record and guard, merged on `master`) ->
+  Stage 1 (`lng` pilot) -> Stage 2 (`crude`, ahead of remaining F5–F11
+  landed-cost work; F1–F4 already landed in migrations `0492`, `0522` and `0532`) ->
   Stage 3 (Installation activation) -> Stage 4 (`power`, moving shared interval
   and operating mechanisms to the shared physical layer as encountered) ->
   Stage 5 (`gas`) -> Stage 6 (separate `.csproj` assemblies and outside-repo
@@ -15168,7 +15177,9 @@ Stage 0 checks in `docs/module-ownership.json`,
 Stage 0 changes no runtime behavior, database schema, calculation or UI.
 Stages 1–6 remain unimplemented.
 
-## D571 — Concurrent verification lanes inside a job (PR #474 branch)
+## D571 — Concurrent verification lanes inside a job
+
+Status: merged on `master` (deployment qualification remains separate).
 
 D405 runs each verification group as one job whose checks run one after another,
 so a job lasts the sum of its checks. D571 lets `tools/check_all.py --jobs N` run
@@ -15225,10 +15236,9 @@ Rejected:
 - More matrix jobs. Each needs its own runner, and jobs of a full run already
   start late when several runs overlap.
 
-## DXXX — Versioned releases, frozen released migrations and upgrade reconciliation
+## D572 — Versioned releases, frozen released migrations and upgrade reconciliation
 
-Status: proposed on PR branch (2026-12-08); decision number placeholder (`DXXX`)
-left for maintainer assignment.
+Status: merged on `master` (PR #555, 2026-12-08; tagging `v0.1.0` and branch ruleset update remain pending).
 
 ### Relationship to D541
 

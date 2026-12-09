@@ -78,8 +78,8 @@ choices. Update the decision record when a decision changes.
   — never raw `snake_case` or `PascalCase` wire enums, uncapitalized
   `.replaceAll('_', ' ')`, raw permission identifiers, internal class/method
   names, internal decision numbers (`D238`, `D359`), API paths or storage
-  jargon (`MiB`, `Write head`). Use explicit domain label maps and shared
-  helpers (`web/src/display-labels.ts`, `friendly()`, `displayName()`,
+  jargon (`MiB`, `Write head`). Use explicit domain label maps (`web/src/display-labels.ts`)
+  and shared helpers (`web/src/market-view.ts`: `friendly()`, `displayName()`,
   `referenceName()`, `clockLabel()`, `publicText()`) while retaining exact wire
   values on option values and API payloads. Show human references (trade
   reference, contract/series label, book/party name, statement number) in

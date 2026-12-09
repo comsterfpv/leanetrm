@@ -121,8 +121,9 @@ PR follow-up handoff.
 
 For a small, concrete operating contribution, start with the
 [Scheduling workflow roadmap](docs/scheduling-roadmap.md). It distinguishes
-working features from TBD areas, including crude parcels, pipeline movements
-and shipping. Bring a synthetic example and scope one workflow at a time.
+working features (including Slice 1 crude parcels) from TBD areas such as
+pipeline cycle calendars/apportionment, tank blending and marine shipping.
+Bring a synthetic example and scope one workflow at a time.
 
 Maintainers can follow the [DCO and agreement setup instructions](docs/contributing-setup.md)
 to configure signing checks and retain core agreement records.
