@@ -139,10 +139,12 @@ jobs:
           QUEUE_VERIFIED: ${{ needs.impact.outputs.queue_verified }}
         run: |
           test "$IMPACT_RESULT" = success
+          # A commit the merge queue already passed skips the matrix, and nothing else may.
           if [ "$QUEUE_VERIFIED" = true ]; then
-            exit 0
+            test "$VERIFICATION_RESULT" = skipped
+          else
+            test "$VERIFICATION_RESULT" = success
           fi
-          test "$VERIFICATION_RESULT" = success
 
   publish:
     name: Publish hosted release
