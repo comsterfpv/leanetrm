@@ -15602,3 +15602,38 @@ coordinates are exposed through `VolSurfaceCoordinates`, `ConnectedScenario`,
 Slices 8B–8C (extrinsic gas storage and thermal tolling `Side` pricers),
 SABR/local/stochastic volatility models, and hosted production deployment
 remain separate work.
+
+## D578 — Documentation statement check for application pull requests
+
+Implemented on this pull request's branch; not yet merged or a required check.
+The "Documentation in every pull request" rule in `AGENTS.md` was reviewed by
+hand only, and application changes merged without their documentation, which
+then needed a separate reconcile pull request. A fast Documentation workflow
+(`.github/workflows/documentation.yml`, `tools/check_documentation.py`) now
+checks the description of each open pull request that changes `src/`, `db/`,
+`web/src/`, `deploy/` or `tools/`, or whose diff cannot be read:
+
+- The description has a `Documentation` heading. Under it the author lists the
+  repository paths of the Markdown files the pull request updates, each of
+  which must be in the pull request's diff, or starts a line with
+  `Not applicable:` and the reason. With an unreadable diff only the stated
+  reason passes.
+- A `Remaining work` (or `Remaining limitations`) section states the remaining
+  limitations, or says none.
+
+Changes only to documentation, tests or workflows are exempt. The check is
+deterministic: it reads the description and the changed paths, calls no model
+and does not judge whether the documentation is right; reviewers still do. It
+shares the description reading of the Feature evidence check (D558), now in
+`tools/pr_description.py`, so headings, comments, fenced code and the
+`Not applicable:` forms are read the same way.
+
+Pull requests numbered below the one that introduced the check are not checked
+(`FIRST_CHECKED` in the tool). That covers the pull requests open when it was
+written, including #560, #563, #564 and #565, whose documentation is
+reconciled separately. The workflow also runs on `merge_group` events so the
+check reports on queued merges. A merge group has no description to read, so
+that run passes on the strength of the check each queued pull request passed;
+its concurrency group falls back to the ref, so queued groups do not cancel
+each other. The check becomes a required status check only when a maintainer
+adds it to branch protection.
