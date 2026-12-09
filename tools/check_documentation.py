@@ -78,6 +78,14 @@ def missing_documentation(paths: list[str] | None, body: str) -> str | None:
 def main() -> int:
     """Check the pull request whose event started this job."""
     event = os.environ["GITHUB_EVENT_NAME"]
+    if event == "merge_group":
+        # A merge group has no description to read. Its pull request entered
+        # the queue only after this check passed on it.
+        print(
+            "The merge queue relies on the check of each queued pull request.",
+            flush=True,
+        )
+        return 0
     if event != "pull_request":
         raise SystemExit(
             f"Documentation is checked on pull requests, not {event} events"

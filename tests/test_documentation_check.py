@@ -107,15 +107,17 @@ class DocumentationTests(unittest.TestCase):
 
 
 class JobTests(unittest.TestCase):
-    def run_job(self, number: int, description: str | None) -> tuple[int, str]:
+    def run_job(
+        self, number: int, description: str | None, event: str = "pull_request"
+    ) -> tuple[int, str]:
         """Run the check against a synthetic event payload; return status and output."""
+        request = {"number": number, "body": description}
+        content = {"pull_request": request} if event == "pull_request" else {}
         with tempfile.TemporaryDirectory() as temporary:
             payload = Path(temporary) / "event.json"
-            payload.write_text(
-                json.dumps({"pull_request": {"number": number, "body": description}})
-            )
+            payload.write_text(json.dumps(content))
             environ = {
-                "GITHUB_EVENT_NAME": "pull_request",
+                "GITHUB_EVENT_NAME": event,
                 "GITHUB_EVENT_PATH": str(payload),
             }
             with (
@@ -126,7 +128,7 @@ class JobTests(unittest.TestCase):
                 patch("builtins.print") as printed,
             ):
                 status = main()
-        if number >= FIRST_CHECKED:
+        if event == "pull_request" and number >= FIRST_CHECKED:
             self.assertEqual(changed.call_args.kwargs, {"any_base": True})
         return status, printed.call_args.args[0]
 
@@ -144,11 +146,32 @@ class JobTests(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertIn("opened before", output)
 
+    def test_a_merge_queue_run_passes_on_its_pull_request_check(self) -> None:
+        # A merge group carries no description; its pull request was checked.
+        status, output = self.run_job(FIRST_CHECKED, None, "merge_group")
+        self.assertEqual(status, 0)
+        self.assertIn("merge queue", output)
+
+    def test_other_events_are_refused(self) -> None:
+        with self.assertRaisesRegex(SystemExit, "pull requests"):
+            self.run_job(FIRST_CHECKED, None, "push")
+
     def test_the_workflow_runs_the_rules_and_the_check(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "documentation.yml").read_text()
         self.assertIn("-p test_documentation_check.py", workflow)
         self.assertIn("python3 tools/check_documentation.py", workflow)
-        self.assertIn("if: github.event.pull_request.state == 'open'", workflow)
+        self.assertIn("  merge_group:\n", workflow)
+        self.assertIn(
+            "if: github.event_name == 'merge_group' || "
+            "github.event.pull_request.state == 'open'",
+            workflow,
+        )
+        # Queued merge groups have no pull request number and must not share
+        # one concurrency group, which would cancel each other.
+        self.assertIn(
+            "documentation-${{ github.event.pull_request.number || github.ref }}",
+            workflow,
+        )
 
 
 if __name__ == "__main__":

@@ -4,19 +4,21 @@ name: Documentation
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened, ready_for_review]
+  # Reports the check on queued merges, so it can be a required status check.
+  merge_group:
 
 permissions:
   contents: read
 
 concurrency:
-  group: documentation-${{ github.event.pull_request.number }}
+  group: documentation-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   documentation:
     name: Documentation statement for application changes
     # A closed pull request's description can still be edited.
-    if: github.event.pull_request.state == 'open'
+    if: github.event_name == 'merge_group' || github.event.pull_request.state == 'open'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

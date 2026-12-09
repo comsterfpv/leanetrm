@@ -15318,5 +15318,9 @@ shares the description reading of the Feature evidence check (D558), now in
 Pull requests numbered below the one that introduced the check are not checked
 (`FIRST_CHECKED` in the tool). That covers the pull requests open when it was
 written, including #560, #563, #564 and #565, whose documentation is
-reconciled separately. The check becomes a required status check only when a
-maintainer adds it to branch protection.
+reconciled separately. The workflow also runs on `merge_group` events so the
+check reports on queued merges. A merge group has no description to read, so
+that run passes on the strength of the check each queued pull request passed;
+its concurrency group falls back to the ref, so queued groups do not cancel
+each other. The check becomes a required status check only when a maintainer
+adds it to branch protection.
