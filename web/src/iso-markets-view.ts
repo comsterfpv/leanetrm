@@ -7,7 +7,7 @@ import {
 } from './display-labels.js';
 import {
  MAX_ISO_UPLOAD_BYTES,buildTopologyQuery,formatClockDescription,formatCongestionSign,
- formatCurrencyAmount,formatDateRange,marketName,
+ formatCurrencyAmount,formatDateRange,marketName,replaceChoices,rowsForMarket,
  type IsoAuctionClearingPriceRow,type IsoAuctionClearingPricesResponse,type IsoAuctionRow,
  type IsoComponentPricesResponse,type IsoComponentSourceRow,
  type IsoNormalizeMarkResponse,type IsoPricingNodeRow,type IsoRemapResolveResponse,
@@ -83,8 +83,8 @@ function marketSessionLabel(code:string):string{
 }
 
 function tile(label:string,value:string):HTMLElement{
- const box=el('div',undefined,'stat');
- box.append(el('span',label,'stat-label'),el('strong',value,'stat-value'));
+ const box=el('div',undefined,'facility-tile');
+ box.append(el('span',label,'facility-tile-label'),el('strong',value,'facility-tile-value'));
  return box;
 }
 
@@ -118,6 +118,7 @@ export function setupIsoMarkets(root:HTMLElement,o:IsoViewOptions):IsoViewContro
 
  const intro=el('p','Sealed ISO market contracts define operating clocks, settlement cadences, LMP decomposition structure, and FTR rules. Pricing nodes, remaps, and location links are versioned operational records under the active market catalog.','exchange-intake-intro');
  const tiles=el('div',undefined,'exchange-intake-tiles');
+ const filterNote=el('p',undefined,'exchange-intake-note');filterNote.hidden=true;filterNote.dataset.isoFilterNote='';
  const message=el('p',undefined,'exchange-intake-message');message.setAttribute('role','status');
  const tabBar=el('div',undefined,'page-tabs exchange-intake-tabs');tabBar.setAttribute('role','tablist');
  const body=el('div',undefined,'exchange-intake-body');
@@ -134,7 +135,7 @@ export function setupIsoMarkets(root:HTMLElement,o:IsoViewOptions):IsoViewContro
   btn.onclick=()=>{activeTab=id;render();};
   tabButtons.set(id,btn);tabBar.append(btn);
  }
- root.replaceChildren(intro,tiles,message,tabBar,body);
+ root.replaceChildren(intro,tiles,filterNote,message,tabBar,body);
 
  const isDisabled=()=>pending||o.busy();
 
@@ -183,7 +184,7 @@ export function setupIsoMarkets(root:HTMLElement,o:IsoViewOptions):IsoViewContro
 
  function renderSummary(){
   tiles.replaceChildren();
-  if(!topology)return;
+  if(!topology){filterNote.hidden=true;return;}
   tiles.append(
    tile('ISO markets',String(topology.markets.length)),
    tile('TOU class bindings',String(topology.touClasses.length)),
@@ -192,6 +193,10 @@ export function setupIsoMarkets(root:HTMLElement,o:IsoViewOptions):IsoViewContro
    tile('Node remaps',String(topology.remaps.length)),
    tile('Location links',String(topology.locationLinks.length)),
   );
+  filterNote.hidden=!isoFilter;
+  filterNote.textContent=isoFilter
+   ?`Counts and lists on every tab show ${marketName(topology.markets,isoFilter)} only. Choose All ISO markets under Network models & pricing nodes to see every market.`
+   :'';
  }
 
  function renderContractsTab(){
@@ -276,17 +281,21 @@ export function setupIsoMarkets(root:HTMLElement,o:IsoViewOptions):IsoViewContro
   filterBar.append(el('h4','Filter pricing nodes'));
   const fields=el('div',undefined,'exchange-intake-fields');
 
-  const isoSel=el('select');
+  const isoSel=el('select');isoSel.dataset.isoFilter='iso';
   isoSel.append(new Option('All ISO markets',''));
   for(const m of topology.markets)isoSel.append(new Option(m.name,m.code));
   isoSel.value=isoFilter;
   const isoLbl=el('label','ISO market');isoLbl.append(isoSel);
 
-  const modelSel=el('select');
-  modelSel.append(new Option('All network models',''));
-  for(const nm of topology.networkModels)
-   modelSel.append(new Option(`${marketName(topology.markets,nm.isoMarketCode)} · ${nm.modelCode}`,nm.id));
-  modelSel.value=modelFilter;
+  const modelSel=el('select');modelSel.dataset.isoFilter='model';
+  const fillModels=()=>{
+   const iso=isoSel.value;
+   replaceChoices(modelSel,
+    rowsForMarket(topology!.networkModels,iso).map(nm=>[iso?nm.modelCode:`${marketName(topology!.markets,nm.isoMarketCode)} · ${nm.modelCode}`,nm.id] as const),
+    iso?`No network models for ${marketName(topology!.markets,iso)}`:'No network models are registered',['All network models','']);
+  };
+  fillModels();
+  if([...modelSel.options].some(opt=>opt.value===modelFilter))modelSel.value=modelFilter;
   const modelLbl=el('label','Network model');modelLbl.append(modelSel);
 
   const kindSel=el('select');
@@ -303,14 +312,22 @@ export function setupIsoMarkets(root:HTMLElement,o:IsoViewOptions):IsoViewContro
   const actions=el('div',undefined,'exchange-intake-action-box');
   const applyBtn=el('button','Apply filters','primary');applyBtn.type='submit';
   const resetBtn=el('button','Reset','secondary');resetBtn.type='button';
-  resetBtn.onclick=()=>{isoFilter='';modelFilter='';kindFilter='';searchText='';nodeOffset=0;void load();};
+  resetBtn.onclick=()=>{if(isDisabled())return;isoFilter='';modelFilter='';kindFilter='';searchText='';nodeOffset=0;void load();};
   actions.append(applyBtn,resetBtn);
   filterBar.append(fields,actions);
-  filterBar.onsubmit=ev=>{
-   ev.preventDefault();
+  const applyFilters=()=>{
+   if(isDisabled())return;
    isoFilter=isoSel.value;modelFilter=modelSel.value;kindFilter=kindSel.value;searchText=qInput.value.trim();nodeOffset=0;
    void load();
   };
+  isoSel.onchange=()=>{fillModels();applyFilters();};
+  modelSel.onchange=()=>{
+   const model=topology!.networkModels.find(nm=>nm.id===modelSel.value);
+   if(model&&isoSel.value!==model.isoMarketCode){isoSel.value=model.isoMarketCode;fillModels();modelSel.value=model.id;}
+   applyFilters();
+  };
+  kindSel.onchange=applyFilters;
+  filterBar.onsubmit=ev=>{ev.preventDefault();applyFilters();};
   body.append(filterBar);
 
   if(topology.networkModels.length){
@@ -383,6 +400,7 @@ export function setupIsoMarkets(root:HTMLElement,o:IsoViewOptions):IsoViewContro
    nmForm.append(el('h4','Register operational network model'));
    const nf=el('div',undefined,'exchange-intake-fields');
    const nmIso=el('select');for(const m of topology.markets)nmIso.append(new Option(m.name,m.code));
+   if(isoFilter)nmIso.value=isoFilter;
    const nmCode=el('input');nmCode.required=true;nmCode.placeholder='e.g. PJM 2026-06 model';
    const nmFrom=el('input');nmFrom.type='date';nmFrom.required=true;
    const nmTo=el('input');nmTo.type='date';
@@ -509,7 +527,7 @@ export function setupIsoMarkets(root:HTMLElement,o:IsoViewOptions):IsoViewContro
  return {
   load,
   refresh:()=>{if(active&&topology)refreshUserTimes(root,o.zone());},
-  reset:()=>{active=false;clearTables();pendingNetworkModel.clear();topology=null;selectedMarketCode=null;selectedNodeId=null;remapResolution=null;message.textContent='';tiles.replaceChildren();body.replaceChildren();},
+  reset:()=>{active=false;clearTables();pendingNetworkModel.clear();topology=null;selectedMarketCode=null;selectedNodeId=null;remapResolution=null;message.textContent='';tiles.replaceChildren();filterNote.hidden=true;body.replaceChildren();},
   leave:()=>{active=false;clearTables();},
  };
 }
@@ -934,8 +952,9 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
     normForm.append(el('h4','Mark-to-auction normalization calculator'));
     const nf=el('div',undefined,'exchange-intake-fields');
     const touSel=el('select');
-    for(const tc of topology.touClasses.filter(t=>t.isoMarketCode===a.isoMarketCode))
-     touSel.append(new Option(displayName(tc.displayName),tc.touClassCode));
+    replaceChoices(touSel,
+     rowsForMarket(topology.touClasses,a.isoMarketCode).map(tc=>[displayName(tc.displayName),tc.touClassCode] as const),
+     `No TOU classes are bound for ${marketName(topology.markets,a.isoMarketCode)}`);
     const rightSel=el('select');
     rightSel.append(new Option('Obligation','obligation'));
     if(selectedMarket?.ftrSupportsOptions!==false)
@@ -948,12 +967,15 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
      const lbl=`${n.nodeCode} · ${n.displayName}`;
      srcSel.append(new Option(lbl,n.id));snkSel.append(new Option(lbl,n.id));singleSel.append(new Option(lbl,n.id));
     }
+    // A mark is either one node or a source→sink path; options are always paths.
     const syncRightFields=()=>{
      const isOption=rightSel.value==='option';
-     singleSel.disabled=isOption;
      if(isOption)singleSel.value='';
+     const path=Boolean(srcSel.value||snkSel.value);
+     singleSel.disabled=isOption||path;
+     srcSel.disabled=snkSel.disabled=Boolean(singleSel.value);
     };
-    rightSel.onchange=syncRightFields;syncRightFields();
+    rightSel.onchange=srcSel.onchange=snkSel.onchange=singleSel.onchange=syncRightFields;syncRightFields();
     const mwInput=el('input');mwInput.type='text';mwInput.required=true;mwInput.placeholder='Enter MW quantity (e.g. 25)';
     const asOfInput=el('input');asOfInput.type='date';
     const wrap=(l:string,c:HTMLElement)=>{const x=el('label',l);x.append(c);return x;};
@@ -968,6 +990,8 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
     normForm.onsubmit=async ev=>{
      ev.preventDefault();if(isDisabled())return;
      const mwText=mwInput.value.trim();
+     if(!touSel.value){message.textContent='Choose a TOU class for this auction market.';return;}
+     if(!singleSel.value&&!(srcSel.value&&snkSel.value)){message.textContent='Choose a single node, or both a source and a sink node.';return;}
      if(!mwText){message.textContent='Enter an explicit non-zero MW quantity.';return;}
      pending=true;message.textContent='';
      try{
