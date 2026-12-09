@@ -2964,6 +2964,9 @@ measures startup, all navigation views and curve pricing with explicit network
 latency, retained observation counts, contracts and booked positions. It can
 enforce that budget separately from ordinary correctness checks. Broader
 concurrency and larger reference/contract workloads still require qualification.
+On 2026-12-09 every page it opens stayed under the target on its standard
+fixture, but initial readiness took 1,471 ms, over it
+([verification](verification.md#page-benchmark-setup-repaired-claudepage-benchmark-setup-pr-branch)).
 Startup requests identity metadata without the unused frame projection; the
 default full bootstrap remains available. An explicit initial access projection
 can supply fresh navigation permissions for the verified account in that same
