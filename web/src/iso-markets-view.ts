@@ -162,8 +162,9 @@ export function setupIsoMarkets(root:HTMLElement,o:IsoViewOptions):IsoViewContro
   }));
  }
 
- async function load(){
-  active=true;pending=true;message.textContent='';
+ // A notice from the action that asked for this reload stays visible unless the reload fails.
+ async function load(notice=''){
+  active=true;pending=true;message.textContent=notice;
   try{
    const sid=o.snapshotId();
    const path=buildTopologyQuery({
@@ -396,15 +397,15 @@ export function setupIsoMarkets(root:HTMLElement,o:IsoViewOptions):IsoViewContro
   }
 
   if(topology.canEditDefinitions&&topology.markets.length){
-   const nmForm=el('form',undefined,'exchange-intake-form');nmForm.noValidate=true;
+   const nmForm=el('form',undefined,'exchange-intake-form');nmForm.noValidate=true;nmForm.dataset.isoForm='network-model';
    nmForm.append(el('h4','Register operational network model'));
    const nf=el('div',undefined,'exchange-intake-fields');
-   const nmIso=el('select');for(const m of topology.markets)nmIso.append(new Option(m.name,m.code));
+   const nmIso=el('select');nmIso.dataset.isoField='market';for(const m of topology.markets)nmIso.append(new Option(m.name,m.code));
    if(isoFilter)nmIso.value=isoFilter;
-   const nmCode=el('input');nmCode.required=true;nmCode.placeholder='e.g. PJM 2026-06 model';
-   const nmFrom=el('input');nmFrom.type='date';nmFrom.required=true;
+   const nmCode=el('input');nmCode.dataset.isoField='model-code';nmCode.required=true;nmCode.placeholder='e.g. PJM 2026-06 model';
+   const nmFrom=el('input');nmFrom.dataset.isoField='effective-from';nmFrom.type='date';nmFrom.required=true;
    const nmTo=el('input');nmTo.type='date';
-   const nmSource=el('input');nmSource.required=true;nmSource.placeholder='Sealed reference source code';
+   const nmSource=el('input');nmSource.dataset.isoField='source';nmSource.required=true;nmSource.placeholder='Sealed reference source code';
    const wrap=(l:string,c:HTMLElement)=>{const x=el('label',l);x.append(c);return x;};
    nf.append(wrap('ISO market',nmIso),wrap('Model release code',nmCode),wrap('Effective from',nmFrom),wrap('Effective to (optional)',nmTo),wrap('Reference source code',nmSource));
    const nmBtn=el('button','Save network model','primary');nmBtn.type='submit';
@@ -423,8 +424,7 @@ export function setupIsoMarkets(root:HTMLElement,o:IsoViewOptions):IsoViewContro
      const requestId=pendingNetworkModel.forPayload(fieldsBody);
      await o.api('iso/network-models/save',{requestId,...fieldsBody});
      pendingNetworkModel.clear();
-     message.textContent='Network model saved.';
-     await load();
+     await load('Network model saved.');
     }catch(e){message.textContent=errMsg(e);}finally{pending=false;}
    };
    body.append(nmForm);
@@ -672,8 +672,9 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
   clearingPrices=await o.api<IsoAuctionClearingPricesResponse>(`iso/auctions/clearing-prices?${q.toString()}`);
  }
 
- async function load(){
-  active=true;pending=true;message.textContent='';
+ // A notice from the action that asked for this reload stays visible unless the reload fails.
+ async function load(notice=''){
+  active=true;pending=true;message.textContent=notice;
   try{
    const sid=o.snapshotId();
    topology=await o.api<IsoTopologyResponse>(buildTopologyQuery({limit:200,offset:0,snapshotId:sid||undefined}));
@@ -813,9 +814,8 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
       requestId,...fieldsBody,
      });
      pendingLmpImport.clear();
-     message.textContent=`Imported ${res.intervalCount} intervals (${res.insertedMeasures} new measures, ${res.duplicateMeasures} unchanged).`;
      selectedSourceId=srcSel.value;
-     await load();
+     await load(`Imported ${res.intervalCount} intervals (${res.insertedMeasures} new measures, ${res.duplicateMeasures} unchanged).`);
     }catch(e){message.textContent=errMsg(e);}finally{pending=false;}
    };
    body.append(impForm);
@@ -1066,8 +1066,7 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
        requestId,...fieldsBody,
       });
       pendingClearingImport.clear();
-      message.textContent=`Imported ${res.insertedCount} clearing marks (${res.duplicateCount} unchanged).`;
-      await load();
+      await load(`Imported ${res.insertedCount} clearing marks (${res.duplicateCount} unchanged).`);
      }catch(e){message.textContent=errMsg(e);}finally{pending=false;}
     };
     body.append(cForm);
@@ -1114,8 +1113,7 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
      const requestId=pendingAuctionSave.forPayload(fieldsBody);
      await o.api('iso/auctions/save',{requestId,...fieldsBody});
      pendingAuctionSave.clear();
-     message.textContent='ISO auction saved.';
-     await load();
+     await load('ISO auction saved.');
     }catch(e){message.textContent=errMsg(e);}finally{pending=false;}
    };
    body.append(aForm);
