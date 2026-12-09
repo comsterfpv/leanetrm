@@ -805,6 +805,7 @@
       "webDirectories": [],
       "webFiles": [
         "web/src/delivery-nomination-batch.ts",
+        "web/src/facility-trades.ts",
         "web/src/gas-billing-scope.ts",
         "web/src/gas-billing.ts",
         "web/src/gas-bills.ts",

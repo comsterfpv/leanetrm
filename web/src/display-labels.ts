@@ -142,6 +142,10 @@ export const operatingValueTermLabels:Readonly<Record<string,string>>={
  online:'Online',offline:'Offline',
 };
 
+// Facility quantity ledger: the operating assessment of a facility day and the state of a trade's own allocation.
+export const facilityConstraintLabels:Readonly<Record<string,string>>={within_limit:'Within limit',breached:'Limit breached',unassessed:'Unassessed'};
+export const facilityAllocationStateLabels:Readonly<Record<string,string>>={planned:'Planned',no_current_allocation:'Removed from plan'};
+
 export const instrumentKindLabel=(code:string|null|undefined)=>lookup(instrumentKindLabels,code);
 export const accountClassLabel=(code:string|null|undefined)=>lookup(accountClassLabels,code);
 export const marginComponentLabel=(code:string|null|undefined)=>lookup(marginComponentLabels,code);
@@ -158,6 +162,8 @@ export const intakeKindLabel=(code:string|null|undefined)=>lookup(intakeKindLabe
 export const connectorLabel=(code:string|null|undefined)=>lookup(connectorLabels,code);
 export const clearingMethodLabel=(code:string|null|undefined)=>lookup(clearingMethodLabels,code);
 export const clearingProgramLabel=(code:string|null|undefined)=>lookup(clearingProgramLabels,code);
+export const facilityConstraintLabel=(code:string|null|undefined)=>lookup(facilityConstraintLabels,code);
+export const facilityAllocationStateLabel=(code:string|null|undefined)=>lookup(facilityAllocationStateLabels,code);
 
 export function marginExclusionReasonLabel(code:string):string{
  if(Object.hasOwn(marginExclusionReasonLabels,code))return marginExclusionReasonLabels[code];
