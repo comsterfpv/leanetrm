@@ -953,6 +953,11 @@ confirmation references. Current-month gas days and monthly forward windows
 use the retained local delivery intervals. The selected commercial entitlement
 supplies its own interval rates and headroom. Open the Gas delivery workbench
 for route allocations and submitted nomination batches.
+On branch `assets/transport` (pending, not merged), the outlook adds window
+total tiles and gross volume and capacity charts, Transport capacity charts
+chosen against maximum rate, route plans and the Gas delivery workbench draw a
+route picture, and the workbench shows assigned deliveries by gas day. Fuel and
+imbalance by gas day are not yet in the outlook read, so they are not charted.
 Hourly operator nominations, automatic submissions to a pipeline and automatic
 attribution of all point activity to a capacity lease remain outside this profile.
 

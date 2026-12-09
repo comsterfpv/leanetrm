@@ -62,7 +62,26 @@ public sealed partial class DeliveryWorkbenchStore
             rows=Rows(state,"history").Select(p=>new[]{p.GetProperty("revision").GetInt32().ToString(System.Globalization.CultureInfo.InvariantCulture),p.Text("kind"),p.Text("effective_at"),p.Id("route_plan_id").ToString(),p.OptionalId("previous_id")?.ToString()??"None",p.Text("evidence")}).ToArray()});
         return new{profile=GasProfile,ownerId=await Owner(c,true,ct),context=scope.Context,at=scope.At,historical=!scope.Working,scopeId=route,facts=state,forms,configuration=Empty,
             canRecord=scope.Working&&forms.Count!=0&&await PreviewDatabase.HasPermission(c,"RecordGasOperations",ct),canConfigure=false,assessment,
-            assessmentQuantityLabel=assessment is null?null:await GasUnit(c,facts,ct),nominationBatch,overviewSections=overview.ToArray(),tables=tables.ToArray()};
+            assessmentQuantityLabel=assessment is null?null:await GasUnit(c,facts,ct),nominationBatch,deliveryCalendar=await GasCalendar(c,applicablePlans,ct),routeDiagram=visible?GasTransportRoutePresentation.Diagram(facts,assessments,await GasUnit(c,facts,ct)):null,overviewSections=overview.ToArray(),tables=tables.ToArray()};
+    }
+    // Each current assignment's route quantity beside the booked obligation's
+    // own nominated and scheduled heads for that gas day. Every amount is a
+    // retained native quantity; withdrawn or absent heads stay null.
+    private async Task<object[]> GasCalendar(NpgsqlConnection c,IEnumerable<JsonElement> plans,CancellationToken ct)
+    {
+        var rows=new List<(string Day,string Trade,object Row)>();var quantities=new GasDailyQuantities(database);
+        foreach(var trade in plans.SelectMany(p=>DeliveryNominationBatchStore.Targets(p)).GroupBy(t=>t.Trade))
+        {
+            var heads=(await quantities.QuantityRows(c,trade.Key,"heads",false,ct)).ToLookup(h=>(h.Id("obligation_id"),DateWorkspace.Date(h.Text("day"))));
+            var reference=await DeliveryNominationBatchStore.TradeReference(c,Catalog,trade.Key,ct);
+            foreach(var target in trade)
+            {
+                var day=DateWorkspace.Date(target.Day);var stage=heads[(target.Obligation,day)].ToDictionary(h=>h.Text("kind"));
+                string? Head(string kind)=>stage.TryGetValue(kind,out var head)&&head.Text("status")!="withdrawn"?head.OptionalText("quantity"):null;
+                rows.Add((target.Day,reference,new{day=target.Day,trade=reference,tradeRevision=target.Revision,assigned=target.Quantity.ToString(),nominated=Head("nominated"),scheduled=Head("scheduled")}));
+            }
+        }
+        return [..rows.OrderBy(r=>r.Day,StringComparer.Ordinal).ThenBy(r=>r.Trade,StringComparer.Ordinal).Select(r=>r.Row)];
     }
     private static ImmutableDictionary<string,FacilityOperationForm> GasForms(JsonElement facts,JsonElement[] allocations,JsonElement choices,GasTransportRouteAssessmentRead[] assessments)
     {

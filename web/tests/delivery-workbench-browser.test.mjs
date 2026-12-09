@@ -150,3 +150,25 @@ test('Scheduling retains historical cash as read only and drops indexed history 
  assert.equal(await evaluate("document.querySelector('#crude-delivery-workspace [data-indexed-crude]').hidden"),true);
  assert.doesNotMatch(await evaluate("document.querySelector('#crude-delivery-workspace').textContent"),/Supplier adjustment|CAD/);
 }));
+
+test('a gas route shows its picture and a calendar of assigned deliveries with each trade schedule',browser,()=>withBrowserPage(markup,async evaluate=>{
+ await evaluate(fixture);
+ const result=await evaluate(`(async()=>{
+  views['gas-transport'].routeDiagram={unit:'MMBtu · gross',nodes:[{key:'a',kind:'receipt',role:'External receipt',pipeline:'line',point:'inlet'},{key:'b',kind:'delivery',role:'External delivery',pipeline:'line',point:'outlet'}],
+   segments:[{key:'ab',from:'a',to:'b',fuelFraction:'1/50',lossFraction:'0/1'}],plans:[{plan:'synthetic chosen route',unavailableReason:null,segments:[{key:'ab',receipt:'100',fuel:'2',loss:'0',delivery:'98',conserved:true}]}]};
+  views['gas-transport'].deliveryCalendar=[{day:'2032-03-14',trade:'TR-000041',tradeRevision:3,assigned:'98',nominated:'98',scheduled:'97'},{day:'2032-03-15',trade:'TR-000041',tradeRevision:3,assigned:'98',nominated:null,scheduled:null}];
+  await workspace.open('gas-delivery','synthetic-route');
+  const cell=d=>document.querySelector('.transport-calendar td[data-day="'+d+'"]');
+  const flow=document.querySelector('#gas-delivery-workspace .transport-insight');
+  const above=!!(flow.compareDocumentPosition(document.querySelector('[data-delivery-workbench-gas=inspection]'))&Node.DOCUMENT_POSITION_FOLLOWING);
+  const first={text:cell('2032-03-14').innerText,state:cell('2032-03-14').querySelector('.transport-calendar-entry').dataset.state},second=cell('2032-03-15').querySelector('.transport-calendar-entry').dataset.state;
+  const caption=document.querySelector('.transport-calendar caption').textContent,leg=document.querySelector('.transport-route-leg-label').textContent;
+  views['gas-transport'].deliveryCalendar=[];await workspace.open('gas-delivery','synthetic-route').catch(e=>errors.push(e.message));
+  const empty=document.querySelector('.transport-calendar').textContent;
+  delete views['gas-transport'].deliveryCalendar;await workspace.open('gas-delivery','synthetic-route').catch(e=>errors.push(e.message));
+  return {above,first,second,caption,leg,empty,errors};})()`);
+ assert.ok(result.above);assert.equal(result.caption,'March 2032');assert.equal(result.leg,'100 → 98');
+ assert.match(result.first.text,/98/);assert.match(result.first.text,/TR-000041 · scheduled 97/);assert.equal(result.first.state,'scheduled');assert.equal(result.second,'pending');
+ assert.match(result.empty,/No current delivery assignment/);
+ assert.match(result.errors.join(),/delivery calendar is incomplete/);
+}));
