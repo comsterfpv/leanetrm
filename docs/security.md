@@ -72,7 +72,7 @@ disclosure. Historical pinned contexts hide future-effective trades (`404` on
 cross-catalog mismatch (`security.iso_ftr_visible`), and refuse all writes
 (`422 iso_ftr_historical`). See [iso-ftr-obligations.md](iso-ftr-obligations.md).
 
-## ISO FTR / CRR options, ARRs, bids and credit boundary (D567)
+## ISO FTR / CRR options, ARRs, bids and credit boundary (D567, merged PR #548)
 
 Migration [0533_iso_ftr_options_arrs_bids_credit.sql](../db/migrations/0533_iso_ftr_options_arrs_bids_credit.sql)
 extends the ISO FTR security boundary with 12 immutable `openetrm_security_owner`
@@ -104,6 +104,46 @@ on option, ARR, bid, determinant and credit reads; `BookTrade` gates option
 booking, ARR allocation/conversion and bid staging; `ReadMarketData + ReadTrades
 + RunScenario` gates ISO credit assessments (`IsoPjmFtrCredit`,
 `IsoErcotCrrCredit`). See [iso-ftr-options-arrs-credit.md](iso-ftr-options-arrs-credit.md).
+
+## ISO Virtuals & Convergence Bids boundary (D574)
+
+Migration [0538_iso_virtuals_and_utc.sql](../db/migrations/0538_iso_virtuals_and_utc.sql)
+(`-- module: power`) adds 10 immutable `openetrm_security_owner` tables
+(`iso_virtual_sides`, `iso_virtual_instruments`, `iso_virtual_memberships`,
+`iso_virtual_hourly_slots`, `iso_virtual_trade_revisions`,
+`iso_virtual_award_batches`, `iso_virtual_award_rows`,
+`iso_virtual_award_bookings`, `settlement_data.iso_virtual_determinations`, and
+`iso_virtual_requests`), all enforcing `ENABLE` + `FORCE ROW LEVEL SECURITY`
+(`owner_access` and deny-direct-read `private_storage` policies) and
+`immutable_record` (`market_data.guard_knowledge_receipt()`). Access flows
+strictly through 11 `SECURITY DEFINER` RPCs pinned to `SET search_path =
+pg_catalog` and `SET TimeZone = 'UTC'`:
+
+- **8 runtime-only RPCs** (`EXECUTE` granted exclusively to `openetrm_runtime`,
+  revoked from `PUBLIC` and `openetrm_risk_worker`):
+  `iso_virtual_check_request`, `iso_virtual_record_batch_receipt`,
+  `iso_virtual_book`, `iso_virtual_stage_awards`,
+  `iso_virtual_book_staged_strip`, `iso_virtual_read_award_batches`,
+  `iso_virtual_record_determination`, and `iso_virtual_read_determinations`.
+- **3 risk-worker-admitted read RPCs** (`EXECUTE` granted to `openetrm_runtime`
+  and `openetrm_risk_worker`): `iso_virtual_position_scope`,
+  `read_iso_virtual_positions`, and `read_iso_virtual_evidence`.
+
+Permissions remain separated by role: `ImportObservations` (`editor`) stages
+daily cleared CSV/JSON virtual award batches (1 MB / 10,000-row cap) without
+`BookTrade`; `BookTrade` gates manual virtual booking and atomic staged-strip
+booking; `AmendTrade` gates immutable DART determination recording (isolating
+snapshot evaluation inside a rolled-back savepoint so the outer write
+transaction retains a clean write context); and `ReadTrades` gates virtual
+position, batch, determination and operating-hour reads. All read RPCs enforce
+`security.iso_ftr_visible`, `security.reference_access`,
+`security.reference_version_visible`, and D375 knowledge-cutoff isolation;
+determination reads additionally bind the selected trade business context and
+require the exact trade binding to be visible at its business effective time and
+knowledge cutoff. A later cutoff does not admit a future-effective trade's
+determination into an earlier business view. Direct runtime table reads return
+0 rows under `FORCE ROW LEVEL SECURITY`. See
+[iso-virtuals-and-utc.md](iso-virtuals-and-utc.md).
 
 Status: current security persistence, scoped role templates and PostgreSQL RLS are
 implemented locally and tested in disposable resources. The private pilot has

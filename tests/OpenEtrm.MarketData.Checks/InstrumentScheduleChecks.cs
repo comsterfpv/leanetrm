@@ -53,6 +53,7 @@ internal static class InstrumentScheduleChecks
         CashSideAlignmentChecks.Run(Inspect);
         IsoFtrObligationChecks.InspectSchedules(Inspect);
         IsoFtrSlice3Checks.InspectSchedules(Inspect);
+        IsoVirtualChecks.InspectSchedules(Inspect);
         AdditionalFixtures(Inspect);
 
         // This legacy class deliberately refuses the Side-context valuation

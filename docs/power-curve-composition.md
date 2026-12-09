@@ -14,8 +14,10 @@ and Slice 3 FTR/CRR options, ARRs with atomic self-schedule conversion, bid
 staging and clean-room PJM/ERCOT ISO credit assessment (D567, migration `0533`,
 PR #554, see [ISO FTR / CRR options, ARRs, bid staging and ISO credit](iso-ftr-options-arrs-credit.md))
 are merged on `master` (deployment qualification remains separate), leaving
-existing `power_data.prices` and PPA settlement unchanged. INC/DEC bids and
-ISO virtual supply/demand (Slice 4), ISO charge-code settlement reconciliation
+existing `power_data.prices` and PPA settlement unchanged. Slice 4 daily operating-day
+ISO virtuals and convergence bids (`INC`, `DEC`, PJM `UTC`, ERCOT `DAM PTP`) is
+implemented locally on branch `iso-slice-4-virtuals-and-utc` (D574, migration
+`0538`; see [ISO virtuals and convergence bids](iso-virtuals-and-utc.md)). ISO charge-code settlement reconciliation
 (Slice 5), capacity/ancillary services (Slice 6) and DA/RT physical
 schedules/IBTs (Slice 7) remain unimplemented. Virtual PPAs are a different,
 supported contract. Transmission scheduling and dispatch remain in the

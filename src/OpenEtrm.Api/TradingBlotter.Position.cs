@@ -99,6 +99,11 @@ public sealed partial class TradingBlotter
     var isoArrRows=new List<JsonObject>();await foreach(var unit in isoArr.Units(ct))isoArrRows.AddRange(unit);
     rows=[..isoArrRows];
     break;
+   case IsoVirtualPositions.Type:
+    var isoVirtual=await IsoVirtualBlotter.Run(connection,database,frame,[],[],ct,selected);
+    var isoVirtualRows=new List<JsonObject>();await foreach(var unit in isoVirtual.Units(ct))isoVirtualRows.AddRange(unit);
+    rows=[..isoVirtualRows];
+    break;
    default:throw TradePositionSelection.Unavailable();
   }
   var matching=rows.Where(r=>Guid.Parse(r["tradeId"]!.GetValue<string>())==selected.TradeId&&

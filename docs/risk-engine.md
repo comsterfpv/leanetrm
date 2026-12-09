@@ -44,7 +44,16 @@ and LSE ARRs (`IsoArrInstrument`) reprice through the same generic scenario
 engine and durable async risk worker with D516 cross-book instrument reuse,
 strictly positive Gamma for long Bachelier options, negative Gamma for secondary
 short options, and exact zero PV for fully converted ARRs without double-counting
-linked zero-cost FTR obligations.
+linked zero-cost FTR obligations. On branch `iso-slice-4-virtuals-and-utc`
+([D574](iso-virtuals-and-utc.md)), daily ISO virtual and convergence strips
+(`IsoVirtualInstrument` composing `IsoVirtualDaAwardSide` +
+`IsoVirtualEnergySide` or `IsoVirtualPathSide`) enter both interactive
+portfolio risk and durable async `--risk-worker` jobs through the same generic
+scenario boundary with operating-day batched RT evidence loading, D516
+cross-book unit reuse, open-hour-only intraday RT Delta, exact PJM UTC
+congestion-only vs. congestion-plus-loss curve sensitivity separation, and
+strict dependency isolation plus INC+DEC zero cancellation under uniform
+`explicit_dart_spread_mark_v1` (`DART = DA - RT`).
 
 Custom effective-version selection (D189) resolves before ordinary graph pricing.
 An admitted instrument/job keeps its exact recipe version even when a later

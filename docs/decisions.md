@@ -15372,3 +15372,102 @@ shared **Parcels & movements** workspace, and the assistant rejected operating-d
   shared back-office accounting, accruals, AP/AR matching, control-based
   revenue/COGS journals, inventory valuation and controlled financial close
   remain subsequent phases.
+
+## D574 — ISO Virtuals and Convergence Bids (Slice 4: INC / DEC / PJM UTC / ERCOT DAM PTP)
+
+Slice 4 of the seven-slice
+[FTR and ISO products design](superpowers/specs/2026-12-05-ftr-and-iso-products-design.md)
+implements daily cleared operating-day financial virtual and convergence strips
+across all seven sealed North American ISOs (`ref_data.iso_markets`):
+single-node **Virtual Supply (`virtual_supply` / INC)** and **Virtual Demand
+(`virtual_demand` / DEC)**, two-node **PJM Up-to-Congestion
+(`up_to_congestion` / UTC)** with an explicit congestion-only vs.
+congestion-plus-marginal-loss settlement toggle, and **ERCOT DAM Point-to-Point
+Obligation (`dam_ptp_obligation` / PTP)**. See
+[ISO virtuals and convergence bids](iso-virtuals-and-utc.md).
+
+- **D417 / D516 two-Side composition and unit reuse:** `IsoVirtualInstrument`
+  derives from `SidedInstrument`, declares `[EconomicDefinition]` and
+  `[IdentityField]` on all contractual economic terms, deduplicates atomically
+  on booking by canonical SHA-256 economic identity (H1 backdate-safe with
+  `trading.instruments.effective_at = TIMESTAMPTZ '0001-01-01 00:00:00+00'`)
+  with separate per-trade `binding_id`s, validates through
+  `InstrumentIdentityMap.Retain`, and applies trade `quantityScale` externally
+  once. Slot 0 is immutable `IsoVirtualDaAwardSide` (`da_award`, `+1` for INC,
+  `-1` for DEC/UTC/PTP, zero market-curve dependencies). Slot 1 is
+  `IsoVirtualEnergySide` (`rt_energy`, INC/DEC) or `IsoVirtualPathSide`
+  (`rt_path`, UTC/PTP) with sign `-1` for INC and `+1` for DEC/UTC/PTP. Settled
+  actual-hour evidence flows through `PricingBindingIdentity`
+  (`IsoVirtualActualBinding`) so Side economic identity remains purely
+  contractual.
+- **PJM-only Up-to-Congestion admission:** `up_to_congestion` and the
+  `pjm_utc_congestion_only_v1` / `pjm_utc_congestion_plus_loss_v1` policies
+  require the sealed market code `pjm` in both the managed contract and SQL
+  booking operation. Matching LMP component structure in another ISO does
+  not establish the same product or settlement policy. Manual booking exposes
+  UTC only for PJM; daily award intake and direct bookings enforce the same
+  boundary.
+- **Native 23h / 24h / 25h DST and fixed-EST MISO compilation:** Every strip
+  pins one `OperatingDate` and 1–25 exact UTC hourly slots validated against
+  `IsoMarketContract.CompileDayAheadIntervals(...)`. Spring-forward DST yields
+  23 hours, fall-back DST yields 25 hours distinguishing `HB 01` occurrences via
+  `dstOccurrence ∈ {1, 2}`, and MISO fixed-EST (`iso_miso_est`, UTC-05:00)
+  retains 24 hours on spring-forward and fall-back dates.
+- **Explicit RT actuals, 12×5m == 60m equivalence and refusal on conflict or
+  ambiguity:** Settled hours (`HourEndUtc <= snapshot.ValuationAt`) resolve
+  strictly under the sealed ISO market's `RtVirtualSettlementBasis`:
+  `hourly_integrated_rt_lmp_v1` (PJM/MISO/NYISO/ISO-NE/SPP; exact 60m
+  `rt_virtual_hourly_lmp` with `market = 'RT'` or exact 12×5m arithmetic mean of
+  `rt_physical_interval_lmp` with `market = 'RT'`; discrepancy between both
+  refuses with `iso_virtual_rt_source_conflict`; multiple visible sources for
+  the same `(node_id, series_role, interval_minutes)` refuse with
+  `iso_virtual_rt_source_ambiguous`), `hourly_mean_15m_spp_v1` (ERCOT 4×15m
+  `rt_physical_interval_lmp`, `market = 'RT'`), and `hourly_mean_15m_fmm_lmp_v1`
+  (CAISO 4×15m `rt_fmm_lmp`, `market = 'FMM'`). Incomplete subhourly hours refuse
+  explicitly (`iso_lmp_incomplete_hour`).
+- **Explicit intraday valuation, uniform `DART = DA - RT` sign, and generic
+  `RiskEngine` / `--risk-worker` parity:** Unsettled hours
+  (`HourEndUtc > snapshot.ValuationAt`) use either `intraday_rt_forward_mark_v1`
+  (explicit RT node or source/sink curves, plus explicit loss curves admitted
+  strictly under `pjm_utc_congestion_plus_loss_v1` and refused under
+  `pjm_utc_congestion_only_v1`, enforcing exact curve `PriceUnit` alignment) or
+  `explicit_dart_spread_mark_v1` (uniform side-independent `DART = DA - RT`
+  spread mark so offsetting INC + DEC strips cancel identically to `0` PV and
+  `0` Delta, refusing outright RT node curves and leaking zero exposure to
+  outright RT curves). `RiskEngine` and `--risk-worker` reprice virtuals through
+  the standard black-box `Instrument`/`Side` PV boundary with zero ISO-specific
+  shock code.
+- **Database persistence, D238/D375/D542/D570 boundaries and D541 upgrade:**
+  Migration `0538_iso_virtuals_and_utc.sql` (`-- module: power`) applies
+  directly after `0537_crude_parcels_assistant_page.sql` with zero
+  conversion of stored data, leaves the D542 official trade-ledger boundary
+  untouched, adds 10 immutable `openetrm_security_owner` tables with `FORCE ROW
+  LEVEL SECURITY` (`owner_access` / `private_storage`) and 11 `SECURITY DEFINER`
+  RPCs (8 runtime-only, 3 risk-worker-admitted reads), enforces the 100k
+  workspace trade ceiling, D238 replay/409 conflict and partial-overlap strip
+  refusal (`iso_virtual_award_partial_overlap`) on bounded 1 MB / 10,000-row
+  CSV/JSON daily award intake, isolates snapshot evaluation for
+  `POST /api/iso/virtuals/determinations/record` inside a rolled-back savepoint
+  (`TemporaryView`) before writing immutable SHA-256 DART determinations, and
+  adds 4 MiB body-limit routing on `/api/iso/virtuals/awards/import` and
+  `/api/iso/virtuals/awards/book` in `Program.cs` and
+  `deploy/nginx.conf.template` (see [hosted-pilot.md](hosted-pilot.md)).
+- **Presentation-only UI:** Adds Blotter `VIRTUAL` badge, dedicated per-currency
+  `ISO virtual DART P&L` summary strip tile, docked 23h–25h detail pane
+  (gating **Record DART determination** on `canAmendTrades`), and two tabs under
+  **Markets → ISO LMPs & auctions** (**Virtuals & UTC** with backend operating-hour
+  compilation, policy-aware forward curve pickers, and `zonedField` payment-time
+  capture; **Virtual award intake** with CSV/JSON staging and account-filtered
+  atomic multi-strip booking).
+
+Rejected:
+
+- Silently picking 60m over 12×5m RT LMP (or silently taking the latest source)
+  when two RT sources disagree or are ambiguous. Both refuse explicitly.
+- Side-dependent sign flipping on `explicit_dart_spread_mark_v1`, which would
+  break INC+DEC flat cancellation under a shared DART spread curve.
+- Folding virtual strips into physical scheduling or facility quantity ledgers;
+  virtuals are financial DA–RT instruments with no physical flows.
+- Hardcoding 24-hour operating days in TypeScript or omitting fixed-EST MISO
+  handling; all operating-day slot compilation comes from the managed backend
+  `IsoMarketContract.CompileDayAheadIntervals`.

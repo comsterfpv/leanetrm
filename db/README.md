@@ -24,8 +24,13 @@ about what an individual migration lacks describe that checkpoint, not the whole
 application. See [current implementation](../docs/implementation.md) and
 [verification](../docs/verification.md) for consumers and qualification.
 
-Recent schema groups and their contracts (537 contiguous migrations `0001`–`0537` on `master`):
+Recent schema groups and their contracts (538 contiguous migrations `0001`–`0538` on `master`):
 
+- [0538](migrations/0538_iso_virtuals_and_utc.sql) adds Slice 4 ISO virtuals
+  and convergence bids (INC, DEC, PJM UTC, ERCOT DAM PTP): D516 deduplicated
+  instrument storage, 23h/24h/25h DST operating-day slots, bounded daily award
+  staging and reviewed strip booking, immutable DART settlement determinations
+  and worker-safe D375-filtered RT evidence reads (D574, `-- module: power`).
 - [0537](migrations/0537_crude_parcels_assistant_page.sql) admits
   operating-date-pinned `crude_parcels` assistant page reports on `turns_v24`,
   preserving exact close/frame exclusions and existing prompt/setting

@@ -377,7 +377,7 @@ migration registers `blotter_new_ftr` and `blotter_iso_ftr` in
   and Chrome UI flows. Returning to a pre-0527 release requires restoring the
   backup taken before the upgrade.
 
-### ISO FTR / CRR options, ARRs, bid staging and ISO credit (D567, migration 0533)
+### ISO FTR / CRR options, ARRs, bid staging and ISO credit (D567, migration 0533, merged PR #548)
 
 Migration [0533_iso_ftr_options_arrs_bids_credit.sql](../db/migrations/0533_iso_ftr_options_arrs_bids_credit.sql)
 adds Slice 3 persistence and applies directly after `0532_crude_parcel_freight_corrections.sql`
@@ -436,6 +436,43 @@ saves and new submissions fail while such an API serves on the upgraded
 schema, and a browser page served before this release sends no `destination`
 until reloaded. Prerequisite: none; restore the pre-upgrade backup to return
 to an earlier release.
+
+### ISO Virtuals & Convergence Bids (D574, migration 0538)
+
+Migration [0538_iso_virtuals_and_utc.sql](../db/migrations/0538_iso_virtuals_and_utc.sql)
+(`-- module: power`) adds Slice 4 daily operating-day ISO virtual and
+convergence bid persistence and applies directly after
+`0537_crude_parcels_assistant_page.sql` with no intermediate stop
+and zero conversion or rewrite of existing trades, positions, market data,
+closes or retained results. Prerequisites: schema through `0537`, a verified
+pre-upgrade backup, and matching API, risk-worker and browser release
+artifacts.
+
+- **Affected interfaces:** adds 10 `openetrm_security_owner` append-only tables
+  with `FORCE ROW LEVEL SECURITY` (`private_storage`), 8 runtime-only
+  `SECURITY DEFINER` RPCs (revoked from `PUBLIC` and `openetrm_risk_worker`), 3
+  risk-worker-admitted read RPCs (`iso_virtual_position_scope`,
+  `read_iso_virtual_positions`, `read_iso_virtual_evidence`),
+  `/api/iso/virtuals/*` routes, and Blotter (`VIRTUAL` pill, `ISO virtual DART
+  P&L` tile, docked 23h–25h matrix) plus **Virtuals & UTC** and **Virtual award
+  intake** presentation tabs.
+- **Gateway body limits:** re-render `deploy/nginx.conf.template` via
+  `tools/gateway_configuration.py`, validate with `nginx -t`, install and reload
+  nginx so `/api/iso/virtuals/awards/import` and `/api/iso/virtuals/awards/book`
+  (plus their `/examples/exchange/` counterparts) accept up to 4 MiB alongside
+  the Slice 1–3 ISO intake routes. An earlier rendered gateway refuses payloads
+  over 32 KiB with HTTP 413.
+- **Upgrade rehearsal and recovery:** `python3 tools/check_iso_virtuals.py
+  --pg-bin <PG_BIN>` verifies a populated `0537 -> 0538` upgrade, all 10
+  RLS-enforced tables, the 8/3 RPC privilege split and untouched D542
+  trade-ledger invariants on a disposable PostgreSQL cluster;
+  `tools/run_preview.py --iso-virtuals-check --browser-check` exercises live
+  API, 23h/24h/25h DST + fixed-EST MISO, 12×5m == 60m RT LMP equivalence &
+  conflict refusal, ERCOT 4×15m SPP, CAISO 4×15m FMM, PJM UTC congestion vs.
+  +loss generic `RiskEngine` & durable worker parity, uniform `DART = DA - RT`
+  cancellation, CSV/JSON intake, immutable DART determinations, D375 cutoff
+  isolation and Chrome UI flows. Returning to a pre-0538 release requires
+  restoring the backup taken before the upgrade.
 
 ## Page assistant
 
@@ -567,11 +604,12 @@ counterparts), 8 MiB for `/api/interval-series/revise`, 6 MiB for
 for `/api/gas/swing/record`, batch portfolio risk
 (`/api/portfolio/risk/(?:jobs/)?batch`), exchange intake imports
 (`/api/exchange-intake/import/*`), regional DST power interval import
-(`/api/interval-series/import/regional-power`), and ISO topology/LMP/FTR batch
+(`/api/interval-series/import/regional-power`), and ISO topology/LMP/FTR/Virtuals batch
 routes (`/api/iso/lmp/import`, `/api/iso/auctions/clearing-prices/import`,
 `/api/iso/nodes/save`, `/api/iso/ftr/awards/import`, `/api/iso/ftr/awards/book`,
 `/api/iso/ftr/funding-factors/record`, `/api/iso/ftr/bids/save`,
-`/api/iso/ftr/options/determinants/record`, plus their `/examples/exchange/`
+`/api/iso/ftr/options/determinants/record`, `/api/iso/virtuals/awards/import`,
+`/api/iso/virtuals/awards/book`, plus their `/examples/exchange/`
 counterparts), 256 KiB for `/api/crude/parcels/cost-scope/(?:preview|record)`,
 and 32 KiB otherwise. The gateway answers a larger API body with 413 and the
 API's structured `request_too_large` (or `swing_payload`) code and message, so a

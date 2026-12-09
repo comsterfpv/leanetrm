@@ -149,7 +149,17 @@ The default arrangement, top to bottom:
   adjustment), booked LSE ARRs appear with the `ARR` badge and `ISO ARR PV`
   strip tile (showing remaining cash ARR MW, zero PV once fully converted, and
   linked zero-cost FTR conversion history), and the ISO FTR/CRR ticket adds a
-  capability-gated Obligation vs. Option right-kind switch.
+  capability-gated Obligation vs. Option right-kind switch. On
+  branch `iso-slice-4-virtuals-and-utc` ([D574](iso-virtuals-and-utc.md)),
+  booked daily ISO virtual and convergence strips (`INC`, `DEC`, PJM `UTC`,
+  ERCOT `DAM PTP`) appear with the `VIRTUAL` badge, half-open `[operatingDate,
+  operatingDate + 1d)` delivery range, `ISO virtual DART P&L` summary strip
+  tile (per currency, never merged with swap PV, futures P&L or FTR PV),
+  per-row `unavailableReason` surfacing when RT actuals are missing,
+  conflicting or incomplete, and a docked 23h–25h operating-day detail pane
+  (showing `HB 01 (2nd)` on fall-back DST, signed hourly DA/RT/DART cashflows,
+  **Record DART determination** gated on `canAmendTrades` in working mode, and
+  collapsible `Audit & technical details` with plain Side-role labels).
   The tiles' per-book
   bars and the position mix by commodity and instrument type move into the
   Charts pane as charts of their own; the risk tile's largest move and shock

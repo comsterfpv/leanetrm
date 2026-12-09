@@ -17,6 +17,7 @@ import {displayExactInstant,displayName,friendly,publicText} from './market-view
 import {refreshUserTimes,userTime} from './user-time-display.js';
 import {zonedField} from './user-time.js';
 import {createIsoFtrOpsTabs} from './iso-ftr-ops-view.js';
+import {createIsoVirtualsTabs} from './iso-virtuals-view.js';
 
 type Api=<T>(path:string,body?:unknown)=>Promise<T>;
 type GridHandle=ReturnType<typeof renderDataGrid>;
@@ -522,7 +523,7 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
  root.classList.add('exchange-intake');
  root.dataset.isoView='auctions';
 
- type Tab='lmp'|'auctions'|'awards'|'funding'|'bids'|'arrs'|'options';
+ type Tab='lmp'|'auctions'|'awards'|'funding'|'bids'|'arrs'|'options'|'virtuals'|'virtual-intake';
  let active=false;
  let activeTab:Tab='lmp';
  let topology:IsoTopologyResponse|null=null;
@@ -540,13 +541,14 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
  const layouts=new Map<string,GridLayout>();
  let zoneRedrawers:(()=>void)[]=[];
 
- const intro=el('p','Inspect multi-component nodal LMPs, compute signed ISO path spreads, normalize auction clearing prices, stage bid portfolios and awards, manage ARRs and self-schedule conversions, record ERCOT §7.9.1.2 determinants, and track participant-hour funding.','exchange-intake-intro');
+ const intro=el('p','Inspect multi-component nodal LMPs, compute signed ISO path spreads, normalize auction clearing prices, stage bid portfolios and awards, manage ARRs and self-schedule conversions, record ERCOT §7.9.1.2 determinants, track participant-hour funding, and book or settle operating-day ISO virtuals and Up-to-Congestion strips.','exchange-intake-intro');
  const tiles=el('div',undefined,'exchange-intake-tiles');
  const message=el('p',undefined,'exchange-intake-message');message.setAttribute('role','status');
  const tabBar=el('div',undefined,'page-tabs exchange-intake-tabs');tabBar.setAttribute('role','tablist');
  const body=el('div',undefined,'exchange-intake-body');
 
  const opsTabs:ReadonlySet<Tab>=new Set(['awards','funding','bids','arrs','options']);
+ const virtualTabs:ReadonlySet<Tab>=new Set(['virtuals','virtual-intake']);
  const tabs:[Tab,string][]=[
   ['lmp','Multi-component LMPs & spreads'],
   ['auctions','Auction clearing prices & MTA'],
@@ -555,15 +557,20 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
   ['bids','Bid portfolios'],
   ['arrs','ARRs & conversions'],
   ['options','FTR options & ERCOT §7.9.1.2'],
+  ['virtuals','Virtuals & UTC'],
+  ['virtual-intake','Virtual award intake'],
  ];
  const tabButtons=new Map<Tab,HTMLButtonElement>();
  for(const [id,label] of tabs){
   const btn=el('button',label,'tab');
   btn.type='button';btn.setAttribute('role','tab');btn.dataset.isoTab=id;
   btn.onclick=()=>{
+   if(activeTab===id)return;
    activeTab=id;
    if(opsTabs.has(id)&&topology){
     void (async()=>{pending=true;try{await ftrOps.load();if(active)render();}finally{pending=false;}})();
+   }else if(virtualTabs.has(id)&&topology){
+    void (async()=>{pending=true;try{await virtualOps.load();if(active)render();}catch(e){message.textContent=errMsg(e);}finally{pending=false;}})();
    }else{
     render();
    }
@@ -621,6 +628,18 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
   drawTable,
  });
 
+ const virtualOps=createIsoVirtualsTabs({
+  api:o.api,
+  zone:o.zone,
+  snapshotId:o.snapshotId,
+  isDisabled,
+  setBusy:on=>{pending=on;},
+  setMessage:text=>{message.textContent=text;},
+  reload:async()=>{await virtualOps.load();if(active)render();},
+  redraw:()=>{if(active)render();},
+  drawTable,
+ });
+
  async function loadSourcePrices(sourceId:string){
   const sid=o.snapshotId();
   const q=new URLSearchParams({sourceId,limit:'200',offset:'0'});
@@ -647,6 +666,7 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
    if(!selectedAuctionId&&topology.auctions.length)selectedAuctionId=topology.auctions[0].id;
    if(selectedAuctionId)await loadAuctionMarks(selectedAuctionId);
    if(opsTabs.has(activeTab))await ftrOps.load();
+   else if(virtualTabs.has(activeTab))await virtualOps.load();
    if(active)render();
   }catch(e){
    message.textContent=errMsg(e);
@@ -1093,7 +1113,9 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
   else if(activeTab==='funding')ftrOps.renderFundingTab(body,topology);
   else if(activeTab==='bids')ftrOps.renderBidsTab(body,topology);
   else if(activeTab==='arrs')ftrOps.renderArrsTab(body,topology);
-  else ftrOps.renderOptionsTab(body,topology);
+  else if(activeTab==='options')ftrOps.renderOptionsTab(body,topology);
+  else if(activeTab==='virtuals')virtualOps.renderVirtualsTab(body,topology);
+  else virtualOps.renderVirtualIntakeTab(body,topology);
  }
 
  return {
@@ -1107,6 +1129,7 @@ export function setupIsoAuctions(root:HTMLElement,o:IsoViewOptions):IsoViewContr
    active=false;clearTables();
    pendingLmpImport.clear();pendingClearingImport.clear();pendingAuctionSave.clear();
    ftrOps.reset();
+   virtualOps.reset();
    topology=null;selectedSourceId=null;lmpPrices=null;spreadResult=null;selectedAuctionId=null;clearingPrices=null;normalizedResult=null;
    message.textContent='';tiles.replaceChildren();body.replaceChildren();
   },

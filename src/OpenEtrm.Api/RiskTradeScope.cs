@@ -110,7 +110,11 @@ internal static class RiskTradeScope
             SELECT (value||jsonb_build_object('product','iso_arr'))::text FROM jsonb_array_elements(
              security.iso_arr_position_scope($1,$2::uuid[],ARRAY[]::uuid[],$3::uuid[]))
             """,[catalog,books.ToArray(),(object?)ids?.ToArray()??DBNull.Value],ct);
-        rows=rows.AddRange(operating).AddRange(recs).AddRange(heatRateCalls).AddRange(gasStorage).AddRange(isoFtr).AddRange(fxTrades).AddRange(isoFtrOptions).AddRange(isoArrs).AddRange(ppas.Where(r=>r.TryGetProperty("trade_id",out _))).OrderBy(r=>r.GetProperty("trade_reference").ValueKind==JsonValueKind.Null?int.MaxValue:int.Parse(r.Text("trade_reference"),CultureInfo.InvariantCulture))
+        var isoVirtuals=await PreviewDatabase.Rows(connection,"""
+            SELECT (value||jsonb_build_object('product','iso_virtual'))::text FROM jsonb_array_elements(
+             security.iso_virtual_position_scope($1,$2::uuid[],ARRAY[]::uuid[],$3::uuid[]))
+            """,[catalog,books.ToArray(),(object?)ids?.ToArray()??DBNull.Value],ct);
+        rows=rows.AddRange(operating).AddRange(recs).AddRange(heatRateCalls).AddRange(gasStorage).AddRange(isoFtr).AddRange(fxTrades).AddRange(isoFtrOptions).AddRange(isoArrs).AddRange(isoVirtuals).AddRange(ppas.Where(r=>r.TryGetProperty("trade_id",out _))).OrderBy(r=>r.GetProperty("trade_reference").ValueKind==JsonValueKind.Null?int.MaxValue:int.Parse(r.Text("trade_reference"),CultureInfo.InvariantCulture))
             .ThenBy(r=>r.Id("trade_id")).ToImmutableArray();
         if(rows.Select(r=>r.Id("trade_id")).Distinct().Count()!=rows.Length)
             throw new MarketDataException("risk_trade_scope","Every available trade requires one exact visible booking identity.");
