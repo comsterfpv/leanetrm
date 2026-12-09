@@ -879,6 +879,8 @@ button.ticket-soon:is(*,:hover){display:inline-flex;align-items:center;justify-c
 .library-filters .filter-tabs button:hover{background:var(--surface-3)}
 .library-filters .filter-tabs button.active{background:var(--surface);color:var(--accent-text);box-shadow:0 1px 2px var(--shade)}
 .chart-toolbar>span strong{color:var(--text);font-weight:600}
+/* A chart subtitle sits on its own line under the title, never run into it. */
+.chart-toolbar>span small{display:block}
 
 /* Blotter desk: summary strip, desk charts and grouped positions (blotter-desk.md, Desk layout). Every
    figure is a backend string; signs, bar direction and words always accompany gain, loss and commodity colors. */
