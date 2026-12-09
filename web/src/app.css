@@ -3942,3 +3942,14 @@ body[data-startup-state=failed] .startup-progress-fill{background:var(--danger)}
   .startup-progress-fill{transition:none}
   .startup-progress-track[data-mode=indeterminate] .startup-progress-fill{animation:none;width:100%;opacity:.55}
 }
+
+/* ---- Commercial gas storage contract: valuation summary, plan comparison and schedule charts ---- */
+.storage-value-summary{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0}
+@media(min-width:900px){.storage-value-summary{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}}
+.storage-value-summary .storage-extrinsic-kpis{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.storage-extrinsic-chart,.storage-plan-compare,.storage-plan-prices{min-width:0;max-width:100%;padding:4px 10px 8px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);box-sizing:border-box}
+.storage-plan-compare:empty,.storage-plan-prices:empty{display:none}
+.storage-value-summary .storage-extrinsic-chart .standard-chart-plot{height:200px}
+.storage-compare-plot{height:300px;width:100%;min-width:0}
+.storage-extrinsic-compare table{font-variant-numeric:tabular-nums}
+.storage-standard-chart .chart-toolbar>span,.storage-compare-chart .chart-toolbar>span{display:flex;flex-direction:column;gap:1px}
