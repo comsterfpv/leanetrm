@@ -4010,6 +4010,9 @@ body[data-startup-state=failed] .startup-progress-fill{background:var(--danger)}
 .transport-calendar-day{display:block;color:var(--text-3);font-size:10.5px}
 .transport-calendar-entry{display:grid;margin-top:2px;padding:2px 4px;border-left:3px solid var(--text-disabled);font-variant-numeric:tabular-nums}
 .transport-calendar-entry[data-state=scheduled]{border-left-color:var(--gain)}
+.transport-calendar-entry[data-state=provisional]{border-left-color:var(--warn)}
+.transport-calendar-entry[data-state=withdrawn]{border-left-color:var(--danger);opacity:.75}
+.transport-calendar details{color:var(--text-3);font-size:11px;overflow-wrap:anywhere}
 .transport-calendar-entry strong{font-size:12px}
 .transport-calendar-entry small{color:var(--text-3);font-size:10px;overflow-wrap:anywhere}
 

@@ -13,17 +13,26 @@ export type OutlookRow={period:string;occurrences:number;contracted:string;nomin
 export type CapacityInterval={scope:string;label:string;from:string;through:string;chosenPerHour:string;maximumPerHour:string;remainingPerHour:string;withinLimit:boolean};
 export type RouteDiagram={unit:string;nodes:{key:string;kind:'receipt'|'transit'|'delivery';role:string;pipeline:string;point:string}[];
  segments:{key:string;from:string;to:string;fuelFraction:string;lossFraction:string}[];
- plans:{plan:string;unavailableReason:string|null;segments:{key:string;receipt:string;fuel:string;loss:string;delivery:string;conserved:boolean}[]|null}[]};
-export type CalendarRow={day:string;trade:string;tradeRevision:number;assigned:string;nominated:string|null;scheduled:string|null};
+ plans:{plan:string;unavailableReason:string|null;segments:{key:string;receipt:string;fuel:string;loss:string;delivery:string;conserved:boolean;timingAligned:boolean}[]|null}[]};
+export type Head={status:'final'|'provisional'|'withdrawn';quantity:string|null}|null;
+export type CalendarRow={day:string;trade:string;tradeRevision:number;plan:string;assigned:string;nominated:Head;scheduled:Head;
+ audit:{allocationPlanId:string;routePlanId:string;obligationId:string;tradeId:string}};
+
+/** A native head in plain words: its quantity, marked provisional, or that it was withdrawn or has not arrived. */
+export function headText(head:Head){
+ if(head===null)return 'awaiting';if(head.status==='withdrawn')return 'withdrawn';
+ if(head.quantity===null)throw Error('A reported head needs its quantity.');return head.status==='provisional'?`${head.quantity} provisional`:head.quantity;
+}
 export type Tile={label:string;value:string;unit?:string;detail:string};
 
 const flow=(direction:string)=>direction==='receive'?'Receipts':'Deliveries';
 
 /** One headline tile per gross window total the backend returned. A stage
- * without complete evidence says how many gas days have reported. */
+ * without complete evidence says how many booked Side days have reported:
+ * `occurrences` counts each trade Side on each gas day, not calendar days. */
 export function outlookTiles<R extends OutlookRow>(totals:R[],name:(row:R)=>string):Tile[]{
  return totals.map(row=>{
-  const stage=(label:string,s:Stage)=>s.quantity!==null?`${label} ${s.quantity}`:`${label} ${s.reported} of ${row.occurrences} gas days reported`;
+  const stage=(label:string,s:Stage)=>s.quantity!==null?`${label} ${s.quantity}`:`${label} ${s.reported} of ${row.occurrences} booked Side days reported`;
   return {label:`${flow(row.path.direction)} contracted · ${name(row)}`,value:row.contracted,unit:row.path.unit,
    detail:[stage('Nominated',row.nominated),stage('Scheduled',row.scheduled),stage('Allocated',row.allocated)].join(' · ')};
  });
@@ -129,8 +138,8 @@ export function renderRouteDiagram(host:HTMLElement,diagram:RouteDiagram){
    const a=at.get(s.from)!,b=at.get(s.to)!,q=quantities.get(s.key),idle=q&&q.receipt==='0';
    // A leg that skips a column on the same row arcs above the nodes it passes, so it never crosses them.
    const span=Math.abs(cols.get(s.to)!-cols.get(s.from)!),lift=a.y===b.y&&span>1?60:0,mid={x:(a.x+b.x)/2,y:(a.y+b.y)/2-lift};
-   const line=svgNode('path',{d:`M${a.x+18},${a.y} Q${mid.x},${mid.y-lift} ${b.x-18},${b.y}`,fill:'none',class:'transport-route-leg','marker-end':'url(#transport-route-arrow)',...(idle?{'data-idle':''}:{}),...(q&&!q.conserved?{'data-state':'danger'}:{})});
-   const tip=q?`${s.key}: receipt ${q.receipt}, fuel ${q.fuel}, loss ${q.loss}, delivery ${q.delivery} ${diagram.unit}${q.conserved?'':' · conservation mismatch'}`:`${s.key}: fuel fraction ${s.fuelFraction}, loss fraction ${s.lossFraction}`;
+   const line=svgNode('path',{d:`M${a.x+18},${a.y} Q${mid.x},${mid.y-lift} ${b.x-18},${b.y}`,fill:'none',class:'transport-route-leg','marker-end':'url(#transport-route-arrow)',...(idle?{'data-idle':''}:{}),...(q&&(!q.conserved||!q.timingAligned)?{'data-state':'danger'}:{})});
+   const tip=q?`${s.key}: receipt ${q.receipt}, fuel ${q.fuel}, loss ${q.loss}, delivery ${q.delivery} ${diagram.unit}${q.conserved?'':' · conservation mismatch'}${q.timingAligned?'':' · transit timing misaligned'}`:`${s.key}: fuel fraction ${s.fuelFraction}, loss fraction ${s.lossFraction}`;
    svg.append(svgTooltip(line,tip));
    const text=svgNode('text',{x:mid.x,y:mid.y-8,class:'transport-route-leg-label','text-anchor':'middle'});text.textContent=q?`${q.receipt} → ${q.delivery}`:s.key;
    const sub=svgNode('text',{x:mid.x,y:mid.y+14,class:'transport-route-leg-detail','text-anchor':'middle'});sub.textContent=q?`${s.key} · fuel ${q.fuel}${q.loss!=='0'?` · loss ${q.loss}`:''}`:`fuel ${s.fuelFraction}`;
@@ -160,18 +169,21 @@ export function renderDeliveryCalendar(host:HTMLElement,rows:CalendarRow[],unit:
  const section=node('section','card transport-calendar');section.setAttribute('aria-label','Assigned deliveries by gas day');
  section.append(node('h3','Assigned deliveries by gas day'));
  if(!rows.length){section.append(node('p','field-help','No current delivery assignment for this route. Assign a terminal delivery plan to see its gas days here.'));host.append(section);return;}
- section.append(node('p','field-help',`Route quantity assigned to each booked delivery, with that trade's nominated and scheduled quantity, in ${unit}.`));
+ const several=new Set(rows.map(r=>r.plan)).size>1;
+ section.append(node('p','field-help',`Route quantity assigned to each booked delivery, with that trade's nominated and scheduled quantity, in ${unit}.${several?' Each route plan assignment is listed separately; the trade quantities are the same obligation\'s, not additional.':''}`));
  for(const month of calendarMonths(rows)){
   const table=node('table','transport-calendar-month'),caption=node('caption','',month.label),head=node('tr');table.append(caption);
   for(const d of ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'])head.append(node('th','',d));const thead=node('thead');thead.append(head);table.append(thead);
   const body=node('tbody');
   for(const week of month.weeks){const tr=node('tr');for(const cell of week){const td=node('td');
    if(cell){td.dataset.day=cell.day;td.append(node('span','transport-calendar-day',String(Number(cell.day.slice(8)))));
-    for(const e of cell.entries){const entry=node('div','transport-calendar-entry');entry.dataset.state=e.scheduled===null?'pending':'scheduled';
-     entry.title=`${e.trade} revision ${e.tradeRevision} · assigned ${e.assigned} · nominated ${e.nominated??'awaiting'} · scheduled ${e.scheduled??'awaiting'} ${unit}`;
-     entry.append(node('strong','',e.assigned),node('small','',`${e.trade} · scheduled ${e.scheduled??'awaiting'}`));td.append(entry);}}
+    for(const e of cell.entries){const entry=node('div','transport-calendar-entry');entry.dataset.state=e.scheduled===null?'pending':e.scheduled.status==='final'?'scheduled':e.scheduled.status;
+     entry.title=`${e.trade} revision ${e.tradeRevision} · ${e.plan} · assigned ${e.assigned} · nominated ${headText(e.nominated)} · scheduled ${headText(e.scheduled)} ${unit}`;
+     entry.append(node('strong','',e.assigned),node('small','',`${e.trade}${several?' · '+e.plan:''} · scheduled ${headText(e.scheduled)}`));td.append(entry);}}
    else td.className='transport-calendar-blank';tr.append(td);}body.append(tr);}
   table.append(body);section.append(table);
  }
- host.append(section);
+ const audit=node('details'),list=node('dl');audit.append(node('summary','','Audit & technical details'),list);
+ for(const [plan,ids] of new Map(rows.map(r=>[r.plan,r.audit]))){list.append(node('dt','',plan),node('dd','',`Assignment ${ids.allocationPlanId} · route plan ${ids.routePlanId}`));}
+ section.append(audit);host.append(section);
 }

@@ -54,10 +54,16 @@ totals or cash.
 A gas route read also returns the route picture (`routeDiagram`, see
 [chosen routes](gas-transport-routes.md#operating-boundary)) and
 `deliveryCalendar`: for each current applicable assignment, the gas day, trade
-reference and revision, the assigned route quantity and that booked
-obligation's own nominated and scheduled heads (null when absent or withdrawn).
-The workbench shows a month calendar of those gas days above the evidence
-tables. A route without a current assignment says so.
+reference and revision, the route plan and assignment revision it came from,
+the assigned route quantity and that booked obligation's own nominated and
+scheduled heads, each with its native status (`final`, `provisional`,
+`withdrawn`; null when absent). Raw assignment, route plan, obligation and
+trade identities sit in an `audit` member. The workbench shows a month calendar
+of those gas days above the evidence tables, labels each entry provisional or
+withdrawn in words, and lists two streams assigning one obligation day as two
+entries named by plan, with the identities under "Audit & technical details".
+A trade without its reference is refused. A route without a current assignment
+says so.
 
 Read context is the explicit operating business date and certified knowledge
 cutoff. It is independent of a financial close. Changing account, profile or

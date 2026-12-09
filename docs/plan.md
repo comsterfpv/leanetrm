@@ -968,6 +968,8 @@ total tiles and gross volume and capacity charts, Transport capacity charts
 chosen against maximum rate, route plans and the Gas delivery workbench draw a
 route picture, and the workbench shows assigned deliveries by gas day. Fuel and
 imbalance by gas day are not yet in the outlook read, so they are not charted.
+The workbench delivery calendar reads each target trade's complete heads once
+per read; bounding that query to the assigned gas days remains to be done.
 Hourly operator nominations, automatic submissions to a pipeline and automatic
 attribution of all point activity to a capacity lease remain outside this profile.
 

@@ -70,7 +70,10 @@ public sealed class DeliveryNominationBatchStore(PreviewDatabase database)
     internal static async Task<string> TradeReference(NpgsqlConnection c,Guid catalog,Guid trade,CancellationToken ct)
     {
         await using var reference=ScheduleStore.Command(c,"SELECT reference_number FROM trading.trade_references WHERE(catalog_id,trade_id)=($1,$2)",catalog,trade);
-        return "TR-"+Convert.ToInt32(await reference.ExecuteScalarAsync(ct),CultureInfo.InvariantCulture).ToString("D6",CultureInfo.InvariantCulture);
+        // A visible target always has its reference; a missing one is refused, never shown as a default number.
+        if(await reference.ExecuteScalarAsync(ct) is not int number||number<1)
+            throw Error("source","Every delivery target needs its exact trade reference. Refresh the route and its booked trades.");
+        return "TR-"+number.ToString("D6",CultureInfo.InvariantCulture);
     }
     internal static async Task<object> Choices(NpgsqlConnection c,Guid catalog,JsonElement allocationPlan,DateTimeOffset at,CancellationToken ct)
     {

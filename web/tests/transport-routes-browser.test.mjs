@@ -126,7 +126,7 @@ test('an opened route draws receipt to delivery with each chosen leg quantity an
  const result=await evaluate(`(async()=>{
   view.routeDiagram={unit:'MMBtu · gross',nodes:[{key:'a',kind:'receipt',role:'External receipt',pipeline:'line',point:'inlet'},{key:'h',kind:'transit',role:'Transit without storage',pipeline:'line',point:'hub'},{key:'b',kind:'delivery',role:'External delivery',pipeline:'line',point:'outlet'}],
    segments:[{key:'ah',from:'a',to:'h',fuelFraction:'1/50',lossFraction:'0/1'},{key:'hb',from:'h',to:'b',fuelFraction:'0/1',lossFraction:'0/1'}],
-   plans:[{plan:'synthetic chosen route',unavailableReason:null,segments:[{key:'ah',receipt:'100',fuel:'2',loss:'0',delivery:'98',conserved:true},{key:'hb',receipt:'98',fuel:'0',loss:'0',delivery:'98',conserved:true}]},{plan:'synthetic stale route',unavailableReason:'Selected capacity source changed.',segments:null}]};
+   plans:[{plan:'synthetic chosen route',unavailableReason:null,segments:[{key:'ah',receipt:'100',fuel:'2',loss:'0',delivery:'98',conserved:true,timingAligned:true},{key:'hb',receipt:'98',fuel:'0',loss:'0',delivery:'98',conserved:true,timingAligned:true}]},{plan:'synthetic stale route',unavailableReason:'Selected capacity source changed.',segments:null}]};
   await route.load('synthetic-route');const picture=document.querySelector('.transport-route-diagram');
   const before=picture.compareDocumentPosition(document.querySelector('[data-transport-routes=inspection]'))&Node.DOCUMENT_POSITION_FOLLOWING;
   const labels=[...picture.querySelectorAll('.transport-route-leg-label')].map(t=>t.textContent),kinds=[...picture.querySelectorAll('.transport-route-node')].map(n=>n.dataset.kind);

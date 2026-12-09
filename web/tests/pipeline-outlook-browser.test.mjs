@@ -4,7 +4,7 @@ import {browserAvailable,browserTestTimeout,withBrowserPage} from './browser-pag
 
 const setup=`const {setupPipelineOutlook}=await import('/pipeline-outlook.js');
 const root=document.querySelector('main'),at='2021-11-07T06:30:07Z',end='2021-11-07T06:30:14Z',knownAt='2021-11-07T07:30:07.123456Z';
-const base={pipeline:'synthetic_pipeline',product:'natural_gas',unit:'MMBtu',direction:'receive',referenceCatalogId:'catalog',zone:'zone_north'};
+const base={pipeline:'synthetic_pipeline',product:'natural_gas',quantityCode:'synthetic_gas_energy',unit:'MMBtu',direction:'receive',referenceCatalogId:'catalog',zone:'zone_north'};
 const stage={reported:0,provisional:0,withdrawn:0,quantity:null,reportedQuantity:null};
 const row=rev=>({path:{...base,referenceRevisionId:rev,point:'point_'+rev},period:'2021-11-07',occurrences:1,contracted:'25',nominated:stage,submitted:stage,confirmed:stage,scheduled:stage,allocated:stage});
 const source=r=>({path:r.path,day:r.period,start:at,end,reference:'Trade '+r.path.referenceRevisionId,side:'purchase_delivery',tradeId:'booked-'+r.path.referenceRevisionId,revision:4,contracted:'25',nominated:null,confirmed:null,scheduled:null,allocated:null,submitted:{quantity:'23',status:'final'},requests:[{externalReference:'Request A',submittedAt:knownAt}]});
@@ -96,7 +96,7 @@ test('volumes open with window total tiles and a gross volume chart above the ta
  click('#outlook-views-capacity');const entitlement=root.querySelector('[aria-label="Transport entitlement"]');entitlement.value='agreement';entitlement.dispatchEvent(new Event('change'));await work;
  const capacity=root.querySelector('.outlook-report .transport-chart .chart-toolbar strong')?.textContent;
  click('#outlook-views-sources');const leftover=root.querySelectorAll('.outlook-report .transport-chart').length;return {tiles,title,canvas,order,capacity,leftover};})()`);
- assert.equal(result.tiles.length,2);assert.match(result.tiles[0],/Receipts contracted · Synthetic line · Natural gas 25 MMBtu/);assert.match(result.tiles[0],/Scheduled 0 of 1 gas days reported/);
+ assert.equal(result.tiles.length,2);assert.match(result.tiles[0],/Receipts contracted · Choice 1 · Synthetic line · Natural gas · Synthetic Gas Energy 25 MMBtu/);assert.match(result.tiles[1],/Choice 2 · Synthetic line/);assert.match(result.tiles[0],/Scheduled 0 of 1 booked Side days reported/);
  assert.equal(result.title,'Gross pipeline volumes · MMBtu');assert.ok(result.canvas);
  assert.deepEqual(result.order.slice(0,3),['facility-tiles transport-tiles','chart transport-chart','outlook-table']);
  assert.equal(result.capacity,'Agreement · Whole entitlement');assert.equal(result.leftover,0);

@@ -33,11 +33,11 @@ internal static class GasTransportRoutePresentation
         return new{unit,
             nodes=nodes.Select(n=>new{key=Label(n,"node_key"),kind=n.Text("role") switch{GasTransportRouteNode.Source=>"receipt",GasTransportRouteNode.Sink=>"delivery",_=>"transit"},role=Role(n.Text("role")),pipeline=Label(n,"pipeline_code"),point=Label(n,"point_code")}).ToArray(),
             segments=segments.Select(s=>new{key=Label(s,"segment_key"),from=names[s.Id("from_node_id")],to=names[s.Id("to_node_id")],
-                fuelFraction=s.Text("fuel_n")+"/"+s.Text("fuel_d"),lossFraction=s.Text("loss_n")+"/"+s.Text("loss_d")}).ToArray(),
+                fuelFraction=Exact(s.Text("fuel_n"),s.Text("fuel_d")),lossFraction=Exact(s.Text("loss_n"),s.Text("loss_d"))}).ToArray(),
             plans=assessments.Select(a=>new{plan=Label(plans.Single(p=>p.Id("id")==a.PlanId),"business_key"),
                 unavailableReason=a.Assessment is null?a.UnavailableReason??"No current assessment":null,
                 segments=a.Assessment is {} current?current.Route.Segments.Select(x=>new{key=segmentNames[x.SegmentId],receipt=x.ReceiptQuantity.ToExactString(),
-                    fuel=x.FuelQuantity.ToExactString(),loss=x.LossQuantity.ToExactString(),delivery=x.DeliveryQuantity.ToExactString(),conserved=x.Conserved&&x.TimingAligned}).ToArray():null}).ToArray()};
+                    fuel=x.FuelQuantity.ToExactString(),loss=x.LossQuantity.ToExactString(),delivery=x.DeliveryQuantity.ToExactString(),conserved=x.Conserved,timingAligned=x.TimingAligned}).ToArray():null}).ToArray()};
     });
 
     internal static object[] RecordedTables(JsonElement facts,JsonElement plan)=>Project<object[]>(()=>{
@@ -100,9 +100,9 @@ internal static class GasTransportRoutePresentation
     }
     static MarketDataException Invalid()=>new("gas_transport_route_source","Retain exact saved route, node, segment and plan references before displaying the assessment.");
     static string Role(string value)=>value switch{GasTransportRouteNode.Source=>"External receipt",GasTransportRouteNode.Transit=>"Transit without storage",GasTransportRouteNode.Sink=>"External delivery",_=>throw Invalid()};
-    static string Exact(JsonElement value)
+    static string Exact(JsonElement value)=>Exact(value.Text("n"),value.Text("d"));
+    static string Exact(string n,string d)
     {
-        var n=value.Text("n");var d=value.Text("d");
         if(n.Length is <1 or >1235||d.Length is <1 or >1234)throw Invalid();
         var numerator=BigInteger.Parse(n,CultureInfo.InvariantCulture);var denominator=BigInteger.Parse(d,CultureInfo.InvariantCulture);
         if(numerator.ToString(CultureInfo.InvariantCulture)!=n||denominator.ToString(CultureInfo.InvariantCulture)!=d||denominator<=0||

@@ -57,10 +57,10 @@ internal static class GasTransportRoutePresentationChecks
             nodes.Single(n=>n.GetProperty("key").GetString()=="h").GetProperty("kind").GetString()!="transit")
             throw new Exception("The route picture needs every saved node with its receipt, transit or delivery role and the quantity label.");
         var link=links.Single(l=>l.GetProperty("key").GetString()=="ah");
-        if(link.GetProperty("from").GetString()!="a"||link.GetProperty("to").GetString()!="h"||link.GetProperty("fuelFraction").GetString()!="1/50")
+        if(link.GetProperty("from").GetString()!="a"||link.GetProperty("to").GetString()!="h"||link.GetProperty("fuelFraction").GetString()!="1/50"||link.GetProperty("lossFraction").GetString()!="0")
             throw new Exception("Each drawn segment joins its saved node references with its saved fuel fraction.");
         var chosen=diagram.GetProperty("plans")[0];var leg=chosen.GetProperty("segments").EnumerateArray().Single(l=>l.GetProperty("key").GetString()=="ah");
-        if(chosen.GetProperty("plan").GetString()!="synthetic chosen route"||leg.GetProperty("receipt").GetString()!="100"||leg.GetProperty("fuel").GetString()!="2"||leg.GetProperty("delivery").GetString()!="98"||!leg.GetProperty("conserved").GetBoolean())
+        if(chosen.GetProperty("plan").GetString()!="synthetic chosen route"||leg.GetProperty("receipt").GetString()!="100"||leg.GetProperty("fuel").GetString()!="2"||leg.GetProperty("delivery").GetString()!="98"||!leg.GetProperty("conserved").GetBoolean()||!leg.GetProperty("timingAligned").GetBoolean())
             throw new Exception("A chosen plan's legs carry the assessed receipt, fuel and delivery exactly.");
         var stale=diagram.GetProperty("plans")[1];
         if(stale.GetProperty("segments").ValueKind!=JsonValueKind.Null||stale.GetProperty("unavailableReason").GetString()!="Source capacity changed.")

@@ -799,7 +799,9 @@ Selected entitlements expose their own claims, maxima and remaining rates on
 native elapsed-time intervals.
 The report also returns `totals`: one gross row per pipeline, product,
 direction and unit over the whole window, with the same stage coverage. The
-Volumes view shows them as tiles above a bar chart of contracted and scheduled
+Volumes view shows them as tiles (named by pipeline, product and quantity,
+numbered when a reference revision is the only difference; incomplete stages
+count booked Side days, not calendar days) above a bar chart of contracted and scheduled
 receipts and deliveries by period; a period without a complete schedule is a
 gap, and receipts and deliveries are never netted. The capacity view charts the
 selected entitlement's `profile` (chosen against maximum rate per interval)

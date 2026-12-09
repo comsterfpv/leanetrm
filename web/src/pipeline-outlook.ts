@@ -38,6 +38,7 @@ function fact(f:Fact){return f&&f.quantity!==null?valueCell(f.quantity,f.status)
 const pipelineKey=(p:Pick<Path,'pipeline'|'referenceCatalogId'|'referenceRevisionId'>)=>JSON.stringify([p.referenceCatalogId,p.referenceRevisionId,p.pipeline]);
 const views=[['volumes','Volumes'],['sources','Booked Sides'],['capacity','Capacity'],['balances','Balances']] as const;
 type Lens=typeof views[number][0];
+const flowWord=(direction:string)=>direction==='receive'?'Receipts':'Deliveries';
 
 export function setupPipelineOutlook(root:HTMLElement,o:Options,open:(section:'transport'|'gas-delivery')=>void){
  let generation=0,from='',to='',level='day',selected='',entitlementId='',capFrom='',capTo='',contextDay='',scope='',selectedLabel='',lens:Lens='volumes';
@@ -102,7 +103,10 @@ export function setupPipelineOutlook(root:HTMLElement,o:Options,open:(section:'t
     const gross=result.pipelines.filter(r=>match(r.path));
     if(!gross.length){tables.append(el('p','No booked gas Sides in this window.'));return;}
     const named=(r:Row)=>`${pathName(r.path,'pipeline')} · ${pathName(r.path,'product')}`;
-    renderTiles(tables,outlookTiles(result.totals.filter(r=>match(r.path)),named),'Window totals');
+    // Window totals differ by quantity specification and reference revision too: name the quantity, then number any remaining twins.
+    const totals=result.totals.filter(r=>match(r.path)),tileKey=(r:Row)=>JSON.stringify([r.path.referenceCatalogId,r.path.referenceRevisionId,r.path.pipeline,r.path.product,r.path.quantityCode,r.path.unit,r.path.direction]);
+    const tileNames=new Map(distinctChoices(totals.map(r=>({value:tileKey(r),label:`${named(r)} · ${displayName(r.path.quantityCode)} · ${flowWord(r.path.direction)}`}))).map(c=>[c.value,c.label.replace(/ · (Receipts|Deliveries)$/,'')]));
+    renderTiles(tables,outlookTiles(totals,r=>tileNames.get(tileKey(r))!),'Window totals');
     charts.push(...renderCharts(tables,outlookCharts(gross,named,level==='month'?'month':'day')));
     table(tables,'Gross pipeline volumes',['Period','Pipeline / product','Flow / unit','Contracted','Nominated','Submitted','Confirmed','Scheduled','Allocated'],
      gross.map(r=>[periodCell(r),valueCell(pathName(r.path,'pipeline'),pathName(r.path,'product')),valueCell(r.path.direction==='receive'?'Receipts':'Deliveries',r.path.unit,r.path.direction),

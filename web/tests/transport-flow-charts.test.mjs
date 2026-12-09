@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {outlookTiles,outlookCharts,capacityCharts,routeLayout,calendarMonths} from '../dist/transport-flow-charts.js';
+import {outlookTiles,outlookCharts,capacityCharts,routeLayout,calendarMonths,headText} from '../dist/transport-flow-charts.js';
 import {polarity} from '../dist/chart-view.js';
 
 const stage=(quantity,reported=1)=>({reported,quantity,reportedQuantity:quantity});
@@ -12,7 +12,7 @@ test('outlook tiles show each backend window total and say how much evidence has
  const tiles=outlookTiles([{...row('2026-12-01','receive','3000','2250'),occurrences:3},{...row('2026-12-01','deliver','1000',null),occurrences:2}],name);
  assert.deepEqual(tiles.map(t=>[t.label,t.value,t.unit]),[['Receipts contracted · Line A','3000','MMBtu'],['Deliveries contracted · Line A','1000','MMBtu']]);
  assert.match(tiles[0].detail,/Scheduled 2250/);
- assert.match(tiles[1].detail,/Scheduled 0 of 2 gas days reported/);
+ assert.match(tiles[1].detail,/Scheduled 0 of 2 booked Side days reported/);
 });
 
 test('outlook charts keep receipts and deliveries apart, leave incomplete schedules blank and split units',()=>{
@@ -58,4 +58,10 @@ test('delivery calendar lays out Monday-first months and keeps every entry of a 
  assert.equal(months[1].weeks.flat().filter(Boolean).length,31);
  assert.ok(months.every(m=>m.weeks.every(w=>w.length===7)));
  assert.throws(()=>calendarMonths([entry('Dec 1','TR-1')]),/gas dates/);
+});
+
+test('a native head reads as its quantity, provisional, withdrawn or awaiting',()=>{
+ assert.equal(headText(null),'awaiting');assert.equal(headText({status:'withdrawn',quantity:null}),'withdrawn');
+ assert.equal(headText({status:'provisional',quantity:'97'}),'97 provisional');assert.equal(headText({status:'final',quantity:'0'}),'0');
+ assert.throws(()=>headText({status:'final',quantity:null}),/needs its quantity/);
 });
