@@ -131,7 +131,9 @@ linked guide defines the supported contract and limits.
   financial gas and power swaps, factor swaps, PPAs, ISO FTR/CRR/TCR/TCC
   obligations ([D561](docs/iso-ftr-obligations.md)), capability-gated ISO
   FTR/CRR options and LSE Auction Revenue Rights (ARRs)
-  ([D567](docs/iso-ftr-options-arrs-credit.md)), and bookable FX Forwards and
+  ([D567](docs/iso-ftr-options-arrs-credit.md)), daily operating-day ISO Virtuals &
+  Convergence Bids (`INC`, `DEC`, PJM `UTC`, ERCOT `DAM PTP`; locally on branch
+  `iso-slice-4-virtuals-and-utc`, [D574](docs/iso-virtuals-and-utc.md)), and bookable FX Forwards and
   FX Swaps (D565) with exact party references and
   retained history. **New trade** groups
   instruments by product family. From a supported
@@ -582,10 +584,29 @@ statement reconciliation and financial-accounting work for each.
   live merit-order reconciliation, clean-room `IsoPjmFtrCredit` (`pjm_ftr_credit_v1`)
   and `IsoErcotCrrCredit` (`ercot_crr_credit_v1`) `InternalEstimate`
   methodologies in **Risk → Margin**, and presentation-only **Bid portfolios**,
-  **ARRs & conversions**, and **FTR options & ERCOT §7.9.1.2** workflows.
-  Virtuals (Slice 4), ISO charge-code statements (Slice 5), capacity/ancillary
-  products (Slice 6) and DA/RT physical schedules/IBTs (Slice 7) remain
-  unimplemented. See [ISO FTR / CRR options, ARRs, auction bid staging, and ISO credit assessment](docs/iso-ftr-options-arrs-credit.md).
+  **ARRs & conversions**, and **FTR options & ERCOT §7.9.1.2** workflows. See
+  [ISO FTR / CRR options, ARRs, auction bid staging, and ISO credit assessment](docs/iso-ftr-options-arrs-credit.md).
+- **ISO Virtuals & Convergence Bids — INC, DEC, PJM UTC & ERCOT DAM PTP (D574, local branch `iso-slice-4-virtuals-and-utc`, migration `0538_iso_virtuals_and_utc.sql`):**
+  D417/D516 two-Side `IsoVirtualInstrument` (`IsoVirtualDaAwardSide` +
+  `IsoVirtualEnergySide` / `IsoVirtualPathSide`) covering single-node Virtual
+  Supply (`INC`) and Virtual Demand (`DEC`) across all seven sealed ISOs,
+  two-node PJM Up-to-Congestion (`UTC`) with an explicit congestion-only vs.
+  congestion-plus-marginal-loss toggle, and ERCOT DAM Point-to-Point (`PTP`)
+  Obligations; exact 23h/24h/25h DST and fixed-EST MISO operating-day slot
+  compilation; exact rational 12×5m == 60m RT LMP equivalence (refusing
+  conflicting or ambiguous RT sources), ERCOT 4×15m SPP and CAISO 4×15m FMM
+  settlement; intraday RT forward and uniform `DART = DA - RT` spread-mark
+  valuation with generic `RiskEngine` and durable async `--risk-worker` parity;
+  bounded 1 MB / 10,000-row CSV/JSON daily award intake with atomic multi-strip
+  booking; immutable SHA-256 DART settlement determination receipts; and
+  presentation-only Blotter (`VIRTUAL` pill, `ISO virtual DART P&L` tile,
+  23h–25h detail matrix) plus **Virtuals & UTC** and **Virtual award intake**
+  tabs. Manual booking searches and pages pricing nodes within its selected
+  market; manual and staged-strip booking capture explicit forward/DART curve
+  bindings, and Up-to-Congestion is admitted only for PJM. ISO charge-code
+  statements (Slice 5), capacity/ancillary products
+  (Slice 6) and DA/RT physical schedules/IBTs (Slice 7) remain unimplemented.
+  See [ISO virtuals and convergence bids](docs/iso-virtuals-and-utc.md).
 
 ### P&L, scenarios and portfolio risk
 
@@ -910,7 +931,13 @@ derating), LSE ARRs with atomic self-schedule conversion, pre-auction bid
 staging with merit-order reconciliation and clean-room PJM/ERCOT credit
 assessment in **Risk → Margin** ([D567](docs/iso-ftr-options-arrs-credit.md))
 are merged on `master` (deployment qualification remains separate).
-INC/DEC bids and ISO virtual supply/demand trades (Slice 4), ISO charge-code
+Slice 4 daily operating-day ISO virtuals and convergence bids (`INC`, `DEC`,
+PJM `UTC`, ERCOT `DAM PTP`) with 23h/24h/25h DST + fixed-EST MISO compilation,
+12×5m == 60m RT LMP equivalence, ERCOT 4×15m SPP, CAISO 4×15m FMM, generic
+`RiskEngine` & worker parity, bounded 1 MB CSV/JSON award intake, and immutable
+DART determinations is implemented locally on branch
+`iso-slice-4-virtuals-and-utc` (D574, migration `0538`; see
+[ISO virtuals and convergence bids](docs/iso-virtuals-and-utc.md)). ISO charge-code
 settlement reconciliation (Slice 5), capacity/ancillary products (Slice 6) and
 DA/RT physical schedules/IBTs (Slice 7) remain outside current product coverage.
 Virtual PPAs are a separate, supported contract type. Transmission scheduling
@@ -1117,6 +1144,7 @@ automatically enrolled or ready to net.
 - [ISO market topology, pricing nodes, multi-component LMPs and auction clearing marks](docs/iso-topology-and-lmp.md)
 - [ISO FTR / CRR / TCR / TCC obligations](docs/iso-ftr-obligations.md)
 - [ISO FTR / CRR options, ARRs, auction bid staging, and ISO credit assessment](docs/iso-ftr-options-arrs-credit.md)
+- [ISO virtuals and convergence bids (INC / DEC / PJM UTC / ERCOT DAM PTP)](docs/iso-virtuals-and-utc.md)
 - [ISO/RTO settlement charges and reconciliation](docs/iso-settlement-charges.md)
 - [Accounting coverage and policy boundary](docs/accounting-policy-boundary.md) and [shared accounting close](docs/accounting-close.md)
 - [Netting, margin methodologies and collateral design](docs/cross-trade-netting-margin-design.md)

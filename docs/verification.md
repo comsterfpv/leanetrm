@@ -14011,6 +14011,141 @@ PR creation, Feature video recording under [feature-evidence.md](feature-evidenc
 hosted Linux CI across all groups (including full `--exchange-intake-check`),
 Docker release qualification, and hosted deployment. Slices 4–7 remain future work.
 
+### Slice 4 ISO Virtuals & Convergence Bids — INC / DEC / PJM UTC / ERCOT DAM PTP (D574) — 2026-12-08
+
+Verified on branch `iso-slice-4-virtuals-and-utc` (rebased onto `master` `6d8f29b0`,
+migration `0538_iso_virtuals_and_utc.sql`, `-- module: power`; pending PR
+review, merge and deployment). All checks ran on isolated disposable stock
+PostgreSQL 19, .NET SDK 10, Node 22 and headless Chrome using synthetic market
+data only.
+
+- **Builds (`0 Warning(s), 0 Error(s)`):** `dotnet build src/OpenEtrm.Api`,
+  `dotnet build src/OpenEtrm.Worker`, `dotnet build tests/OpenEtrm.Api.Checks`,
+  `dotnet build tests/OpenEtrm.MarketData.Checks`, and `npm run build --prefix web`
+  (`tsc && node build.mjs`).
+- **Managed domain & API checks:**
+  - `OpenEtrm.MarketData.Checks --iso-virtuals` passed PJM INC/DEC/UTC 23h/25h
+    DST compilation, exact rational 12×5m == hourly-integrated RT LMP
+    equivalence and conflict/ambiguity refusal, PJM UTC congestion-only vs.
+    congestion-plus-marginal-loss toggle, ERCOT 4×15m DAM PTP & incomplete
+    3×15m refusal, MISO fixed-EST 24h operating day, CAISO 4×15m FMM, uniform
+    `DART = DA - RT` INC+DEC cancellation (PV and Delta), D516 cross-book unit
+    reuse, signed hourly cash decomposition, and CSV/JSON intake hardening.
+  - Regression suites: `OpenEtrm.MarketData.Checks --unit-reuse` (all D516
+    unit/Side reuse gates including `IsoVirtualInstrument` and `IsoVirtual*Side`),
+    `--instrument-schedule` (35 concrete families), `--iso-topology`,
+    `--iso-ftr`, `--iso-ftr-slice3`, plus `OpenEtrm.Api.Checks --iso-ftr` and
+    `--iso-topology` — all passed.
+- **Database upgrade, trade ceiling & security (`0537 -> 0538`):**
+  - `python3 tools/check_iso_virtuals.py --pg-bin /usr/lib/postgresql/19/bin`
+    passed populated upgrade `0537 -> 0538`, verifying all 10
+    `openetrm_security_owner` `FORCE ROW LEVEL SECURITY` (`private_storage`)
+    append-only tables, 8 runtime-only `SECURITY DEFINER` RPCs (revoked from
+    `PUBLIC` and `openetrm_risk_worker`), 3 risk-worker-admitted read RPCs
+    (`search_path = pg_catalog`, `TimeZone = 'UTC'`), and untouched D542
+    official trade-ledger boundary (`check_trade_ledger`).
+  - `python3 tools/check_workspace_trade_ceiling.py --pg-bin /usr/lib/postgresql/19/bin`
+    passed cleanly.
+- **Live PostgreSQL 19 + HTTP + Durable Risk Worker + Owned Chrome Browser E2E:**
+  - `python3 tools/run_preview.py --pg-bin /usr/lib/postgresql/19/bin --dotnet ... --no-build --iso-virtuals-check --browser-check --browser /usr/bin/google-chrome`
+    passed all live E2E stages (23h/24h/25h DST + MISO fixed-EST; 12×5m == 60m
+    RT LMP equivalence & conflict refusal; ERCOT 4×15m SPP & incomplete 3×15m
+    refusal; CAISO 4×15m FMM with `market = 'FMM'`; PJM UTC congestion-only vs.
+    +loss generic `RiskEngine` & durable `--risk-worker` parity; uniform
+    `DART = DA - RT` INC+DEC cancellation and zero RT node leakage; Blotter
+    D220 per-row `unavailableReason` resilience alongside RiskEngine explicit
+    `409 iso_virtual_rt_source_conflict` refusal; D516 cross-book reuse;
+    signed hourly cash sums; bounded 1 MB CSV/JSON intake, D238 exact replay,
+    409 partial-overlap refusal and atomic multi-strip booking; immutable
+    SHA-256 DART determination recording via `TemporaryView` write-context
+    isolation; D375 `provider_revision = 2` historical cutoff isolation; and
+    10-table RLS/immutability/RBAC `403`/closed-query `422`) plus all 6 owned
+    headless Chrome browser checks (`tests/browser/iso-virtuals.mjs`, covering
+    Blotter `VIRTUAL` pill & `ISO virtual DART P&L` tile, docked 25h `HB 01 (2nd)`
+    detail matrix, **Virtuals & UTC** 23h/24h/25h compiler + manual 25h booking
+    + DART determination recording, **Virtual award intake** Editor JSON
+    staging + Trader atomic multi-strip booking, Risk Analyst read-only Blotter
+    & Virtuals RBAC with plain Side-role labels in `Audit & technical details`,
+    and ReadMarketData-only `viewer` isolation).
+  - Regression run: `python3 tools/run_preview.py --pg-bin /usr/lib/postgresql/19/bin --dotnet ... --no-build --iso-ftr-slice3-check --browser-check --browser /usr/bin/google-chrome`
+    passed all Slice 3 live E2E + `--risk-worker` + 12 owned Chrome browser
+    checks with zero regressions.
+- **Frontend, standalone, module boundaries, roadmap & Python static checks:**
+  - `node --test web/tests/iso-virtuals.test.mjs web/tests/valuation-status.test.mjs`
+    passed 20/20 (including closed D220 `unavailableReason` projection); full
+    frontend unit suite `node --test web/tests/*.test.mjs` passed 1,969 tests
+    (0 failed, 957 browser-only skipped).
+  - `python3 tools/check_module_boundaries.py`, `python3 tools/check_standalone.py`,
+    `python3 tools/check_deployment.py`, `python3 tools/render_roadmap.py --check`,
+    `python3 tools/check_frozen_migrations.py --allow-shallow` (536 contiguous
+    migrations), relative Markdown link check across all modified Markdown files
+    (0 broken), and Python repository tests (`test_frozen_migrations`,
+    `test_module_boundaries`, `test_check_all`, `test_decision_numbers`,
+    `test_ci_impact`, `test_roadmap`, `test_public_routes`,
+    `test_migration_identity`, `test_migration_spliced_conditions`) — all passed.
+  - Pinned `uv run --locked ruff check`, `ruff format --check`, and `ty check`
+    passed in full on new `tools/check_iso_virtuals.py` and across all changed
+    blocks in `tools/check_all.py`, `tools/run_preview.py`, and
+    `tests/test_check_all.py`.
+
+Independent adversarial review identified 17 findings (2 P0, 7 P1, 6 P2, 2 P3)
+across domain, SQL `0538`, API/Blotter/Portfolio/Routes, and presentation UI
+(including `TemporaryView` write-context isolation on determination recording,
+uniform `DART = DA - RT` sign convention for INC+DEC cancellation, Blotter
+unavailable-row resilience & closed D220 `valuation-status.ts` codes, >64-node
+evidence chunking, explicit `cs.market` filtering + `iso_virtual_rt_source_ambiguous`
+refusal, `iso_virtual_read_award_batches` / `iso_virtual_read_determinations`
+reference visibility, H1 backdate-safe instrument deduplication &
+`IsoVirtualActualBinding`, bounded collision-free `StripKey` + uniform strip
+header checks, policy-aware UI forward curve pickers, signed hourly cash
+decomposition, strict explicit UTC offset + duplicate-key JSON rejection,
+D238 upfront stage replay + partial-overlap refusal, `canAmendTrades`-gated
+Blotter determination button & plain Side-role labels, `p_batch_ids` batch-scoped
+reads, and `iso-virtuals-view.ts` capability-gated `iso/ftr/catalog` loading
+plus confirmation-banner ordering); all 17 review findings plus 3 additional
+browser-discovered UI defects were fixed and re-verified above.
+
+Not yet run on this commit: full hosted Linux CI across all verification
+groups, hosted Feature video run, Docker release qualification, and hosted
+deployment. Slices 5–7 remain future work.
+
+#### Slice 4 follow-up validation — 2026-12-08
+
+Validated the follow-up changes on `iso-slice-4-virtuals-and-utc`, retaining
+`a3882110` as their parent, on macOS with .NET SDK 10.0.402, stock PostgreSQL
+19.0 and headless Chrome. Synthetic data and disposable owned databases only.
+
+- Regression checks failed before their corresponding fixes for duplicate
+  top-level JSON `rows`, non-PJM UTC admission, an earlier business date with a
+  later knowledge cutoff exposing a future-effective trade's determination,
+  direct SQL non-PJM UTC award staging, pricing nodes beyond the first page,
+  and omitted staged-strip curve inputs.
+- API and worker builds passed with zero warnings or errors.
+  `OpenEtrm.MarketData.Checks --iso-virtuals`, `--unit-reuse` and
+  `--instrument-schedule` passed, including all 35 concrete instrument families.
+- `npm run build --prefix web` passed. The five focused suites
+  `iso-virtuals-form-browser`, `iso-virtuals`, `iso-markets`, `summary-strip`
+  and `valuation-status` passed all 40 checks, including four real-browser
+  form regressions for searched/paged nodes, PJM-only UTC and explicit
+  per-strip RT/DART/path/loss inputs.
+- `tools/run_preview.py --no-build --iso-virtuals-check --browser-check`
+  passed the complete Slice 4 HTTP, PostgreSQL, generic risk and durable-worker
+  suite plus all six owned Chrome checks. Both targeted and unfiltered
+  determination reads agreed with trade visibility before and at the trade's
+  effective day under one later cutoff. HTTP and direct SQL refused both PJM
+  UTC policies for MISO, while supported PJM flows passed. The runner removed
+  its owned disposable database after completion.
+- The 114 Python checks in `test_check_all`, `test_decision_numbers`,
+  `test_module_boundaries` and `test_migration_identity` passed with Python 3.13.
+  Pinned Ruff lint/format and ty checks passed for `tools/check_iso_virtuals.py`.
+  Relative-link validation found no missing targets in the 22 changed Markdown
+  documents.
+
+Hosted Linux CI, a feature-video recording for the ISO workflow, Docker release
+qualification and deployment remain pending. The earlier broader test record
+above describes the staged implementation; it is not a claim that every suite
+was rerun for these follow-up changes.
+
 ### Raw SVI smile model and static-arbitrage policies (D559)
 
 Implemented on branch `vol-surface-svi-arbitrage` (migration

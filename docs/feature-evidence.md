@@ -51,6 +51,16 @@ Statement 1 immutability, live display time-zone switching, read-only historical
 cutoff replay, and native operator visibility separation without
 `ReadParcelCosts`.
 
+The ISO virtuals flow (`iso-virtuals`, D574) reuses
+`tests/browser/iso-virtuals-flow.mjs` from `tests/browser/iso-virtuals.mjs` and
+`tests/browser/record-iso-virtuals.mjs`. For this flow the recorder seeds the
+ISO FTR fixture's sealed synthetic ISO market contracts and, once the API is
+running, the booking part of the ISO virtuals acceptance checks (`tools/check_iso_virtuals.py`, `bookings_only`) that
+register nodes, accounts and actuals and book the positions shown. The recording
+loads 23- and 24-hour operating days from each market clock, books a 25-hour
+PJM fall-back virtual supply strip with its DART determination, stages a
+cleared virtual demand award file and books it atomically.
+
 ## Record a flow
 
 Use the same stock PostgreSQL 19, pinned .NET and Node versions, and installed

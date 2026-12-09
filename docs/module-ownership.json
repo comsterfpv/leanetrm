@@ -281,6 +281,7 @@
         "iso_arr",
         "iso_ftr_obligation",
         "iso_ftr_option",
+        "iso_virtual",
         "operating_right",
         "ppa",
         "rec_forward"
@@ -324,6 +325,12 @@
         "src/OpenEtrm.Api/IsoIntakeParsers.cs",
         "src/OpenEtrm.Api/IsoTopologyRoutes.cs",
         "src/OpenEtrm.Api/IsoTopologyStore.cs",
+        "src/OpenEtrm.Api/IsoVirtualBlotter.cs",
+        "src/OpenEtrm.Api/IsoVirtualContracts.cs",
+        "src/OpenEtrm.Api/IsoVirtualPortfolio.cs",
+        "src/OpenEtrm.Api/IsoVirtualPositions.cs",
+        "src/OpenEtrm.Api/IsoVirtualRoutes.cs",
+        "src/OpenEtrm.Api/IsoVirtualStore.cs",
         "src/OpenEtrm.Api/OperatingBlotter.cs",
         "src/OpenEtrm.Api/OperatingPortfolio.cs",
         "src/OpenEtrm.Api/OperatingPositions.cs",
@@ -416,6 +423,7 @@
         "web/src/iso-ftr-ops-view.ts",
         "web/src/iso-markets-model.ts",
         "web/src/iso-markets-view.ts",
+        "web/src/iso-virtuals-view.ts",
         "web/src/operating-facility-insight.ts",
         "web/src/operating-price-labels.ts",
         "web/src/power-imports-view.ts",
@@ -485,7 +493,8 @@
         "0469_rec_forward_instrument_reuse.sql",
         "0505_iso_topology_and_lmp_components.sql",
         "0527_iso_ftr_obligations.sql",
-        "0533_iso_ftr_options_arrs_bids_credit.sql"
+        "0533_iso_ftr_options_arrs_bids_credit.sql",
+        "0538_iso_virtuals_and_utc.sql"
       ],
       "sqlObjectOverrides": {
         "power_data.prices": "power",
@@ -504,6 +513,7 @@
         "tools/check_iso_ftr.py",
         "tools/check_iso_ftr_slice3.py",
         "tools/check_iso_topology.py",
+        "tools/check_iso_virtuals.py",
         "tools/check_meter_finality.py",
         "tools/check_operating_facilities.py",
         "tools/check_operating_schedule_storage.py",
@@ -552,6 +562,7 @@
       "browserScenarios": [
         "tests/browser/iso-ftr-slice3.mjs",
         "tests/browser/iso-ftr.mjs",
+        "tests/browser/iso-virtuals.mjs",
         "tests/browser/operating-facilities.mjs",
         "tests/browser/power-publication.mjs",
         "tests/browser/power.mjs",
@@ -570,6 +581,7 @@
         "docs/iso-ftr-options-arrs-credit.md",
         "docs/iso-settlement-charges.md",
         "docs/iso-topology-and-lmp.md",
+        "docs/iso-virtuals-and-utc.md",
         "docs/operating-facilities.md",
         "docs/power-booked-roll.md",
         "docs/power-contract-conventions.md",

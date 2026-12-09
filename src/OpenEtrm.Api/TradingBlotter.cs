@@ -91,6 +91,7 @@ public sealed partial class TradingBlotter(PreviewDatabase database,FuturesStore
        OR EXISTS(SELECT 1 FROM jsonb_array_elements(security.fx_trade_position_scope($1,ARRAY[]::uuid[],ARRAY[]::uuid[],NULL)))
        OR EXISTS(SELECT 1 FROM jsonb_array_elements(security.iso_ftr_option_position_scope($1,ARRAY[]::uuid[],ARRAY[]::uuid[],NULL)))
        OR EXISTS(SELECT 1 FROM jsonb_array_elements(security.iso_arr_position_scope($1,ARRAY[]::uuid[],ARRAY[]::uuid[],NULL)))
+       OR EXISTS(SELECT 1 FROM jsonb_array_elements(security.iso_virtual_position_scope($1,ARRAY[]::uuid[],ARRAY[]::uuid[],NULL)))
    """,manifest.CatalogId);
   var hasRevisions=(bool)(await command.ExecuteScalarAsync(ct)??throw new PreviewDeniedException());
   if(hasRevisions)return null;
@@ -127,8 +128,9 @@ public sealed partial class TradingBlotter(PreviewDatabase database,FuturesStore
   var fxRun=await FxTradeBlotter.Run(connection,database,data,frame,view.BookIds,view.PortfolioIds,fxValuation,ct);
   var isoFtrOptionRun=await IsoFtrOptionBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
   var isoArrRun=await IsoArrBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
+  var isoVirtualRun=await IsoVirtualBlotter.Run(connection,database,frame,view.BookIds,view.PortfolioIds,ct);
   var formats=await DealAmountFormats.All(connection,manifest.CatalogId,ct);
-  return new(view,summaries,futuresRun,swapRun,ppaRun,formats,sideSchedules,gasRun,crudeRun,optionRun,lngRun,parkLoanRun,custodyRun,transportRun,[operatingRun,recRun,heatRateCallRun,gasStorageRun,isoFtrRun,fxRun,isoFtrOptionRun,isoArrRun]);
+  return new(view,summaries,futuresRun,swapRun,ppaRun,formats,sideSchedules,gasRun,crudeRun,optionRun,lngRun,parkLoanRun,custodyRun,transportRun,[operatingRun,recRun,heatRateCallRun,gasStorageRun,isoFtrRun,fxRun,isoFtrOptionRun,isoArrRun,isoVirtualRun]);
  }
  // The report of a view and, grouped from the same valuation, each requested summary in request order.
  public sealed record BlotterRead(object Blotter,ImmutableArray<Summary> Summaries);

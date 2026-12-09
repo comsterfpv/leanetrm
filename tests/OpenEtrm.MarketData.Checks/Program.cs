@@ -34,6 +34,7 @@ if(args is ["--crude-parcels"]){CrudeParcelChecks.Run();return;}
 if(args is ["--iso-topology"]){IsoTopologyChecks.Run();return;}
 if(args is ["--iso-ftr"]){IsoFtrObligationChecks.Run();return;}
 if(args is ["--iso-ftr-slice3"]){IsoFtrSlice3Checks.Run();return;}
+if(args is ["--iso-virtuals"]){IsoVirtualChecks.Run();return;}
 if(args is ["--instrument-schedule"]){InstrumentScheduleChecks.Run();return;}
 if(args is ["--gas-composition-pricing"]){GasCompositionPricingChecks.Run();return;}
 if(args is ["--gas-instrument-schedule"]){GasInstrumentScheduleChecks.Run();return;}
@@ -802,6 +803,7 @@ passed += DeterministicBinary64Checks.Run();
 passed += CurveGridSlabCodecChecks.Run();
 passed += FtrSoaKernelChecks.Run();
 passed += IsoFtrSlice3Checks.Run();
+passed += IsoVirtualChecks.Run();
 RegionalFoundationsChecks.Run();passed++;
 Console.WriteLine($"{passed} managed core checks passed.");
 

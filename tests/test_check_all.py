@@ -949,6 +949,7 @@ class CheckAllTests(unittest.TestCase):
                 ["--", "--iso-topology"],
                 ["--", "--iso-ftr"],
                 ["--", "--iso-ftr-slice3"],
+                ["--", "--iso-virtuals"],
                 *[
                     ["--", flag]
                     for flag in (
@@ -2666,6 +2667,72 @@ class CheckAllTests(unittest.TestCase):
                         "--no-build",
                         "--check",
                         "--iso-ftr-slice3-check",
+                        "--browser-check",
+                        "--browser",
+                        "/browser",
+                    ]
+                ]
+                if group in ("all", "ppa")
+                else [],
+                group,
+            )
+
+    def test_iso_virtuals_checks_run_in_gate(self) -> None:
+        for group in ("all", *ALL_GROUPS):
+            commands: list[list[str]] = []
+            run_checks(
+                Path("/pg"),
+                Path("/sdk"),
+                Path("/browser"),
+                group=group,
+                run=lambda command, **options: commands.append(command),
+            )
+            managed = [command for command in commands if "--iso-virtuals" in command]
+            self.assertEqual(
+                managed,
+                [
+                    [
+                        "/sdk",
+                        "run",
+                        "--no-restore",
+                        "--project",
+                        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+                        "--",
+                        "--iso-virtuals",
+                    ],
+                ]
+                if group in ("all", "managed")
+                else [],
+                group,
+            )
+            upgrade = [
+                command
+                for command in commands
+                if "tools/check_iso_virtuals.py" in command
+            ]
+            self.assertEqual(
+                upgrade,
+                [[sys.executable, "tools/check_iso_virtuals.py", "--pg-bin", "/pg"]]
+                if group in ("all", "database")
+                else [],
+                group,
+            )
+            preview = [
+                command for command in commands if "--iso-virtuals-check" in command
+            ]
+            self.assertEqual(
+                preview,
+                [
+                    [
+                        sys.executable,
+                        "tools/run_preview.py",
+                        "--pg-bin",
+                        "/pg",
+                        "--dotnet",
+                        "/sdk",
+                        "--no-build",
+                        "--check",
+                        "--iso-virtuals-check",
                         "--browser-check",
                         "--browser",
                         "/browser",
