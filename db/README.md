@@ -24,8 +24,16 @@ about what an individual migration lacks describe that checkpoint, not the whole
 application. See [current implementation](../docs/implementation.md) and
 [verification](../docs/verification.md) for consumers and qualification.
 
-Recent schema groups and their contracts (535 contiguous migrations `0001`–`0535` on `master`):
+Recent schema groups and their contracts (537 contiguous migrations `0001`–`0537` on `master`):
 
+- [0537](migrations/0537_crude_parcels_assistant_page.sql) admits
+  operating-date-pinned `crude_parcels` assistant page reports on `turns_v24`,
+  preserving exact close/frame exclusions and existing prompt/setting
+  governance (D573, D562, `-- module: core`).
+- [0536](migrations/0536_crude_parcel_cost_workspace.sql) adds the bounded,
+  catalog-scoped `security.read_crude_cost_workspace` read for parcel cost
+  coverages, choices, human references, statements and adjustment bridges;
+  purely additive over F1–F4 (D573, `-- module: crude`).
 - [0535](migrations/0535_assistant_workspace_history.sql) preserves earlier
   workspace-tool turns in follow-up assistant history when the follow-up grant
   lists `UseAssistantWorkspace` and the owner still passes `sources_readable`
