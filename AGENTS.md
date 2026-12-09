@@ -248,6 +248,12 @@ choices. Update the decision record when a decision changes.
   If no documentation changes are needed, explain why in the PR description;
   do not make a token Markdown edit to satisfy the requirement. Reviewers check
   documentation alongside code before merge.
+- The Documentation check (D578) enforces the form of this for changes under
+  `src/`, `db/`, `web/src/`, `deploy/` or `tools/`: under a `Documentation`
+  heading, list the repository paths of the Markdown files the PR updates (each
+  must be in its diff) or start a line with `Not applicable:` and the reason,
+  and state the remaining limitations under `Remaining work`. It does not judge
+  the documentation itself.
 
 ## Verification and review
 
