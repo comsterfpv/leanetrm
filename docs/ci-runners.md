@@ -67,7 +67,8 @@ network, isolate it (below) before enabling `CI_SELF_HOSTED`.
   # Host firewall: VMs may reach the host only for DNS and DHCP.
   nft add table inet ci-guard
   nft add chain inet ci-guard input '{ type filter hook input priority -10; }'
-  nft add rule inet ci-guard input iifname incusbr0 udp dport '{ 53, 67 }' accept
+  nft add rule inet ci-guard input iifname incusbr0 udp dport '{ 53, 67, 547 }' accept
+  nft add rule inet ci-guard input iifname incusbr0 meta l4proto icmpv6 accept
   nft add rule inet ci-guard input iifname incusbr0 tcp dport 53 accept
   nft add rule inet ci-guard input iifname incusbr0 drop
   ```
