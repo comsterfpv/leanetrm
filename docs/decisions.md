@@ -15797,3 +15797,23 @@ owner's request, extending D556 and D557.
   and [README.md](../README.md#license).
 - This decision documents planned scope and naming boundaries only; it implements
   no connector, historian feed, registry integration or compliance engine.
+
+## D582 — Ephemeral self-hosted VMs for trusted verification jobs
+
+Status: proposed on a pull request branch; not yet merged or operated.
+
+The verification matrix waits 40 to 100 minutes for GitHub-hosted runners while
+its checks take about 45 minutes. D582 lets the repository add capacity without
+changing any check, group or selection rule: with the repository variable
+`CI_SELF_HOSTED` set to `true`, `ci.yml` sends the `verification` matrix of
+pushes, merge-queue runs and same-repository pull requests to runners labelled
+`leanetrm-ci`. Pull requests from forks, the impact and aggregate jobs, release
+publication and every other workflow stay on GitHub-hosted runners.
+
+Each runner slot mints a single-use JIT registration, boots a fresh VM from a
+pinned golden image, runs one job and deletes the VM. The registration token
+stays on the host. Self-hosted runners on a public repository are accepted only
+under these conditions: fork code never reaches them, no job state persists
+between jobs, and the VMs cannot reach private networks. Setup, sizing and
+remaining risks are in [Self-hosted CI runners](ci-runners.md).
+
