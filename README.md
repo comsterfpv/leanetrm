@@ -1294,6 +1294,14 @@ Copyright (c) 2026 Trusty Genius LLC.
 
 Licensed under the [Apache License, Version 2.0](LICENSE).
 
+LeanETRM is software, not trading, financial, legal or accounting advice. As
+sections 7 and 8 of the license state, it is provided "as is", without
+warranties, and the copyright holder and contributors are not liable for how it
+is used. You remain responsible for your own trading decisions, valuations,
+reports, and anything you submit to an exchange, ISO, regulator or
+counterparty, including drafts an assistant prepares for your approval. Paid
+services are governed by their own written agreement.
+
 The local frontend uses pinned public presentation dependencies for its trading
 grid and analytical charts. The build serves their assets locally and includes
 required license notices under `web/dist/vendor`. Business calculations remain
