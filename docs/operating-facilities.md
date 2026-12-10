@@ -2,10 +2,14 @@
 
 ## Extrinsic model workstream
 
-Storage and heat-rate/toll extrinsic modeling is in progress as of 2026-11-30.
-The implemented constraints and supplied-plan valuations below are its existing
-building blocks; they do not establish stochastic optimal dispatch or flexibility
-value. See [storage](gas-storage-contract.md#extrinsic-modeling-in-progress) and
+Commercial gas storage extrinsic valuation (Increment 8 Slice 8B,
+[D576](decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b))
+is implemented on branch `gas-storage-extrinsic-8b` (pending review, merge and
+deployment); thermal heat-rate/toll extrinsic modeling (Slice 8C) remains in
+progress. The implemented operating-facility constraints and supplied-plan
+valuations below remain their separate physical/operating building blocks and do
+not establish stochastic optimal dispatch for power plants or batteries. See
+[storage](gas-storage-contract.md#extrinsic-valuation-d576) and
 [heat-rate/toll scope](heat-rate-call-option.md#extrinsic-modeling-in-progress).
 
 ## Facility browser

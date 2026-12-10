@@ -15599,8 +15599,134 @@ Remaining limitations: First-class bookable OTC option trades/instruments
 consuming `VolSurfaceCoordinates` directly on trade booking (currently OTC
 coordinates are exposed through `VolSurfaceCoordinates`, `ConnectedScenario`,
 `POST /api/vol-surfaces/coordinate`, and the Workbench inspector), Increment 8
-Slices 8B–8C (extrinsic gas storage and thermal tolling `Side` pricers),
+Slice 8C (thermal tolling `Side` pricers),
 SABR/local/stochastic volatility models, and hosted production deployment
+remain separate work. Increment 8 Slice 8B (extrinsic commercial gas storage) is
+recorded in [D576](#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b).
+
+## D576 — Extrinsic commercial gas storage valuation and policy governance (Increment 8, Slice 8B)
+
+Date: 2026-12-08
+Status: Decided and implemented on branch `gas-storage-extrinsic-8b` (pending review, merge and deployment).
+Context: D432/D433 established commercial gas storage booking, opening-band
+ratchets, in-kind fuel, terminal inventory bounds and exact deterministic
+intrinsic plan valuation (`GasStorageInstrument`, measure
+`gas_storage_plan_present_value`). D512 Increment 8 Slice 8A (D537) delivered
+the shared volatility market layer (`PortfolioVolatilityMarket`, monthly curve
+volatility term structures `trading.volatility_marks`, cross-curve correlations
+`trading.correlation_marks`, opt-in ATM $k=0$ listed-option surface bindings
+`trading.curve_vol_surface_bindings`, and Joint Risk volatility axes).
+Practitioners valuing commercial gas storage need explicit, auditable stochastic
+models capturing extrinsic re-optimization value above the static intrinsic plan,
+with zero silent model or parameter defaults and full participation in the shared
+D417 / `ConnectedScenario` / `RiskEngine` / `RiskWorker` risk boundary.
+
+Decision: Implement extrinsic commercial gas storage valuation and per-contract
+valuation-policy governance on top of D432/D433 and Slice 8A (D537):
+
+- **Three explicit versioned stochastic models plus explicit plan reversion
+  (zero silent default).** No stochastic model, inventory step, mean-reversion
+  rate, factor weight, path count, seed, spread option formula, or correlation
+  policy is ever inferred or defaulted. Existing and newly booked contracts keep
+  zero backfilled policy rows and continue valuing under
+  `gas_storage_plan_present_value` until an authorized actor records an explicit
+  valuation policy:
+  1. `gas_storage_1f_trinomial_dp_v1` (`gas_storage_1f_trinomial_dp_exact_v1`):
+     1-factor Clewlow–Strickland / Hull–White mean-reverting Ornstein–Uhlenbeck
+     trinomial lattice DP in exact 30-place `LatticeDecimal` + exact `Int128`
+     backward induction, with high-$\alpha$ sub-stepping ($\alpha\Delta t_{\text{sub}} \le 0.02$),
+     $\pm 10\sigma$ reflecting outer boundary, $O(1)$-per-day geometric
+     martingale-normalized forward matching ($\mathbb{E}[S_d] = F_d$,
+     $\mathrm{Var}(\ln S_d) = \sigma_d^2 T_d$), exact zero-volatility collapse
+     to the intrinsic lattice, and strict refusal (`gas_storage_extrinsic_policy`)
+     on imperfectly correlated cross-curve contracts ($\rho < 1$).
+  2. `gas_storage_2f_lsmc_v1` (`gas_storage_2f_lsmc_antithetic_v1`):
+     2-factor Schwartz–Smith seeded deterministic antithetic Boogert–de Jong
+     LSMC (even path count `64..16384`, JS-safe integer seed bounds
+     `±9,007,199,254,740,991`, linear/quadratic basis order `1 | 2`), active-factor
+     basis pruning, cross-curve correlated factor simulation, rank-revealing
+     column-pivoted Householder QR directly on the design matrix $\Phi$, and
+     independent out-of-sample forward evaluation for an unbiased deterministic
+     lower bound.
+  3. `gas_storage_rolling_intrinsic_cso_v1` (`gas_storage_cso_lattice_decimal_v1`):
+     exact deterministic intrinsic lattice baseline plus a monthly
+     capacity-conserving and single-direction-day-budget-conserving Calendar
+     Spread Option replicating basket (`monthly_greedy_capacity_v1`), supporting
+     `kirk_lognormal_v1` (with negative-strike long-leg shift) and
+     `bachelier_normal_v1`, per-leg exact discounting, exact continuous
+     forward/backward physical monthly inventory envelopes (supporting both
+     inject-then-withdraw and withdraw-then-reinject cycling and yielding zero
+     extrinsic on forced-fill terms), and `exponential_decay_v1` or
+     Cholesky-verified PSD `explicit_matrix_v1` inter-month correlations.
+  4. `gas_storage_plan_v1`: explicit reversion back to deterministic
+     plan-in-force valuation (`parameters: null`).
+- **D417 SidedInstrument & PricingInputs boundary (`GasStorageExtrinsicInstrument`,
+  `GasStorageExtrinsicSide`, `GasStorageCapacityChargeSide`).** Composes two
+  concrete `ValueSide`s (`+1` `GasStorageExtrinsicSide` for stochastic operating
+  cash flows and `-1` `GasStorageCapacityChargeSide` for monthly contracted
+  capacity charges under `ValueTimingKind.UtcPaymentDay` and
+  `PricingInputs.Discounts`). Consumes forwards via `PricingInputs.Prices`,
+  monthly curve or certified ATM $k=0$ listed-surface volatilities via
+  `PricingInputs.Volatility`, and payment discount factors via
+  `PricingInputs.Discounts` — zero commodity-specific branches in `RiskEngine`.
+  Economic terms carry `[EconomicDefinition]` / `[IdentityField]` while volatility
+  and correlation bindings reside in `PricingBindingIdentity` (including
+  `SurfaceId`, `BucketMonth` and canonical `SurfaceSliceTransport`) so scenario
+  cache reuse never mixes distinct bindings. Started terms refuse with
+  `gas_storage_started`.
+- **Append-only PostgreSQL 19 policy persistence (`0540_gas_storage_extrinsic_valuation.sql`,
+  `-- module: gas`).** Adds closed RLS-enforced tables
+  `trading.gas_storage_valuation_policies` and
+  `trading.gas_storage_valuation_policy_requests` owned by
+  `openetrm_security_owner` with immutability triggers blocking `UPDATE`/`DELETE`,
+  zero backfilled rows, and five `SECURITY DEFINER` (`search_path=pg_catalog`)
+  functions: `record_gas_storage_valuation_policy` (`BookTrade`, optimistic
+  concurrency `expectedRevision`, head-only D238 same-fact idempotency permitting
+  `A -> B -> A` policy reversion at the same snapshot, monotonic `effective_at`,
+  JS-safe integer seed checks, started-term guard), `gas_storage_valuation_policy_replay`,
+  `gas_storage_valuation_policy_status`, `gas_storage_valuation_policy_history`
+  (paged `offset`/`limit` with `trading.books`/`trading.portfolios` visibility),
+  and `read_gas_storage_valuation_policies` (granted to both `openetrm_runtime`
+  and `openetrm_risk_worker` for bit-for-bit D375 worker replay).
+- **Distinct valuation measure, API routes & shared risk.** Contracts governed by
+  an active stochastic valuation policy report distinct measure
+  `gas_storage_extrinsic_present_value` (`Storage extrinsic PV`) across Blotter
+  rows, KPI tiles, charts, `/trading/position`, `/gas-storage/get`, and Portfolio
+  Risk, never commingled with `gas_storage_plan_present_value` (`Storage plan PV`).
+  Adds `POST /api/gas-storage/extrinsic` (side-by-side interactive evaluation and
+  optional deterministic repricing Greeks with per-target refusal isolation and
+  shared-surface multi-curve aggregation), `POST /api/gas-storage/valuation-policy`
+  (with `503 gas_storage_outcome_unknown` recovery tagging),
+  `POST /api/gas-storage/valuation-policy/history`, and
+  `POST /api/gas-storage/valuation-policy/status`. Integrates directly into
+  `PortfolioVolatilityMarket`, `PortfolioRiskPreview` (`curveVolTargets` monthly
+  buckets, ATM listed-surface targets, Joint Vanna/Volga), and `RiskWorker`
+  queued replay with pinned `curveVolSurfaceBindings`.
+- **Presentation-only Workbench UI.** Extends the gas storage Details panel with
+  the **Extrinsic valuation and stochastic models** panel (zero silent default,
+  dynamic model parameter inputs with safe-integer seed & even path validation,
+  decomposition KPIs, Volatility sources table, Price sensitivities & monthly
+  vega ladder with refusal display, CSO replicating basket table, Expected
+  inventory & flow chart/table, hoisted `PendingCommand` recovery across panel
+  remounts, paginated Valuation policy history with live display-timezone refresh,
+  and collapsible **Audit & technical details** preserving verbatim UUIDs and
+  exact rationals).
+- **Upgrade path (D541).** Migration `0540_gas_storage_extrinsic_valuation.sql`
+  is purely additive on top of `0539`, backfills zero rows, touches zero
+  existing tables or functions, and preserves all pre-0540 booked gas storage
+  contracts, plans, valuations and retained risk jobs unchanged.
+
+Rejected: Silently defaulting existing or newly booked gas storage contracts to a
+stochastic model or inventing default mean-reversion/path/seed/correlation inputs;
+commingling `Storage extrinsic PV` with `Storage plan PV` in totals or charts;
+running 1F trinomial DP silently with imperfect cross-curve correlation ($\rho < 1$);
+allowing cross-revision D238 no-ops to block `A -> B -> A` policy reversion;
+evaluating pricing or Greeks in TypeScript.
+
+Remaining limitations: Increment 8 Slice 8C (extrinsic thermal power tolling
+`Side` pricers), started in-term commercial storage lifecycle with measured
+inventory/flows, correlation-matrix shock axes in `RiskEngine`, facility-level
+physical allocation/settlement reconciliation, and hosted production deployment
 remain separate work.
 
 ## D578 — Documentation statement check for application pull requests

@@ -633,8 +633,15 @@ The sensitivities are the option model's own; Risk reports keep theirs.
   inspection/pricing (Increment 7,
   [D575](decisions.md#d575--off-anchor--otc-volatility-surface-coordinates-increment-7))
   are implemented on branch `vol-surface-otc-coordinates` (pending review, merge
-  and deployment). Extrinsic gas storage / thermal tolling `Side` pricers (Increment 8 Slices
-  8B–8C) remain planned increments in
+  and deployment). Extrinsic commercial gas storage `Side` pricing with explicit
+  per-contract stochastic policy selection (`gas_storage_1f_trinomial_dp_v1`,
+  `gas_storage_2f_lsmc_v1`, `gas_storage_rolling_intrinsic_cso_v1`) consuming
+  Slice 8A curve-volatility term structures under shared `ConnectedScenario`
+  shocks (Increment 8 Slice 8B,
+  [D576](decisions.md#d576--extrinsic-commercial-gas-storage-valuation-and-policy-governance-increment-8-slice-8b))
+  is implemented on branch `gas-storage-extrinsic-8b` (pending review, merge and
+  deployment). Extrinsic thermal tolling `Side` pricers (Increment 8 Slice 8C)
+  remain planned in
   [D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects)
   ([design](superpowers/specs/2026-12-01-vol-surface-market-objects-design.md)).
   Strategies on one expiry and their
@@ -648,7 +655,9 @@ The sensitivities are the option model's own; Risk reports keep theirs.
   5-parameter shifts and `refuse` arbitrage enforcement (D559, merged on
   `master`), off-anchor / OTC strike and same-underlying time-bracketed coordinates
   (`SurfaceCoordinateKind.OffAnchor`, D575, on branch
-  `vol-surface-otc-coordinates`), and
+  `vol-surface-otc-coordinates`), extrinsic commercial gas storage curve-vol
+  consumption (`gas_storage_extrinsic_present_value`, D576, on branch
+  `gas-storage-extrinsic-8b`), and
   weighted-node shocks with explicit annualized-volatility units. See
   [valuation layers](valuation-context-layers.md).
 - **Tick-sized risk bumps.** Parametric VaR and the PCA hybrid bump futures by
