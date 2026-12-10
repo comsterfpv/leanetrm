@@ -6,7 +6,7 @@ The product scope spans **power, gas, crude, LNG and NGLs, in multiple currencie
 trade capture, physical operations, valuation and risk, settlements, inventory
 costing and financial accounting. Current implementation covers bounded parts
 of that workflow. NGL operations, full parcel/cargo accounting, ISO charge
-reconciliation and official margin conformance remain planned, alongside
+reconciliation remain planned, alongside
 the accounting gaps below. See the [practitioner coverage map](docs/front-to-back-coverage.md).
 
 LeanETRM runs on a standard, unmodified PostgreSQL database. Exact quantity and
@@ -1028,8 +1028,7 @@ call or collateral account. Clean-room `MarginAssessment` adapters, synthetic
 loopback proxies and the live **`Risk → Margin`** workbench (`NativeScenarioScan`,
 `LocalSpanRiskArray`, `BcbsIoscoSchedule`, `IsoPjmFtrCredit`, `IsoErcotCrrCredit`)
 produce explicitly labelled `InternalEstimate` results alongside clearing-statement
-reconciliation (D519, D527, D532, D567). Certified official CME SPAN 2, ICE IRM
-and ISDA SIMM conformance, persisted bilateral CSA agreements, thresholds/MTAs,
+reconciliation (D519, D527, D532, D567). Persisted bilateral CSA agreements, thresholds/MTAs,
 broker add-ons, operational margin calls, cash/security collateral custody and
 collateral reconciliation are not implemented. See the
 [design](docs/cross-trade-netting-margin-design.md),
