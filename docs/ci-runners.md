@@ -103,8 +103,11 @@ self-hosted runner minutes on public repositories.
 
 ## Setup (repository admin)
 
-1. On an Ubuntu 24.04 host with KVM (`kvm-ok`), install Incus:
-   `apt install incus && incus admin init --auto`.
+1. On an Ubuntu host with KVM (`systemd-detect-virt` prints `none` and
+   `/dev/kvm` exists), install Incus: `apt install incus` on 24.04, or from
+   the [Zabbly stable repository](https://github.com/zabbly/incus) on 22.04.
+   Then run `incus admin init --auto`. The CI VMs run Ubuntu 24.04 from their
+   own image whatever the host release.
 2. Block VM access to private networks:
    ```sh
    incus network acl create ci-egress
