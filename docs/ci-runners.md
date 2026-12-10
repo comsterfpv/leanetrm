@@ -56,8 +56,22 @@ network, isolate it (below) before enabling `CI_SELF_HOSTED`.
   protects the network from the host.
 - Allow no inbound connections from the internet. Runners only connect out to
   GitHub, and SSH stays on the isolated network.
-- Keep nothing else on the host: no personal accounts, keys, browser profiles
-  or other services.
+- Prefer a host with nothing else on it. If it must also serve other things,
+  such as a private Git server, treat the VMs as hostile to them: the egress
+  ACL must also reject the host's own public addresses (setup step 2), the host
+  firewall must drop traffic from the VM bridge to the host except DNS and
+  DHCP, and those services must not listen on the bridge. A hypervisor escape
+  would still reach them, so move them to another machine when you can.
+
+  ```sh
+  # Host firewall: VMs may reach the host only for DNS and DHCP.
+  nft add table inet ci-guard
+  nft add chain inet ci-guard input '{ type filter hook input priority -10; }'
+  nft add rule inet ci-guard input iifname incusbr0 udp dport '{ 53, 67 }' accept
+  nft add rule inet ci-guard input iifname incusbr0 tcp dport 53 accept
+  nft add rule inet ci-guard input iifname incusbr0 drop
+  ```
+  Persist it in `/etc/nftables.conf`.
 - Every job downloads the .NET SDK, Node, packages and caches, roughly 1 to
   2 GB each time. Check that the connection's upload and download caps allow it.
 
@@ -73,6 +87,10 @@ slots = the smaller of (threads − 4) ÷ 4 and (memory in GB − 8) ÷ 16, roun
 | 8 threads, 32 GB | 1 |
 | 16 threads, 64 GB | 3 |
 | 32 threads, 128 GB | 7 |
+
+On slower cores, give each slot 6 threads (`RUNNER_CPUS=6` in the unit's
+environment) and count 6 instead of 4 per slot in the rule above. Leave more
+for the host when it also serves other work.
 
 The host needs hardware virtualization (KVM) for Incus VMs, about 40 GB of
 fast disk per slot and Ubuntu 24.04. A rented 32-thread / 128 GB dedicated
@@ -92,6 +110,8 @@ self-hosted runner minutes on public repositories.
    for net in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16; do
      incus network acl rule add ci-egress egress action=reject destination=$net
    done
+   # On a shared host, also reject each of its own public addresses:
+   # incus network acl rule add ci-egress egress action=reject destination=<host IP>/32
    incus network acl rule add ci-egress egress action=allow
    incus network set incusbr0 security.acls=ci-egress
    ```
