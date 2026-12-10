@@ -444,8 +444,8 @@ explicit. Planned delivery areas include:
   `NativeScenarioScan`, `LocalSpanRiskArray` and `BcbsIoscoSchedule` under
   `InternalEstimate` provenance and certified D375 `known_from` cutoffs; and
   D567 (merged in PR #554) adds `IsoPjmFtrCredit` and `IsoErcotCrrCredit`.
-  Persisted bilateral/cleared margin sets, calls, collateral and official
-  clearing conformance remain planned.
+  Persisted bilateral/cleared margin sets, calls and collateral remain
+  planned; certified official CME SPAN 2, ICE IRM and ISDA SIMM conformance depends on licensed exchange and ISDA materials and is outside this repository's plan; the adapters call an installation's own licensed engine.
 - [Settlements view](#settlements-view-d507) (D507, P47): one cross-product read
   of determined obligations and recorded cash in P46's Settlements group, then
   agent-proposed extraction from received documents and futures broker statements.
