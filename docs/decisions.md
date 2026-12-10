@@ -14358,10 +14358,12 @@ underlyings; floating-point `double` calibration or third-party numerical
 solvers; marking Raw SVI `a` collinear with parallel `absolute` volatility
 bumps; silently picking one root when Quick Delta is non-monotonic.
 
-Remaining limitations: Increment 7 (OTC off-anchor strike and same-underlying
-time interpolation), Increment 8 Slices 8B–8C (extrinsic gas storage and
+Remaining limitations: Increment 8 Slices 8B–8C (extrinsic gas storage and
 thermal tolling `Side` pricers), SABR/local/stochastic volatility models, and
-hosted production deployment remain separate work.
+hosted production deployment remain separate work; Increment 7 (off-anchor /
+OTC volatility surface coordinates) is implemented on branch
+`vol-surface-otc-coordinates` under
+[D575](#d575--off-anchor--otc-volatility-surface-coordinates-increment-7).
 
 ## D560 — Bounded trading and reference visibility, single-pass lifecycle authorization and per-trade futures margin discovery
 
@@ -15471,6 +15473,135 @@ Rejected:
 - Hardcoding 24-hour operating days in TypeScript or omitting fixed-EST MISO
   handling; all operating-day slot compilation comes from the managed backend
   `IsoMarketContract.CompileDayAheadIntervals`.
+
+## D575 — Off-anchor / OTC volatility surface coordinates (Increment 7)
+
+Implemented on branch `vol-surface-otc-coordinates` (Increment 7 of
+[D512](decisions.md#d512--volatility-surfaces-as-priced-market-objects),
+migration `0539_vol_surface_otc_coordinates.sql`; pending review, merge and
+deployment). Adds explicit, versioned off-anchor strike interpolation, strike
+extrapolation and strictly same-underlying time interpolation policies on
+volatility surface definitions, pure 30-place `LatticeDecimal` coordinate
+resolution (`VolSurfaceCoordinates`), shared `ConnectedScenario` /
+`VolSurfaceTransport` / `SensitivityInputs` integration, the authorized
+`POST /api/vol-surfaces/coordinate` inspection and synthetic OTC option pricing
+endpoint, and presentation-only Workbench controls.
+
+Decision:
+
+- **Explicit nullable coordinate policies on surface definitions (zero backfill).**
+  Migration `0539_vol_surface_otc_coordinates.sql` adds three nullable columns to
+  `market_data.vol_surface_definition_versions` with zero synthetic backfill on
+  pre-0539 rows and byte-identical D238 save replay digests when omitted or
+  `null`:
+  - `strike_interpolation_policy`: `none` (exact solved OTM anchors only),
+    `total_variance_linear_v1` (linear interpolation of total implied variance
+    $w(k) = \sigma^2 T$ in log-moneyness $k = \ln(K / F)$), or
+    `residual_cubic_spline_v1` ($C^2$ natural cubic spline over OTM anchor
+    volatility residuals $R_i = \sigma_i - \hat\sigma(k_i)$ added back to the
+    fitted smooth smile $\hat\sigma(k)$).
+  - `strike_extrapolation_policy`: `refuse` (refuse strikes outside
+    $[K_{\min}, K_{\max}]$), `flat_variance_v1` (constant edge total variance /
+    volatility), or `model_continuation_v1` ($C^0$-continuous wing continuation
+    along the fitted smooth model $\hat\sigma(k)$ / $\hat w(k)$ preserving Raw
+    SVI Roger Lee asymptotic variance bounds). Required whenever strike
+    interpolation is `total_variance_linear_v1` or `residual_cubic_spline_v1`
+    (`vol_strike_extrapolation_required`); forbidden whenever strike
+    interpolation is `NULL` or `none` (`vol_surface_definition`).
+  - `time_interpolation_policy`: `none` (exact listed expiries only) or
+    `total_variance_linear_v1` (linear total-variance interpolation strictly
+    between two live bracketing expiries $T_1 < T < T_2$ sharing one exact
+    underlying futures contract `underlyingCode`). Enabling
+    `time_interpolation_policy = 'total_variance_linear_v1'` requires an
+    explicit `strike_interpolation_policy` (`none`, `total_variance_linear_v1`,
+    or `residual_cubic_spline_v1`) so the definition is always resolvable.
+  - **Static-arbitrage `refuse` guardrail (D512).** Enabling off-anchor strike
+    interpolation (`total_variance_linear_v1` or `residual_cubic_spline_v1`) or
+    same-underlying time interpolation (`total_variance_linear_v1`) requires
+    `arbitrage_policy = 'refuse'`; omitting it refuses with
+    `vol_arbitrage_policy_required` and `report` refuses with
+    `vol_surface_definition` across domain validation, API normalization,
+    `security.save_vol_surface_definition`, and NULL-safe (`coalesce` /
+    `IS NOT DISTINCT FROM`) table `CHECK` constraints.
+- **Strict OTM anchor extraction and exact anchor reproduction.** OTM anchor
+  nodes are extracted strictly as Put for $K < F$ and Call for $K \ge F$ (zero
+  ATM Call/Put averaging, zero ITM substitution). Querying any exact solved OTM
+  anchor reproduces its calibrated volatility with zero drift under every
+  strike policy including `none`. Policy prerequisites ($\ge 2$ anchors for
+  linear total variance; fitted smooth smile and $\ge 3$ anchors for $C^2$
+  residual cubic spline) are enforced before out-of-range wing dispatch so
+  unfitted or single-anchor slices cannot bypass guards via `flat_variance_v1`.
+  `InputsRevised`, `ModelId`, `SolverPolicy` day count
+  (`act_365_fixed_instant_v1`), and stored slice `YearFraction` are verified
+  against `ValuationAt` on every resolution (`vol_surface_stale`).
+- **Strictly same-underlying time bracketing (no cross-month blending or time
+  extrapolation).** Intermediate expiries resolve only between two immediately
+  adjacent live non-expired slices sharing the exact same `UnderlyingCode` with
+  matching futures reference and non-decreasing total implied variance
+  $w(k, T_2) \ge w(k, T_1)$ (`vol_surface_calendar_arbitrage` on inversion).
+  Distinct delivery-month underlyings are never interpolated across (preserving
+  commodity seasonality), and expiries before the first or after the last slice
+  on that underlying refuse with `vol_surface_time_extrapolation_refused`.
+- **Shared scenario & risk boundary (`SurfaceCoordinateKind.OffAnchor`,
+  `SurfaceTimeBracketTransport`).** `VolSurfaceCoordinates.CreateVolatilityInput`
+  produces an instrument-unaware `VolatilityInput` (`surface_off_anchor_v1`)
+  participating directly in `BookValuation`, `ConnectedScenario`,
+  `PreparedValuationEnvironment`, `VolSurfaceTransport`, and `SensitivityInputs`:
+  - Smooth sticky-moneyness transport (`sticky_moneyness_model_v1`) transports
+    each bracketing slice along its smooth fitted model $\hat\sigma$ and blends
+    in total variance, avoiding $C^0$ corner discontinuities in finite-difference
+    gamma while enforcing `transport_wing_rule = refuse` even at Base PV for
+    extrapolated `OffAnchor` coordinates.
+  - Whole-surface parallel (`absolute` and `relative`), per-slice (`Serial` and
+    `Regular`), and model-parameter (all 5 Raw SVI and 3 quadratic parameters)
+    shocks operate through the shared scenario layer without discarding parent
+    direct shifts; `SensitivityCoordinate` carries optional `SurfaceSliceKey`
+    so cross-slice mixed derivatives across disjoint bracketing slices remain
+    admitted while overlapping whole-surface vs single-slice pairs are refused.
+  - `VolSurfaceTransport.SmileSlide` and `VolatilityMovement` (P&L volatility
+    attribution) support time-bracketed OTC coordinates uniformly alongside
+    single-slice anchors.
+- **Authorized inspection and synthetic OTC valuation endpoint
+  (`POST /api/vol-surfaces/coordinate`).** Routed through `TradingRead`
+  (`ReadMarketData` + `ReadTrades` with certified business/knowledge cutoffs).
+  Resolves coordinates strictly under the stored definition's policies before
+  loading market data, and optionally values a synthetic OTC Call or Put using
+  the snapshot's `CurrencyDefaultDiscounting`, the underlying futures product's
+  `outright_tick_size`, explicit `sticky_strike_v1` or
+  `sticky_moneyness_model_v1` dynamics, the stored surface's retained
+  `shockDefault`, Euler/parallel-consistent whole-surface and bracketing-slice
+  `vega`/`relativeVega` decomposition, and zero option-tree calibration solves
+  (`calibrationTreePrices = 0`).
+- **Presentation-only Workbench UI.** **Surface definitions** adds explicit
+  `Strike interpolation`, conditional `Strike extrapolation`, and
+  `Time interpolation` selectors with local validation guardrails and an
+  `Off-anchor coordinates` DataGrid column. **Vol surfaces** adds the
+  **Off-anchor / OTC coordinate** inspector card using `zonedField`,
+  `displayExactInstant`, live `volSurfaces.refreshDisplay()` /
+  `refreshUserTimes` timezone updates, and `referenceName` labels with zero raw
+  wire enums or browser math.
+- **Upgrade path (D541).** Migration `0539_vol_surface_otc_coordinates.sql`
+  upgrades directly from `0534` with exact predecessor body/owner/security/ACL
+  guards across all nine patched SQL functions (last modified in `0525`), adds
+  zero `xid8` columns, backfills zero pre-0539 rows, and preserves all pre-0539
+  definitions, D238 save digests, surfaces, bindings and retained risk jobs
+  unchanged.
+
+Rejected: Silent default strike/time interpolation or wing extrapolation
+policies; cross-delivery-month time interpolation across distinct futures
+contracts; time extrapolation outside the listed same-underlying expiry range;
+allowing `arbitragePolicy = 'report'` or `NULL` to resolve off-anchor
+coordinates; averaging Call and Put IVs at $K = F$ or substituting ITM series;
+computing sticky-moneyness gamma by re-evaluating piecewise $C^0$ linear
+interpolation instead of smooth fitted-model transport.
+
+Remaining limitations: First-class bookable OTC option trades/instruments
+consuming `VolSurfaceCoordinates` directly on trade booking (currently OTC
+coordinates are exposed through `VolSurfaceCoordinates`, `ConnectedScenario`,
+`POST /api/vol-surfaces/coordinate`, and the Workbench inspector), Increment 8
+Slices 8B–8C (extrinsic gas storage and thermal tolling `Side` pricers),
+SABR/local/stochastic volatility models, and hosted production deployment
+remain separate work.
 
 ## D578 — Documentation statement check for application pull requests
 

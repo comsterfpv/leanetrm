@@ -461,9 +461,17 @@ additionally supports Gatheral Raw SVI (`smile_svi_raw_v1`) with five shockable
 parameters (`a`, `b`, `rho`, `m`, `sigma`), sticky-moneyness and ATM (`k = 0`)
 evaluation in exact `LatticeDecimal`, and explicit static-arbitrage policy
 enforcement (`report` | `refuse`) across fit, bound reads and worker replay.
-OTC off-anchor strike/time interpolation (Increment 7) and extrinsic gas
-storage / thermal tolling `Side` pricers (Increment 8 Slices 8B–8C) remain
-planned increments in D512
+On branch `vol-surface-otc-coordinates`
+([D575](decisions.md#d575--off-anchor--otc-volatility-surface-coordinates-increment-7),
+Increment 7 of D512; pending review, merge and deployment),
+`VolSurfaceCoordinates`, `ConnectedScenario`, `VolSurfaceTransport` and
+`SensitivityInputs` additionally support `SurfaceCoordinateKind.OffAnchor` and
+`SurfaceTimeBracketTransport` (strictly same-underlying linear total-variance
+time bracketing, `total_variance_linear_v1` / `residual_cubic_spline_v1` strike
+interpolation, explicit wing extrapolation policies, slice-additive parallel and
+model-parameter shifts, cross-slice mixed derivatives, and Base PV wing refusal
+under `sticky_moneyness_model_v1`). Extrinsic gas storage / thermal tolling
+`Side` pricers (Increment 8 Slices 8B–8C) remain planned increments in D512
 ([design](superpowers/specs/2026-12-01-vol-surface-market-objects-design.md)).
 Recalibration from shocked market quotes is another explicit
 dependency path with its own cost and failure policy; it must not silently replace

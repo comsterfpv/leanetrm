@@ -935,6 +935,7 @@ class CheckAllTests(unittest.TestCase):
                 ["--", "--vol-surface-sticky-moneyness"],
                 ["--", "--vol-surface-model-slice-vegas"],
                 ["--", "--vol-surface-svi-arbitrage"],
+                ["--", "--vol-surface-otc-coordinates"],
                 ["--", "--curve-vol-term-structures"],
                 ["--", "--calendar-policy"],
                 ["--", "--payment-date-policy"],
@@ -1167,6 +1168,7 @@ class CheckAllTests(unittest.TestCase):
                     "--vol-surface-sticky-moneyness",
                     "--vol-surface-model-slice-vegas",
                     "--vol-surface-svi-arbitrage",
+                    "--vol-surface-otc-coordinates",
                     "--curve-vol-term-structures",
                     "--programmatic-api",
                     "--p48b-slab-store",
@@ -2170,6 +2172,67 @@ class CheckAllTests(unittest.TestCase):
                     [
                         sys.executable,
                         "tools/check_vol_surface_svi_arbitrage.py",
+                        "--pg-bin",
+                        "/pg",
+                    ]
+                ]
+                if group in ("all", "database")
+                else [],
+                group,
+            )
+
+    def test_vol_surface_otc_coordinates_checks_run_in_gate(self) -> None:
+        for group in ("all", *ALL_GROUPS):
+            commands: list[list[str]] = []
+            run_checks(
+                Path("/pg"),
+                Path("/sdk"),
+                Path("/browser"),
+                group=group,
+                run=lambda command, **options: commands.append(command),
+            )
+            managed = [
+                command
+                for command in commands
+                if "--vol-surface-otc-coordinates" in command
+            ]
+            self.assertEqual(
+                managed,
+                [
+                    [
+                        "/sdk",
+                        "run",
+                        "--no-restore",
+                        "--project",
+                        "tests/OpenEtrm.MarketData.Checks/OpenEtrm.MarketData.Checks.csproj",
+                        "--",
+                        "--vol-surface-otc-coordinates",
+                    ],
+                    [
+                        "/sdk",
+                        "run",
+                        "--no-restore",
+                        "--project",
+                        "tests/OpenEtrm.Api.Checks/OpenEtrm.Api.Checks.csproj",
+                        "--",
+                        "--vol-surface-otc-coordinates",
+                    ],
+                ]
+                if group in ("all", "managed")
+                else [],
+                group,
+            )
+            native = [
+                command
+                for command in commands
+                if "tools/check_vol_surface_otc_coordinates.py" in command
+            ]
+            self.assertEqual(
+                native,
+                [
+                    [
+                        sys.executable,
+                        "tools/check_vol_surface_otc_coordinates.py",
                         "--pg-bin",
                         "/pg",
                     ]

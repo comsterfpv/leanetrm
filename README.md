@@ -1011,8 +1011,13 @@ and Gatheral Raw SVI smiles (`smile_svi_raw_v1`) with explicit `report` | `refus
 static-arbitrage checks (Increment 6,
 [D559](docs/decisions.md#d559--raw-svi-volatility-smile-model-and-explicit-static-arbitrage-check-policies-increment-6))
 are merged on `master` (hosted deployment qualification remains separate).
-OTC off-anchor strike/time interpolation
-(Increment 7), extrinsic gas storage and thermal tolling `Side` pricers
+Off-anchor / OTC volatility surface coordinates (explicit
+strike interpolation, strike extrapolation, strictly same-underlying time
+interpolation, shared time-bracketed scenario risk and
+`POST /api/vol-surfaces/coordinate` inspection/pricing) (Increment 7) are
+implemented on branch `vol-surface-otc-coordinates`
+([D575](docs/decisions.md#d575--off-anchor--otc-volatility-surface-coordinates-increment-7),
+pending review, merge and deployment). Extrinsic gas storage and thermal tolling `Side` pricers
 (Increment 8 Slices 8B–8C), and fuller vomma, skew-slope, correlation and
 non-parallel rate effects in P&L explain remain planned increments in
 [D512](docs/decisions.md#d512--volatility-surfaces-as-priced-market-objects).

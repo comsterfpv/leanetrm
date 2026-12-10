@@ -4238,3 +4238,24 @@ European OTM put-call-parity and continuous Gatheral `g(k)` / Roger Lee wing
 checks (never applied to American CRR), and strictly same-underlying calendar
 monotonicity (preserving seasonal futures curves) execute in the managed
 backend and are enforced through SQL admission, pricing reads and worker replay.
+
+### Off-anchor / OTC volatility surface coordinate boundary (D575)
+
+Implemented on branch `vol-surface-otc-coordinates` (pending review, merge and
+deployment), [volatility surfaces](vol-surfaces.md#off-anchor--otc-volatility-surface-coordinates-d575)
+add explicit nullable `strike_interpolation_policy` (`none`,
+`total_variance_linear_v1`, `residual_cubic_spline_v1`),
+`strike_extrapolation_policy` (`refuse`, `flat_variance_v1`,
+`model_continuation_v1`) and `time_interpolation_policy` (`none`,
+`total_variance_linear_v1`) on surface definitions (zero backfill on pre-0539
+rows, requiring `arbitrage_policy = 'refuse'` whenever off-anchor strike or
+time interpolation is enabled). Pure 30-place `LatticeDecimal` resolution
+(`VolSurfaceCoordinates`) extracts strict OTM anchors ($K < F$ Put, $K \ge F$
+Call), interpolates strictly across same-underlying live slices without
+cross-delivery-month blending or time extrapolation, and emits instrument-unaware
+`VolatilityInput` (`SurfaceCoordinateKind.OffAnchor`,
+`SurfaceTimeBracketTransport`) values that participate in shared
+`ConnectedScenario` shocks, smooth sticky-moneyness transport, cross-slice mixed
+derivatives, P&L volatility movement, and authorized
+`POST /api/vol-surfaces/coordinate` inspection and synthetic OTC valuation.
+
