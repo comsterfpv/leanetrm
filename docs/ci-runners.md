@@ -45,22 +45,46 @@ Remaining risks you are accepting:
 - The VMs have outbound internet access, as hosted runners do. Block private
   ranges (below) so a job cannot reach the host or your other machines.
 
-Run the host on a dedicated rented server (D582), never on a machine on a home or
-office network.
+The host can be a rented server or one you already own. On a home or office
+network, isolate it (below) before enabling `CI_SELF_HOSTED`.
+
+### On a home or office network
+
+- Put the host on its own VLAN or the router's guest network, so it cannot
+  reach your other machines even if the host itself is compromised. The
+  egress ACL in setup step 2 blocks the VMs from private ranges; the VLAN
+  protects the network from the host.
+- Allow no inbound connections from the internet. Runners only connect out to
+  GitHub, and SSH stays on the isolated network.
+- Keep nothing else on the host: no personal accounts, keys, browser profiles
+  or other services.
+- Every job downloads the .NET SDK, Node, packages and caches, roughly 1 to
+  2 GB each time. Check that the connection's upload and download caps allow it.
 
 ## Sizing and cost
 
-A hosted public-repository runner has 4 vCPUs and 16 GB. Each slot matches
-that. A rented dedicated host with 16 cores / 32 threads, 128 GB and NVMe
-storage (about €260 a month plus a one-time setup fee at European dedicated-host
-prices in December 2026) runs **7 slots**, leaving headroom for the host. That covers about a third of one full 20-job run at a
-time, on top of GitHub's hosted concurrency, so the hosted queue gets shorter
-too. GitHub does not charge for self-hosted runner minutes on public
-repositories.
+A hosted public-repository runner has 4 vCPUs and 16 GB, and each slot matches
+that. Leave 4 threads and 8 GB for the host:
+
+slots = the smaller of (threads − 4) ÷ 4 and (memory in GB − 8) ÷ 16, rounded down.
+
+| Host | Slots |
+| --- | --- |
+| 8 threads, 32 GB | 1 |
+| 16 threads, 64 GB | 3 |
+| 32 threads, 128 GB | 7 |
+
+The host needs hardware virtualization (KVM) for Incus VMs, about 40 GB of
+fast disk per slot and Ubuntu 24.04. A rented 32-thread / 128 GB dedicated
+server costs about €260 a month plus a one-time setup fee at European prices
+in December 2026; a host you already own costs only power and bandwidth.
+Each slot takes about a twentieth of one full run, on top of GitHub's hosted
+concurrency, which shortens the hosted queue too. GitHub does not charge for
+self-hosted runner minutes on public repositories.
 
 ## Setup (repository admin)
 
-1. Rent an Ubuntu 24.04 host and install Incus:
+1. On an Ubuntu 24.04 host with KVM (`kvm-ok`), install Incus:
    `apt install incus && incus admin init --auto`.
 2. Block VM access to private networks:
    ```sh
@@ -84,7 +108,7 @@ repositories.
    ```sh
    cp /opt/leanetrm-ci/leanetrm-ci-runner@.service /etc/systemd/system/
    systemctl daemon-reload
-   systemctl enable --now leanetrm-ci-runner@{1..7}
+   systemctl enable --now leanetrm-ci-runner@{1..N}   # N = slots
    ```
 6. In repository settings, under Actions → General, set fork pull request
    workflows to **Require approval for all external contributors**.
@@ -97,4 +121,4 @@ step 4. Running slots pick up the new image on their next job.
 
 Set `CI_SELF_HOSTED` to `false`. Jobs already queued for self-hosted labels
 finish on the host. New ones go to GitHub-hosted runners. Then run
-`systemctl disable --now leanetrm-ci-runner@{1..7}`.
+`systemctl disable --now leanetrm-ci-runner@{1..N}`.
